@@ -195562,4 +195562,803 @@ let () =
         "Ok[1] Tool_call c1364 f {} native=google={\"thoughtSignature\":\"cs1364\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1364 native=google={\"thoughtSignature\":\"rs1364\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1364\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1365 Ai_core two-hundred-eighty-fifth
+     deep boundary remainder: rotation D1362
+     Ai_core two-hundred-eighty-fourth/D1363
+     Provider_openai two-hundred-eighty-fourth/D1364
+     Provider_gemini two-hundred-eighty-fourth, this
+     Ai_core two-hundred-eighty-fifth, next D1366
+     Provider_openai two-hundred-eighty-fifth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1362-D1364 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred eighty-four prior faces still has
+     a full remainder (167/256 values differ
+     from D1362 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1362 with
+     1365/2730 values (gen1365 flips 190/190
+     gen572 pairs forward a->b, same direction
+     as D1359, opposite D1362; pair142 reverse
+     per D1362 state, four-tier missing measured
+     forward-noexc 1 pair142,
+     reverse-noexc 186,
+     forward+single best 0 pair142,
+     reverse+single best 185 pair0, unique zero
+     tier forward+single-exception,
+     see gen1365.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1365 = Ai_core in
+   let module M1365 = Ai_core.Media in
+   let module C1365 = Ai_core.Cache_policy in
+   let js1365 = Json.to_string in
+   let parse1365 s1365 =
+     match Json.parse s1365 with Ok j1365 -> j1365 | Error _ -> failwith s1365
+   in
+   let b1365 = string_of_bool in
+   let mjs1365 =
+     let rec go1365 = function
+       | Message.Null -> "null"
+       | Message.Bool x1365 -> string_of_bool x1365
+       | Message.Int i1365 -> string_of_int i1365
+       | Message.Float f1365 -> string_of_float f1365
+       | Message.String s1365 -> "\"" ^ s1365 ^ "\""
+       | Message.Array xs1365 ->
+           "[" ^ String.concat "," (List.map go1365 xs1365) ^ "]"
+       | Message.Object fs1365 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1365, v1365) -> "\"" ^ k1365 ^ "\":" ^ go1365 v1365) fs1365)
+           ^ "}"
+     in
+     go1365
+   in
+   let fo1365 = function None -> "None" | Some f1365 -> string_of_float f1365 in
+   let hex1365 s1365 =
+     String.concat ""
+       (List.init (String.length s1365)
+          (fun i1365 -> Printf.sprintf "%02x" (Char.code s1365.[i1365])))
+   in
+   let collected1365 = ref [] in
+   let p1365 _label1365 v1365 = collected1365 := v1365 :: !collected1365 in
+  (
+  (* token *)
+  p1365 "sub zero neg" (fo1365 (A1365.subtract_tokens (Some 0.) (Some (-1365.))));
+  p1365 "sub inf neginf" (fo1365 (A1365.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1365 "sub nan" (fo1365 (A1365.subtract_tokens (Some nan) (Some nan)));
+  p1365 "sub tiny" (fo1365 (A1365.subtract_tokens (Some 2730.) (Some 1365.5)));
+  p1365 "sum frac pair" (fo1365 (A1365.sum_tokens [Some 1365.5; Some (-1365.5); None]));
+  p1365 "sum big" (fo1365 (A1365.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1365 "sum two none" (fo1365 (A1365.sum_tokens [None; None]));
+  p1365 "sum cancel" (fo1365 (A1365.sum_tokens [Some 2.365; Some (-1.365); Some 2730.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1365 "visible neg o" (string_of_float (A1365.visible_output_tokens (usage (Some 2730.) (Some 2730.))));
+  p1365 "visible r half" (string_of_float (A1365.visible_output_tokens (usage (Some (-1365.)) (Some 0.))));
+  p1365 "visible neg pos r" (string_of_float (A1365.visible_output_tokens (usage None None)));
+  p1365 "visible none r" (string_of_float (A1365.visible_output_tokens (usage (Some 1365.) (Some (-2730.)))));
+  (* tool result *)
+  p1365 "trv text type" (js1365 (A1365.tool_result_value ~result_type:"error" (Json.String "e1365")));
+  p1365 "trv default type" (js1365 (A1365.tool_result_value (Json.Array [Json.Number "1365"])));
+  p1365 "trv empty type" (js1365 (A1365.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1365 "trv caps error" (js1365 (A1365.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1365 ("is_trv2 "^s) (b1365 (A1365.is_tool_result_value (parse1365 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1365"}|};
+     {|{"type":"content","value":1365}|}; {|{"type":"content","value":[{"type":"file","uri":"u1365"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1365|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1365 ("san2 "^l) (hex1365 (A1365.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1365");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1365 "sanjson str top" (js1365 (A1365.sanitize_json (Json.String "a1365\xed\xb0\x80")));
+  p1365 "sanjson key surrogate" (js1365 (A1365.sanitize_json (Json.Object [("k1365\xed\xa0\x80",Json.String "v1365")])));
+  p1365 "sanjson nested arr" (js1365 (A1365.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1365",Json.Array [Json.Object [("c1365",Json.String "\xed\xb0\x801365")]])]])])));
+  (* allow *)
+  p1365 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1365.Allow.atom lor A1365.Allow.collection) (A1365.Allow.all land A1365.Allow.special) (A1365.Allow.bool land A1365.Allow.str) (lnot 1365) (A1365.Allow.infinity land A1365.Allow.neg_infinity) (A1365.Allow.arr lor A1365.Allow.obj) (A1365.Allow.num land A1365.Allow.bool) (A1365.Allow.str lor A1365.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1365 ("repair2 "^String.escaped s) (String.escaped (A1365.repair_json s)))
+    [{|{"i":1365,}|}; "{'j':2730}"; {|"\udc00\ud800"|}; {|"\u1365"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1365 (match allow with None -> A1365.parse_partial s | Some a -> A1365.parse_partial ~allow:a s)
+    with A1365.Partial_json m -> "Partial:"^m | A1365.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1365 ("pp2 "^String.escaped s) (pp s))
+    ["0x1365"; "[1365,2730)"; {|{"a":1365)}|}; "\"x1365\"z"; "[1365:2730]"; "null1365"; "true1365"; "false1365";
+     "[.1365]"; "+1365"; "1365e+"; ".1365"; "\"t1365"; "[1365,2730;]"; {|{'a':1365}|};
+     "[1365e999]"; "\t[1365]\r"];
+  p1365 "pp allow num str2" (pp ~allow:A1365.Allow.num "true");
+  p1365 "pp allow str num2" (pp ~allow:A1365.Allow.str "null");
+  p1365 "pp allow arr obj2" (pp ~allow:A1365.Allow.arr "{\"a\":1365}");
+  p1365 "pp allow obj arr2" (pp ~allow:A1365.Allow.obj "\"s1365\"");
+  p1365 "pp allow inf neg2" (pp ~allow:A1365.Allow.infinity "-Infinity");
+  p1365 "pp allow neginf pos2" (pp ~allow:A1365.Allow.neg_infinity "Infinity");
+  p1365 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1365 "pp allow atom arr2" (pp ~allow:A1365.Allow.atom "{\"a\":1365}");
+  (* merge *)
+  p1365 "merge patch scalar over obj" (js1365 (A1365.merge_json (parse1365 {|{"a":1365}|}) (parse1365 {|{"a":{"b":2730}}|})));
+  p1365 "merge arr over arr" (js1365 (A1365.merge_json (parse1365 {|{"a":[1365]}|}) (parse1365 {|{"a":1365}|})));
+  p1365 "merge empty obj patch" (js1365 (A1365.merge_json (parse1365 {|{"a":1365}|}) (parse1365 {|{}|})));
+  p1365 "merge null base" (js1365 (A1365.merge_json Json.Null (parse1365 {|{"a":1365}|})));
+  p1365 "merge deep keep sibling" (js1365 (A1365.merge_json (parse1365 {|{"a":{"b":1365,"c":2730}}|}) (parse1365 {|{"a":{"c":4095}}|})));
+  p1365 "merge when in patch only" (js1365 (A1365.merge_json (parse1365 {|{"when":{"x":1365},"a":1365}|}) (parse1365 {|{"a":2730}|})));
+  p1365 "merge num base obj patch" (js1365 (A1365.merge_json (Json.String "s1365") (parse1365 {|{"a":1365}|})));
+  (* cost_matches *)
+  let cm w facts = match A1365.cost_matches (parse1365 w) facts with None -> "None" | Some v -> b1365 v in
+  p1365 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1365 "cm all both true" (cm {|{"all":[{"x":{"equals":1365}},{"y":{"equals":2730}}]}|} [("x",A1365.Fact_number 1365.);("y",A1365.Fact_number 1365.)]);
+  p1365 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1365}},{"y":{"equals":2730}}]}|} [("y",A1365.Fact_number 2730.)]);
+  p1365 "cm not missing" (cm {|{"not":{"x":{"equals":1365}}}|} [("x",A1365.Fact_number 1365.)]);
+  p1365 "cm not scalar" (cm {|{"not":"x1365"}|} []);
+  p1365 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1365.Fact_number 1365.)]);
+  p1365 "cm equals num vs str" (cm {|{"x":{"equals":1365}}|} [("x",A1365.Fact_string "1365")]);
+  p1365 "cm in nums" (cm {|{"x":{"in":[1365,2730]}}|} [("x",A1365.Fact_number 2730.)]);
+  p1365 "cm lt str bound" (cm {|{"x":{"lt":1365}}|} [("x",A1365.Fact_number 1365.)]);
+  p1365 "cm gte eq bound" (cm {|{"x":{"gte":2730}}|} [("x",A1365.Fact_number 1365.)]);
+  p1365 "cm lte over" (cm {|{"x":{"lte":2730}}|} [("x",A1365.Fact_number 2730.)]);
+  p1365 "cm unknown key cond" (cm {|{"x":{"neq":1365}}|} [("x",A1365.Fact_number 2730.)]);
+  (* override/factor *)
+  p1365 "override overrides null" (js1365 (A1365.cost_override (parse1365 {|{"price":1365,"overrides":null}|}) []));
+  p1365 "override string item" (js1365 (A1365.cost_override (parse1365 {|{"price":1365,"overrides":["x1365"]}|}) []));
+  p1365 "override no when match" (js1365 (A1365.cost_override (parse1365 {|{"price":1365,"overrides":[{"when":{"x":{"equals":1}},"price":2730},{"price":4095}]}|}) []));
+  p1365 "override when missing fact" (js1365 (A1365.cost_override (parse1365 {|{"price":1365,"overrides":[{"when":{"x":{"equals":1365}},"price":2730},{"price":4095}]}|}) []));
+  let cf f path = string_of_float (A1365.cost_factor_at (parse1365 f) path) in
+  p1365 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1365 "cf deep num" (cf {|{"a":{"b":2730}}|} ["a";"b"]);
+  p1365 "cf scalar mid path" (cf {|{"a":1365}|} ["a";"b"]);
+  p1365 "cf numeric string" (cf {|{"a":"x1365"}|} ["a"]);
+  p1365 "cf empty path obj" (cf {|1365|} []);
+  p1365 "cf arr leaf" (cf {|{"a":[1365,2730]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1365.estimate_cost (parse1365 cost) u facts) in
+  let u = A1365.empty_cost_usage in
+  p1365 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2730.; cache_read_input_tokens=Some 2730.} []);
+  p1365 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1365 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1365.; reasoning_tokens=Some 2730.} []);
+  p1365 "est websearch zero" (est {|{"webSearch":{"price":1365}}|} {u with web_searches=Some 2.} []);
+  p1365 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1365}]}|}
+    {u with input_tokens=Some 1365.} [("x",A1365.Fact_number 1.)]);
+  p1365 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1365}}}|} {u with media=[("audio","input",[("seconds",2730.)])]} []);
+  p1365 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1365000.; input_tokens=Some 2730.} []);
+  p1365 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1365.Fact_string s->s|A1365.Fact_number n->string_of_float n|A1365.Fact_bool x->b1365 x))
+    (A1365.cost_facts ~usage:usg ~body:(parse1365 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1365 "facts tier string" (facts {|{"service_tier":"flex1365","speed":"fast1365"}|} Turn.empty_usage None);
+  p1365 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1365 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2730.; cacheReadInputTokens=Some 2730.} None);
+  p1365 "trim no slash" (String.escaped (A1365.trim_base_url "http://h1365/api/"));
+  p1365 "trim empty" (String.escaped (A1365.trim_base_url "/"));
+  p1365 "encode reserved" (A1365.encode_uri_component "a+b=c&d");
+  p1365 "encode tilde bang" (A1365.encode_uri_component "!1365*()");
+  p1365 "encode space pct" (A1365.encode_uri_component "x@y:z1365");
+  List.iter (fun s -> p1365 ("valid2 "^s) (b1365 (A1365.valid_url s)))
+    ["http://h1365:80/x"; "wss://h/x1365"; "https://h/%2"; "http://h1365-";
+     "https://h/p#1365"; "http://[::1]"; "http://h:0"; "http://.h1365"];
+  p1365 "query append second" (A1365.apply_query "http://h/p#frag" [("z",["1365"])]);
+  p1365 "query empty val" (A1365.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1365 "query dup keys list" (A1365.apply_query "http://h/p?a=0" [("a",["1365";"2730"])]);
+  p1365 "query multi vals2" (A1365.apply_query "http://h/p" [("a",[]);("b",["1365"])]);
+  p1365 "render slash path" (match A1365.endpoint_render ~base_url:"http://h/api/" ~path:"v1365" () with Ok s->s|Error e->e);
+  p1365 "render query list" (match A1365.endpoint_render ~base_url:"http://h/" ~path:"/v1365" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1365 "render no base path" (match A1365.endpoint_render ~base_url:"" ~path:"/v1365" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1365.history_message = { role; content } in
+  let call id name ns pe = A1365.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1365.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1365.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1365.History_text t -> "text:"^t | A1365.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1365.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1365 r.result | A1365.History_file j -> "file:"^js1365 j) m.content)^"]") msgs) in
+  let txt v = parse1365 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1365 "norm call result same msg" (show (A1365.normalize_tool_history [msg "assistant" [A1365.History_text "first1365"]; msg "assistant" [call "c1365" "f1365" None false];
+    msg "tool" [res "c1365" "f1365" None false (txt "ok1365")]]));
+  p1365 "norm pe call only" (show (A1365.normalize_tool_history [msg "assistant" [call "1365" "h1365" (Some "ns1365") true]; msg "tool" [res "1365" "h1365" (Some "ns1365") true (txt "ok1365")]]));
+  p1365 "norm dup result" (show (A1365.normalize_tool_history [msg "assistant" [call "1365" "f" None false; call "2730" "g" None true];
+    msg "tool" [res "1365" "f" None false (txt "a1365"); res "2730" "g" None true (txt "dup1365")]]));
+  p1365 "norm system only" (show (A1365.normalize_tool_history [msg "system" [A1365.History_text "dev1365"]]));
+  p1365 "norm file part" (show (A1365.normalize_tool_history [msg "user" [A1365.History_file (parse1365 {|{"uri":"u1365.png","mime":"image/png"}|})]]));
+  p1365 "norm ns mismatch" (show (A1365.normalize_tool_history [msg "assistant" [call "1365" "f" (Some "a1365") false];
+    msg "tool" [res "1365" "f" None false (txt "x1365")]]));
+  p1365 "norm assistant mid" (show (A1365.normalize_tool_history [msg "assistant" [A1365.History_text "mid1365"]; msg "tool" [res "1365" "f" None false (txt "x1365")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1365.Fold_text t -> "T:"^t.text | A1365.Fold_reasoning r -> "R:"^r.text
+    | A1365.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1365.Fold_tool_result r -> "Res:"^r.id
+    | A1365.Fold_compaction c -> "Comp:"^c.provider) (A1365.fold_content st)) in
+  let fold evs = let st = A1365.fold_empty () in List.iter (fun e -> ignore (A1365.fold_reduce st e)) evs; st in
+  p1365 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1365";text="a1365";native=None};
+    Turn.Reasoning_delta{id="2730";text="r1365";native=None}; Turn.Text_delta{id="1365";text="b1365";native=None}]));
+  p1365 "fold complete stop" (match A1365.fold_complete (fold [Turn.Text_delta{id="1";text="yo1365";native=None};
+    Turn.Text_delta{id="1";text="more1365";native=None}]) with Some _ -> "some" | None -> "none");
+  p1365 "fold partial reasoning" (match A1365.partial_of_fold (fold [Turn.Reasoning_delta{id="1365";text="part1365";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1365 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1365a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1365b";name="g1365";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1365.fold_tool_call) -> c.id) (A1365.fold_tool_calls st)));
+  p1365 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1365 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1365";native=None}]));
+  p1365 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1365 = A1365.Auth in
+  p1365 "secret placeholder2" (b1365 (A1365.Secret.is_placeholder (A1365.Secret.make "placeholder1365")) ^ b1365 (A1365.Secret.is_placeholder (A1365.Secret.make ""))
+    ^ A1365.Secret.to_string (A1365.Secret.make "sk-1365") ^ js1365 (A1365.Secret.to_json (A1365.Secret.make "sk-1365")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1365.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1365 "auth get header exact" (match Au1365.get_header [("X-A","1365");("x-a","2730")] "x-a" with Some v -> v | None -> "none");
+  p1365 "auth set replace dup" (hdrs (Au1365.set_header [("X-A","1365");("x-a","2730")] "X-A" "4095"));
+  p1365 "auth remove exact" (hdrs (Au1365.remove_header [("X-A","1365");("X-B","2730")] "x-b"));
+  p1365 "auth bearer value" (apply (Au1365.bearer "tok1365") []);
+  p1365 "auth header empty name" (apply (Au1365.header "X-1365" "") []);
+  p1365 "auth api_key env first" (apply (Au1365.from_authentication ~env:(fun n -> if n="K2" then Some "v1365" else None) (Au1365.api_key ["K1";"K2"]) None) []);
+  p1365 "auth api_key env none" (apply (Au1365.from_authentication ~env:(fun _ -> Some "env1365") (Au1365.api_key ["K1365"]) None) []);
+  p1365 "auth api_key explicit none" (apply (Au1365.from_authentication ~env:(fun _ -> Some "env1365") (Au1365.api_key ["K"]) (Some (Some "tok1365"))) []);
+  p1365 "auth custom error" (apply (Au1365.custom (fun hs -> Ok hs)) [("a1365","b1365")]);
+  p1365 "auth and_then both ok" (apply (Au1365.and_then (Au1365.header "a" "1365") (Au1365.header "a" "2730")) []);
+  p1365 "auth or_else second" (apply (Au1365.or_else (Au1365.custom (fun _ -> Error (Au1365.missing "x1365"))) (Au1365.header "c" "2730")) []);
+  p1365 "auth to_ai_error named" (let (t,m) = Au1365.to_ai_error (Au1365.missing "K1365") in t^":"^m);
+  p1365 "auth config env set" (apply (Au1365.credential_bearer (Au1365.config ~env:(fun _ -> Some "env1365") "K1365")) []);
+  (* media *)
+  p1365 "kind forms4" (String.concat "," (List.map M1365.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1365 ("detect2 "^l) (match M1365.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1365","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1365 ("ext2 "^s) (match M1365.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1365 "filetype upper ext" (match M1365.file_media_type "junk1365" "photo1365.PNG" with Some t -> t | None -> "none");
+  p1365 "filetype dotfile" (match M1365.file_media_type "junk1365" "noext1365" with Some t -> t | None -> "none");
+  let asset a = a.M1365.media_type ^ "|" ^ (match a.M1365.source with M1365.Bytes r -> "bytes:"^hex1365 r.data | M1365.Base64 r -> "b64:"^r.data | M1365.Url r -> "url:"^r.url | M1365.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1365.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1365 ("dataurl4 "^s) (tryasset (fun () -> M1365.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1365 "parse data url b64" (match M1365.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1365 ("isb64d "^String.escaped s) (b1365 (M1365.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1365 ("decodeheadd "^String.escaped s) (hex1365 (M1365.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1365 "b64 encode3" (String.concat "," (List.map M1365.base64_encode [""; "a"; "ab"; "\x00\x01"; "2730"]));
+  p1365 "make string url" (tryasset (fun () -> M1365.make (M1365.String_input "https://h/x1365.jpg")));
+  p1365 "make bytes png" (tryasset (fun () -> M1365.make (M1365.Bytes_input "GIF89a1365")));
+  p1365 "image data url" (tryasset (fun () -> M1365.image (M1365.String_input "https://h/x1365.mp4")));
+  p1365 "inline bytes2" (match M1365.inline (M1365.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1365 "inline url" (match M1365.inline (M1365.url ~media_type:"video/mp4" "https://h/i1365.mp4") with Some _ -> "some" | None -> "none");
+  p1365 "is_image forms2" (String.concat "," (List.map (fun mt -> b1365 (M1365.is_image_asset (M1365.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1365 "source b64 json" (js1365 (M1365.source_to_json (M1365.Base64 {data="QQ==";media_type="image/gif"})));
+  p1365 "source ref json" (js1365 (M1365.source_to_json (M1365.Ref {provider="openai";id="f1365";media_type=Some "image/png"})));
+  p1365 "source of json ref" (match M1365.source_of_json (parse1365 {|{"type":"url","url":"https://h/z1365.png"}|}) with Some s -> js1365 (M1365.source_to_json s) | None -> "none");
+  p1365 "asset json plain" (js1365 (M1365.asset_to_json (M1365.bytes ~media_type:"image/gif" "GIF89a")));
+  p1365 "local https ok" (match M1365.local_file_rejection (M1365.url "file:///tmp/x1365.png") with Some m -> m | None -> "none");
+  p1365 "expires set" (fo1365 (M1365.expires_at (M1365.url ~expires_at:1365. "https://h/x")));
+  p1365 "from tool file https" (asset (M1365.from_tool_file ~uri:"https://h/t1365.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1365.No_explicit -> "none" | C1365.Explicit_all -> "all" | C1365.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1365 ("gateway4 "^s) (expl (C1365.gateway_cache s)))
+    ["anthropic/claude-1365"; "azure/gpt-1365"; "vertex/gemini-1365"; "cohere/x1365"; "xai/x1365"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1365.r_tools r.C1365.r_system
+    (match r.C1365.r_messages with None -> "none" | Some C1365.Latest_user_message -> "user" | Some C1365.Latest_assistant -> "asst" | Some (C1365.Tail n) -> "tail"^string_of_int n) in
+  p1365 "resolve object tail" (resolved (C1365.resolve (Some (C1365.Object {tools=Some true;system=Some true;messages=Some (Some (C1365.Tail 0));ttl=Some "1h"}))));
+  p1365 "resolve object none-msg" (resolved (C1365.resolve (Some (C1365.Object {tools=Some true;system=Some true;messages=Some (Some C1365.Latest_assistant);ttl=Some "24h"}))));
+  p1365 "resolve absent" (resolved (C1365.resolve None));
+  p1365 "select no-explicit auto" (resolved (C1365.select_policy C1365.No_explicit None));
+  p1365 "select targets auto2" (resolved (C1365.select_policy (C1365.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1365.part = { kind; cache } in
+  let hint ttl : C1365.hint = { ttl } in
+  let req tools system messages cache explicit : C1365.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1365:C1365.part) = p1365.kind^(match p1365.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1365.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1365.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1365.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1365.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1365.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1365.messages)^"]" in
+  let msgc role kinds : C1365.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1365 "cache auto tools sys" (showreq (C1365.apply (req [C1365.Tool{name="b1365";cache=None};C1365.Namespace{name="ns1365";tools=[C1365.Tool{name="a1365";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1365.Auto) C1365.Explicit_all)));
+  p1365 "cache manual tool hint2" (showreq (C1365.with_manual (req [C1365.Tool{name="t1365";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1365.Explicit_all)
+    {C1365.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1365 "cache manual mixed oob" (showreq (C1365.with_manual (req [] [] [] None C1365.Explicit_all)
+    {C1365.tool_hints=[(-1,hint None)];system_hints=[(1365,hint None)];message_hints=[((0,1365),hint None)]}));
+  p1365 "breakpoints cap0" (let bp = C1365.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1365.max_breakpoints);
+  p1365 "cache control hint5m" (let bp = C1365.new_breakpoints () in
+    match C1365.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1365 j | None -> "none");
+  p1365 "cache control drain" (let bp = C1365.new_breakpoints ~cap:2 () in
+    let first = C1365.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1365.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1365 "places none policy" (b1365 (C1365.places_markers (req [] [] [] None C1365.No_explicit)));
+  p1365 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1365 v) (C1365.openai_ttl_fields C1365.Explicit_all (Some (C1365.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1365 "manual of applied2" (let r = C1365.apply (req [C1365.Tool{name="t1365";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1365.Auto) C1365.Explicit_all) in
+    let m = C1365.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1365 "partial to json2" (js1365 (A1365.partial_to_json {A1365.text=""}));
+  p1365 "partial of json text" (match A1365.partial_of_json (parse1365 {|{"text":"hi1365"}|}) with Some x -> x.text | None -> "none");
+  p1365 "partial of json scalar" (match A1365.partial_of_json (parse1365 {|{"text":1365}|}) with Some x -> x.text | None -> "none");
+  p1365 "with partial set" (let e = {A1365.reason_tag="Y1365";message="m1365";partial=None} in
+    match (A1365.with_partial e (Some {A1365.text=""})).partial with Some x -> x.text | None -> "none");
+  p1365 "with partial keep" (let e = {A1365.reason_tag="Y1365";message="m1365";partial=Some {A1365.text=""}} in
+    match (A1365.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1365 = A1365.Extraction in
+  p1365 "ext consts2" (E1365.provider ^ "|" ^ E1365.route_name ^ "|" ^ string_of_int (List.length E1365.answer_types));
+  p1365 "ext endpoint plain" (E1365.endpoint_path "/a/b1365/" ^ "|" ^ E1365.endpoint_path "");
+  p1365 "ext body plain" (js1365 (E1365.body ~model_id:"m1365" ~input:"" ~fields:[] ()));
+  p1365 "ext validate bogus" (match E1365.validate_fields [("f1365", parse1365 {|{"type":"bogus1365"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1365 "ext is answer3" (String.concat "," (List.map (fun t -> b1365 (E1365.is_answer_type t)) ["boolean";"estimate";"bogus1365";""]));
+  let dec t s = match E1365.decode_answer t (parse1365 s) with Ok j -> js1365 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1365 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1365}|}); ("number",{|{"value":"1365"}|});
+     ("date",{|{"value":1365}|}); ("list",{|{"value":"x1365"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1365.decode_response ~fields (parse1365 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1365 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1365 u.inputTokens^"/"^fo1365 u.outputTokens^"/"^fo1365 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1365 "ext resp two fields" (resp [("f",parse1365 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1365"}}}}|});
+  p1365 "ext resp extra answer" (resp [("f",parse1365 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1365}}}}|});
+  p1365 "ext resp empty env" (resp [("f",parse1365 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1365 = A1365.Compaction in
+  p1365 "comp part full" (match Cp1365.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1365");("encrypted",Message.String "enc1365")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1365 "comp part summary only2" (match Cp1365.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1365")]) with
+    Some c -> c.provider | None -> "none");
+  p1365 "comp part null" (match Cp1365.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1365 "comp resp with usage" (match Cp1365.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1365 (u <> None) | None -> "none");
+  p1365 "comp resp scalar" (match Cp1365.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1365 "comp can forms2" (String.concat "," (List.map (fun m -> b1365 (Cp1365.can_compact ?mechanism:m Cp1365.no_compact_api))
+    [Some "endpoint"; Some "trigger1365"; Some ""]));
+  p1365 "comp unsupported trigger2" (match Cp1365.unsupported_compaction ~provider:"p1365" ~route:"r1365" ~mechanism:"endpoint1365" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1365 "comp unsupported endpoint2" (match Cp1365.unsupported_compaction ~provider:"p1365" ~route:"r1365" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1365 = A1365.Request_encoding in
+  p1365 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1365.of_string s with Some e -> Re1365.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1365 "enc threshold2" (string_of_int (Re1365.fast_gzip_threshold / 1365));
+  p1365 "enc headers gzip" (let (hs, body) = Re1365.headers ~encoding:Re1365.Zstd "hi1365" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1365 "enc compress small" (match Re1365.compress "x1365" (Some Re1365.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1365 "enc compress none enc" (match Re1365.compress "x1365" (Some Re1365.None_encoding) with Some _ -> "some" | None -> "none");
+  p1365 "enc decompress plain" (match Re1365.decompress Re1365.Gzip "not-gzip1365" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1365 = A1365.Route_adapter in
+  let proto : (Json.t, string, int) R1365.protocol = { id="p1365";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1365.http ~name:"n1365" ~kind:"k1365" ~protocol:proto ~path:"v1365" in
+  let model = { R1365.id="m1365"; provider="prov1365"; api } in
+  let reqh = R1365.request ~model:{model with api=R1365.with_base_url api "http://h/base1365/"} ~prompt:"hi1365" in
+  p1365 "route compile slash" (match R1365.compile reqh with Ok pr -> pr.url ^ " " ^ js1365 pr.body | Error e -> e.message);
+  p1365 "route terminal ok" (match R1365.require_terminal ~route:"r1365"
+      [Turn.Text_delta{id="1";text="hi1365";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1365 "route terminal no finish" (match R1365.require_terminal ~route:"r1365"
+      [Turn.Text_delta{id="1";text="hi1365";native=None}; Turn.Text_delta{id="2";text="more1365";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1365 "route stream empty" (match R1365.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1365 "route generate finish2" (match R1365.generate ~send:(fun ~url:_ ~body:_ -> "a1365\nb1365\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1365 = List.rev !collected1365 in
+   let slice1365 a1365 b1365 =
+     List.filteri (fun i1365 _ -> i1365 >= a1365 && i1365 < b1365) all1365
+   in
+   check "D1365 1 token sub sum"
+     (slice1365 0 8 =
+      [
+        "1365.";
+        "0.";
+        "nan";
+        "1364.5";
+        "0.";
+        "-inf";
+        "None";
+        "2731." ])
+   ;
+   check "D1365 2 visible tool-result"
+     (slice1365 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4095.";
+        "{\"type\":\"error\",\"value\":\"e1365\"}";
+        "{\"type\":\"json\",\"value\":[1365]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1365 3 is-value sanitize"
+     (slice1365 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1365 4 sanitize json allow repair"
+     (slice1365 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1365 5 repair parse-partial"
+     (slice1365 32 40 =
+      [
+        "780d0a7931333635";
+        "0b1b";
+        "e29da4";
+        "\"a1365\239\191\189\"";
+        "{\"k1365\239\191\189\":\"v1365\"}";
+        "{\"a\":[{\"b1365\":[{\"c1365\":\"\239\191\1891365\"}]}]}";
+        "511 496 0 -1366 0 12 0 13";
+        "{\\\"i\\\":1365,}" ])
+   ;
+   check "D1365 6 parse-partial shapes"
+     (slice1365 40 48 =
+      [
+        "{'j':2730}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1365\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1365]";
+        "{}" ])
+   ;
+   check "D1365 7 parse-partial allow merge"
+     (slice1365 48 56 =
+      [
+        "\"x1365\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1365" ])
+   ;
+   check "D1365 8 merge cost-matches"
+     (slice1365 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1365\"";
+        "[1365]";
+        "{}";
+        "[1365e999]";
+        "[1365]";
+        "true";
+        "null" ])
+   ;
+   check "D1365 9 cost-matches ops"
+     (slice1365 64 72 =
+      [
+        "{\"a\":1365}";
+        "\"s1365\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1365}";
+        "{\"a\":{\"b\":2730}}";
+        "{\"a\":1365}" ])
+   ;
+   check "D1365 10 override factor"
+     (slice1365 72 80 =
+      [
+        "{\"a\":1365}";
+        "{\"a\":1365}";
+        "{\"a\":{\"b\":1365,\"c\":4095}}";
+        "{\"when\":{\"x\":1365},\"a\":2730}";
+        "{\"a\":1365}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1365 11 factor estimate"
+     (slice1365 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1365 12 estimate facts trim encode"
+     (slice1365 88 96 =
+      [
+        "false";
+        "{\"price\":1365,\"overrides\":null}";
+        "{\"price\":1365,\"overrides\":[\"x1365\"]}";
+        "{\"price\":1365,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2730},{\"price\":4095}]}";
+        "{\"price\":1365,\"overrides\":[{\"when\":{\"x\":{\"equals\":1365}},\"price\":2730},{\"price\":4095}]}";
+        "1.";
+        "2730.";
+        "1365." ])
+   ;
+   check "D1365 13 encode valid-url"
+     (slice1365 96 104 =
+      [
+        "1.";
+        "1365.";
+        "1.";
+        "0.";
+        "0.";
+        "2730.";
+        "2.73";
+        "2730." ])
+   ;
+   check "D1365 14 valid-url query endpoint"
+     (slice1365 104 112 =
+      [
+        "3726450.";
+        "1365.";
+        "inf";
+        "serviceTier=flex1365,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2730.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1365/api";
+        "" ])
+   ;
+   check "D1365 15 endpoint normalize"
+     (slice1365 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1365*()";
+        "x%40y%3Az1365";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1365 16 normalize fold"
+     (slice1365 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1365";
+        "http://h/p?b=";
+        "http://h/p?a=1365&a=2730";
+        "http://h/p?b=1365";
+        "http://h/apiv1365" ])
+   ;
+   check "D1365 17 fold secret auth"
+     (slice1365 128 136 =
+      [
+        "http://h/v1365?";
+        "InvalidRequest: Invalid request URL: /v1365";
+        "assistant:[text:first1365] | assistant:[call:c1365/f1365] | tool:[res:c1365/f1365={\"type\":\"text\",\"value\":\"ok1365\"}]";
+        "assistant:[call:1365/h1365] | tool:[res:1365/h1365={\"type\":\"text\",\"value\":\"ok1365\"}]";
+        "assistant:[call:1365/f,call:2730/g] | tool:[res:1365/f={\"type\":\"text\",\"value\":\"a1365\"},res:2730/g={\"type\":\"text\",\"value\":\"dup1365\"}]";
+        "system:[text:dev1365]";
+        "user:[file:{\"uri\":\"u1365.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1365/f] | tool:[res:1365/f={\"type\":\"text\",\"value\":\"x1365\"}]" ])
+   ;
+   check "D1365 18 auth headers api-key"
+     (slice1365 136 144 =
+      [
+        "assistant:[text:mid1365] | tool:[res:1365/f={\"type\":\"text\",\"value\":\"x1365\"}]";
+        "T:a1365b1365,R:r1365";
+        "none";
+        "None";
+        "t1365a,t1365b";
+        "";
+        "T:ab1365";
+        "R:r" ])
+   ;
+   check "D1365 19 auth custom media kind"
+     (slice1365 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1365";
+        "x-a=4095";
+        "X-A=1365";
+        "Ok authorization=Bearer tok1365";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1365";
+        "Ok authorization=Bearer env1365" ])
+   ;
+   check "D1365 20 media detect extension"
+     (slice1365 152 160 =
+      [
+        "Ok authorization=Bearer tok1365";
+        "Ok a1365=b1365";
+        "Ok a=2730";
+        "Ok c=2730";
+        "Authentication:Missing auth credential: K1365";
+        "Ok authorization=Bearer env1365";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1365 21 media data-url base64"
+     (slice1365 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1365 22 base64 make inline"
+     (slice1365 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1365 23 inline source asset"
+     (slice1365 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1365 24 asset gateway resolve"
+     (slice1365 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjczMA==";
+        "application/octet-stream|url:https://h/x1365.jpg";
+        "image/gif|bytes:47494638396131333635";
+        "application/octet-stream|url:https://h/x1365.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1365 25 resolve select cache"
+     (slice1365 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1365\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1365.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1365.";
+        "audio/mpeg|url:https://h/t1365.mp3";
+        "all" ])
+   ;
+   check "D1365 26 cache manual breakpoints"
+     (slice1365 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1365 27 breakpoints places partial"
+     (slice1365 208 216 =
+      [
+        "false true none";
+        "tools[b1365,ns1365(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1365] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1365 28 partial extraction"
+     (slice1365 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1365";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1365 29 extraction decode response"
+     (slice1365 224 232 =
+      [
+        "//a/b1365/|/";
+        "{\"model\":\"m1365\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1365 30 compaction encoding"
+     (slice1365 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1365\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1365/-";
+        "none";
+        "none" ])
+   ;
+   check "D1365 31 encoding route"
+     (slice1365 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1365";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1536";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1365 32 route terminal stream"
+     (slice1365 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1365/v1365 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
