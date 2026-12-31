@@ -256374,4 +256374,804 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1439 native=google={\"thoughtSignature\":\"rs1439\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1439\"} | Tool_call c1439 f {} native=google={\"thoughtSignature\":\"cs1439\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1440 Ai_core three-hundred-tenth
+     deep boundary remainder: rotation D1437
+     Ai_core three-hundred-ninth/D1438
+     Provider_openai three-hundred-ninth/D1439
+     Provider_gemini three-hundred-ninth, this
+     Ai_core three-hundred-tenth, next
+     D1441 Provider_openai three-hundred-tenth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1437-D1439 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1437 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1437 with
+     1440/2880 values (gen1440 flips 190/190
+     gen572 pairs reverse b->a, same direction
+     as D1434, opposite D1437; pair142 forward
+     per D1437 state, four-tier missing measured
+     forward-noexc 188,
+     reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142, unique zero
+     tier reverse+single-exception,
+     see gen1440.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1440 = Ai_core in
+   let module M1440 = Ai_core.Media in
+   let module C1440 = Ai_core.Cache_policy in
+   let js1440 = Json.to_string in
+   let parse1440 s1440 =
+     match Json.parse s1440 with Ok j1440 -> j1440 | Error _ -> failwith s1440
+   in
+   let b1440 = string_of_bool in
+   let mjs1440 =
+     let rec go1440 = function
+       | Message.Null -> "null"
+       | Message.Bool x1440 -> string_of_bool x1440
+       | Message.Int i1440 -> string_of_int i1440
+       | Message.Float f1440 -> string_of_float f1440
+       | Message.String s1440 -> "\"" ^ s1440 ^ "\""
+       | Message.Array xs1440 ->
+           "[" ^ String.concat "," (List.map go1440 xs1440) ^ "]"
+       | Message.Object fs1440 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1440, v1440) -> "\"" ^ k1440 ^ "\":" ^ go1440 v1440) fs1440)
+           ^ "}"
+     in
+     go1440
+   in
+   let fo1440 = function None -> "None" | Some f1440 -> string_of_float f1440 in
+   let hex1440 s1440 =
+     String.concat ""
+       (List.init (String.length s1440)
+          (fun i1440 -> Printf.sprintf "%02x" (Char.code s1440.[i1440])))
+   in
+   let collected1440 = ref [] in
+   let p1440 _label1440 v1440 = collected1440 := v1440 :: !collected1440 in
+  (
+  (* token *)
+  p1440 "sub zero neg" (fo1440 (A1440.subtract_tokens (Some (-1440.)) (Some 1440.)));
+  p1440 "sub inf neginf" (fo1440 (A1440.subtract_tokens (Some infinity) (Some infinity)));
+  p1440 "sub nan" (fo1440 (A1440.subtract_tokens (Some 1440.) (Some nan)));
+  p1440 "sub tiny" (fo1440 (A1440.subtract_tokens (Some 1440.5) (Some 2880.)));
+  p1440 "sum frac pair" (fo1440 (A1440.sum_tokens [Some 1.440; Some 0.431; Some (-1.)]));
+  p1440 "sum big" (fo1440 (A1440.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1440 "sum two none" (fo1440 (A1440.sum_tokens [None; Some 1440.; None]));
+  p1440 "sum cancel" (fo1440 (A1440.sum_tokens [Some (-1440.); Some 1440.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1440 "visible neg o" (string_of_float (A1440.visible_output_tokens (usage (Some 4320.) (Some 1440.))));
+  p1440 "visible r half" (string_of_float (A1440.visible_output_tokens (usage (Some 0.) (Some (-1440.)))));
+  p1440 "visible neg pos r" (string_of_float (A1440.visible_output_tokens (usage None (Some 1440.))));
+  p1440 "visible none r" (string_of_float (A1440.visible_output_tokens (usage (Some (-2880.)) (Some (-1440.)))));
+  (* tool result *)
+  p1440 "trv text type" (js1440 (A1440.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1440 "trv default type" (js1440 (A1440.tool_result_value (Json.Object [("a1440", Json.Bool true)])));
+  p1440 "trv empty type" (js1440 (A1440.tool_result_value ~result_type:"content" (Json.String "x1440")));
+  p1440 "trv caps error" (js1440 (A1440.tool_result_value ~result_type:"Error" (Json.Number "1440")));
+  List.iter (fun s -> p1440 ("is_trv2 "^s) (b1440 (A1440.is_tool_result_value (parse1440 s))))
+    [{|{"type":"error","value":1440}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1440"}|}; {|{"type":"content","value":[{"type":"file","id":"f1440"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1440}]}|};
+     {|{"type":1440,"value":"x"}|};
+     {|[]|}; {|"x1440"|}; {|{"value":1440}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1440 ("san2 "^l) (hex1440 (A1440.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1440\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1440 "sanjson str top" (js1440 (A1440.sanitize_json (Json.String "\xed\xa0\x80b1440")));
+  p1440 "sanjson key surrogate" (js1440 (A1440.sanitize_json (Json.Object [("\xed\xb0\x80k1440",Json.Number "2880")])));
+  p1440 "sanjson nested arr" (js1440 (A1440.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1440",Json.Array [Json.Object [("c1440",Json.String "1440\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1440 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1440.Allow.all land lnot A1440.Allow.atom) (A1440.Allow.atom land A1440.Allow.collection) (A1440.Allow.special lor A1440.Allow.bool) 1440 (A1440.Allow.neg_infinity lor A1440.Allow.infinity) (A1440.Allow.obj land A1440.Allow.arr) (A1440.Allow.str land A1440.Allow.bool) (A1440.Allow.num lor A1440.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1440 ("repair2 "^String.escaped s) (String.escaped (A1440.repair_json s)))
+    [{|{"j":[1440,],}|}; "{'k':2880}"; {|"\ud800\udc00"|}; {|"\u1440x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1440 (match allow with None -> A1440.parse_partial s | Some a -> A1440.parse_partial ~allow:a s)
+    with A1440.Partial_json m -> "Partial:"^m | A1440.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1440 ("pp2 "^String.escaped s) (pp s))
+    ["0b1440"; "[1440,2880}"; {|{"a":1440]|}; "\"x1440\"y"; "[1440;2880]"; "nul1440"; "tru1440"; "fals1440";
+     "[1440.]"; "-.1440"; "1440e-"; "1440."; "\"s1440"; "[1440,2880,]"; {|{a:1440}|};
+     "[1440e-999]"; "\n [ 1440 ] \n"];
+  p1440 "pp allow num str2" (pp ~allow:A1440.Allow.num "\"s1440\"");
+  p1440 "pp allow str num2" (pp ~allow:A1440.Allow.str "1440");
+  p1440 "pp allow arr obj2" (pp ~allow:A1440.Allow.arr "true");
+  p1440 "pp allow obj arr2" (pp ~allow:A1440.Allow.obj "[1440]");
+  p1440 "pp allow inf neg2" (pp ~allow:A1440.Allow.infinity "Infinity");
+  p1440 "pp allow neginf pos2" (pp ~allow:A1440.Allow.neg_infinity "-Infinity");
+  p1440 "pp allow zero arr2" (pp ~allow:0 "1440");
+  p1440 "pp allow atom arr2" (pp ~allow:A1440.Allow.atom "[1440]");
+  (* merge *)
+  p1440 "merge patch scalar over obj" (js1440 (A1440.merge_json (parse1440 {|{"a":{"b":1440,"c":2880}}|}) (parse1440 {|{"a":2880}|})));
+  p1440 "merge arr over arr" (js1440 (A1440.merge_json (parse1440 {|{"a":[1440,2880]}|}) (parse1440 {|{"a":[2880]}|})));
+  p1440 "merge empty obj patch" (js1440 (A1440.merge_json (parse1440 {|{"a":1440,"b":2880}|}) (parse1440 {|{"c":4320}|})));
+  p1440 "merge null base" (js1440 (A1440.merge_json (Json.Array [Json.Number "1440"]) (parse1440 {|{"a":1440}|})));
+  p1440 "merge deep keep sibling" (js1440 (A1440.merge_json (parse1440 {|{"a":{"b":{"d":1440},"c":2880}}|}) (parse1440 {|{"a":{"b":{"d":2880}}}|})));
+  p1440 "merge when in patch only" (js1440 (A1440.merge_json (parse1440 {|{"a":1440}|}) (parse1440 {|{"when":{"x":1440},"a":2880}|})));
+  p1440 "merge num base obj patch" (js1440 (A1440.merge_json (Json.Number "1440") (parse1440 {|{"a":1440}|})));
+  (* cost_matches *)
+  let cm w facts = match A1440.cost_matches (parse1440 w) facts with None -> "None" | Some v -> b1440 v in
+  p1440 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1440 "cm all both true" (cm {|{"all":[{"x":{"equals":1440}},{"y":{"equals":2880}}]}|} [("x",A1440.Fact_number 1440.);("y",A1440.Fact_number 2880.)]);
+  p1440 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1440}},{"y":{"equals":2880}}]}|} [("x",A1440.Fact_number 1440.)]);
+  p1440 "cm not missing" (cm {|{"not":{"x":{"equals":1440}}}|} []);
+  p1440 "cm not scalar" (cm {|{"not":1440}|} []);
+  p1440 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1440.Fact_number 1440.)]);
+  p1440 "cm equals num vs str" (cm {|{"x":{"equals":"s1440"}}|} [("x",A1440.Fact_number 1440.)]);
+  p1440 "cm in nums" (cm {|{"x":{"in":["a1440","b1440"]}}|} [("x",A1440.Fact_string "c1440")]);
+  p1440 "cm lt str bound" (cm {|{"x":{"lt":"2880"}}|} [("x",A1440.Fact_number 1440.)]);
+  p1440 "cm gte eq bound" (cm {|{"x":{"gte":2880}}|} [("x",A1440.Fact_number 2880.)]);
+  p1440 "cm lte over" (cm {|{"x":{"lte":1440}}|} [("x",A1440.Fact_number 2880.)]);
+  p1440 "cm unknown key cond" (cm {|{"x":{"between":1440}}|} [("x",A1440.Fact_number 2880.)]);
+  (* override/factor *)
+  p1440 "override overrides null" (js1440 (A1440.cost_override (parse1440 {|{"price":1440,"overrides":"x1440"}|}) []));
+  p1440 "override string item" (js1440 (A1440.cost_override (parse1440 {|{"price":1440,"overrides":[1440]}|}) []));
+  p1440 "override no when match" (js1440 (A1440.cost_override (parse1440 {|{"price":1440,"overrides":[{"price":2880},{"when":{},"price":4320}]}|}) []));
+  p1440 "override when missing fact" (js1440 (A1440.cost_override (parse1440 {|{"price":1440,"overrides":[{"when":{"x":{"equals":1440}},"price":2880},{"price":4320}]}|}) [("x",A1440.Fact_number 1440.)]));
+  let cf f path = string_of_float (A1440.cost_factor_at (parse1440 f) path) in
+  p1440 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1440 "cf deep num" (cf {|{"a":{"b":2880}}|} ["a";"b";"c"]);
+  p1440 "cf scalar mid path" (cf {|{"a":[1440]}|} ["a";"b"]);
+  p1440 "cf numeric string" (cf {|{"a":"1440.5x"}|} ["a"]);
+  p1440 "cf empty path obj" (cf {|{"a":1440}|} []);
+  p1440 "cf arr leaf" (cf {|{"a":[1440,2880]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1440.estimate_cost (parse1440 cost) u facts) in
+  let u = A1440.empty_cost_usage in
+  p1440 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2880.; cache_read_input_tokens=Some 1440.} []);
+  p1440 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1440.)} []);
+  p1440 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2880.; reasoning_tokens=Some 1440.} []);
+  p1440 "est websearch zero" (est {|{"webSearch":{"price":1440}}|} {u with web_searches=Some 0.} []);
+  p1440 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1440}]}|}
+    {u with input_tokens=Some 1440.} [("x",A1440.Fact_number 2.)]);
+  p1440 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1440}}}|} {u with media=[("audio","input",[("minutes",2880.)])]} []);
+  p1440 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2880000.; input_tokens=Some 2880.} []);
+  p1440 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1440.Fact_string s->s|A1440.Fact_number n->string_of_float n|A1440.Fact_bool x->b1440 x))
+    (A1440.cost_facts ~usage:usg ~body:(parse1440 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1440 "facts tier string" (facts {|{"service_tier":"priority1440","speed":"slow1440"}|} Turn.empty_usage None);
+  p1440 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1440h"));
+  p1440 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2880.; cacheReadInputTokens=Some 1440.} None);
+  p1440 "trim no slash" (String.escaped (A1440.trim_base_url "http://h1440/api"));
+  p1440 "trim empty" (String.escaped (A1440.trim_base_url ""));
+  p1440 "encode reserved" (A1440.encode_uri_component "a/b?c#d");
+  p1440 "encode tilde bang" (A1440.encode_uri_component "~1440._-");
+  p1440 "encode space pct" (A1440.encode_uri_component "x y%z1440");
+  List.iter (fun s -> p1440 ("valid2 "^s) (b1440 (A1440.valid_url s)))
+    ["https://h1440:443/x"; "ws://h/x1440"; "http://h/%zz"; "http://-h1440";
+     "https://h/p?1440"; "http://[::1]:1440"; "http://h:1440x"; "http://h..1440"];
+  p1440 "query append second" (A1440.apply_query "http://h/p?x=1440#frag" [("z",[""])]);
+  p1440 "query empty val" (A1440.apply_query "http://h/p" [("b",["v1440"])]);
+  p1440 "query dup keys list" (A1440.apply_query "http://h/p?a=0&a=1" [("a",["1440"]);("b",["2880"])]);
+  p1440 "query multi vals2" (A1440.apply_query "http://h/p" [("a",["1440";"2880"]);("b",[])]);
+  p1440 "render slash path" (match A1440.endpoint_render ~base_url:"http://h/api" ~path:"/v1440" () with Ok s->s|Error e->e);
+  p1440 "render query list" (match A1440.endpoint_render ~base_url:"http://h" ~path:"/v1440/" ~query:[("a",["1440";"2880"])] () with Ok s->s|Error e->e);
+  p1440 "render no base path" (match A1440.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1440.history_message = { role; content } in
+  let call id name ns pe = A1440.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1440.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1440.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1440.History_text t -> "text:"^t | A1440.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1440.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1440 r.result | A1440.History_file j -> "file:"^js1440 j) m.content)^"]") msgs) in
+  let txt v = parse1440 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1440 "norm call result same msg" (show (A1440.normalize_tool_history [msg "user" [A1440.History_text "first1440"]; msg "assistant" [call "c1440" "f1440" None false];
+    msg "tool" [res "c1440" "f1440" None false (txt "ok1440")]]));
+  p1440 "norm pe call only" (show (A1440.normalize_tool_history [msg "assistant" [call "1440" "h1440" None true]; msg "tool" [res "1440" "h1440" None true (txt "ok1440")]]));
+  p1440 "norm dup result" (show (A1440.normalize_tool_history [msg "assistant" [call "1440" "f" None false; call "2880" "g" None false];
+    msg "tool" [res "1440" "f" None false (txt "a1440"); res "2880" "g" None false (txt "dup1440")]]));
+  p1440 "norm system only" (show (A1440.normalize_tool_history [msg "developer" [A1440.History_text "dev1440"]]));
+  p1440 "norm file part" (show (A1440.normalize_tool_history [msg "user" [A1440.History_file (parse1440 {|{"uri":"u1440.pdf","mime":"application/pdf"}|})]]));
+  p1440 "norm ns mismatch" (show (A1440.normalize_tool_history [msg "assistant" [call "1440" "f" (Some "a1440") false];
+    msg "tool" [res "1440" "f" (Some "b1440") false (txt "x1440")]]));
+  p1440 "norm assistant mid" (show (A1440.normalize_tool_history [msg "user" [A1440.History_text "mid1440"]; msg "tool" [res "1440" "f" None false (txt "x1440")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1440.Fold_text t -> "T:"^t.text | A1440.Fold_reasoning r -> "R:"^r.text
+    | A1440.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1440.Fold_tool_result r -> "Res:"^r.id
+    | A1440.Fold_compaction c -> "Comp:"^c.provider) (A1440.fold_content st)) in
+  let fold evs = let st = A1440.fold_empty () in List.iter (fun e -> ignore (A1440.fold_reduce st e)) evs; st in
+  p1440 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1440";text="a1440";native=None};
+    Turn.Reasoning_delta{id="1440";text="r1440";native=None}; Turn.Text_delta{id="1440";text="b1440";native=None}]));
+  p1440 "fold complete stop" (match A1440.fold_complete (fold [Turn.Text_delta{id="1";text="yo1440";native=None};
+    Turn.Text_delta{id="2";text="more1440";native=None}]) with Some _ -> "some" | None -> "none");
+  p1440 "fold partial reasoning" (match A1440.partial_of_fold (fold [Turn.Text_delta{id="1440";text="part1440";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1440 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1440a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1440a";name="g1440";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1440.fold_tool_call) -> c.id) (A1440.fold_tool_calls st)));
+  p1440 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1440";native=None}]));
+  p1440 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1440";native=None}; Turn.Text_delta{id="1";text="b1440";native=None}]));
+  p1440 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1440";native=None}]));
+  (* secret/auth *)
+  let module Au1440 = A1440.Auth in
+  p1440 "secret placeholder2" (b1440 (A1440.Secret.is_placeholder (A1440.Secret.make "changeme1440")) ^ b1440 (A1440.Secret.is_placeholder (A1440.Secret.make "1440"))
+    ^ A1440.Secret.to_string (A1440.Secret.make "sk-real") ^ js1440 (A1440.Secret.to_json (A1440.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1440.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1440 "auth get header exact" (match Au1440.get_header [("X-A","1440");("x-a","2880")] "X-A" with Some v -> v | None -> "none");
+  p1440 "auth set replace dup" (hdrs (Au1440.set_header [("X-A","1440");("x-a","2880")] "X-C" "4320"));
+  p1440 "auth remove exact" (hdrs (Au1440.remove_header [("X-A","1440");("X-B","2880")] "X-A"));
+  p1440 "auth bearer value" (apply (Au1440.bearer " ") []);
+  p1440 "auth header empty name" (apply (Au1440.header "" "v1440") []);
+  p1440 "auth api_key env first" (apply (Au1440.from_authentication ~env:(fun n -> if n="K1" then Some "v1440" else None) (Au1440.api_key ["K1";"K2"]) None) []);
+  p1440 "auth api_key env none" (apply (Au1440.from_authentication ~env:(fun _ -> Some "env1440") (Au1440.api_key ["K1440"]) (Some None)) []);
+  p1440 "auth api_key explicit none" (apply (Au1440.from_authentication ~env:(fun _ -> Some "env1440") (Au1440.api_key ["K"]) (Some (Some ""))) []);
+  p1440 "auth custom error" (apply (Au1440.custom (fun _ -> Error (Au1440.missing ""))) [("a1440","b1440")]);
+  p1440 "auth and_then both ok" (apply (Au1440.and_then (Au1440.header "a" "1440") (Au1440.header "b" "2880")) []);
+  p1440 "auth or_else second" (apply (Au1440.or_else (Au1440.header "b" "1440") (Au1440.header "c" "2880")) []);
+  p1440 "auth to_ai_error named" (let (t,m) = Au1440.to_ai_error (Au1440.missing "") in t^":"^m);
+  p1440 "auth config env set" (apply (Au1440.credential_bearer (Au1440.config ~env:(fun _ -> None) "K1440")) []);
+  (* media *)
+  p1440 "kind forms4" (String.concat "," (List.map M1440.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1440 ("detect2 "^l) (match M1440.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1440","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1440 ("ext2 "^s) (match M1440.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1440 "filetype upper ext" (match M1440.file_media_type "junk1440" "photo1440.JPG" with Some t -> t | None -> "none");
+  p1440 "filetype dotfile" (match M1440.file_media_type "junk1440" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1440.media_type ^ "|" ^ (match a.M1440.source with M1440.Bytes r -> "bytes:"^hex1440 r.data | M1440.Base64 r -> "b64:"^r.data | M1440.Url r -> "url:"^r.url | M1440.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1440.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1440 ("dataurl4 "^s) (tryasset (fun () -> M1440.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1440"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1440"];
+  p1440 "parse data url b64" (match M1440.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1440 ("isb64d "^String.escaped s) (b1440 (M1440.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1440 ("decodeheadd "^String.escaped s) (hex1440 (M1440.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1440 "b64 encode3" (String.concat "," (List.map M1440.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1440"]));
+  p1440 "make string url" (tryasset (fun () -> M1440.make (M1440.String_input "https://h/x1440.png")));
+  p1440 "make bytes png" (tryasset (fun () -> M1440.make (M1440.Bytes_input "\x89PNG1440")));
+  p1440 "image data url" (tryasset (fun () -> M1440.image (M1440.String_input "https://h/x1440.gif")));
+  p1440 "inline bytes2" (match M1440.inline (M1440.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1440 "inline url" (match M1440.inline (M1440.url ~media_type:"image/png" "https://h/i1440.png") with Some _ -> "some" | None -> "none");
+  p1440 "is_image forms2" (String.concat "," (List.map (fun mt -> b1440 (M1440.is_image_asset (M1440.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1440 "source b64 json" (js1440 (M1440.source_to_json (M1440.Bytes {data="";media_type="image/png"})));
+  p1440 "source ref json" (js1440 (M1440.source_to_json (M1440.Url {url="https://h/y1440.png";media_type=None;expires_at=None})));
+  p1440 "source of json ref" (match M1440.source_of_json (parse1440 {|{"type":"ref","provider":"google","id":"f1440"}|}) with Some s -> js1440 (M1440.source_to_json s) | None -> "none");
+  p1440 "asset json plain" (js1440 (M1440.asset_to_json (M1440.url ~media_type:"image/png" "https://h/a1440.png")));
+  p1440 "local https ok" (match M1440.local_file_rejection (M1440.url "https://h/x1440.png") with Some m -> m | None -> "none");
+  p1440 "expires set" (fo1440 (M1440.expires_at (M1440.url "https://h/x")));
+  p1440 "from tool file https" (asset (M1440.from_tool_file ~uri:"https://h/t1440.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1440.No_explicit -> "none" | C1440.Explicit_all -> "all" | C1440.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1440 ("gateway4 "^s) (expl (C1440.gateway_cache s)))
+    ["anthropic/claude-1440"; "openai/gpt-1440"; "google/gemini-1440"; "mistral/x1440"; "groq/x1440"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1440.r_tools r.C1440.r_system
+    (match r.C1440.r_messages with None -> "none" | Some C1440.Latest_user_message -> "user" | Some C1440.Latest_assistant -> "asst" | Some (C1440.Tail n) -> "tail"^string_of_int n) in
+  p1440 "resolve object tail" (resolved (C1440.resolve (Some (C1440.Object {tools=Some true;system=Some true;messages=Some (Some (C1440.Tail 3));ttl=Some "5m"}))));
+  p1440 "resolve object none-msg" (resolved (C1440.resolve (Some (C1440.Object {tools=Some true;system=Some true;messages=Some (Some C1440.Latest_user_message);ttl=Some "1h"}))));
+  p1440 "resolve absent" (resolved (C1440.resolve (Some (C1440.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1440 "select no-explicit auto" (resolved (C1440.select_policy C1440.Explicit_all None));
+  p1440 "select targets auto2" (resolved (C1440.select_policy (C1440.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1440.part = { kind; cache } in
+  let hint ttl : C1440.hint = { ttl } in
+  let req tools system messages cache explicit : C1440.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1440:C1440.part) = p1440.kind^(match p1440.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1440.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1440.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1440.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1440.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1440.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1440.messages)^"]" in
+  let msgc role kinds : C1440.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1440 "cache auto tools sys" (showreq (C1440.apply (req [C1440.Namespace{name="ns1440";tools=[C1440.Tool{name="a1440";cache=None}]};C1440.Tool{name="b1440";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1440.Auto) C1440.Explicit_all)));
+  p1440 "cache manual tool hint2" (showreq (C1440.with_manual (req [C1440.Tool{name="t1440";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1440.Explicit_all)
+    {C1440.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1440 "cache manual mixed oob" (showreq (C1440.with_manual (req [] [] [] None C1440.Explicit_all)
+    {C1440.tool_hints=[(1440,hint None)];system_hints=[(-1,hint None)];message_hints=[((1440,0),hint None)]}));
+  p1440 "breakpoints cap0" (let bp = C1440.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1440.max_breakpoints);
+  p1440 "cache control hint5m" (let bp = C1440.new_breakpoints () in
+    match C1440.cache_control bp (Some (hint None)) with Some j -> mjs1440 j | None -> "none");
+  p1440 "cache control drain" (let bp = C1440.new_breakpoints ~cap:1 () in
+    let first = C1440.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1440.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1440 "places none policy" (b1440 (C1440.places_markers (req [] [] [] (Some C1440.Auto) C1440.Explicit_all)));
+  p1440 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1440 v) (C1440.openai_ttl_fields C1440.Explicit_all (Some (C1440.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1440 "manual of applied2" (let r = C1440.apply (req [C1440.Tool{name="t1440";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1440.Auto) C1440.Explicit_all) in
+    let m = C1440.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1440 "partial to json2" (js1440 (A1440.partial_to_json {A1440.text="hi1440"}));
+  p1440 "partial of json text" (match A1440.partial_of_json (parse1440 {|{"text":"","extra":1440}|}) with Some x -> x.text | None -> "none");
+  p1440 "partial of json scalar" (match A1440.partial_of_json (parse1440 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1440 "with partial set" (let e = {A1440.reason_tag="Y1440";message="m1440";partial=None} in
+    match (A1440.with_partial e (Some {A1440.text="new1440"})).partial with Some x -> x.text | None -> "none");
+  p1440 "with partial keep" (let e = {A1440.reason_tag="Y1440";message="m1440";partial=Some {A1440.text="old1440"}} in
+    match (A1440.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1440 = A1440.Extraction in
+  p1440 "ext consts2" (E1440.provider ^ "|" ^ E1440.route_name ^ "|" ^ string_of_int (List.length E1440.answer_types));
+  p1440 "ext endpoint plain" (E1440.endpoint_path "a/b/c1440" ^ "|" ^ E1440.endpoint_path "/");
+  p1440 "ext body plain" (js1440 (E1440.body ~model_id:"m1440" ~input:"input1440" ~fields:[("h1440", parse1440 {|{"type":"text"}|});("i1440", parse1440 {|{"type":"list"}|})] ()));
+  p1440 "ext validate bogus" (match E1440.validate_fields [("f1440", parse1440 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1440 "ext is answer3" (String.concat "," (List.map (fun t -> b1440 (E1440.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1440.decode_answer t (parse1440 s) with Ok j -> js1440 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1440 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1440"}|}); ("number",{|{"value":1440.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1440]}|});
+     ("estimate",{|{"value":1440}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1440.decode_response ~fields (parse1440 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1440 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1440 u.inputTokens^"/"^fo1440 u.outputTokens^"/"^fo1440 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1440 "ext resp two fields" (resp [("f",parse1440 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1440"}},"usage":{"inputTokens":1440,"outputTokens":2880,"totalTokens":4320}}}|});
+  p1440 "ext resp extra answer" (resp [("f",parse1440 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1440"}}}}|});
+  p1440 "ext resp empty env" (resp [("f",parse1440 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1440 = A1440.Compaction in
+  p1440 "comp part full" (match Cp1440.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1440");("id",Message.String "i1440");("encrypted",Message.String "enc1440")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1440 "comp part summary only2" (match Cp1440.part_of_json (Message.Object [("provider",Message.String "p1440")]) with
+    Some c -> c.provider | None -> "none");
+  p1440 "comp part null" (match Cp1440.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1440 "comp resp with usage" (match Cp1440.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2880)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1440 (u <> None) | None -> "none");
+  p1440 "comp resp scalar" (match Cp1440.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1440 "comp can forms2" (String.concat "," (List.map (fun m -> b1440 (Cp1440.can_compact ?mechanism:m Cp1440.no_compact_api))
+    [Some "trigger"; Some "auto1440"; None]));
+  p1440 "comp unsupported trigger2" (match Cp1440.unsupported_compaction ~provider:"p1440" ~route:"r1440" ~mechanism:"trigger1440" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1440 "comp unsupported endpoint2" (match Cp1440.unsupported_compaction ~provider:"p1440" ~route:"r1440" ~mechanism:"auto1440" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1440 = A1440.Request_encoding in
+  p1440 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1440.of_string s with Some e -> Re1440.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1440"]));
+  p1440 "enc threshold2" (string_of_int (Re1440.fast_gzip_threshold mod 1440));
+  p1440 "enc headers gzip" (let (hs, body) = Re1440.headers ~encoding:Re1440.Gzip "hi1440" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1440 "enc compress small" (match Re1440.compress "x1440" (Some Re1440.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1440 "enc compress none enc" (match Re1440.compress "" (Some Re1440.None_encoding) with Some _ -> "some" | None -> "none");
+  p1440 "enc decompress plain" (match Re1440.decompress Re1440.Zstd "not-zstd1440" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1440 = A1440.Route_adapter in
+  let proto : (Json.t, string, int) R1440.protocol = { id="p2880";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1440.http ~name:"n1440" ~kind:"k1440" ~protocol:proto ~path:"/v1440/" in
+  let model = { R1440.id="m1440"; provider="prov1440"; api } in
+  let reqh = R1440.request ~model:{model with api=R1440.with_base_url api "http://h"} ~prompt:"yo1440" in
+  p1440 "route compile slash" (match R1440.compile reqh with Ok pr -> pr.url ^ " " ^ js1440 pr.body | Error e -> e.message);
+  p1440 "route terminal ok" (match R1440.require_terminal ~route:"r1440"
+      [Turn.Text_delta{id="1";text="only1440";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1440 "route terminal no finish" (match R1440.require_terminal ~route:"r1440"
+      [Turn.Text_delta{id="1";text="hi1440";native=None}; Turn.Text_delta{id="2";text="more1440";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1440 "route stream empty" (match R1440.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1440 "route generate finish2" (match R1440.generate ~send:(fun ~url:_ ~body:_ -> "x1440\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1440 = List.rev !collected1440 in
+   let slice1440 a1440 b1440 =
+     List.filteri (fun i1440 _ -> i1440 >= a1440 && i1440 < b1440) all1440
+   in
+   check "D1440 1 token sub sum"
+     (slice1440 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.871";
+        "0.";
+        "1440.";
+        "0.5" ])
+   ;
+   check "D1440 2 visible tool-result"
+     (slice1440 8 16 =
+      [
+        "2880.";
+        "1440.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1440\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1440\"}";
+        "{\"type\":\"Error\",\"value\":1440}" ])
+   ;
+   check "D1440 3 is-value sanitize"
+     (slice1440 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1440 4 sanitize json allow repair"
+     (slice1440 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1440 5 repair parse-partial"
+     (slice1440 32 40 =
+      [
+        "7931343430090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1440\"";
+        "{\"\239\191\189k1440\":2880}";
+        "{\"a\":[{\"b1440\":[{\"c1440\":\"1440\239\191\189\"}]}]}";
+        "12 0 496 1440 384 0 0 10";
+        "{\\\"j\\\":[1440,],}" ])
+   ;
+   check "D1440 6 parse-partial shapes"
+     (slice1440 40 48 =
+      [
+        "{'k':2880}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1440x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1440,2880]";
+        "{\"a\":1440}" ])
+   ;
+   check "D1440 7 parse-partial allow merge"
+     (slice1440 48 56 =
+      [
+        "\"x1440\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1440" ])
+   ;
+   check "D1440 8 merge cost-matches"
+     (slice1440 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1440\"";
+        "[1440,2880]";
+        "{}";
+        "[1440e-999]";
+        "[1440]";
+        "\"s1440\"";
+        "1440" ])
+   ;
+   check "D1440 9 cost-matches ops"
+     (slice1440 64 72 =
+      [
+        "true";
+        "[1440]";
+        "Infinity";
+        "-Infinity";
+        "1440";
+        "[1440]";
+        "{\"a\":2880}";
+        "{\"a\":[2880]}" ])
+   ;
+   check "D1440 10 override factor"
+     (slice1440 72 80 =
+      [
+        "{\"a\":1440,\"b\":2880,\"c\":4320}";
+        "{\"a\":1440}";
+        "{\"a\":{\"b\":{\"d\":2880},\"c\":2880}}";
+        "{\"a\":2880,\"when\":{\"x\":1440}}";
+        "{\"a\":1440}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1440 11 factor estimate"
+     (slice1440 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1440 12 estimate facts trim encode"
+     (slice1440 88 96 =
+      [
+        "false";
+        "{\"price\":1440,\"overrides\":\"x1440\"}";
+        "{\"price\":1440,\"overrides\":[1440]}";
+        "{\"price\":4320,\"overrides\":[{\"price\":2880},{\"when\":{},\"price\":4320}],\"when\":{}}";
+        "{\"price\":2880,\"overrides\":[{\"when\":{\"x\":{\"equals\":1440}},\"price\":2880},{\"price\":4320}],\"when\":{\"x\":{\"equals\":1440}}}";
+        "1.";
+        "2880.";
+        "1." ])
+   ;
+   check "D1440 13 encode valid-url"
+     (slice1440 96 104 =
+      [
+        "1.";
+        "1440.";
+        "1.";
+        "1440.";
+        "0.";
+        "2880.";
+        "0.";
+        "1440." ])
+   ;
+   check "D1440 14 valid-url query endpoint"
+     (slice1440 104 112 =
+      [
+        "0.";
+        "2880.";
+        "nan";
+        "serviceTier=priority1440,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1440h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2880.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1440/api";
+        "" ])
+   ;
+   check "D1440 15 endpoint normalize"
+     (slice1440 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1440._-";
+        "x%20y%25z1440";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1440 16 normalize fold"
+     (slice1440 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1440#frag&z=";
+        "http://h/p?b=v1440";
+        "http://h/p?a=1440&b=2880";
+        "http://h/p?a=1440&a=2880";
+        "http://h/api/v1440" ])
+   ;
+   check "D1440 17 fold secret auth"
+     (slice1440 128 136 =
+      [
+        "http://h/v1440/?a=1440&a=2880";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1440] | assistant:[call:c1440/f1440] | tool:[res:c1440/f1440={\"type\":\"text\",\"value\":\"ok1440\"}]";
+        "assistant:[call:1440/h1440] | tool:[res:1440/h1440={\"type\":\"text\",\"value\":\"ok1440\"}]";
+        "assistant:[call:1440/f,call:2880/g] | tool:[res:1440/f={\"type\":\"text\",\"value\":\"a1440\"},res:2880/g={\"type\":\"text\",\"value\":\"dup1440\"}]";
+        "developer:[text:dev1440]";
+        "user:[file:{\"uri\":\"u1440.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1440/f] | tool:[res:1440/f={\"type\":\"text\",\"value\":\"x1440\"}]" ])
+   ;
+   check "D1440 18 auth headers api-key"
+     (slice1440 136 144 =
+      [
+        "user:[text:mid1440] | tool:[res:1440/f={\"type\":\"text\",\"value\":\"x1440\"}]";
+        "T:a1440b1440,R:r1440";
+        "none";
+        "Some:part1440";
+        "t1440a,t1440a";
+        "T:ghost1440";
+        "T:fin1440b1440";
+        "R:r1440" ])
+   ;
+   check "D1440 19 auth custom media kind"
+     (slice1440 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1440";
+        "X-A=1440,x-a=2880,x-c=4320";
+        "X-B=2880";
+        "Ok authorization=Bearer  ";
+        "Ok =v1440";
+        "Ok authorization=Bearer v1440";
+        "Ok " ])
+   ;
+   check "D1440 20 media detect extension"
+     (slice1440 152 160 =
+      [
+        "Ok authorization=Bearer env1440";
+        "Err :Missing auth credential: ";
+        "Ok a=1440,b=2880";
+        "Ok b=1440";
+        "Authentication:Missing auth credential: ";
+        "Err K1440:K1440 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1440 21 media data-url base64"
+     (slice1440 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1440 22 base64 make inline"
+     (slice1440 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1440";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1440 23 inline source asset"
+     (slice1440 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1440 24 asset gateway resolve"
+     (slice1440 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTQ0MA==";
+        "application/octet-stream|url:https://h/x1440.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1440.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1440 25 resolve select cache"
+     (slice1440 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1440.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1440\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1440.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1440.png";
+        "all" ])
+   ;
+   check "D1440 26 cache manual breakpoints"
+     (slice1440 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1440 27 breakpoints places partial"
+     (slice1440 208 216 =
+      [
+        "true false none";
+        "tools[ns1440(1),b1440*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1440*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1440 28 partial extraction"
+     (slice1440 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1440\"}";
+        "";
+        "none";
+        "new1440";
+        "old1440";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1440 29 extraction decode response"
+     (slice1440 224 232 =
+      [
+        "/a/b/c1440|//";
+        "{\"model\":\"m1440\",\"state\":\"input1440\",\"fields\":{\"h1440\":{\"type\":\"text\"},\"i1440\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1440\"}";
+        "{\"value\":1440.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1440]}" ])
+   ;
+   check "D1440 30 compaction encoding"
+     (slice1440 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1440\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1440/i1440";
+        "none";
+        "none" ])
+   ;
+   check "D1440 31 encoding route"
+     (slice1440 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1440";
+        "Unknown compaction mechanism: auto1440";
+        "gzip,zstd,none,none";
+        "512";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1440 32 route terminal stream"
+     (slice1440 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1440/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
