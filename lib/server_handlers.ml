@@ -1360,6 +1360,45 @@ let attachment_label item uri =
         "inline attachment"
       else uri
 
+(* PromptInput nested Structs decode with excess stripped
+   (schema/src/prompt-input.ts, prompt.ts): mention is
+   Prompt.PromptMention { start, end, text } on files, agents
+   and skills alike; a file source is the Prompt.FileSource
+   tagged union { type: "inline" } | { type: "uri", uri }, so
+   uri on the inline variant is excess. Schema field order is
+   kept. A source/mention of the wrong shape is left for the
+   payload validation face, not rewritten here. *)
+let prompt_mention_field item =
+  match Json.find "mention" item with
+  | Some (Json.Object _ as mention) ->
+      [
+        ( "mention",
+          Json.Object
+            (List.filter_map
+               (fun key ->
+                 Option.map (fun value -> (key, value)) (Json.find key mention))
+               [ "start"; "end"; "text" ]) );
+      ]
+  | _ -> []
+
+let prompt_file_source value =
+  match value with
+  | Json.Object _ -> (
+      match Json.find "type" value with
+      | Some (Json.String "inline") ->
+          Json.Object [ ("type", Json.String "inline") ]
+      | Some (Json.String "uri") ->
+          Json.Object
+            (("type", Json.String "uri")
+            ::
+            (match Json.find "uri" value with
+            | Some (Json.String _ as uri) -> [ ("uri", uri) ]
+            | _ -> []))
+      | Some (Json.String other) ->
+          Json.Object [ ("type", Json.String other) ]
+      | _ -> value)
+  | _ -> value
+
 let materialize_one_file item =
   let uri =
     Option.value (Option.bind (Json.find "uri" item) Json.as_string)
@@ -1445,10 +1484,7 @@ let materialize_one_file item =
                @ (match Json.find "description" item with
                  | Some value -> [ ("description", value) ]
                  | None -> [])
-               @
-               match Json.find "mention" item with
-               | Some value -> [ ("mention", value) ]
-               | None -> []))
+               @ prompt_mention_field item))
   in
   let starts prefix =
     String.length uri >= String.length prefix
@@ -1510,9 +1546,10 @@ let materialize_one_file item =
         | Ok (bytes, base64) ->
             finish ~bytes ~base64
               ~source:
-                (Option.value (Json.find "source" item)
-                   ~default:
-                     (Json.Object [ ("type", Json.String "inline") ]))
+                (prompt_file_source
+                   (Option.value (Json.find "source" item)
+                      ~default:
+                        (Json.Object [ ("type", Json.String "inline") ])))
               ~resolved_name:None ~declared ~start:None ~end_:None
               ~detected_mime:None)
   else
@@ -1789,11 +1826,7 @@ let materialize_prompt_skills ctx directory payload =
   | Some (Json.Array []) -> Ok None
   | Some (Json.Array items) ->
       let seen = ref [] in
-      let mention item =
-        match Json.find "mention" item with
-        | Some value -> [ ("mention", value) ]
-        | None -> []
-      in
+      let mention item = prompt_mention_field item in
       let rec go acc = function
         | [] -> Ok (Some (Json.Array (List.rev acc)))
         | item :: rest -> (
@@ -1882,21 +1915,7 @@ let normalize_agents_payload payload =
               (fun item ->
                 match Json.find "name" item with
                 | Some (Json.String _ as name) ->
-                    let mention =
-                      match Json.find "mention" item with
-                      | Some (Json.Object _ as mention) ->
-                          [
-                            ( "mention",
-                              Json.Object
-                                (List.filter_map
-                                   (fun key ->
-                                     Option.map
-                                       (fun value -> (key, value))
-                                       (Json.find key mention))
-                                   [ "start"; "end"; "text" ]) );
-                          ]
-                      | _ -> []
-                    in
+                    let mention = prompt_mention_field item in
                     Json.Object (("name", name) :: mention)
                 | _ -> item)
               items
