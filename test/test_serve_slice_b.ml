@@ -312348,4 +312348,811 @@ let () =
         "Ok[1] Tool_call c1508 f {} native=google={\"thoughtSignature\":\"cs1508\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1508 native=google={\"thoughtSignature\":\"rs1508\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1508\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1509 Ai_core three-hundred-thirty-third
+     deep boundary remainder: rotation D1506
+     Ai_core three-hundred-thirty-second/D1507
+     Provider_openai three-hundred-thirty-second/D1508
+     Provider_gemini three-hundred-thirty-second, this
+     Ai_core three-hundred-thirty-third, next
+     D1510 Provider_openai three-hundred-thirty-third;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1506-D1508 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred thirty-two prior faces still has
+     a full remainder (167/256 values differ
+     from D1506 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1506 with
+     1509/3018 values (gen1509 flips 190/190
+     gen575 pairs forward a->b, opposite D1506
+     base direction, same base as D1503;
+     pair142 reverse exception
+     per D1506 state,
+     pair22 pattern matched in normalized
+     spelling value-preserving, output
+     illegal-backslash spelling absent,
+     no normalization needed, no new
+     invalid escape,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1 pair142,
+     forward-adjusted+single best 0 pair142,
+     unique zero tier fwd-adj+exc, see
+     gen1509.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1509 = Ai_core in
+   let module M1509 = Ai_core.Media in
+   let module C1509 = Ai_core.Cache_policy in
+   let js1509 = Json.to_string in
+   let parse1509 s1509 =
+     match Json.parse s1509 with Ok j1509 -> j1509 | Error _ -> failwith s1509
+   in
+   let b1509 = string_of_bool in
+   let mjs1509 =
+     let rec go1509 = function
+       | Message.Null -> "null"
+       | Message.Bool x1509 -> string_of_bool x1509
+       | Message.Int i1509 -> string_of_int i1509
+       | Message.Float f1509 -> string_of_float f1509
+       | Message.String s1509 -> "\"" ^ s1509 ^ "\""
+       | Message.Array xs1509 ->
+           "[" ^ String.concat "," (List.map go1509 xs1509) ^ "]"
+       | Message.Object fs1509 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1509, v1509) -> "\"" ^ k1509 ^ "\":" ^ go1509 v1509) fs1509)
+           ^ "}"
+     in
+     go1509
+   in
+   let fo1509 = function None -> "None" | Some f1509 -> string_of_float f1509 in
+   let hex1509 s1509 =
+     String.concat ""
+       (List.init (String.length s1509)
+          (fun i1509 -> Printf.sprintf "%02x" (Char.code s1509.[i1509])))
+   in
+   let collected1509 = ref [] in
+   let p1509 _label1509 v1509 = collected1509 := v1509 :: !collected1509 in
+  (
+  (* token *)
+  p1509 "sub zero neg" (fo1509 (A1509.subtract_tokens (Some 0.) (Some (-1509.))));
+  p1509 "sub inf neginf" (fo1509 (A1509.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1509 "sub nan" (fo1509 (A1509.subtract_tokens (Some nan) (Some nan)));
+  p1509 "sub tiny" (fo1509 (A1509.subtract_tokens (Some 3018.) (Some 1509.5)));
+  p1509 "sum frac pair" (fo1509 (A1509.sum_tokens [Some 1509.5; Some (-1509.5); None]));
+  p1509 "sum big" (fo1509 (A1509.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1509 "sum two none" (fo1509 (A1509.sum_tokens [None; None]));
+  p1509 "sum cancel" (fo1509 (A1509.sum_tokens [Some 2.509; Some (-1.509); Some 3018.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1509 "visible neg o" (string_of_float (A1509.visible_output_tokens (usage (Some 3018.) (Some 3018.))));
+  p1509 "visible r half" (string_of_float (A1509.visible_output_tokens (usage (Some (-1509.)) (Some 0.))));
+  p1509 "visible neg pos r" (string_of_float (A1509.visible_output_tokens (usage None None)));
+  p1509 "visible none r" (string_of_float (A1509.visible_output_tokens (usage (Some 1509.) (Some (-3018.)))));
+  (* tool result *)
+  p1509 "trv text type" (js1509 (A1509.tool_result_value ~result_type:"error" (Json.String "e1509")));
+  p1509 "trv default type" (js1509 (A1509.tool_result_value (Json.Array [Json.Number "1509"])));
+  p1509 "trv empty type" (js1509 (A1509.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1509 "trv caps error" (js1509 (A1509.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1509 ("is_trv2 "^s) (b1509 (A1509.is_tool_result_value (parse1509 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1509"}|};
+     {|{"type":"content","value":1509}|}; {|{"type":"content","value":[{"type":"file","uri":"u1509"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1509|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1509 ("san2 "^l) (hex1509 (A1509.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1509");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1509 "sanjson str top" (js1509 (A1509.sanitize_json (Json.String "a1509\xed\xb0\x80")));
+  p1509 "sanjson key surrogate" (js1509 (A1509.sanitize_json (Json.Object [("k1509\xed\xa0\x80",Json.String "v1509")])));
+  p1509 "sanjson nested arr" (js1509 (A1509.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1509",Json.Array [Json.Object [("c1509",Json.String "\xed\xb0\x801509")]])]])])));
+  (* allow *)
+  p1509 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1509.Allow.atom lor A1509.Allow.collection) (A1509.Allow.all land A1509.Allow.special) (A1509.Allow.bool land A1509.Allow.str) (lnot 1509) (A1509.Allow.infinity land A1509.Allow.neg_infinity) (A1509.Allow.arr lor A1509.Allow.obj) (A1509.Allow.num land A1509.Allow.bool) (A1509.Allow.str lor A1509.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1509 ("repair2 "^String.escaped s) (String.escaped (A1509.repair_json s)))
+    [{|{"i":1509,}|}; "{'j':3018}"; {|"\udc00\ud800"|}; {|"\u1509"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1509 (match allow with None -> A1509.parse_partial s | Some a -> A1509.parse_partial ~allow:a s)
+    with A1509.Partial_json m -> "Partial:"^m | A1509.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1509 ("pp2 "^String.escaped s) (pp s))
+    ["0x1509"; "[1509,3018)"; {|{"a":1509)}|}; "\"x1509\"z"; "[1509:3018]"; "null1509"; "true1509"; "false1509";
+     "[.1509]"; "+1509"; "1509e+"; ".1509"; "\"t1509"; "[1509,3018;]"; {|{'a':1509}|};
+     "[1509e999]"; "\t[1509]\r"];
+  p1509 "pp allow num str2" (pp ~allow:A1509.Allow.num "true");
+  p1509 "pp allow str num2" (pp ~allow:A1509.Allow.str "null");
+  p1509 "pp allow arr obj2" (pp ~allow:A1509.Allow.arr "{\"a\":1509}");
+  p1509 "pp allow obj arr2" (pp ~allow:A1509.Allow.obj "\"s1509\"");
+  p1509 "pp allow inf neg2" (pp ~allow:A1509.Allow.infinity "-Infinity");
+  p1509 "pp allow neginf pos2" (pp ~allow:A1509.Allow.neg_infinity "Infinity");
+  p1509 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1509 "pp allow atom arr2" (pp ~allow:A1509.Allow.atom "{\"a\":1509}");
+  (* merge *)
+  p1509 "merge patch scalar over obj" (js1509 (A1509.merge_json (parse1509 {|{"a":1509}|}) (parse1509 {|{"a":{"b":3018}}|})));
+  p1509 "merge arr over arr" (js1509 (A1509.merge_json (parse1509 {|{"a":[1509]}|}) (parse1509 {|{"a":1509}|})));
+  p1509 "merge empty obj patch" (js1509 (A1509.merge_json (parse1509 {|{"a":1509}|}) (parse1509 {|{}|})));
+  p1509 "merge null base" (js1509 (A1509.merge_json Json.Null (parse1509 {|{"a":1509}|})));
+  p1509 "merge deep keep sibling" (js1509 (A1509.merge_json (parse1509 {|{"a":{"b":1509,"c":3018}}|}) (parse1509 {|{"a":{"c":4527}}|})));
+  p1509 "merge when in patch only" (js1509 (A1509.merge_json (parse1509 {|{"when":{"x":1509},"a":1509}|}) (parse1509 {|{"a":3018}|})));
+  p1509 "merge num base obj patch" (js1509 (A1509.merge_json (Json.String "s1509") (parse1509 {|{"a":1509}|})));
+  (* cost_matches *)
+  let cm w facts = match A1509.cost_matches (parse1509 w) facts with None -> "None" | Some v -> b1509 v in
+  p1509 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1509 "cm all both true" (cm {|{"all":[{"x":{"equals":1509}},{"y":{"equals":3018}}]}|} [("x",A1509.Fact_number 1509.);("y",A1509.Fact_number 1509.)]);
+  p1509 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1509}},{"y":{"equals":3018}}]}|} [("y",A1509.Fact_number 3018.)]);
+  p1509 "cm not missing" (cm {|{"not":{"x":{"equals":1509}}}|} [("x",A1509.Fact_number 1509.)]);
+  p1509 "cm not scalar" (cm {|{"not":"x1509"}|} []);
+  p1509 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1509.Fact_number 1509.)]);
+  p1509 "cm equals num vs str" (cm {|{"x":{"equals":1509}}|} [("x",A1509.Fact_string "1509")]);
+  p1509 "cm in nums" (cm {|{"x":{"in":[1509,3018]}}|} [("x",A1509.Fact_number 3018.)]);
+  p1509 "cm lt str bound" (cm {|{"x":{"lt":1509}}|} [("x",A1509.Fact_number 1509.)]);
+  p1509 "cm gte eq bound" (cm {|{"x":{"gte":3018}}|} [("x",A1509.Fact_number 1509.)]);
+  p1509 "cm lte over" (cm {|{"x":{"lte":3018}}|} [("x",A1509.Fact_number 3018.)]);
+  p1509 "cm unknown key cond" (cm {|{"x":{"neq":1509}}|} [("x",A1509.Fact_number 3018.)]);
+  (* override/factor *)
+  p1509 "override overrides null" (js1509 (A1509.cost_override (parse1509 {|{"price":1509,"overrides":null}|}) []));
+  p1509 "override string item" (js1509 (A1509.cost_override (parse1509 {|{"price":1509,"overrides":["x1509"]}|}) []));
+  p1509 "override no when match" (js1509 (A1509.cost_override (parse1509 {|{"price":1509,"overrides":[{"when":{"x":{"equals":1}},"price":3018},{"price":4527}]}|}) []));
+  p1509 "override when missing fact" (js1509 (A1509.cost_override (parse1509 {|{"price":1509,"overrides":[{"when":{"x":{"equals":1509}},"price":3018},{"price":4527}]}|}) []));
+  let cf f path = string_of_float (A1509.cost_factor_at (parse1509 f) path) in
+  p1509 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1509 "cf deep num" (cf {|{"a":{"b":3018}}|} ["a";"b"]);
+  p1509 "cf scalar mid path" (cf {|{"a":1509}|} ["a";"b"]);
+  p1509 "cf numeric string" (cf {|{"a":"x1509"}|} ["a"]);
+  p1509 "cf empty path obj" (cf {|1509|} []);
+  p1509 "cf arr leaf" (cf {|{"a":[1509,3018]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1509.estimate_cost (parse1509 cost) u facts) in
+  let u = A1509.empty_cost_usage in
+  p1509 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3018.; cache_read_input_tokens=Some 3018.} []);
+  p1509 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1509 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1509.; reasoning_tokens=Some 3018.} []);
+  p1509 "est websearch zero" (est {|{"webSearch":{"price":1509}}|} {u with web_searches=Some 2.} []);
+  p1509 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1509}]}|}
+    {u with input_tokens=Some 1509.} [("x",A1509.Fact_number 1.)]);
+  p1509 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1509}}}|} {u with media=[("audio","input",[("seconds",3018.)])]} []);
+  p1509 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1509000.; input_tokens=Some 3018.} []);
+  p1509 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1509.Fact_string s->s|A1509.Fact_number n->string_of_float n|A1509.Fact_bool x->b1509 x))
+    (A1509.cost_facts ~usage:usg ~body:(parse1509 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1509 "facts tier string" (facts {|{"service_tier":"flex1509","speed":"fast1509"}|} Turn.empty_usage None);
+  p1509 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1509 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3018.; cacheReadInputTokens=Some 3018.} None);
+  p1509 "trim no slash" (String.escaped (A1509.trim_base_url "http://h1509/api/"));
+  p1509 "trim empty" (String.escaped (A1509.trim_base_url "/"));
+  p1509 "encode reserved" (A1509.encode_uri_component "a+b=c&d");
+  p1509 "encode tilde bang" (A1509.encode_uri_component "!1509*()");
+  p1509 "encode space pct" (A1509.encode_uri_component "x@y:z1509");
+  List.iter (fun s -> p1509 ("valid2 "^s) (b1509 (A1509.valid_url s)))
+    ["http://h1509:80/x"; "wss://h/x1509"; "https://h/%2"; "http://h1509-";
+     "https://h/p#1509"; "http://[::1]"; "http://h:0"; "http://.h1509"];
+  p1509 "query append second" (A1509.apply_query "http://h/p#frag" [("z",["1509"])]);
+  p1509 "query empty val" (A1509.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1509 "query dup keys list" (A1509.apply_query "http://h/p?a=0" [("a",["1509";"3018"])]);
+  p1509 "query multi vals2" (A1509.apply_query "http://h/p" [("a",[]);("b",["1509"])]);
+  p1509 "render slash path" (match A1509.endpoint_render ~base_url:"http://h/api/" ~path:"v1509" () with Ok s->s|Error e->e);
+  p1509 "render query list" (match A1509.endpoint_render ~base_url:"http://h/" ~path:"/v1509" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1509 "render no base path" (match A1509.endpoint_render ~base_url:"" ~path:"/v1509" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1509.history_message = { role; content } in
+  let call id name ns pe = A1509.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1509.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1509.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1509.History_text t -> "text:"^t | A1509.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1509.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1509 r.result | A1509.History_file j -> "file:"^js1509 j) m.content)^"]") msgs) in
+  let txt v = parse1509 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1509 "norm call result same msg" (show (A1509.normalize_tool_history [msg "assistant" [A1509.History_text "first1509"]; msg "assistant" [call "c1509" "f1509" None false];
+    msg "tool" [res "c1509" "f1509" None false (txt "ok1509")]]));
+  p1509 "norm pe call only" (show (A1509.normalize_tool_history [msg "assistant" [call "1509" "h1509" (Some "ns1509") true]; msg "tool" [res "1509" "h1509" (Some "ns1509") true (txt "ok1509")]]));
+  p1509 "norm dup result" (show (A1509.normalize_tool_history [msg "assistant" [call "1509" "f" None false; call "3018" "g" None true];
+    msg "tool" [res "1509" "f" None false (txt "a1509"); res "3018" "g" None true (txt "dup1509")]]));
+  p1509 "norm system only" (show (A1509.normalize_tool_history [msg "system" [A1509.History_text "dev1509"]]));
+  p1509 "norm file part" (show (A1509.normalize_tool_history [msg "user" [A1509.History_file (parse1509 {|{"uri":"u1509.png","mime":"image/png"}|})]]));
+  p1509 "norm ns mismatch" (show (A1509.normalize_tool_history [msg "assistant" [call "1509" "f" (Some "a1509") false];
+    msg "tool" [res "1509" "f" None false (txt "x1509")]]));
+  p1509 "norm assistant mid" (show (A1509.normalize_tool_history [msg "assistant" [A1509.History_text "mid1509"]; msg "tool" [res "1509" "f" None false (txt "x1509")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1509.Fold_text t -> "T:"^t.text | A1509.Fold_reasoning r -> "R:"^r.text
+    | A1509.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1509.Fold_tool_result r -> "Res:"^r.id
+    | A1509.Fold_compaction c -> "Comp:"^c.provider) (A1509.fold_content st)) in
+  let fold evs = let st = A1509.fold_empty () in List.iter (fun e -> ignore (A1509.fold_reduce st e)) evs; st in
+  p1509 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1509";text="a1509";native=None};
+    Turn.Reasoning_delta{id="3018";text="r1509";native=None}; Turn.Text_delta{id="1509";text="b1509";native=None}]));
+  p1509 "fold complete stop" (match A1509.fold_complete (fold [Turn.Text_delta{id="1";text="yo1509";native=None};
+    Turn.Text_delta{id="1";text="more1509";native=None}]) with Some _ -> "some" | None -> "none");
+  p1509 "fold partial reasoning" (match A1509.partial_of_fold (fold [Turn.Reasoning_delta{id="1509";text="part1509";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1509 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1509a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1509b";name="g1509";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1509.fold_tool_call) -> c.id) (A1509.fold_tool_calls st)));
+  p1509 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1509 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1509";native=None}]));
+  p1509 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1509 = A1509.Auth in
+  p1509 "secret placeholder2" (b1509 (A1509.Secret.is_placeholder (A1509.Secret.make "placeholder1509")) ^ b1509 (A1509.Secret.is_placeholder (A1509.Secret.make ""))
+    ^ A1509.Secret.to_string (A1509.Secret.make "sk-1509") ^ js1509 (A1509.Secret.to_json (A1509.Secret.make "sk-1509")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1509.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1509 "auth get header exact" (match Au1509.get_header [("X-A","1509");("x-a","3018")] "x-a" with Some v -> v | None -> "none");
+  p1509 "auth set replace dup" (hdrs (Au1509.set_header [("X-A","1509");("x-a","3018")] "X-A" "4527"));
+  p1509 "auth remove exact" (hdrs (Au1509.remove_header [("X-A","1509");("X-B","3018")] "x-b"));
+  p1509 "auth bearer value" (apply (Au1509.bearer "tok1509") []);
+  p1509 "auth header empty name" (apply (Au1509.header "X-1509" "") []);
+  p1509 "auth api_key env first" (apply (Au1509.from_authentication ~env:(fun n -> if n="K2" then Some "v1509" else None) (Au1509.api_key ["K1";"K2"]) None) []);
+  p1509 "auth api_key env none" (apply (Au1509.from_authentication ~env:(fun _ -> Some "env1509") (Au1509.api_key ["K1509"]) None) []);
+  p1509 "auth api_key explicit none" (apply (Au1509.from_authentication ~env:(fun _ -> Some "env1509") (Au1509.api_key ["K"]) (Some (Some "tok1509"))) []);
+  p1509 "auth custom error" (apply (Au1509.custom (fun hs -> Ok hs)) [("a1509","b1509")]);
+  p1509 "auth and_then both ok" (apply (Au1509.and_then (Au1509.header "a" "1509") (Au1509.header "a" "3018")) []);
+  p1509 "auth or_else second" (apply (Au1509.or_else (Au1509.custom (fun _ -> Error (Au1509.missing "x1509"))) (Au1509.header "c" "3018")) []);
+  p1509 "auth to_ai_error named" (let (t,m) = Au1509.to_ai_error (Au1509.missing "K1509") in t^":"^m);
+  p1509 "auth config env set" (apply (Au1509.credential_bearer (Au1509.config ~env:(fun _ -> Some "env1509") "K1509")) []);
+  (* media *)
+  p1509 "kind forms4" (String.concat "," (List.map M1509.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1509 ("detect2 "^l) (match M1509.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1509","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1509 ("ext2 "^s) (match M1509.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1509 "filetype upper ext" (match M1509.file_media_type "junk1509" "photo1509.PNG" with Some t -> t | None -> "none");
+  p1509 "filetype dotfile" (match M1509.file_media_type "junk1509" "noext1509" with Some t -> t | None -> "none");
+  let asset a = a.M1509.media_type ^ "|" ^ (match a.M1509.source with M1509.Bytes r -> "bytes:"^hex1509 r.data | M1509.Base64 r -> "b64:"^r.data | M1509.Url r -> "url:"^r.url | M1509.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1509.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1509 ("dataurl4 "^s) (tryasset (fun () -> M1509.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1509 "parse data url b64" (match M1509.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1509 ("isb64d "^String.escaped s) (b1509 (M1509.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1509 ("decodeheadd "^String.escaped s) (hex1509 (M1509.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1509 "b64 encode3" (String.concat "," (List.map M1509.base64_encode [""; "a"; "ab"; "\x00\x01"; "3018"]));
+  p1509 "make string url" (tryasset (fun () -> M1509.make (M1509.String_input "https://h/x1509.jpg")));
+  p1509 "make bytes png" (tryasset (fun () -> M1509.make (M1509.Bytes_input "GIF89a1509")));
+  p1509 "image data url" (tryasset (fun () -> M1509.image (M1509.String_input "https://h/x1509.mp4")));
+  p1509 "inline bytes2" (match M1509.inline (M1509.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1509 "inline url" (match M1509.inline (M1509.url ~media_type:"video/mp4" "https://h/i1509.mp4") with Some _ -> "some" | None -> "none");
+  p1509 "is_image forms2" (String.concat "," (List.map (fun mt -> b1509 (M1509.is_image_asset (M1509.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1509 "source b64 json" (js1509 (M1509.source_to_json (M1509.Base64 {data="QQ==";media_type="image/gif"})));
+  p1509 "source ref json" (js1509 (M1509.source_to_json (M1509.Ref {provider="openai";id="f1509";media_type=Some "image/png"})));
+  p1509 "source of json ref" (match M1509.source_of_json (parse1509 {|{"type":"url","url":"https://h/z1509.png"}|}) with Some s -> js1509 (M1509.source_to_json s) | None -> "none");
+  p1509 "asset json plain" (js1509 (M1509.asset_to_json (M1509.bytes ~media_type:"image/gif" "GIF89a")));
+  p1509 "local https ok" (match M1509.local_file_rejection (M1509.url "file:///tmp/x1509.png") with Some m -> m | None -> "none");
+  p1509 "expires set" (fo1509 (M1509.expires_at (M1509.url ~expires_at:1509. "https://h/x")));
+  p1509 "from tool file https" (asset (M1509.from_tool_file ~uri:"https://h/t1509.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1509.No_explicit -> "none" | C1509.Explicit_all -> "all" | C1509.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1509 ("gateway4 "^s) (expl (C1509.gateway_cache s)))
+    ["anthropic/claude-1509"; "azure/gpt-1509"; "vertex/gemini-1509"; "cohere/x1509"; "xai/x1509"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1509.r_tools r.C1509.r_system
+    (match r.C1509.r_messages with None -> "none" | Some C1509.Latest_user_message -> "user" | Some C1509.Latest_assistant -> "asst" | Some (C1509.Tail n) -> "tail"^string_of_int n) in
+  p1509 "resolve object tail" (resolved (C1509.resolve (Some (C1509.Object {tools=Some true;system=Some true;messages=Some (Some (C1509.Tail 0));ttl=Some "1h"}))));
+  p1509 "resolve object none-msg" (resolved (C1509.resolve (Some (C1509.Object {tools=Some true;system=Some true;messages=Some (Some C1509.Latest_assistant);ttl=Some "24h"}))));
+  p1509 "resolve absent" (resolved (C1509.resolve None));
+  p1509 "select no-explicit auto" (resolved (C1509.select_policy C1509.No_explicit None));
+  p1509 "select targets auto2" (resolved (C1509.select_policy (C1509.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1509.part = { kind; cache } in
+  let hint ttl : C1509.hint = { ttl } in
+  let req tools system messages cache explicit : C1509.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1509:C1509.part) = p1509.kind^(match p1509.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1509.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1509.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1509.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1509.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1509.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1509.messages)^"]" in
+  let msgc role kinds : C1509.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1509 "cache auto tools sys" (showreq (C1509.apply (req [C1509.Tool{name="b1509";cache=None};C1509.Namespace{name="ns1509";tools=[C1509.Tool{name="a1509";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1509.Auto) C1509.Explicit_all)));
+  p1509 "cache manual tool hint2" (showreq (C1509.with_manual (req [C1509.Tool{name="t1509";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1509.Explicit_all)
+    {C1509.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1509 "cache manual mixed oob" (showreq (C1509.with_manual (req [] [] [] None C1509.Explicit_all)
+    {C1509.tool_hints=[(-1,hint None)];system_hints=[(1509,hint None)];message_hints=[((0,1509),hint None)]}));
+  p1509 "breakpoints cap0" (let bp = C1509.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1509.max_breakpoints);
+  p1509 "cache control hint5m" (let bp = C1509.new_breakpoints () in
+    match C1509.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1509 j | None -> "none");
+  p1509 "cache control drain" (let bp = C1509.new_breakpoints ~cap:2 () in
+    let first = C1509.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1509.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1509 "places none policy" (b1509 (C1509.places_markers (req [] [] [] None C1509.No_explicit)));
+  p1509 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1509 v) (C1509.openai_ttl_fields C1509.Explicit_all (Some (C1509.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1509 "manual of applied2" (let r = C1509.apply (req [C1509.Tool{name="t1509";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1509.Auto) C1509.Explicit_all) in
+    let m = C1509.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1509 "partial to json2" (js1509 (A1509.partial_to_json {A1509.text=""}));
+  p1509 "partial of json text" (match A1509.partial_of_json (parse1509 {|{"text":"hi1509"}|}) with Some x -> x.text | None -> "none");
+  p1509 "partial of json scalar" (match A1509.partial_of_json (parse1509 {|{"text":1509}|}) with Some x -> x.text | None -> "none");
+  p1509 "with partial set" (let e = {A1509.reason_tag="Y1509";message="m1509";partial=None} in
+    match (A1509.with_partial e (Some {A1509.text=""})).partial with Some x -> x.text | None -> "none");
+  p1509 "with partial keep" (let e = {A1509.reason_tag="Y1509";message="m1509";partial=Some {A1509.text=""}} in
+    match (A1509.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1509 = A1509.Extraction in
+  p1509 "ext consts2" (E1509.provider ^ "|" ^ E1509.route_name ^ "|" ^ string_of_int (List.length E1509.answer_types));
+  p1509 "ext endpoint plain" (E1509.endpoint_path "/a/b1509/" ^ "|" ^ E1509.endpoint_path "");
+  p1509 "ext body plain" (js1509 (E1509.body ~model_id:"m1509" ~input:"" ~fields:[] ()));
+  p1509 "ext validate bogus" (match E1509.validate_fields [("f1509", parse1509 {|{"type":"bogus1509"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1509 "ext is answer3" (String.concat "," (List.map (fun t -> b1509 (E1509.is_answer_type t)) ["boolean";"estimate";"bogus1509";""]));
+  let dec t s = match E1509.decode_answer t (parse1509 s) with Ok j -> js1509 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1509 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1509}|}); ("number",{|{"value":"1509"}|});
+     ("date",{|{"value":1509}|}); ("list",{|{"value":"x1509"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1509.decode_response ~fields (parse1509 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1509 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1509 u.inputTokens^"/"^fo1509 u.outputTokens^"/"^fo1509 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1509 "ext resp two fields" (resp [("f",parse1509 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1509"}}}}|});
+  p1509 "ext resp extra answer" (resp [("f",parse1509 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1509}}}}|});
+  p1509 "ext resp empty env" (resp [("f",parse1509 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1509 = A1509.Compaction in
+  p1509 "comp part full" (match Cp1509.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1509");("encrypted",Message.String "enc1509")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1509 "comp part summary only2" (match Cp1509.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1509")]) with
+    Some c -> c.provider | None -> "none");
+  p1509 "comp part null" (match Cp1509.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1509 "comp resp with usage" (match Cp1509.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1509 (u <> None) | None -> "none");
+  p1509 "comp resp scalar" (match Cp1509.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1509 "comp can forms2" (String.concat "," (List.map (fun m -> b1509 (Cp1509.can_compact ?mechanism:m Cp1509.no_compact_api))
+    [Some "endpoint"; Some "trigger1509"; Some ""]));
+  p1509 "comp unsupported trigger2" (match Cp1509.unsupported_compaction ~provider:"p1509" ~route:"r1509" ~mechanism:"endpoint1509" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1509 "comp unsupported endpoint2" (match Cp1509.unsupported_compaction ~provider:"p1509" ~route:"r1509" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1509 = A1509.Request_encoding in
+  p1509 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1509.of_string s with Some e -> Re1509.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1509 "enc threshold2" (string_of_int (Re1509.fast_gzip_threshold / 1509));
+  p1509 "enc headers gzip" (let (hs, body) = Re1509.headers ~encoding:Re1509.Zstd "hi1509" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1509 "enc compress small" (match Re1509.compress "x1509" (Some Re1509.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1509 "enc compress none enc" (match Re1509.compress "x1509" (Some Re1509.None_encoding) with Some _ -> "some" | None -> "none");
+  p1509 "enc decompress plain" (match Re1509.decompress Re1509.Gzip "not-gzip1509" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1509 = A1509.Route_adapter in
+  let proto : (Json.t, string, int) R1509.protocol = { id="p1509";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1509.http ~name:"n1509" ~kind:"k1509" ~protocol:proto ~path:"v1509" in
+  let model = { R1509.id="m1509"; provider="prov1509"; api } in
+  let reqh = R1509.request ~model:{model with api=R1509.with_base_url api "http://h/base1509/"} ~prompt:"hi1509" in
+  p1509 "route compile slash" (match R1509.compile reqh with Ok pr -> pr.url ^ " " ^ js1509 pr.body | Error e -> e.message);
+  p1509 "route terminal ok" (match R1509.require_terminal ~route:"r1509"
+      [Turn.Text_delta{id="1";text="hi1509";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1509 "route terminal no finish" (match R1509.require_terminal ~route:"r1509"
+      [Turn.Text_delta{id="1";text="hi1509";native=None}; Turn.Text_delta{id="2";text="more1509";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1509 "route stream empty" (match R1509.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1509 "route generate finish2" (match R1509.generate ~send:(fun ~url:_ ~body:_ -> "a1509\nb1509\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1509 = List.rev !collected1509 in
+   let slice1509 a1509 b1509 =
+     List.filteri (fun i1509 _ -> i1509 >= a1509 && i1509 < b1509) all1509
+   in
+   check "D1509 1 token sub sum"
+     (slice1509 0 8 =
+      [
+        "1509.";
+        "0.";
+        "nan";
+        "1508.5";
+        "0.";
+        "-inf";
+        "None";
+        "3019." ])
+   ;
+   check "D1509 2 visible tool-result"
+     (slice1509 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4527.";
+        "{\"type\":\"error\",\"value\":\"e1509\"}";
+        "{\"type\":\"json\",\"value\":[1509]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1509 3 is-value sanitize"
+     (slice1509 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1509 4 sanitize json allow repair"
+     (slice1509 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1509 5 repair parse-partial"
+     (slice1509 32 40 =
+      [
+        "780d0a7931353039";
+        "0b1b";
+        "e29da4";
+        "\"a1509\239\191\189\"";
+        "{\"k1509\239\191\189\":\"v1509\"}";
+        "{\"a\":[{\"b1509\":[{\"c1509\":\"\239\191\1891509\"}]}]}";
+        "511 496 0 -1510 0 12 0 13";
+        "{\\\"i\\\":1509,}" ])
+   ;
+   check "D1509 6 parse-partial shapes"
+     (slice1509 40 48 =
+      [
+        "{'j':3018}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1509\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1509]";
+        "{}" ])
+   ;
+   check "D1509 7 parse-partial allow merge"
+     (slice1509 48 56 =
+      [
+        "\"x1509\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1509" ])
+   ;
+   check "D1509 8 merge cost-matches"
+     (slice1509 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1509\"";
+        "[1509]";
+        "{}";
+        "[1509e999]";
+        "[1509]";
+        "true";
+        "null" ])
+   ;
+   check "D1509 9 cost-matches ops"
+     (slice1509 64 72 =
+      [
+        "{\"a\":1509}";
+        "\"s1509\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1509}";
+        "{\"a\":{\"b\":3018}}";
+        "{\"a\":1509}" ])
+   ;
+   check "D1509 10 override factor"
+     (slice1509 72 80 =
+      [
+        "{\"a\":1509}";
+        "{\"a\":1509}";
+        "{\"a\":{\"b\":1509,\"c\":4527}}";
+        "{\"when\":{\"x\":1509},\"a\":3018}";
+        "{\"a\":1509}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1509 11 factor estimate"
+     (slice1509 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1509 12 estimate facts trim encode"
+     (slice1509 88 96 =
+      [
+        "false";
+        "{\"price\":1509,\"overrides\":null}";
+        "{\"price\":1509,\"overrides\":[\"x1509\"]}";
+        "{\"price\":1509,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3018},{\"price\":4527}]}";
+        "{\"price\":1509,\"overrides\":[{\"when\":{\"x\":{\"equals\":1509}},\"price\":3018},{\"price\":4527}]}";
+        "1.";
+        "3018.";
+        "1509." ])
+   ;
+   check "D1509 13 encode valid-url"
+     (slice1509 96 104 =
+      [
+        "1.";
+        "1509.";
+        "1.";
+        "0.";
+        "0.";
+        "3018.";
+        "3.018";
+        "3018." ])
+   ;
+   check "D1509 14 valid-url query endpoint"
+     (slice1509 104 112 =
+      [
+        "4554162.";
+        "1509.";
+        "inf";
+        "serviceTier=flex1509,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3018.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1509/api";
+        "" ])
+   ;
+   check "D1509 15 endpoint normalize"
+     (slice1509 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1509*()";
+        "x%40y%3Az1509";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1509 16 normalize fold"
+     (slice1509 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1509";
+        "http://h/p?b=";
+        "http://h/p?a=1509&a=3018";
+        "http://h/p?b=1509";
+        "http://h/apiv1509" ])
+   ;
+   check "D1509 17 fold secret auth"
+     (slice1509 128 136 =
+      [
+        "http://h/v1509?";
+        "InvalidRequest: Invalid request URL: /v1509";
+        "assistant:[text:first1509] | assistant:[call:c1509/f1509] | tool:[res:c1509/f1509={\"type\":\"text\",\"value\":\"ok1509\"}]";
+        "assistant:[call:1509/h1509] | tool:[res:1509/h1509={\"type\":\"text\",\"value\":\"ok1509\"}]";
+        "assistant:[call:1509/f,call:3018/g] | tool:[res:1509/f={\"type\":\"text\",\"value\":\"a1509\"},res:3018/g={\"type\":\"text\",\"value\":\"dup1509\"}]";
+        "system:[text:dev1509]";
+        "user:[file:{\"uri\":\"u1509.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1509/f] | tool:[res:1509/f={\"type\":\"text\",\"value\":\"x1509\"}]" ])
+   ;
+   check "D1509 18 auth headers api-key"
+     (slice1509 136 144 =
+      [
+        "assistant:[text:mid1509] | tool:[res:1509/f={\"type\":\"text\",\"value\":\"x1509\"}]";
+        "T:a1509b1509,R:r1509";
+        "none";
+        "None";
+        "t1509a,t1509b";
+        "";
+        "T:ab1509";
+        "R:r" ])
+   ;
+   check "D1509 19 auth custom media kind"
+     (slice1509 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1509";
+        "x-a=4527";
+        "X-A=1509";
+        "Ok authorization=Bearer tok1509";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1509";
+        "Ok authorization=Bearer env1509" ])
+   ;
+   check "D1509 20 media detect extension"
+     (slice1509 152 160 =
+      [
+        "Ok authorization=Bearer tok1509";
+        "Ok a1509=b1509";
+        "Ok a=3018";
+        "Ok c=3018";
+        "Authentication:Missing auth credential: K1509";
+        "Ok authorization=Bearer env1509";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1509 21 media data-url base64"
+     (slice1509 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1509 22 base64 make inline"
+     (slice1509 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1509 23 inline source asset"
+     (slice1509 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1509 24 asset gateway resolve"
+     (slice1509 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzAxOA==";
+        "application/octet-stream|url:https://h/x1509.jpg";
+        "image/gif|bytes:47494638396131353039";
+        "application/octet-stream|url:https://h/x1509.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1509 25 resolve select cache"
+     (slice1509 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1509\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1509.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1509.";
+        "audio/mpeg|url:https://h/t1509.mp3";
+        "all" ])
+   ;
+   check "D1509 26 cache manual breakpoints"
+     (slice1509 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1509 27 breakpoints places partial"
+     (slice1509 208 216 =
+      [
+        "false true none";
+        "tools[b1509,ns1509(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1509] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1509 28 partial extraction"
+     (slice1509 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1509";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1509 29 extraction decode response"
+     (slice1509 224 232 =
+      [
+        "//a/b1509/|/";
+        "{\"model\":\"m1509\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1509 30 compaction encoding"
+     (slice1509 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1509\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1509/-";
+        "none";
+        "none" ])
+   ;
+   check "D1509 31 encoding route"
+     (slice1509 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1509";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1389";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1509 32 route terminal stream"
+     (slice1509 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1509/v1509 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
