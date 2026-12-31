@@ -262,21 +262,39 @@ let merge_overlay base overlay =
   | None, value | value, None -> value
   | Some left, Some right -> Some (merge_json left right)
 
-(* compatibility.supportsPromptCacheKey (model-compatibility.ts,
-   model-resolver.ts capabilities()): carried in settings under its
-   own name so provider < model < variant precedence follows the
-   settings merge in the runner; model_to_json/provider_to_json
-   move it back to compatibility and keep it out of settings. *)
+(* Compatibility leaves (model-compatibility.ts Compatibility /
+   ProviderCompatibility) carried in settings under their own
+   names so provider < model < variant precedence follows the
+   settings merge in the runner (which reads requireReasoning /
+   streamUsage / cacheFormat from settings);
+   model_to_json/provider_to_json move them back to
+   compatibility in schema order and keep them out of settings.
+   The three model-only leaves ride capabilities instead, and
+   supportsAsyncTools stays internal-only (par756). *)
+let compatibility_bool_leaves =
+  [
+    "requireReasoning";
+    "requireFinishReason";
+    "requireAssistantAfterTool";
+    "supportsPromptCacheKey";
+    "streamUsage";
+    "requireSignature";
+  ]
+
+let compatibility_string_leaves =
+  [ "reasoningField"; "maxTokensField"; "cacheFormat"; "mediaInput" ]
+
 let with_prompt_cache_compatibility settings compatibility =
   let settings =
-    match Option.bind compatibility (field_bool "supportsPromptCacheKey") with
-    | Some value ->
-        merge_overlay settings
-          (Some (Json.Object [ ("supportsPromptCacheKey", Json.Bool value) ]))
-    | None -> settings
+    List.fold_left
+      (fun settings name ->
+        match Option.bind compatibility (field_bool name) with
+        | Some value ->
+            merge_overlay settings
+              (Some (Json.Object [ (name, Json.Bool value) ]))
+        | None -> settings)
+      settings compatibility_bool_leaves
   in
-  (* compatibility string fields ride in settings like
-     supportsPromptCacheKey; to_json moves them back. *)
   List.fold_left
     (fun settings name ->
       match Option.bind compatibility (field_string name) with
@@ -284,10 +302,7 @@ let with_prompt_cache_compatibility settings compatibility =
           merge_overlay settings
             (Some (Json.Object [ (name, Json.String value) ]))
       | None -> settings)
-    settings [ "reasoningField"; "maxTokensField"; "mediaInput" ]
-
-let prompt_cache_compatibility settings =
-  Option.bind settings (field_bool "supportsPromptCacheKey")
+    settings compatibility_string_leaves
 
 let without_prompt_cache_compatibility = function
   | Some (Json.Object fields) -> (
@@ -296,13 +311,34 @@ let without_prompt_cache_compatibility = function
           (fun (name, _) ->
             not
               (List.mem name
-                 [ "supportsPromptCacheKey"; "reasoningField";
-                   "maxTokensField"; "mediaInput" ]))
+                 (compatibility_bool_leaves
+                 @ compatibility_string_leaves)))
           fields
       with
       | [] -> None
       | fields -> Some (Json.Object fields))
   | other -> other
+
+(* Compatibility wire fields in schema order; [extra] carries the
+   model-only capability leaves between requireSignature and
+   mediaInput for Model.Info, and is empty for Provider.Info. *)
+let compatibility_fields ?(extra = []) settings =
+  let string_leaf name =
+    match Option.bind settings (field_string name) with
+    | Some value -> [ (name, Json.String value) ]
+    | None -> []
+  in
+  let bool_leaf name =
+    match Option.bind settings (field_bool name) with
+    | Some value -> [ (name, Json.Bool value) ]
+    | None -> []
+  in
+  string_leaf "reasoningField" @ bool_leaf "requireReasoning"
+  @ string_leaf "maxTokensField" @ bool_leaf "requireFinishReason"
+  @ bool_leaf "requireAssistantAfterTool"
+  @ bool_leaf "supportsPromptCacheKey" @ bool_leaf "streamUsage"
+  @ string_leaf "cacheFormat" @ bool_leaf "requireSignature" @ extra
+  @ string_leaf "mediaInput"
 
 (* Settings encode order: apiKey first, remaining keys in merge
    order (provider last when snapshot_model appends it). *)
@@ -2954,28 +2990,20 @@ let model_to_json (model : model_info) =
     | _ -> (None, model.body)
   in
   let compatibility =
-    (match Option.bind model.settings (field_string "reasoningField") with
-     | Some value -> [ ("reasoningField", Json.String value) ]
-     | None -> [])
-    @ (match Option.bind model.settings (field_string "maxTokensField") with
-       | Some value -> [ ("maxTokensField", Json.String value) ]
-       | None -> [])
-    @ (match model.capabilities.reasoning_updates with
-     | Some updates -> [ ("supportsEffortUpdates", Json.Bool updates) ]
-     | None -> [])
-    @ (match model.capabilities.reasoning_block_binding with
-       | Some binding ->
-           [ ("supportsThinkingBlockBinding", Json.Bool binding) ]
-       | None -> [])
-    @ (match prompt_cache_compatibility model.settings with
-       | Some value -> [ ("supportsPromptCacheKey", Json.Bool value) ]
-       | None -> [])
-    @ (match model.capabilities.system_updates with
-       | Some updates -> [ ("supportsSystemUpdates", Json.Bool updates) ]
-       | None -> [])
-    @ (match Option.bind model.settings (field_string "mediaInput") with
-       | Some value -> [ ("mediaInput", Json.String value) ]
-       | None -> [])
+    compatibility_fields
+      ~extra:
+        ((match model.capabilities.reasoning_block_binding with
+          | Some binding ->
+              [ ("supportsThinkingBlockBinding", Json.Bool binding) ]
+          | None -> [])
+        @ (match model.capabilities.reasoning_updates with
+           | Some updates -> [ ("supportsEffortUpdates", Json.Bool updates) ]
+           | None -> [])
+        @
+        match model.capabilities.system_updates with
+        | Some updates -> [ ("supportsSystemUpdates", Json.Bool updates) ]
+        | None -> [])
+      model.settings
   in
   let experimental =
     (match model.speed with
@@ -3110,13 +3138,9 @@ let provider_to_json (provider : provider_info) =
            Json.String (activation_to_string provider.activation) );
          ("package", Json.String provider.package);
        ]
-     @ (match prompt_cache_compatibility provider.settings with
-        | Some value ->
-            [
-              ( "compatibility",
-                Json.Object [ ("supportsPromptCacheKey", Json.Bool value) ] );
-            ]
-        | None -> [])
+     @ (match compatibility_fields provider.settings with
+        | [] -> []
+        | fields -> [ ("compatibility", Json.Object fields) ])
      @ opt_field "settings" Fun.id
          (order_settings
             (without_prompt_cache_compatibility provider.settings))
