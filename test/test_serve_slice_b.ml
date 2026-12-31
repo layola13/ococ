@@ -299344,4 +299344,819 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1492\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1492\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1492\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1493 Provider_gemini three-hundred-twenty-seventh
+     deep boundary remainder: rotation D1490
+     Provider_gemini three-hundred-twenty-sixth/D1491
+     Ai_core three-hundred-twenty-seventh/D1492
+     Provider_openai three-hundred-twenty-seventh, this
+     Provider_gemini three-hundred-twenty-seventh, next
+     D1494 Ai_core three-hundred-twenty-eighth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1490-D1492 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred twenty-six prior
+     faces still has a full remainder (181/256
+     values differ from D1490 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-twenty-seventh is taken. Pins flipped
+     spellings/shapes (1493/2986 numerics, gen1493
+     flips 215/215 gen574 pairs forward a->b,
+     same as D1487 direction, opposite D1490,
+     measured forward missing 0
+     reverse missing 212,
+     four-tier forward+single best 0 pair89
+     reverse+single best 211 pair0,
+     unique no-exception zero tier forward,
+     no-exception tier applied,
+     no exception:
+     gemini-2.050 present
+     x1 in body1490, forward flip removes it and
+     reintroduces gemini-2.055; 16384/16383/
+     65536/65537 present, forward flip
+     reintroduces 32768/32767/131072/131073;
+     trailing gemini-2.5.14900 in body1490,
+     ren+forward-flip lands gemini-2.5.14931;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1490.1490
+     and 2980.1490 forms placeholder-guarded
+     in ren,
+     numeric-derived ren, see gen1493.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1490 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1493 = struct
+   module G1493 = Provider_gemini let js1493 = Provider_openai.json_to_string let obj1493 f1493 = Message.Object f1493
+   let str1493 s1493 = Message.String s1493 let b1493 = string_of_bool
+   let asset1493 source1493 media_type1493 : Ai_core.Media.asset = { source = source1493; media_type = media_type1493 }
+   let url1493 url media_type1493 = asset1493 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1493 let ref1493 provider id media_type1493 =
+   asset1493 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1493 let b64_1493 data media_type1493 =
+   asset1493 (Ai_core.Media.Base64 { data; media_type = media_type1493 }) media_type1493
+   let bytes1493 data media_type1493 = asset1493 (Ai_core.Media.Bytes { data; media_type = media_type1493 })
+   media_type1493 let try1493 f1493 = try js1493 (f1493 ()) with Failure m1493 -> "Failure: " ^ m1493
+   let req1493 ?(model1493 = "gemini-3-pro") msgs1493 =
+   G1493.default_request ~provider:"google" ~model:model1493 msgs1493 let contents1493 ?model1493 msgs1493 =
+   js1493 (Message.Array (G1493.lower_contents (req1493 ?model1493 msgs1493))) let call1493 id1493 name1493 ?signature1493
+   ?(input1493 = obj1493 [ ("a", Message.Int 1) ]) () : G1493.tool_call =
+   { id = id1493; name = name1493; input = input1493; signature = signature1493 }
+   let asst1493 ?(text1493 = "") ?text_signature1493 ?reasoning1493 ?reasoning_signature1493 ?(tool_calls1493 = []) () =
+   G1493.Assistant { text = text1493; text_signature = text_signature1493;
+   reasoning = reasoning1493; reasoning_signature = reasoning_signature1493; tool_calls = tool_calls1493 }
+   let mcp1493 asset1493 = Ai_core.Content_part.Media { asset = asset1493; filename = None; native = None }
+   let tcp1493 t1493 = Ai_core.Content_part.Text t1493 let tool1493 name1493 : G1493.tool =
+   Provider_openai.make_tool ~name:name1493 ~description:("d-" ^ name1493)
+   ~input_schema:(obj1493 [ ("type", str1493 "object") ]) () let err1493 (e1493 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1493.problem e1493.message
+   (match e1493.status with None -> "-" | Some i1493 -> string_of_int i1493) (Option.value e1493.code ~default:"-")
+   (Option.value e1493.body ~default:"-") (Option.value e1493.cause ~default:"-") let native1493 = function
+   | None -> "None" | Some l1493 -> String.concat "," (List.map (fun (k1493, v1493) -> k1493 ^ "=" ^ js1493 v1493) l1493)
+   let usage1493 = function | None -> "None" | Some u1493 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1493.Turn.inputTokens with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (match u1493.outputTokens with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (match u1493.nonCachedInputTokens with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (match u1493.cacheReadInputTokens with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (match u1493.reasoningTokens with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (match u1493.totalTokens with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (match u1493.cost_usd with
+   | None -> "-" | Some f1493 -> string_of_float f1493) (Option.value u1493.cost_source ~default:"-")
+   let norm_id1493 id1493 = if String.length id1493 > 5 && String.sub id1493 0 5 = "tool_" then "tool_GEN" else id1493
+   let ev1493 = function | Turn.Text_start t1493 -> "Text_start " ^ t1493.id | Turn.Text_delta t1493 ->
+   "Text_delta " ^ t1493.id ^ " " ^ t1493.text ^ " native=" ^ native1493 t1493.native
+   | Turn.Text_end t1493 -> "Text_end " ^ t1493.id ^ " native=" ^ native1493 t1493.native
+   | Turn.Reasoning_start t1493 -> "Reasoning_start " ^ t1493.id | Turn.Reasoning_delta t1493 ->
+   "Reasoning_delta " ^ t1493.id ^ " " ^ t1493.text ^ " native=" ^ native1493 t1493.native | Turn.Reasoning_end t1493 ->
+   "Reasoning_end " ^ t1493.id ^ " native=" ^ native1493 t1493.native | Turn.Tool_call t1493 ->
+   "Tool_call " ^ norm_id1493 t1493.id ^ " " ^ t1493.name ^ " " ^ js1493 t1493.input
+   ^ " native=" ^ native1493 t1493.native | Turn.Finish t1493 ->
+   "Finish " ^ Turn.finish_reason_to_string t1493.finish.reason
+   ^ " raw=" ^ Option.value t1493.finish.raw ~default:"-" ^ " usage=" ^ usage1493 t1493.usage
+   ^ " native=" ^ native1493 t1493.native | Turn.Raw r1493 -> "Raw " ^ js1493 r1493 | _ -> "Other" let evs1493 = function
+   | Error e1493 -> "Error " ^ err1493 e1493 | Ok es1493 -> Printf.sprintf "Ok[%d] %s" (List.length es1493)
+   (String.concat " | " (List.map ev1493 es1493))
+   let step1_1493 payload1493 = evs1493 (G1493.step (G1493.create_parser ()) payload1493) let seq1493 payloads1493 =
+   let parser1493 = G1493.create_parser () in
+   let steps1493 = List.map (fun p1493 -> evs1493 (G1493.step parser1493 p1493)) payloads1493 in
+   String.concat " ;; " steps1493 ^ " ;; finish: " ^ evs1493 (Ok (G1493.finish_events parser1493))
+   let seqnr1493 items1493 = let parser1493 = G1493.create_parser () in let steps1493 = List.map (fun item1493 ->
+   match item1493 with | `S s1493 -> evs1493 (G1493.step parser1493 s1493)
+   | `N -> "next:" ^ evs1493 (Ok (G1493.next_request parser1493))) items1493 in String.concat " ;; " steps1493
+   ^ " ;; finish: " ^ evs1493 (Ok (G1493.finish_events parser1493)) let cand1493 parts1493 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1493 let gen1493 r1493 =
+   js1493 (Option.value (G1493.generation_config r1493) ~default:Message.Null)
+   let body1493 r1493 = js1493 (G1493.body r1493) let contains1493 needle1493 hay1493 =
+   let n1493 = String.length needle1493 and h1493 = String.length hay1493 in let rec go1493 i1493 = i1493 + n1493 <= h1493
+   && (String.sub hay1493 i1493 n1493 = needle1493 || go1493 (i1493 + 1)) in go1493 0 let collected1493 = ref []
+   let p1493 _label1493 value1493 = let buf1493 = Buffer.create (String.length value1493) in String.iter (function
+   | '\n' -> Buffer.add_string buf1493 "\\n" | '\t' -> Buffer.add_string buf1493 "\\t"
+   | '\r' -> Buffer.add_string buf1493 "\\r" | c1493 -> Buffer.add_char buf1493 c1493) value1493;
+   collected1493 := Buffer.contents buf1493 :: !collected1493
+   let () =
+   (* A path consts (8) *)
+   p1493 "path slash" (G1493.path "m1493;x"); p1493 "path paren" (G1493.path "m1493(y)");
+   p1493 "path star" (G1493.path "m1493&x"); p1493 "path dquote" (G1493.path "m1493%q");
+   p1493 "path models nested" (G1493.path "models//m1493");
+   p1493 "consts base sentinel min" (G1493.skip_thought_signature_validator ^ "|" ^ string_of_int (G1493.min_thinking_budget + 2986)
+   ^ "|" ^ G1493.default_base_url);
+   p1493 "native keys order" (String.concat ";" (List.rev G1493.native_keys));
+   p1493 "lower starts edges" (G1493.lower "GeMiNi1493" ^ " " ^ b1493 (G1493.starts_with "gemini-1493" "gemini")
+   ^ " " ^ b1493 (G1493.starts_with "" "") ^ " " ^ b1493 (G1493.starts_with "g1493" "g1493x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1493 ("routes " ^ m) (b1493 (G1493.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1493"; "gemini-2.5-pro-1493x"; "gemini-2.5-flash_1493"; "gemini-2.5;1493";
+   "gemini-2.5,1493"; "gemini-2.5(1493)"; "gemini-2.5[1493]"; "gemini-2.5<1493>";
+   "gemini-2.5.14931"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1493"; "gemini-live1493-2.5"; "Gemini-2.5-Pro1493"; "gemini-2.5\t1493" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1493 ("omits " ^ m) (b1493 (G1493.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1493x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1493-pro"; "gemma-6"; "gemini-2986"; "gemini-1493 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1493"; "gemini-live-3-pro-1493" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1493 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1493.fit_thinking_budget b m)))
+   [ (2986, Some 1493); (1493, Some 2986); (1493, Some 576); (1493, Some 566);
+   (32768, None); (32767, None); (-1493, Some 1493); (5, Some 1493);
+   (1493, Some (-2986)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1493 "escape quotes" (G1493.escape_system_update_text "\"1493\"&<>");
+   p1493 "escape double amp" (G1493.escape_system_update_text "&quot;1493&quot;");
+   p1493 "wrap space only" (String.escaped (G1493.wrap_system_update " \t "));
+   p1493 "wrap crlf" (String.escaped (G1493.wrap_system_update "\ra1493\nb1493"));
+   p1493 "text part sig empty" (js1493 (G1493.text_part ~signature:" " "v1493 "));
+   p1493 "text part empty sig" (js1493 (G1493.text_part ~signature:"s1493" ""));
+   p1493 "lower tool schema string" (js1493 (G1493.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1493 "1493" ]) ())));
+   p1493 "lower tool schema null" (js1493 (G1493.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1493 "lower tool schema float" (js1493 (G1493.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1493 "1493") ())));
+   p1493 "tool config required" (js1493 (G1493.lower_tool_config (G1493.Function "f1493 ")));
+   p1493 "tool config none" (js1493 (G1493.lower_tool_config G1493.Auto));
+   p1493 "tool config function spaces" (js1493 (G1493.lower_tool_config (G1493.Function " f1493")));
+   p1493 "escape unicode lt" (G1493.escape_system_update_text "\240\159\152\128&1493");
+   p1493 "wrap nested tags" (G1493.wrap_system_update "<<1493>>");
+   p1493 "lower tool desc empty" (js1493 (G1493.lower_tool
+   (Provider_openai.make_tool ~name:"f1493" ~description:"" ~input_schema:(obj1493 [ ("type", str1493 "string1493") ]) ())));
+   p1493 "lower content part text" (js1493 (G1493.lower_content_part (tcp1493 " ")));
+   (* F media part (16) *)
+   p1493 "media video Gs mixed" (try1493 (fun () -> G1493.media_part (url1493 "gs://b1493/v1493.avi" "video/x-msvideo")));
+   p1493 "media image https url" (try1493 (fun () -> G1493.media_part (url1493 "https://h1493/i1493.gif?x=1493" "image/gif")));
+   p1493 "media pdf http url" (try1493 (fun () -> G1493.media_part (url1493 "http://h1493/a1493.wav" "audio/wav")));
+   p1493 "media data uri video" (try1493 (fun () -> G1493.media_part (url1493 "data:audio/mpeg;base64,AA1493" "audio/mpeg")));
+   p1493 "media ref google video" (try1493 (fun () -> G1493.media_part (ref1493 "google" "files/1493" "image/png")));
+   p1493 "media bytes wav" (try1493 (fun () -> G1493.media_part (bytes1493 "\137PNG1493" "image/png")));
+   p1493 "media b64 pdf" (try1493 (fun () -> G1493.media_part (b64_1493 "AA1493" "application/json")));
+   p1493 "media url audio mp3" (try1493 (fun () -> G1493.media_part (url1493 "gs://b1493/a1493.mp3" "audio/mpeg")));
+   p1493 "media type svg" (try1493 (fun () -> G1493.media_part (b64_1493 "AA1493" "image/bmp")));
+   p1493 "media type empty" (try1493 (fun () -> G1493.media_part (b64_1493 "====" "image/png")));
+   p1493 "media type slash only" (try1493 (fun () -> G1493.media_part (b64_1493 "AA1493" "/png")));
+   p1493 "media bytes empty video" (try1493 (fun () -> G1493.media_part (bytes1493 "" "audio/ogg")));
+   p1493 "media ref other provider" (try1493 (fun () -> G1493.media_part (ref1493 "anthropic" "file-1493" "application/pdf")));
+   p1493 "media gs pdf url" (try1493 (fun () -> G1493.media_part (url1493 "gs://b1493/d1493.csv" "text/csv")));
+   p1493 "media b64 webp" (try1493 (fun () -> G1493.media_part (b64_1493 "AA1493" "image/x-icon")));
+   p1493 "media video gs query" (try1493 (fun () -> G1493.media_part (url1493 "gs://b1493/v1493.mp4?x=1493#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1493 "contents system only" (contents1493 [ G1493.System "s1493"; G1493.System "t1493"; G1493.System "u1493" ]);
+   p1493 "contents user assistant" (contents1493 [ G1493.User "u1493"; G1493.User "v1493" ]);
+   p1493 "contents reasoning sig" (contents1493 [ asst1493 ~reasoning1493:"r1493" () ]);
+   p1493 "contents text sig reasoning sig" (contents1493 [ asst1493 ~text1493:"t1493" ~reasoning1493:"r1493" () ]);
+   p1493 "contents user content media only" (contents1493
+   [ G1493.User_content [ mcp1493 (b64_1493 "AA1493" "image/png"); tcp1493 "x1493" ] ]);
+   p1493 "contents assistant content text only" ((try contents1493 [ G1493.Assistant_content [ mcp1493 (b64_1493 "AA1493" "image/png") ] ] with Failure m1493 -> "Failure: " ^ m1493));
+   p1493 "contents result then assistant" (contents1493
+   [ G1493.Tool_result { id = "c1493"; name = "f"; content = "r1493" }; asst1493 ~text1493:"a1493" () ]);
+   p1493 "contents system user system user" (contents1493
+   [ G1493.System "s1493"; asst1493 ~text1493:"a1493" (); G1493.System "t1493" ]);
+   p1493 "contents reasoning sig only empty" (contents1493 [ asst1493 ~text_signature1493:"ts1493" ~reasoning_signature1493:"rs1493" () ]);
+   p1493 "contents empty assistant" (contents1493 [ G1493.User "" ]);
+   p1493 "contents user spaces" (contents1493 [ G1493.System "" ]);
+   p1493 "contents system tab merge" (contents1493 [ G1493.User "\r1493\t" ]);
+   p1493 "contents two results diff" (contents1493
+   [ G1493.Tool_result { id = "c1"; name = "f"; content = "r1493" };
+   G1493.Tool_result { id = "c2"; name = "f"; content = "s1493" } ]);
+   p1493 "contents user content empty" (contents1493 [ G1493.User_content [] ]);
+   p1493 "contents assistant content empty" (contents1493 [ G1493.Assistant_content [] ]);
+   p1493 "contents live3 call keep" (contents1493 ~model1493:"gemini-4-pro"
+   [ asst1493 ~tool_calls1493:[ call1493 "id1493" "f" () ] () ]);
+   p1493 "contents gemini2 call omit" (contents1493 ~model1493:"gemini-2-flash"
+   [ asst1493 ~tool_calls1493:[ call1493 "id1493" "f" () ] () ]);
+   p1493 "contents user emoji" (contents1493 [ G1493.System "\240\159\152\1281493 & \"q\"" ]);
+   p1493 "contents system tags" (contents1493 [ G1493.User " 1493 " ]);
+   p1493 "contents assistant text spaces" (contents1493 [ asst1493 ~reasoning1493:"\n1493\t" () ]);
+   (* H calls results tool content (24) *)
+   p1493 "calls four unsigned" (contents1493 [ asst1493 ~tool_calls1493:
+   [ call1493 "c1" "a" ~signature1493:"s1" (); call1493 "c2" "b" ~signature1493:"s2" () ] () ]);
+   p1493 "calls signed first only" (contents1493 [ asst1493 ~tool_calls1493:
+   [ call1493 "c1" "a" (); call1493 "c2" "b" (); call1493 "c3" "c" ~signature1493:"s1493" () ] () ]);
+   p1493 "calls signed last only" (contents1493 [ asst1493 ~tool_calls1493:
+   [ call1493 "c1" "a" ~signature1493:" " (); call1493 "c2" "b" ~signature1493:"\t" () ] () ]);
+   p1493 "call input string" (contents1493 [ asst1493 ~tool_calls1493:[ call1493 "c1493" "f" ~input1493:(str1493 "1493") () ] () ]);
+   p1493 "call input int" (contents1493 [ asst1493 ~tool_calls1493:[ call1493 "c1493" "f" ~input1493:(Message.Int 1493) () ] () ]);
+   p1493 "call input bool" (contents1493 [ asst1493 ~tool_calls1493:[ call1493 "c1493" "f" ~input1493:(Message.Bool true) () ] () ]);
+   p1493 "call input nested array" (contents1493 [ asst1493 ~tool_calls1493:[ call1493 "c1493" "f"
+   ~input1493:(Message.Array [ Message.Int 1493; str1493 "x1493" ]) () ] () ]);
+   p1493 "result spaces content" (contents1493 [ G1493.Tool_result { id = "c1493"; name = "f"; content = " " } ]);
+   p1493 "result json like" (contents1493 [ G1493.Tool_result { id = "c1493"; name = "f"; content = "{\"x\":1493}" } ]);
+   p1493 "results same id diff name" (contents1493
+   [ G1493.Tool_result { id = "c1493"; name = "f"; content = "r1493" };
+   G1493.Tool_result { id = "c1493"; name = "g"; content = "r1493" } ]);
+   p1493 "tool content media only modern" (contents1493 [ G1493.Tool_result_content { id = "c1493"; name = "f";
+   content = [ mcp1493 (b64_1493 "AA1493" "image/png") ] } ]);
+   p1493 "tool content legacy text only" (contents1493 ~model1493:"gemini-2.5-pro"
+   [ G1493.Tool_result_content { id = "c1493"; name = "f"; content = [ tcp1493 "a1493"; mcp1493 (b64_1493 "AA1493" "image/png") ] } ]);
+   p1493 "pending flush by user" ((try contents1493 [ G1493.Tool_result_content { id = "c1493"; name = "f";
+   content = [ mcp1493 (url1493 "gs://b1493/v1493.mp4" "video/mp4") ] }; asst1493 ~text1493:"next1493" () ] with Failure m1493 -> "Failure: " ^ m1493));
+   p1493 "pending flush by result" (contents1493 [ G1493.Tool_result_content { id = "c1493"; name = "f";
+   content = [ mcp1493 (b64_1493 "AA1493" "image/png") ] };
+   G1493.User "u1493" ]);
+   p1493 "result omit gemini2" (contents1493 ~model1493:"gemini-2.5-flash"
+   [ G1493.Tool_result { id = "c1493"; name = "f"; content = "r1493" } ]);
+   p1493 "result keep gemini3" (contents1493 ~model1493:"gemini-4-pro"
+   [ G1493.Tool_result { id = "c1493"; name = "f"; content = "r1493" } ]);
+   p1493 "call name unicode" (contents1493 [ asst1493 ~tool_calls1493:[ call1493 "c1493" "f1493/g" () ] () ]);
+   p1493 "call id spaces" (contents1493 [ asst1493 ~tool_calls1493:[ call1493 " c1493 " "f1493" () ] () ]);
+   p1493 "result name empty" (contents1493 [ G1493.Tool_result { id = "c1493"; name = ""; content = "r1493" } ]);
+   p1493 "tool content three texts" (contents1493 [ G1493.Tool_result_content { id = "c1493"; name = "f";
+   content = [ mcp1493 (b64_1493 "AA1493" "image/png"); mcp1493 (b64_1493 "BB1493" "image/jpeg") ] } ]);
+   p1493 "tool content media text media" (contents1493 [ G1493.Tool_result_content { id = "c1493"; name = "f";
+   content = [ tcp1493 "pre1493"; mcp1493 (b64_1493 "AA1493" "image/png") ] } ]);
+   p1493 "tool content legacy bytes text" ((try contents1493 ~model1493:"gemini-2.5-flash"
+   [ G1493.Tool_result_content { id = "c1493"; name = "f"; content =
+   [ tcp1493 "head1493"; mcp1493 (url1493 "gs://b1493/a1493.mp3" "audio/mpeg") ] } ] with Failure m1493 -> "Failure: " ^ m1493));
+   p1493 "tool content modern ref inline" ((try contents1493 [ G1493.Tool_result_content { id = "c1493"; name = "f";
+   content = [ mcp1493 (ref1493 "google" "files/1493" "image/png"); tcp1493 "cap1493" ] } ] with Failure m1493 -> "Failure: " ^ m1493));
+   p1493 "calls text reasoning calls" (contents1493 [ asst1493 ~text1493:"t1493"
+   ~tool_calls1493:[ call1493 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1493 [ G1493.User "hi1493" ] in
+   p1493 "gen temp zero" (gen1493 { req0 with temperature = Some 1.493 });
+   p1493 "gen temp negative" (gen1493 { req0 with temperature = Some (-1.) });
+   p1493 "gen top p one" (gen1493 { req0 with top_p = Some 1. });
+   p1493 "gen top k zero" (gen1493 { req0 with top_k = Some 0 });
+   p1493 "gen seed negative" (gen1493 { req0 with seed = Some (-1493) });
+   p1493 "gen max zero" (gen1493 { req0 with max_tokens = Some 0 });
+   p1493 "gen penalties zero" (gen1493 { req0 with frequency_penalty = Some (-1.493); presence_penalty = Some 1.493 });
+   p1493 "gen stop empty list" (gen1493 { req0 with stop = Some [ ""; "" ] });
+   p1493 "gen stop one empty" (gen1493 { req0 with stop = Some [ "a1493"; "a1493"; "b1493" ] });
+   p1493 "gen budget zero" (gen1493 { req0 with options = { G1493.default_options with thinking_config =
+   Some { G1493.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1493 "gen budget negative" (gen1493 { req0 with options = { G1493.default_options with thinking_config =
+   Some { G1493.thinking_budget = Some (-1493); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1493 "gen include false" (gen1493 { req0 with options = { G1493.default_options with thinking_config =
+   Some { G1493.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1493 "gen level high" (gen1493 { req0 with options = { G1493.default_options with thinking_config =
+   Some { G1493.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1493" } } });
+   p1493 "gen level High caps" (gen1493 { req0 with options = { G1493.default_options with thinking_config =
+   Some { G1493.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1493 "gen level empty" (gen1493 { req0 with options = { G1493.default_options with thinking_config =
+   Some { G1493.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1493 "body cached spaces" (body1493 { req0 with options = { G1493.default_options with cached_content = Some "cachedContents/abc1493" } });
+   p1493 "body tier flex" (body1493 { req0 with options = { G1493.default_options with service_tier = Some "flex1493" } });
+   p1493 "body tier unknown" (body1493 { req0 with options = { G1493.default_options with service_tier = Some "priority" } });
+   p1493 "body labels empty key val" (body1493 { req0 with options = { G1493.default_options with
+   labels = [ ("", "v1493"); ("k1493", "") ] } });
+   p1493 "body safety array" (body1493 { req0 with options = { G1493.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1493 "body safety null" (body1493 { req0 with options = { G1493.default_options with
+   safety_settings = Some Message.Null } });
+   p1493 "body safety int" (body1493 { req0 with options = { G1493.default_options with
+   safety_settings = Some (Message.Int 1493) } });
+   p1493 "body system one empty" (body1493 { req0 with system = [ ""; "" ] });
+   p1493 "body tools two" (body1493 { req0 with tools = [ tool1493 "f1493"; tool1493 "g1493" ] });
+   p1493 "body choice required no tools" (body1493 { req0 with tool_choice = Some G1493.Auto });
+   p1493 "body choice auto tools" (body1493 { req0 with tools = [ tool1493 "f1493" ]; tool_choice = Some (G1493.Function "f1493") });
+   p1493 "body model legacy" (body1493 (req1493 ~model1493:"gemini-2.0-flash" [ G1493.User "hi1493" ]));
+   p1493 "gen all fields" (gen1493 { req0 with max_tokens = Some 2986; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1493; stop = Some [ "x1493" ] });
+   (* J error of event (16) *)
+   let eoe s = err1493 (G1493.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1493 "err code 400 plain" (eoe {|{"error":{"message":"ia1493","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1493 "err code 401" (eoe {|{"error":{"message":"ua1493","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1493 "err code 403 plain" (eoe {|{"error":{"message":"pd1493","code":403}}|});
+   p1493 "err code 429 plain" (eoe {|{"error":{"message":"rl1493","code":429}}|});
+   p1493 "err code 500 plain" (eoe {|{"error":{"message":"int1493","code":500}}|});
+   p1493 "err code 502" (eoe {|{"error":{"message":"bg1493","code":502}}|});
+   p1493 "err code 503 no status" (eoe {|{"error":{"message":"de1493","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1493 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1493","code":499}}|});
+   p1493 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1493 "err code string numeric" (eoe {|{"error":{"message":"m1493","code":"429"}}|});
+   p1493 "err code float" (eoe {|{"error":{"message":"m1493","code":400.5}}|});
+   p1493 "err null fields" (eoe {|{"error":[]}|});
+   p1493 "err empty object" (eoe {|{"error":1493}|});
+   p1493 "err details message" (eoe {|{"error":{"message":"m1493","code":400,"details":[{"x":1493}]}}|});
+   p1493 "err status lowercase" (eoe {|{"error":{"message":"m1493","code":400,"status":"invalid_argument"}}|});
+   p1493 "err top level string" (eoe {|"e1493"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1493.map_finish_reason r tc) in
+   p1493 "fin stop no tools" (fin (Some "STOP") false);
+   p1493 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1493 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1493 "fin recitation" (fin (Some "RECITATION") false);
+   p1493 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1493 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1493 "fin spii" (fin (Some "SPII") false);
+   p1493 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1493 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1493 "fin other" (fin (Some "OTHER") false);
+   p1493 "fin unspecified no tools" (fin None false);
+   p1493 "terminal stop" (match G1493.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1493 "terminal max tokens" (match G1493.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1493 "terminal other" (match G1493.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1493 "terminal none" (match G1493.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1493 "filtered recitation" (b1493 (G1493.content_filtered (Some "IMAGE_SAFETY")));
+   p1493 "filtered blocklist" (b1493 (G1493.content_filtered (Some "SPII")));
+   p1493 "filtered spii" (b1493 (G1493.content_filtered (Some "BLOCKLIST")));
+   p1493 "filtered none" (b1493 (G1493.content_filtered (Some "MAX_TOKENS")));
+   p1493 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1493.content_filter_reasons)
+   (List.length G1493.error_finish_reasons) (List.length G1493.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1493 (G1493.map_usage (Stream.Json.parse_opt s)) in
+   p1493 "usage prompt only" (mu {|{"promptTokenCount":2986,"candidatesTokenCount":1493}|});
+   p1493 "usage candidates only" (mu {|{"candidatesTokenCount":2986,"thoughtsTokenCount":1493}|});
+   p1493 "usage total only" (mu {|{"totalTokenCount":2986,"promptTokenCount":1493}|});
+   p1493 "usage thoughts only" (mu {|{"promptTokenCount":1493,"cachedContentTokenCount":2986,"thoughtsTokenCount":1493}|});
+   p1493 "usage cached only" (mu {|{"toolUsePromptTokenCount":1493,"thoughtsTokenCount":1493,"candidatesTokenCount":1493}|});
+   p1493 "usage tooluse only" (mu {|{"promptTokenCount":-1493,"candidatesTokenCount":1493}|});
+   p1493 "usage negative prompt" (mu {|{"totalTokenCount":1493.9,"promptTokenCount":2986.5}|});
+   p1493 "usage float counts" (mu {|{"promptTokenCount":1493,"cost":1493}|});
+   p1493 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1493","promptTokenCount":1493}|});
+   p1493 "usage empty object" (mu {|null|});
+   p1493 "usage null json" (mu {|{"promptTokenCount":1493,"candidatesTokenCount":1493,"totalTokenCount":2986,"cachedContentTokenCount":1493,"thoughtsTokenCount":1493,"toolUsePromptTokenCount":1493,"cost":1.493}|});
+   p1493 "usage extra fields" (mu {|{"candidatesTokenCount":1493,"totalTokenCount":1493}|});
+   let cont ss = usage1493 (G1493.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1493 "continued empty" (cont [ {|{"candidatesTokenCount":1493,"cost":2.493}|} ]);
+   p1493 "continued single" (cont [ {|{"promptTokenCount":1493,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2986,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1493,"candidatesTokenCount":7}|} ]);
+   p1493 "continued three cost" (cont
+   [ {|{"promptTokenCount":1493,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1493 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1493,"totalTokenCount":2986}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1493}|} ]);
+   p1493 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1493,"cost":1.493}|}; {|{"promptTokenCount":2986,"cost":0.444}|} ]);
+   p1493 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1493}|}; {|{"candidatesTokenCount":2986}|} ]);
+   p1493 "sum tokens empty" (match G1493.sum_tokens [ Some 2986.; Some (-1493.) ] with None -> "none" | Some f -> string_of_float f);
+   p1493 "sum tokens single neg" (match G1493.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1493 "step text finish same" (seq1493
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1493","thought":true}]}}]}|} ]);
+   p1493 "step call finish same" (seq1493
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1493"},{"functionCall":{"id":"c1493","name":"f","args":{"x":1493}}}]}}]}|} ]);
+   p1493 "step reasoning only frame" (step1_1493 (cand1493 {|{"thoughtSignature":"ts1493"}|}));
+   p1493 "step two calls same frame" (step1_1493 (cand1493
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1493}}}|}));
+   p1493 "step thought sig only part" (step1_1493 (cand1493 {|{"text":"t1493","thought":true,"thoughtSignature":"sig1493"}|}));
+   p1493 "step text empty no thought" (seq1493 [ cand1493 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1493 "step call args string" (step1_1493 (cand1493 {|{"functionCall":{"id":"c1493","name":"f","args":"1493"}}|}));
+   p1493 "step call args int" (step1_1493 (cand1493 {|{"functionCall":{"id":"c1493","name":"f","args":[1493]}}|}));
+   p1493 "step call args null" (step1_1493 (cand1493 {|{"functionCall":{"id":"c1493","name":"f","args":null}}|}));
+   p1493 "step call args array" (step1_1493 (cand1493 {|{"functionCall":{"id":1493,"name":"f","args":{}}}|}));
+   p1493 "step call id numeric" (step1_1493 (cand1493 {|{"functionCall":{"id":"c1493","name":1493,"args":{}}}|}));
+   p1493 "step call name numeric" (step1_1493 (cand1493 {|{"functionCall":{"id":"c1493","name":"f"}}|}));
+   p1493 "step executable code part" (step1_1493 (cand1493 {|{"executableCode":{"language":"PYTHON","code":"x=1493"}}|}));
+   p1493 "step inline missing mime" (step1_1493 (cand1493 {|{"inlineData":{"data":"AA1493"}}|}));
+   p1493 "step inline missing data" (step1_1493 (cand1493 {|{"inlineData":{"mimeType":"image/png","data":1493}}|}));
+   p1493 "step file data part" (step1_1493 (cand1493 {|{"fileData":{"fileUri":"gs://b1493/v1493.mp4"}}|}));
+   p1493 "step candidate index" (step1_1493
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1493 "step finish numeric" (seq1493 [ {|{"candidates":[{"finishReason":1493}]}|} ]);
+   p1493 "step usage only frame" (seq1493 [ {|{"usageMetadata":"u1493"}|} ]);
+   p1493 "step feedback other" (seq1493 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1493 "step error code string" (step1_1493 {|{"error":{"message":"m1493","code":503,"status":"UNAVAILABLE"}}|});
+   p1493 "step candidates empty" (seq1493 [ {|{"candidates":[{}]}|} ]);
+   p1493 "step candidates null" (seq1493 [ {|{"candidates":[1493]}|} ]);
+   p1493 "step top array" (step1_1493 {|[]|});
+   p1493 "step top number" (step1_1493 {|1493|});
+   p1493 "step role MODEL caps" (step1_1493 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1493"}]}}]}|});
+   p1493 "step text thought false" (step1_1493 (cand1493 {|{"text":"hi1493","thought":"true"}|}));
+   p1493 "step text thought string" (step1_1493 (cand1493 {|{"text":"hi1493"},{"functionCall":{"id":"c1493","name":"f","args":{}},"thoughtSignature":"cs1493"}|}));
+   (* N seq finish next sse (16) *)
+   p1493 "seq text then error" (seq1493 [ cand1493 {|{"text":"hi1493","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1493 "seq call finish max" (seq1493 [ cand1493 {|{"functionCall":{"id":"c1493","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1493","code":500}}|} ]);
+   p1493 "seq next before any" (seqnr1493 [ `N; `S {|{"text":"hi1493"}|}; `N ]);
+   p1493 "seq next after finish" (seqnr1493 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1493"}|} ]);
+   p1493 "sse crlf" (evs1493 (G1493.parse_sse ("data: " ^ cand1493 {|{"text":"hi1493"}|} ^ "\r\n\r\n")));
+   p1493 "sse multiline data" (evs1493 (G1493.parse_sse ("event: message1493\ndata: " ^ cand1493 {|{"text":"hi1493"}|} ^ "\n\n")));
+   p1493 "sse done marker" (evs1493 (G1493.parse_sse "data: [DONE] \n\n"));
+   p1493 "sse empty body" (evs1493 (G1493.parse_sse ": only1493\n\n"));
+   p1493 "sse include raw error" (evs1493 (G1493.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1493\",\"code\":503}}\n\n"));
+   p1493 "seq two finishes" (seq1493 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1493 "seq feedback then finish" (seq1493 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1493 "seq usage twice finish" (seq1493
+   [ {|{"usageMetadata":{"promptTokenCount":1493,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":2986,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1493 "sse custom route valid" (evs1493 (G1493.parse_sse ~route:"vertex/generate1493"
+   ("data: " ^ cand1493 {|{"text":"hi1493"}|} ^ "\n\n")));
+   p1493 "sse custom metadata key" (evs1493 (G1493.parse_sse ~metadata_key:"vertex1493"
+   ("data: " ^ cand1493 {|{"text":"hi1493"}|} ^ "\n\n")));
+   p1493 "seq reasoning call sig" (seq1493 [ cand1493 {|{"text":"r1493","thought":true,"thoughtSignature":"rs1493"}|};
+   cand1493 {|{"functionCall":{"id":"c1493","name":"f","args":{}},"thoughtSignature":"cs1493"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1493 "finish events empty parser" (evs1493 (Ok (G1493.finish_events (G1493.create_parser ()))))
+   end in
+   let all1493 = List.rev !M1493.collected1493 in
+   let slice1493 a1493 b1493 =
+     List.filteri (fun i1493 _ -> i1493 >= a1493 && i1493 < b1493) all1493
+   in
+   check "D1493 1 path consts"
+     (slice1493 0 8 =
+      [
+        "/models/m1493;x:streamGenerateContent?alt=sse";
+        "/models/m1493(y):streamGenerateContent?alt=sse";
+        "/models/m1493&x:streamGenerateContent?alt=sse";
+        "/models/m1493%q:streamGenerateContent?alt=sse";
+        "/models/models//m1493:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|3498|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1493 false true true" ])
+   ;
+   check "D1493 2 legacy suffix punct"
+     (slice1493 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1493 3 legacy version caps"
+     (slice1493 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1493 4 omits majors"
+     (slice1493 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1493 5 omits live gemma"
+     (slice1493 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1493 6 fit escape wrap"
+     (slice1493 40 48 =
+      [
+        "746";
+        "1493";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1493";
+        "5" ])
+   ;
+   check "D1493 7 escape tool schema"
+     (slice1493 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1493\"&amp;&lt;&gt;";
+        "&amp;quot;1493&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1493\\nb1493\\n</system-update>" ])
+   ;
+   check "D1493 8 tool config media"
+     (slice1493 56 64 =
+      [
+        "{\"text\":\"v1493 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1493\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1493\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1493\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1493 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1493\"]}}" ])
+   ;
+   check "D1493 9 media ref bytes"
+     (slice1493 64 72 =
+      [
+        "\240\159\152\128&amp;1493";
+        "<system-update>\\n&lt;&lt;1493&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1493\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1493\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1493/v1493.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1493 10 media types gs"
+     (slice1493 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1493\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzE0OTM=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1493\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1493\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1493\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1493 11 contents system sig"
+     (slice1493 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1493\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1493/v1493.mp4?x=1493#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1493\\n</system-update>\"},{\"text\":\"<system-update>\\nt1493\\n</system-update>\"},{\"text\":\"<system-update>\\nu1493\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1493\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1493\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1493\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1493\",\"thought\":true},{\"text\":\"t1493\"}]}]" ])
+   ;
+   check "D1493 12 contents empty lists"
+     (slice1493 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}},{\"text\":\"x1493\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1493\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1493\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1493\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1493\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1493\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1493\\t\"}]}]" ])
+   ;
+   check "D1493 13 contents omit emoji"
+     (slice1493 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1493\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1493\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1493\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281493 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1493 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1493\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1493 14 calls signed inputs"
+     (slice1493 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1493\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1493\",\"name\":\"f\",\"args\":\"1493\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1493\",\"name\":\"f\",\"args\":1493},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1493\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1493\",\"name\":\"f\",\"args\":[1493,\"x1493\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1493 15 call inputs results"
+     (slice1493 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1493}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1493\"}}},{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1493\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1493\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1493/v1493.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1493\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1493\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1493\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1493\"}}}]}]" ])
+   ;
+   check "D1493 16 tool content pending"
+     (slice1493 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1493\",\"name\":\"f1493/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1493 \",\"name\":\"f1493\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1493\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1493\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1493\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1493\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1493\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1493\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1493\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1493\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1493 17 result omit keep"
+     (slice1493 128 136 =
+      [
+        "{\"temperature\":1.493}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1493}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.493,\"presencePenalty\":1.493}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1493 18 tool content order"
+     (slice1493 136 144 =
+      [
+        "{\"stopSequences\":[\"a1493\",\"a1493\",\"b1493\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1493,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1493\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1493\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}]}" ])
+   ;
+   check "D1493 19 gen temp top seed"
+     (slice1493 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"serviceTier\":\"flex1493\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"labels\":{\"\":\"v1493\",\"k1493\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"safetySettings\":1493}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1493\",\"description\":\"d-f1493\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1493\",\"description\":\"d-g1493\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1493 20 gen budget level body"
+     (slice1493 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1493\",\"description\":\"d-f1493\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1493\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1493\"}]}]}";
+        "{\"maxOutputTokens\":2986,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1493,\"stopSequences\":[\"x1493\"]}";
+        "problem=invalid-request message=ia1493 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1493\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1493 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1493\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1493 status=403 code=- body={\"error\":{\"message\":\"pd1493\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1493 status=429 code=- body={\"error\":{\"message\":\"rl1493\",\"code\":429}} cause=-" ])
+   ;
+   check "D1493 21 body tier labels safety"
+     (slice1493 160 168 =
+      [
+        "problem=internal message=int1493 status=500 code=- body={\"error\":{\"message\":\"int1493\",\"code\":500}} cause=-";
+        "problem=internal message=bg1493 status=502 code=- body={\"error\":{\"message\":\"bg1493\",\"code\":502}} cause=-";
+        "problem=internal message=de1493 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1493\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1493 status=499 code=- body={\"error\":{\"message\":\"cc1493\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1493 status=- code=429 body={\"error\":{\"message\":\"m1493\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1493 status=400 code=- body={\"error\":{\"message\":\"m1493\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1493 22 body system tools choice"
+     (slice1493 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1493} cause=-";
+        "problem=invalid-request message=m1493 status=400 code=- body={\"error\":{\"message\":\"m1493\",\"code\":400,\"details\":[{\"x\":1493}]}} cause=-";
+        "problem=invalid-request message=m1493 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1493\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1493\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1493 23 error codes status"
+     (slice1493 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1493 24 error fields top"
+     (slice1493 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1493 25 finish mapping terminal"
+     (slice1493 192 200 =
+      [
+        "in=2986. out=1493. noncached=2986. cached=- reasoning=- total=4479. cost=- src=-";
+        "in=- out=4479. noncached=- cached=- reasoning=1493. total=4479. cost=- src=-";
+        "in=1493. out=- noncached=1493. cached=- reasoning=- total=2986. cost=- src=-";
+        "in=1493. out=- noncached=0. cached=2986. reasoning=1493. total=1493. cost=- src=-";
+        "in=1493. out=2986. noncached=1493. cached=- reasoning=1493. total=4479. cost=- src=-";
+        "in=-1493. out=1493. noncached=-1493. cached=- reasoning=- total=0. cost=- src=-";
+        "in=2986.5 out=- noncached=2986.5 cached=- reasoning=- total=1493.9 cost=- src=-";
+        "in=1493. out=- noncached=1493. cached=- reasoning=- total=1493. cost=1493. src=provider" ])
+   ;
+   check "D1493 26 filtered usage single"
+     (slice1493 200 208 =
+      [
+        "in=1493. out=- noncached=1493. cached=- reasoning=- total=1493. cost=- src=-";
+        "None";
+        "in=2986. out=2986. noncached=1493. cached=1493. reasoning=1493. total=2986. cost=1.493 src=provider";
+        "in=- out=1493. noncached=- cached=- reasoning=- total=1493. cost=- src=-";
+        "in=- out=1493. noncached=- cached=- reasoning=- total=1493. cost=2.493 src=provider";
+        "in=1493. out=18. noncached=1493. cached=- reasoning=- total=1511. cost=- src=-";
+        "in=1493. out=3. noncached=1393. cached=100. reasoning=- total=1496. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1543. total=- cost=- src=-" ])
+   ;
+   check "D1493 27 usage combos continued"
+     (slice1493 208 216 =
+      [
+        "in=1493. out=- noncached=1493. cached=- reasoning=- total=1493. cost=1.937 src=provider";
+        "in=- out=4479. noncached=- cached=- reasoning=- total=4479. cost=- src=-";
+        "1493.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1493 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1493 native=None | Text_end text-0 native=None | Tool_call c1493 f {\"x\":1493} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1493} native=None" ])
+   ;
+   check "D1493 28 continued sum parser"
+     (slice1493 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1493 native=google={\"thoughtSignature\":\"sig1493\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1493 f \"1493\" native=None";
+        "Ok[1] Tool_call c1493 f [1493] native=None";
+        "Ok[1] Tool_call c1493 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1493 f {} native=None" ])
+   ;
+   check "D1493 29 parser calls args"
+     (slice1493 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1493\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1493}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1493 30 parser parts candidates"
+     (slice1493 232 240 =
+      [
+        "Error problem=internal message=m1493 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1493\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1493 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1493 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1493 native=None | Text_end text-0 native=None | Tool_call c1493 f {} native=google={\"thoughtSignature\":\"cs1493\"}" ])
+   ;
+   check "D1493 31 seq next sse"
+     (slice1493 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1493 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1493 f {} native=None ;; Error problem=internal message=m1493 status=500 code=- body={\"error\":{\"message\":\"m1493\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1493 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1493 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1493 32 sse seq text finish"
+     (slice1493 248 256 =
+      [
+        "Error problem=internal message=m1493 status=503 code=- body={\"error\":{\"message\":\"m1493\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=2986. out=2. noncached=2986. cached=- reasoning=- total=2988. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1493 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1493 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1493 native=google={\"thoughtSignature\":\"rs1493\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1493\"} | Tool_call c1493 f {} native=google={\"thoughtSignature\":\"cs1493\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
