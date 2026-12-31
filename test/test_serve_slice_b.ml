@@ -212599,4 +212599,804 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1385 native=google={\"thoughtSignature\":\"rs1385\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1385\"} | Tool_call c1385 f {} native=google={\"thoughtSignature\":\"cs1385\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1386 Ai_core two-hundred-ninety-second
+     deep boundary remainder: rotation D1383
+     Ai_core two-hundred-ninety-first/D1384
+     Provider_openai two-hundred-ninety-first/D1385
+     Provider_gemini two-hundred-ninety-first, this
+     Ai_core two-hundred-ninety-second, next
+     D1387 Provider_openai two-hundred-ninety-second;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1383-D1385 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred ninety-one prior faces still has
+     a full remainder (167/256 values differ
+     from D1383 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1383 with
+     1386/2772 values (gen1386 flips 190/190
+     gen572 pairs reverse b->a, same direction
+     as D1380, opposite D1383; pair142 forward
+     per D1383 state, four-tier missing measured
+     forward-noexc 188,
+     reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142, unique zero
+     tier reverse+single-exception,
+     see gen1386.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1386 = Ai_core in
+   let module M1386 = Ai_core.Media in
+   let module C1386 = Ai_core.Cache_policy in
+   let js1386 = Json.to_string in
+   let parse1386 s1386 =
+     match Json.parse s1386 with Ok j1386 -> j1386 | Error _ -> failwith s1386
+   in
+   let b1386 = string_of_bool in
+   let mjs1386 =
+     let rec go1386 = function
+       | Message.Null -> "null"
+       | Message.Bool x1386 -> string_of_bool x1386
+       | Message.Int i1386 -> string_of_int i1386
+       | Message.Float f1386 -> string_of_float f1386
+       | Message.String s1386 -> "\"" ^ s1386 ^ "\""
+       | Message.Array xs1386 ->
+           "[" ^ String.concat "," (List.map go1386 xs1386) ^ "]"
+       | Message.Object fs1386 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1386, v1386) -> "\"" ^ k1386 ^ "\":" ^ go1386 v1386) fs1386)
+           ^ "}"
+     in
+     go1386
+   in
+   let fo1386 = function None -> "None" | Some f1386 -> string_of_float f1386 in
+   let hex1386 s1386 =
+     String.concat ""
+       (List.init (String.length s1386)
+          (fun i1386 -> Printf.sprintf "%02x" (Char.code s1386.[i1386])))
+   in
+   let collected1386 = ref [] in
+   let p1386 _label1386 v1386 = collected1386 := v1386 :: !collected1386 in
+  (
+  (* token *)
+  p1386 "sub zero neg" (fo1386 (A1386.subtract_tokens (Some (-1386.)) (Some 1386.)));
+  p1386 "sub inf neginf" (fo1386 (A1386.subtract_tokens (Some infinity) (Some infinity)));
+  p1386 "sub nan" (fo1386 (A1386.subtract_tokens (Some 1386.) (Some nan)));
+  p1386 "sub tiny" (fo1386 (A1386.subtract_tokens (Some 1386.5) (Some 2772.)));
+  p1386 "sum frac pair" (fo1386 (A1386.sum_tokens [Some 1.386; Some 0.431; Some (-1.)]));
+  p1386 "sum big" (fo1386 (A1386.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1386 "sum two none" (fo1386 (A1386.sum_tokens [None; Some 1386.; None]));
+  p1386 "sum cancel" (fo1386 (A1386.sum_tokens [Some (-1386.); Some 1386.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1386 "visible neg o" (string_of_float (A1386.visible_output_tokens (usage (Some 4158.) (Some 1386.))));
+  p1386 "visible r half" (string_of_float (A1386.visible_output_tokens (usage (Some 0.) (Some (-1386.)))));
+  p1386 "visible neg pos r" (string_of_float (A1386.visible_output_tokens (usage None (Some 1386.))));
+  p1386 "visible none r" (string_of_float (A1386.visible_output_tokens (usage (Some (-2772.)) (Some (-1386.)))));
+  (* tool result *)
+  p1386 "trv text type" (js1386 (A1386.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1386 "trv default type" (js1386 (A1386.tool_result_value (Json.Object [("a1386", Json.Bool true)])));
+  p1386 "trv empty type" (js1386 (A1386.tool_result_value ~result_type:"content" (Json.String "x1386")));
+  p1386 "trv caps error" (js1386 (A1386.tool_result_value ~result_type:"Error" (Json.Number "1386")));
+  List.iter (fun s -> p1386 ("is_trv2 "^s) (b1386 (A1386.is_tool_result_value (parse1386 s))))
+    [{|{"type":"error","value":1386}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1386"}|}; {|{"type":"content","value":[{"type":"file","id":"f1386"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1386}]}|};
+     {|{"type":1386,"value":"x"}|};
+     {|[]|}; {|"x1386"|}; {|{"value":1386}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1386 ("san2 "^l) (hex1386 (A1386.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1386\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1386 "sanjson str top" (js1386 (A1386.sanitize_json (Json.String "\xed\xa0\x80b1386")));
+  p1386 "sanjson key surrogate" (js1386 (A1386.sanitize_json (Json.Object [("\xed\xb0\x80k1386",Json.Number "2772")])));
+  p1386 "sanjson nested arr" (js1386 (A1386.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1386",Json.Array [Json.Object [("c1386",Json.String "1386\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1386 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1386.Allow.all land lnot A1386.Allow.atom) (A1386.Allow.atom land A1386.Allow.collection) (A1386.Allow.special lor A1386.Allow.bool) 1386 (A1386.Allow.neg_infinity lor A1386.Allow.infinity) (A1386.Allow.obj land A1386.Allow.arr) (A1386.Allow.str land A1386.Allow.bool) (A1386.Allow.num lor A1386.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1386 ("repair2 "^String.escaped s) (String.escaped (A1386.repair_json s)))
+    [{|{"j":[1386,],}|}; "{'k':2772}"; {|"\ud800\udc00"|}; {|"\u1386x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1386 (match allow with None -> A1386.parse_partial s | Some a -> A1386.parse_partial ~allow:a s)
+    with A1386.Partial_json m -> "Partial:"^m | A1386.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1386 ("pp2 "^String.escaped s) (pp s))
+    ["0b1386"; "[1386,2772}"; {|{"a":1386]|}; "\"x1386\"y"; "[1386;2772]"; "nul1386"; "tru1386"; "fals1386";
+     "[1386.]"; "-.1386"; "1386e-"; "1386."; "\"s1386"; "[1386,2772,]"; {|{a:1386}|};
+     "[1386e-999]"; "\n [ 1386 ] \n"];
+  p1386 "pp allow num str2" (pp ~allow:A1386.Allow.num "\"s1386\"");
+  p1386 "pp allow str num2" (pp ~allow:A1386.Allow.str "1386");
+  p1386 "pp allow arr obj2" (pp ~allow:A1386.Allow.arr "true");
+  p1386 "pp allow obj arr2" (pp ~allow:A1386.Allow.obj "[1386]");
+  p1386 "pp allow inf neg2" (pp ~allow:A1386.Allow.infinity "Infinity");
+  p1386 "pp allow neginf pos2" (pp ~allow:A1386.Allow.neg_infinity "-Infinity");
+  p1386 "pp allow zero arr2" (pp ~allow:0 "1386");
+  p1386 "pp allow atom arr2" (pp ~allow:A1386.Allow.atom "[1386]");
+  (* merge *)
+  p1386 "merge patch scalar over obj" (js1386 (A1386.merge_json (parse1386 {|{"a":{"b":1386,"c":2772}}|}) (parse1386 {|{"a":2772}|})));
+  p1386 "merge arr over arr" (js1386 (A1386.merge_json (parse1386 {|{"a":[1386,2772]}|}) (parse1386 {|{"a":[2772]}|})));
+  p1386 "merge empty obj patch" (js1386 (A1386.merge_json (parse1386 {|{"a":1386,"b":2772}|}) (parse1386 {|{"c":4158}|})));
+  p1386 "merge null base" (js1386 (A1386.merge_json (Json.Array [Json.Number "1386"]) (parse1386 {|{"a":1386}|})));
+  p1386 "merge deep keep sibling" (js1386 (A1386.merge_json (parse1386 {|{"a":{"b":{"d":1386},"c":2772}}|}) (parse1386 {|{"a":{"b":{"d":2772}}}|})));
+  p1386 "merge when in patch only" (js1386 (A1386.merge_json (parse1386 {|{"a":1386}|}) (parse1386 {|{"when":{"x":1386},"a":2772}|})));
+  p1386 "merge num base obj patch" (js1386 (A1386.merge_json (Json.Number "1386") (parse1386 {|{"a":1386}|})));
+  (* cost_matches *)
+  let cm w facts = match A1386.cost_matches (parse1386 w) facts with None -> "None" | Some v -> b1386 v in
+  p1386 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1386 "cm all both true" (cm {|{"all":[{"x":{"equals":1386}},{"y":{"equals":2772}}]}|} [("x",A1386.Fact_number 1386.);("y",A1386.Fact_number 2772.)]);
+  p1386 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1386}},{"y":{"equals":2772}}]}|} [("x",A1386.Fact_number 1386.)]);
+  p1386 "cm not missing" (cm {|{"not":{"x":{"equals":1386}}}|} []);
+  p1386 "cm not scalar" (cm {|{"not":1386}|} []);
+  p1386 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1386.Fact_number 1386.)]);
+  p1386 "cm equals num vs str" (cm {|{"x":{"equals":"s1386"}}|} [("x",A1386.Fact_number 1386.)]);
+  p1386 "cm in nums" (cm {|{"x":{"in":["a1386","b1386"]}}|} [("x",A1386.Fact_string "c1386")]);
+  p1386 "cm lt str bound" (cm {|{"x":{"lt":"2772"}}|} [("x",A1386.Fact_number 1386.)]);
+  p1386 "cm gte eq bound" (cm {|{"x":{"gte":2772}}|} [("x",A1386.Fact_number 2772.)]);
+  p1386 "cm lte over" (cm {|{"x":{"lte":1386}}|} [("x",A1386.Fact_number 2772.)]);
+  p1386 "cm unknown key cond" (cm {|{"x":{"between":1386}}|} [("x",A1386.Fact_number 2772.)]);
+  (* override/factor *)
+  p1386 "override overrides null" (js1386 (A1386.cost_override (parse1386 {|{"price":1386,"overrides":"x1386"}|}) []));
+  p1386 "override string item" (js1386 (A1386.cost_override (parse1386 {|{"price":1386,"overrides":[1386]}|}) []));
+  p1386 "override no when match" (js1386 (A1386.cost_override (parse1386 {|{"price":1386,"overrides":[{"price":2772},{"when":{},"price":4158}]}|}) []));
+  p1386 "override when missing fact" (js1386 (A1386.cost_override (parse1386 {|{"price":1386,"overrides":[{"when":{"x":{"equals":1386}},"price":2772},{"price":4158}]}|}) [("x",A1386.Fact_number 1386.)]));
+  let cf f path = string_of_float (A1386.cost_factor_at (parse1386 f) path) in
+  p1386 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1386 "cf deep num" (cf {|{"a":{"b":2772}}|} ["a";"b";"c"]);
+  p1386 "cf scalar mid path" (cf {|{"a":[1386]}|} ["a";"b"]);
+  p1386 "cf numeric string" (cf {|{"a":"1386.5x"}|} ["a"]);
+  p1386 "cf empty path obj" (cf {|{"a":1386}|} []);
+  p1386 "cf arr leaf" (cf {|{"a":[1386,2772]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1386.estimate_cost (parse1386 cost) u facts) in
+  let u = A1386.empty_cost_usage in
+  p1386 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2772.; cache_read_input_tokens=Some 1386.} []);
+  p1386 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1386.)} []);
+  p1386 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2772.; reasoning_tokens=Some 1386.} []);
+  p1386 "est websearch zero" (est {|{"webSearch":{"price":1386}}|} {u with web_searches=Some 0.} []);
+  p1386 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1386}]}|}
+    {u with input_tokens=Some 1386.} [("x",A1386.Fact_number 2.)]);
+  p1386 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1386}}}|} {u with media=[("audio","input",[("minutes",2772.)])]} []);
+  p1386 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2772000.; input_tokens=Some 2772.} []);
+  p1386 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1386.Fact_string s->s|A1386.Fact_number n->string_of_float n|A1386.Fact_bool x->b1386 x))
+    (A1386.cost_facts ~usage:usg ~body:(parse1386 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1386 "facts tier string" (facts {|{"service_tier":"priority1386","speed":"slow1386"}|} Turn.empty_usage None);
+  p1386 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1386h"));
+  p1386 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2772.; cacheReadInputTokens=Some 1386.} None);
+  p1386 "trim no slash" (String.escaped (A1386.trim_base_url "http://h1386/api"));
+  p1386 "trim empty" (String.escaped (A1386.trim_base_url ""));
+  p1386 "encode reserved" (A1386.encode_uri_component "a/b?c#d");
+  p1386 "encode tilde bang" (A1386.encode_uri_component "~1386._-");
+  p1386 "encode space pct" (A1386.encode_uri_component "x y%z1386");
+  List.iter (fun s -> p1386 ("valid2 "^s) (b1386 (A1386.valid_url s)))
+    ["https://h1386:443/x"; "ws://h/x1386"; "http://h/%zz"; "http://-h1386";
+     "https://h/p?1386"; "http://[::1]:1386"; "http://h:1386x"; "http://h..1386"];
+  p1386 "query append second" (A1386.apply_query "http://h/p?x=1386#frag" [("z",[""])]);
+  p1386 "query empty val" (A1386.apply_query "http://h/p" [("b",["v1386"])]);
+  p1386 "query dup keys list" (A1386.apply_query "http://h/p?a=0&a=1" [("a",["1386"]);("b",["2772"])]);
+  p1386 "query multi vals2" (A1386.apply_query "http://h/p" [("a",["1386";"2772"]);("b",[])]);
+  p1386 "render slash path" (match A1386.endpoint_render ~base_url:"http://h/api" ~path:"/v1386" () with Ok s->s|Error e->e);
+  p1386 "render query list" (match A1386.endpoint_render ~base_url:"http://h" ~path:"/v1386/" ~query:[("a",["1386";"2772"])] () with Ok s->s|Error e->e);
+  p1386 "render no base path" (match A1386.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1386.history_message = { role; content } in
+  let call id name ns pe = A1386.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1386.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1386.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1386.History_text t -> "text:"^t | A1386.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1386.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1386 r.result | A1386.History_file j -> "file:"^js1386 j) m.content)^"]") msgs) in
+  let txt v = parse1386 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1386 "norm call result same msg" (show (A1386.normalize_tool_history [msg "user" [A1386.History_text "first1386"]; msg "assistant" [call "c1386" "f1386" None false];
+    msg "tool" [res "c1386" "f1386" None false (txt "ok1386")]]));
+  p1386 "norm pe call only" (show (A1386.normalize_tool_history [msg "assistant" [call "1386" "h1386" None true]; msg "tool" [res "1386" "h1386" None true (txt "ok1386")]]));
+  p1386 "norm dup result" (show (A1386.normalize_tool_history [msg "assistant" [call "1386" "f" None false; call "2772" "g" None false];
+    msg "tool" [res "1386" "f" None false (txt "a1386"); res "2772" "g" None false (txt "dup1386")]]));
+  p1386 "norm system only" (show (A1386.normalize_tool_history [msg "developer" [A1386.History_text "dev1386"]]));
+  p1386 "norm file part" (show (A1386.normalize_tool_history [msg "user" [A1386.History_file (parse1386 {|{"uri":"u1386.pdf","mime":"application/pdf"}|})]]));
+  p1386 "norm ns mismatch" (show (A1386.normalize_tool_history [msg "assistant" [call "1386" "f" (Some "a1386") false];
+    msg "tool" [res "1386" "f" (Some "b1386") false (txt "x1386")]]));
+  p1386 "norm assistant mid" (show (A1386.normalize_tool_history [msg "user" [A1386.History_text "mid1386"]; msg "tool" [res "1386" "f" None false (txt "x1386")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1386.Fold_text t -> "T:"^t.text | A1386.Fold_reasoning r -> "R:"^r.text
+    | A1386.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1386.Fold_tool_result r -> "Res:"^r.id
+    | A1386.Fold_compaction c -> "Comp:"^c.provider) (A1386.fold_content st)) in
+  let fold evs = let st = A1386.fold_empty () in List.iter (fun e -> ignore (A1386.fold_reduce st e)) evs; st in
+  p1386 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1386";text="a1386";native=None};
+    Turn.Reasoning_delta{id="1386";text="r1386";native=None}; Turn.Text_delta{id="1386";text="b1386";native=None}]));
+  p1386 "fold complete stop" (match A1386.fold_complete (fold [Turn.Text_delta{id="1";text="yo1386";native=None};
+    Turn.Text_delta{id="2";text="more1386";native=None}]) with Some _ -> "some" | None -> "none");
+  p1386 "fold partial reasoning" (match A1386.partial_of_fold (fold [Turn.Text_delta{id="1386";text="part1386";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1386 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1386a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1386a";name="g1386";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1386.fold_tool_call) -> c.id) (A1386.fold_tool_calls st)));
+  p1386 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1386";native=None}]));
+  p1386 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1386";native=None}; Turn.Text_delta{id="1";text="b1386";native=None}]));
+  p1386 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1386";native=None}]));
+  (* secret/auth *)
+  let module Au1386 = A1386.Auth in
+  p1386 "secret placeholder2" (b1386 (A1386.Secret.is_placeholder (A1386.Secret.make "changeme1386")) ^ b1386 (A1386.Secret.is_placeholder (A1386.Secret.make "1386"))
+    ^ A1386.Secret.to_string (A1386.Secret.make "sk-real") ^ js1386 (A1386.Secret.to_json (A1386.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1386.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1386 "auth get header exact" (match Au1386.get_header [("X-A","1386");("x-a","2772")] "X-A" with Some v -> v | None -> "none");
+  p1386 "auth set replace dup" (hdrs (Au1386.set_header [("X-A","1386");("x-a","2772")] "X-C" "4158"));
+  p1386 "auth remove exact" (hdrs (Au1386.remove_header [("X-A","1386");("X-B","2772")] "X-A"));
+  p1386 "auth bearer value" (apply (Au1386.bearer " ") []);
+  p1386 "auth header empty name" (apply (Au1386.header "" "v1386") []);
+  p1386 "auth api_key env first" (apply (Au1386.from_authentication ~env:(fun n -> if n="K1" then Some "v1386" else None) (Au1386.api_key ["K1";"K2"]) None) []);
+  p1386 "auth api_key env none" (apply (Au1386.from_authentication ~env:(fun _ -> Some "env1386") (Au1386.api_key ["K1386"]) (Some None)) []);
+  p1386 "auth api_key explicit none" (apply (Au1386.from_authentication ~env:(fun _ -> Some "env1386") (Au1386.api_key ["K"]) (Some (Some ""))) []);
+  p1386 "auth custom error" (apply (Au1386.custom (fun _ -> Error (Au1386.missing ""))) [("a1386","b1386")]);
+  p1386 "auth and_then both ok" (apply (Au1386.and_then (Au1386.header "a" "1386") (Au1386.header "b" "2772")) []);
+  p1386 "auth or_else second" (apply (Au1386.or_else (Au1386.header "b" "1386") (Au1386.header "c" "2772")) []);
+  p1386 "auth to_ai_error named" (let (t,m) = Au1386.to_ai_error (Au1386.missing "") in t^":"^m);
+  p1386 "auth config env set" (apply (Au1386.credential_bearer (Au1386.config ~env:(fun _ -> None) "K1386")) []);
+  (* media *)
+  p1386 "kind forms4" (String.concat "," (List.map M1386.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1386 ("detect2 "^l) (match M1386.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1386","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1386 ("ext2 "^s) (match M1386.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1386 "filetype upper ext" (match M1386.file_media_type "junk1386" "photo1386.JPG" with Some t -> t | None -> "none");
+  p1386 "filetype dotfile" (match M1386.file_media_type "junk1386" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1386.media_type ^ "|" ^ (match a.M1386.source with M1386.Bytes r -> "bytes:"^hex1386 r.data | M1386.Base64 r -> "b64:"^r.data | M1386.Url r -> "url:"^r.url | M1386.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1386.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1386 ("dataurl4 "^s) (tryasset (fun () -> M1386.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1386"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1386"];
+  p1386 "parse data url b64" (match M1386.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1386 ("isb64d "^String.escaped s) (b1386 (M1386.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1386 ("decodeheadd "^String.escaped s) (hex1386 (M1386.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1386 "b64 encode3" (String.concat "," (List.map M1386.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1386"]));
+  p1386 "make string url" (tryasset (fun () -> M1386.make (M1386.String_input "https://h/x1386.png")));
+  p1386 "make bytes png" (tryasset (fun () -> M1386.make (M1386.Bytes_input "\x89PNG1386")));
+  p1386 "image data url" (tryasset (fun () -> M1386.image (M1386.String_input "https://h/x1386.gif")));
+  p1386 "inline bytes2" (match M1386.inline (M1386.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1386 "inline url" (match M1386.inline (M1386.url ~media_type:"image/png" "https://h/i1386.png") with Some _ -> "some" | None -> "none");
+  p1386 "is_image forms2" (String.concat "," (List.map (fun mt -> b1386 (M1386.is_image_asset (M1386.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1386 "source b64 json" (js1386 (M1386.source_to_json (M1386.Bytes {data="";media_type="image/png"})));
+  p1386 "source ref json" (js1386 (M1386.source_to_json (M1386.Url {url="https://h/y1386.png";media_type=None;expires_at=None})));
+  p1386 "source of json ref" (match M1386.source_of_json (parse1386 {|{"type":"ref","provider":"google","id":"f1386"}|}) with Some s -> js1386 (M1386.source_to_json s) | None -> "none");
+  p1386 "asset json plain" (js1386 (M1386.asset_to_json (M1386.url ~media_type:"image/png" "https://h/a1386.png")));
+  p1386 "local https ok" (match M1386.local_file_rejection (M1386.url "https://h/x1386.png") with Some m -> m | None -> "none");
+  p1386 "expires set" (fo1386 (M1386.expires_at (M1386.url "https://h/x")));
+  p1386 "from tool file https" (asset (M1386.from_tool_file ~uri:"https://h/t1386.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1386.No_explicit -> "none" | C1386.Explicit_all -> "all" | C1386.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1386 ("gateway4 "^s) (expl (C1386.gateway_cache s)))
+    ["anthropic/claude-1386"; "openai/gpt-1386"; "google/gemini-1386"; "mistral/x1386"; "groq/x1386"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1386.r_tools r.C1386.r_system
+    (match r.C1386.r_messages with None -> "none" | Some C1386.Latest_user_message -> "user" | Some C1386.Latest_assistant -> "asst" | Some (C1386.Tail n) -> "tail"^string_of_int n) in
+  p1386 "resolve object tail" (resolved (C1386.resolve (Some (C1386.Object {tools=Some true;system=Some true;messages=Some (Some (C1386.Tail 3));ttl=Some "5m"}))));
+  p1386 "resolve object none-msg" (resolved (C1386.resolve (Some (C1386.Object {tools=Some true;system=Some true;messages=Some (Some C1386.Latest_user_message);ttl=Some "1h"}))));
+  p1386 "resolve absent" (resolved (C1386.resolve (Some (C1386.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1386 "select no-explicit auto" (resolved (C1386.select_policy C1386.Explicit_all None));
+  p1386 "select targets auto2" (resolved (C1386.select_policy (C1386.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1386.part = { kind; cache } in
+  let hint ttl : C1386.hint = { ttl } in
+  let req tools system messages cache explicit : C1386.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1386:C1386.part) = p1386.kind^(match p1386.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1386.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1386.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1386.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1386.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1386.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1386.messages)^"]" in
+  let msgc role kinds : C1386.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1386 "cache auto tools sys" (showreq (C1386.apply (req [C1386.Namespace{name="ns1386";tools=[C1386.Tool{name="a1386";cache=None}]};C1386.Tool{name="b1386";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1386.Auto) C1386.Explicit_all)));
+  p1386 "cache manual tool hint2" (showreq (C1386.with_manual (req [C1386.Tool{name="t1386";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1386.Explicit_all)
+    {C1386.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1386 "cache manual mixed oob" (showreq (C1386.with_manual (req [] [] [] None C1386.Explicit_all)
+    {C1386.tool_hints=[(1386,hint None)];system_hints=[(-1,hint None)];message_hints=[((1386,0),hint None)]}));
+  p1386 "breakpoints cap0" (let bp = C1386.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1386.max_breakpoints);
+  p1386 "cache control hint5m" (let bp = C1386.new_breakpoints () in
+    match C1386.cache_control bp (Some (hint None)) with Some j -> mjs1386 j | None -> "none");
+  p1386 "cache control drain" (let bp = C1386.new_breakpoints ~cap:1 () in
+    let first = C1386.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1386.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1386 "places none policy" (b1386 (C1386.places_markers (req [] [] [] (Some C1386.Auto) C1386.Explicit_all)));
+  p1386 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1386 v) (C1386.openai_ttl_fields C1386.Explicit_all (Some (C1386.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1386 "manual of applied2" (let r = C1386.apply (req [C1386.Tool{name="t1386";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1386.Auto) C1386.Explicit_all) in
+    let m = C1386.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1386 "partial to json2" (js1386 (A1386.partial_to_json {A1386.text="hi1386"}));
+  p1386 "partial of json text" (match A1386.partial_of_json (parse1386 {|{"text":"","extra":1386}|}) with Some x -> x.text | None -> "none");
+  p1386 "partial of json scalar" (match A1386.partial_of_json (parse1386 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1386 "with partial set" (let e = {A1386.reason_tag="Y1386";message="m1386";partial=None} in
+    match (A1386.with_partial e (Some {A1386.text="new1386"})).partial with Some x -> x.text | None -> "none");
+  p1386 "with partial keep" (let e = {A1386.reason_tag="Y1386";message="m1386";partial=Some {A1386.text="old1386"}} in
+    match (A1386.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1386 = A1386.Extraction in
+  p1386 "ext consts2" (E1386.provider ^ "|" ^ E1386.route_name ^ "|" ^ string_of_int (List.length E1386.answer_types));
+  p1386 "ext endpoint plain" (E1386.endpoint_path "a/b/c1386" ^ "|" ^ E1386.endpoint_path "/");
+  p1386 "ext body plain" (js1386 (E1386.body ~model_id:"m1386" ~input:"input1386" ~fields:[("h1386", parse1386 {|{"type":"text"}|});("i1386", parse1386 {|{"type":"list"}|})] ()));
+  p1386 "ext validate bogus" (match E1386.validate_fields [("f1386", parse1386 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1386 "ext is answer3" (String.concat "," (List.map (fun t -> b1386 (E1386.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1386.decode_answer t (parse1386 s) with Ok j -> js1386 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1386 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1386"}|}); ("number",{|{"value":1386.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1386]}|});
+     ("estimate",{|{"value":1386}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1386.decode_response ~fields (parse1386 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1386 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1386 u.inputTokens^"/"^fo1386 u.outputTokens^"/"^fo1386 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1386 "ext resp two fields" (resp [("f",parse1386 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1386"}},"usage":{"inputTokens":1386,"outputTokens":2772,"totalTokens":4158}}}|});
+  p1386 "ext resp extra answer" (resp [("f",parse1386 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1386"}}}}|});
+  p1386 "ext resp empty env" (resp [("f",parse1386 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1386 = A1386.Compaction in
+  p1386 "comp part full" (match Cp1386.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1386");("id",Message.String "i1386");("encrypted",Message.String "enc1386")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1386 "comp part summary only2" (match Cp1386.part_of_json (Message.Object [("provider",Message.String "p1386")]) with
+    Some c -> c.provider | None -> "none");
+  p1386 "comp part null" (match Cp1386.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1386 "comp resp with usage" (match Cp1386.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2772)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1386 (u <> None) | None -> "none");
+  p1386 "comp resp scalar" (match Cp1386.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1386 "comp can forms2" (String.concat "," (List.map (fun m -> b1386 (Cp1386.can_compact ?mechanism:m Cp1386.no_compact_api))
+    [Some "trigger"; Some "auto1386"; None]));
+  p1386 "comp unsupported trigger2" (match Cp1386.unsupported_compaction ~provider:"p1386" ~route:"r1386" ~mechanism:"trigger1386" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1386 "comp unsupported endpoint2" (match Cp1386.unsupported_compaction ~provider:"p1386" ~route:"r1386" ~mechanism:"auto1386" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1386 = A1386.Request_encoding in
+  p1386 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1386.of_string s with Some e -> Re1386.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1386"]));
+  p1386 "enc threshold2" (string_of_int (Re1386.fast_gzip_threshold mod 1386));
+  p1386 "enc headers gzip" (let (hs, body) = Re1386.headers ~encoding:Re1386.Gzip "hi1386" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1386 "enc compress small" (match Re1386.compress "x1386" (Some Re1386.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1386 "enc compress none enc" (match Re1386.compress "" (Some Re1386.None_encoding) with Some _ -> "some" | None -> "none");
+  p1386 "enc decompress plain" (match Re1386.decompress Re1386.Zstd "not-zstd1386" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1386 = A1386.Route_adapter in
+  let proto : (Json.t, string, int) R1386.protocol = { id="p2772";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1386.http ~name:"n1386" ~kind:"k1386" ~protocol:proto ~path:"/v1386/" in
+  let model = { R1386.id="m1386"; provider="prov1386"; api } in
+  let reqh = R1386.request ~model:{model with api=R1386.with_base_url api "http://h"} ~prompt:"yo1386" in
+  p1386 "route compile slash" (match R1386.compile reqh with Ok pr -> pr.url ^ " " ^ js1386 pr.body | Error e -> e.message);
+  p1386 "route terminal ok" (match R1386.require_terminal ~route:"r1386"
+      [Turn.Text_delta{id="1";text="only1386";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1386 "route terminal no finish" (match R1386.require_terminal ~route:"r1386"
+      [Turn.Text_delta{id="1";text="hi1386";native=None}; Turn.Text_delta{id="2";text="more1386";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1386 "route stream empty" (match R1386.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1386 "route generate finish2" (match R1386.generate ~send:(fun ~url:_ ~body:_ -> "x1386\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1386 = List.rev !collected1386 in
+   let slice1386 a1386 b1386 =
+     List.filteri (fun i1386 _ -> i1386 >= a1386 && i1386 < b1386) all1386
+   in
+   check "D1386 1 token sub sum"
+     (slice1386 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.817";
+        "0.";
+        "1386.";
+        "0.5" ])
+   ;
+   check "D1386 2 visible tool-result"
+     (slice1386 8 16 =
+      [
+        "2772.";
+        "1386.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1386\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1386\"}";
+        "{\"type\":\"Error\",\"value\":1386}" ])
+   ;
+   check "D1386 3 is-value sanitize"
+     (slice1386 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1386 4 sanitize json allow repair"
+     (slice1386 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1386 5 repair parse-partial"
+     (slice1386 32 40 =
+      [
+        "7931333836090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1386\"";
+        "{\"\239\191\189k1386\":2772}";
+        "{\"a\":[{\"b1386\":[{\"c1386\":\"1386\239\191\189\"}]}]}";
+        "12 0 496 1386 384 0 0 10";
+        "{\\\"j\\\":[1386,],}" ])
+   ;
+   check "D1386 6 parse-partial shapes"
+     (slice1386 40 48 =
+      [
+        "{'k':2772}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1386x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1386,2772]";
+        "{\"a\":1386}" ])
+   ;
+   check "D1386 7 parse-partial allow merge"
+     (slice1386 48 56 =
+      [
+        "\"x1386\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1386" ])
+   ;
+   check "D1386 8 merge cost-matches"
+     (slice1386 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1386\"";
+        "[1386,2772]";
+        "{}";
+        "[1386e-999]";
+        "[1386]";
+        "\"s1386\"";
+        "1386" ])
+   ;
+   check "D1386 9 cost-matches ops"
+     (slice1386 64 72 =
+      [
+        "true";
+        "[1386]";
+        "Infinity";
+        "-Infinity";
+        "1386";
+        "[1386]";
+        "{\"a\":2772}";
+        "{\"a\":[2772]}" ])
+   ;
+   check "D1386 10 override factor"
+     (slice1386 72 80 =
+      [
+        "{\"a\":1386,\"b\":2772,\"c\":4158}";
+        "{\"a\":1386}";
+        "{\"a\":{\"b\":{\"d\":2772},\"c\":2772}}";
+        "{\"a\":2772,\"when\":{\"x\":1386}}";
+        "{\"a\":1386}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1386 11 factor estimate"
+     (slice1386 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1386 12 estimate facts trim encode"
+     (slice1386 88 96 =
+      [
+        "false";
+        "{\"price\":1386,\"overrides\":\"x1386\"}";
+        "{\"price\":1386,\"overrides\":[1386]}";
+        "{\"price\":4158,\"overrides\":[{\"price\":2772},{\"when\":{},\"price\":4158}],\"when\":{}}";
+        "{\"price\":2772,\"overrides\":[{\"when\":{\"x\":{\"equals\":1386}},\"price\":2772},{\"price\":4158}],\"when\":{\"x\":{\"equals\":1386}}}";
+        "1.";
+        "2772.";
+        "1." ])
+   ;
+   check "D1386 13 encode valid-url"
+     (slice1386 96 104 =
+      [
+        "1.";
+        "1386.";
+        "1.";
+        "1386.";
+        "0.";
+        "2772.";
+        "0.";
+        "1386." ])
+   ;
+   check "D1386 14 valid-url query endpoint"
+     (slice1386 104 112 =
+      [
+        "0.";
+        "2772.";
+        "nan";
+        "serviceTier=priority1386,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1386h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2772.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1386/api";
+        "" ])
+   ;
+   check "D1386 15 endpoint normalize"
+     (slice1386 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1386._-";
+        "x%20y%25z1386";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1386 16 normalize fold"
+     (slice1386 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1386#frag&z=";
+        "http://h/p?b=v1386";
+        "http://h/p?a=1386&b=2772";
+        "http://h/p?a=1386&a=2772";
+        "http://h/api/v1386" ])
+   ;
+   check "D1386 17 fold secret auth"
+     (slice1386 128 136 =
+      [
+        "http://h/v1386/?a=1386&a=2772";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1386] | assistant:[call:c1386/f1386] | tool:[res:c1386/f1386={\"type\":\"text\",\"value\":\"ok1386\"}]";
+        "assistant:[call:1386/h1386] | tool:[res:1386/h1386={\"type\":\"text\",\"value\":\"ok1386\"}]";
+        "assistant:[call:1386/f,call:2772/g] | tool:[res:1386/f={\"type\":\"text\",\"value\":\"a1386\"},res:2772/g={\"type\":\"text\",\"value\":\"dup1386\"}]";
+        "developer:[text:dev1386]";
+        "user:[file:{\"uri\":\"u1386.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1386/f] | tool:[res:1386/f={\"type\":\"text\",\"value\":\"x1386\"}]" ])
+   ;
+   check "D1386 18 auth headers api-key"
+     (slice1386 136 144 =
+      [
+        "user:[text:mid1386] | tool:[res:1386/f={\"type\":\"text\",\"value\":\"x1386\"}]";
+        "T:a1386b1386,R:r1386";
+        "none";
+        "Some:part1386";
+        "t1386a,t1386a";
+        "T:ghost1386";
+        "T:fin1386b1386";
+        "R:r1386" ])
+   ;
+   check "D1386 19 auth custom media kind"
+     (slice1386 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1386";
+        "X-A=1386,x-a=2772,x-c=4158";
+        "X-B=2772";
+        "Ok authorization=Bearer  ";
+        "Ok =v1386";
+        "Ok authorization=Bearer v1386";
+        "Ok " ])
+   ;
+   check "D1386 20 media detect extension"
+     (slice1386 152 160 =
+      [
+        "Ok authorization=Bearer env1386";
+        "Err :Missing auth credential: ";
+        "Ok a=1386,b=2772";
+        "Ok b=1386";
+        "Authentication:Missing auth credential: ";
+        "Err K1386:K1386 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1386 21 media data-url base64"
+     (slice1386 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1386 22 base64 make inline"
+     (slice1386 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1386";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1386 23 inline source asset"
+     (slice1386 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1386 24 asset gateway resolve"
+     (slice1386 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTM4Ng==";
+        "application/octet-stream|url:https://h/x1386.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1386.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1386 25 resolve select cache"
+     (slice1386 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1386.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1386\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1386.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1386.png";
+        "all" ])
+   ;
+   check "D1386 26 cache manual breakpoints"
+     (slice1386 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1386 27 breakpoints places partial"
+     (slice1386 208 216 =
+      [
+        "true false none";
+        "tools[ns1386(1),b1386*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1386*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1386 28 partial extraction"
+     (slice1386 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1386\"}";
+        "";
+        "none";
+        "new1386";
+        "old1386";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1386 29 extraction decode response"
+     (slice1386 224 232 =
+      [
+        "/a/b/c1386|//";
+        "{\"model\":\"m1386\",\"state\":\"input1386\",\"fields\":{\"h1386\":{\"type\":\"text\"},\"i1386\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1386\"}";
+        "{\"value\":1386.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1386]}" ])
+   ;
+   check "D1386 30 compaction encoding"
+     (slice1386 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1386\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1386/i1386";
+        "none";
+        "none" ])
+   ;
+   check "D1386 31 encoding route"
+     (slice1386 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1386";
+        "Unknown compaction mechanism: auto1386";
+        "gzip,zstd,none,none";
+        "134";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1386 32 route terminal stream"
+     (slice1386 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1386/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
