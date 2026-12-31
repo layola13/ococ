@@ -630,6 +630,29 @@ let int64_field name json =
   | Some (Json.Number raw) -> Int64.of_string_opt raw
   | _ -> None
 
+(* Payload decode strips excess keys inside each Permission.Rule
+   (schema/src/permission.ts Rule { action, resource, effect },
+   no onExcessProperty:"error") and yields the fields in schema
+   order, so the ruleset transfer.ts stores from
+   info.permissions is the decoded one: excess keys of any type
+   never reach the session row. Serve-side rule validation
+   itself lives in Server_handlers.pv_permissions; a non-array
+   value passes through untouched here. *)
+let permissions_ruleset = function
+  | Json.Array rules ->
+      Json.Array
+        (List.map
+           (fun rule ->
+             Json.Object
+               (List.filter_map
+                  (fun name ->
+                    Option.map
+                      (fun value -> (name, value))
+                      (field name rule))
+                  [ "action"; "resource"; "effect" ]))
+           rules)
+  | value -> value
+
 let model_of_json = function
   | Json.Object _ as value -> (
       match (string_field "id" value, string_field "providerID" value) with
@@ -828,7 +851,9 @@ let import_into ?directory ?project_id store text =
                   ?cost:(number_field "cost" info) ~tokens ?outcome
                   ?title:(string_field "title" info) ?location
                   ?subpath:(string_field "subpath" info) ?metadata
-                  ?permissions:(field "permissions" info)
+                  ?permissions:
+                    (Option.map permissions_ruleset
+                       (field "permissions" info))
                   ~time_created:created ~time_updated:updated
                   ?time_busy:(clamp_to_idle "busy") ?time_idle:idle
                   ?time_viewed:(clamp_to_idle "viewed")
