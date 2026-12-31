@@ -260,7 +260,7 @@ pub fn footer_lines(width: i64, height: i64, state: State) -> Vec<String> {
             0,
             None,
             None,
-            spinner_glyph(state.clone()),
+            Some(spinner_glyph(state.clone())),
             width,
             crate::mini::State {
                 notice: status,
@@ -325,7 +325,7 @@ pub fn footer_lines(width: i64, height: i64, state: State) -> Vec<String> {
                         Some(usage) => crate::mini::usage_cost_text(usage),
                         None => None,
                     },
-                    spinner_glyph(state.clone()),
+                    Some(spinner_glyph(state.clone())),
                     width,
                     height,
                     state.mini.clone(),

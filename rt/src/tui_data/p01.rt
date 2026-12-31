@@ -109,8 +109,11 @@ pub fn git_cached<T: Clone + Drop + Send + Sync + std::any::Any + 'static, F: Fn
 
 // util/project.ts projectName over the stored project row:
 // name, else canonical (worktree) basename.
-pub type Project_info =
-    Box<dyn Fn(&str) -> Option<(Option<String>, String)> + Drop>;
+// Arc + Send + Sync so hooks_of_env can capture it in an
+// Arc<dyn Fn + Send + Sync> hook (OCaml closure is shared).
+pub type Project_info = std::sync::Arc<
+    dyn Fn(&str) -> Option<(Option<String>, String)>
+        + Send + Sync + Drop>;
 
 pub fn project_name_of(project_info: Option<&Project_info>,
         project_id: &str, directory: &str)

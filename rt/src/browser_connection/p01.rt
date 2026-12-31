@@ -179,7 +179,7 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
 }
 
 pub fn with_lock<T: Drop, F: FnOnce() -> T + Drop>(mutex: &Mutex<()>, f: F) -> T {
-    let _guard = mutex.lock().unwrap();
+    let _guard = mutex.lock();
     f()
 }
 
@@ -427,7 +427,7 @@ pub fn publish_control(
     session_id: &str,
     control: Json,
 ) -> Result<(), String> {
-    let _guard = t.inner.publish_mutex.lock().unwrap();
+    let _guard = t.inner.publish_mutex.lock();
     let publish = t.inner.publish.clone();
     let session_id = session_id.to_string();
     // Rattle panic is abort: publish cannot raise a catchable
@@ -441,7 +441,7 @@ pub fn publish_control_ignore(t: &BrowserConnection, session_id: &str, control: 
 
 // --- internal effect helpers ---
 pub fn settle_locked(pending: &Pending, settlement: Result<Json, Error>) {
-    let mut state = pending.state.lock().unwrap();
+    let mut state = pending.state.lock();
     if state.settlement.is_none() && !state.cancelled {
         state.settlement = Some(settlement);
         pending.condition.notify_all();
@@ -450,7 +450,7 @@ pub fn settle_locked(pending: &Pending, settlement: Result<Json, Error>) {
 
 pub fn fail_pending_locked(att: &Attachment) {
     let pending: Vec<Arc<Pending>> = {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         let pending: Vec<Arc<Pending>> = inner.pending.values().cloned().collect();
         inner.pending.clear();
         pending
@@ -461,7 +461,7 @@ pub fn fail_pending_locked(att: &Attachment) {
 }
 
 pub fn close_handle(handle: &Handle, outcome: AttachOutcome) {
-    let mut current = handle.handle_outcome.lock().unwrap();
+    let mut current = handle.handle_outcome.lock();
     if current.is_none() {
         *current = Some(outcome);
         handle.handle_condition.notify_all();
@@ -471,13 +471,13 @@ pub fn close_handle(handle: &Handle, outcome: AttachOutcome) {
 // Returns streams to shut down (and drop) after unlocking.
 pub fn evict_tunnel_locked(att: &Attachment, tunnel: &Tunnel) -> Vec<std::net::TcpStream> {
     {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         inner.tunnels.remove(&tunnel.tunnel_id);
     }
     evict_tunnel(tunnel)
 }
 pub fn evict_tunnel(tunnel: &Tunnel) -> Vec<std::net::TcpStream> {
-    let mut inner = tunnel.inner.lock().unwrap();
+    let mut inner = tunnel.inner.lock();
     if inner.evicted {
         return Vec::new();
     }
@@ -507,7 +507,7 @@ pub fn evict_tunnel(tunnel: &Tunnel) -> Vec<std::net::TcpStream> {
 
 pub fn dispose_tunnels_locked(att: &Attachment) -> Vec<std::net::TcpStream> {
     let tunnels: Vec<Arc<Tunnel>> = {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         inner.tunnels_disposed = true;
         let tunnels: Vec<Arc<Tunnel>> = inner.tunnels.values().cloned().collect();
         inner.tunnels.clear();
@@ -528,7 +528,7 @@ pub fn run_fd_effects(effects: Vec<std::net::TcpStream>) {
 }
 
 pub fn tunnel_op_done_locked(tunnel: &Tunnel) -> Vec<std::net::TcpStream> {
-    let mut inner = tunnel.inner.lock().unwrap();
+    let mut inner = tunnel.inner.lock();
     inner.active_ops -= 1;
     if inner.evicted && inner.active_ops == 0 {
         match inner.fd.take() {
@@ -542,11 +542,11 @@ pub fn tunnel_op_done_locked(tunnel: &Tunnel) -> Vec<std::net::TcpStream> {
 
 pub fn close_stream(t: &BrowserConnection, att: &Attachment, outcome: AttachOutcome) {
     let mux = {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         inner.stream.take()
     };
     if att.stream_enabled {
-        let attempt = att.inner.lock().unwrap().attempt;
+        let attempt = att.inner.lock().attempt;
         let callback = t.inner.on_attachment_closed.clone();
         let session_id = att.session_id.clone();
         let connection_id = att.connection_id.clone();
@@ -563,7 +563,7 @@ pub fn close_stream(t: &BrowserConnection, att: &Attachment, outcome: AttachOutc
 }
 
 pub fn run_revoke(t: &BrowserConnection, att: &Attachment) {
-    let _guard = t.inner.sync_mutex.lock().unwrap();
+    let _guard = t.inner.sync_mutex.lock();
     let revoke = t.inner.revoke.clone();
     let session_id = att.session_id.clone();
     let connection_id = att.connection_id.clone();
@@ -571,7 +571,7 @@ pub fn run_revoke(t: &BrowserConnection, att: &Attachment) {
 }
 
 pub fn remove_if_current(t: &BrowserConnection, att: &Arc<Attachment>) {
-    let mut state = t.inner.state.lock().unwrap();
+    let mut state = t.inner.state.lock();
     if let Some(current) = state.sessions.get(&att.session_id) {
         if Arc::ptr_eq(current, att) {
             state.sessions.remove(&att.session_id);
@@ -589,7 +589,7 @@ pub fn make_handle(session_id: &str, connection_id: &str) -> Arc<Handle> {
     })
 }
 pub fn handle_attempt(handle: &Handle) -> i64 {
-    *handle.handle_attempt.lock().unwrap()
+    *handle.handle_attempt.lock()
 }
 pub fn handle_session_id(handle: &Handle) -> String {
     handle.handle_session_id.clone()
@@ -599,11 +599,11 @@ pub fn handle_connection_id(handle: &Handle) -> String {
 }
 
 pub fn wait_attach(handle: &Handle) -> AttachOutcome {
-    let mut outcome = handle.handle_outcome.lock().unwrap();
+    let mut outcome = handle.handle_outcome.lock();
     loop {
         if let Some(outcome) = *outcome {
             return outcome;
         }
-        outcome = handle.handle_condition.wait(outcome).unwrap();
+        outcome = handle.handle_condition.wait(outcome);
     }
 }

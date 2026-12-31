@@ -235,6 +235,19 @@ pub fn http_request( method_: &str, url: &str, headers: Vec<(String, String)>,
     }
 }
 
+/* InstallInfo (p41) has no Drop derive; consume it field-wise
+   so callers do not lose a non-Drop value. */
+pub fn install_info_consume(info: InstallInfo) {
+    let InstallInfo {
+        executable: _, installed_package: _, installed_formula: _,
+        installed_winget: _, owner, npm: _, npm_prefix_args: _,
+    } = info;
+    if let Some((owner_name, owner_command)) = owner {
+        drop(owner_name);
+        drop(owner_command);
+    }
+}
+
 pub fn endpoint_headers( endpoint: &crate::service::Endpoint, ) -> Vec<(String, String)> {
     crate::service::auth_headers(endpoint)
 }
@@ -242,8 +255,8 @@ pub fn endpoint_headers( endpoint: &crate::service::Endpoint, ) -> Vec<(String, 
 pub fn resolve_endpoint( parsed: &Parsed, ) -> Result<crate::service::Endpoint, String> {
     let paths = crate::platform::paths::current();
     let version = version();
-    let command = vec![self_executable(()), "serve".to_string()];
-    let standalone_command = vec![ self_executable(()), "serve".to_string(), "--service".to_string(), ];
+    let command = vec![self_executable(), "serve".to_string()];
+    let standalone_command = vec![ self_executable(), "serve".to_string(), "--service".to_string(), ];
     let server = rt_value_of(parsed, "--server");
     match crate::service::resolve_connection( &rt_sys_getenv_opt,
         server.as_deref(), rt_has_bool(parsed, "--standalone"), true, crate::service::Mismatch::Ignore,
@@ -310,6 +323,7 @@ pub fn update_apply(version: &str) -> Result<(), String> {
     let paths = crate::platform::paths::current();
     let info = install_info(&paths);
     let target_version = crate::stats_debug::normalize_version(version);
+    let result = (|| -> Result<(), String> {
     match detect_method(&paths, &info) {
         None => match &info.owner {
             Some((owner_name, owner_command)) => {
@@ -365,6 +379,9 @@ pub fn update_apply(version: &str) -> Result<(), String> {
             }
         }
     }
+    })();
+    install_info_consume(info);
+    result
 }
 
 pub fn upgrade_command(args: Vec<String>) -> i64 {
@@ -382,7 +399,7 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
     if let Some(message) = rt_positional_error(1, &parsed) {
         return rt_error_exit(&upgrade_help(), &message);
     }
-    clack_intro("Upgrade");
+    super::p41::clack_intro("Upgrade");
     let paths = crate::platform::paths::current();
     let info = install_info(&paths);
     let requested = rt_value_of(&parsed, "--method") .and_then(|value| crate::stats_debug::method_of_string(&value));
@@ -390,7 +407,7 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
     let method_ = match requested {
         Some(_) => requested, None => detect_method(&paths, &info),
     };
-    match method_ {
+    let result = match method_ {
         None => match &info.owner {
             Some((owner_name, owner_command)) => {
                 match release_info(crate::stats_debug::Method::Npm, &info) {
@@ -421,7 +438,7 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
                     let target_version = crate::stats_debug::normalize_version(&target);
                     if target_version == version() {
                         clack_warn(&format!( "OpenCode upgrade skipped: {} is already installed", target_version ));
-                        clack_outro("Done");
+                        super::p41::clack_outro("Done");
                         0
                     } else if crate::stats_debug::parse_release_version( &target, ) .is_none() {
                         clack_fail(&format!("Invalid version: {}", target))
@@ -440,7 +457,7 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
                         };
                         match package {
                             Err(error) => {
-                                clack_log("\u{25c7}", "Upgrade failed");
+                                super::p41::clack_log("\u{25c7}", "Upgrade failed");
                                 clack_fail( &crate::stats_debug::format_upgrade_error( 80, &error, ), )
                             }
                             Ok(package) => {
@@ -457,7 +474,7 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
                                         let commands = crate::stats_debug::upgrade_commands( method_, &target_version,
                                                 &package, &info.installed_package, "cli", &info.npm,
                                                 &info.npm_prefix_args, "bash", &installer, &cache_dir, );
-                                        clack_log( "\u{25c7}", "Upgrading...", );
+                                        super::p41::clack_log( "\u{25c7}", "Upgrading...", );
                                         let mut failure = None;
                                         for command in commands {
                                             let detail = match super::p41::run_capture( 300,
@@ -485,12 +502,12 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
                                         }
                                         match failure {
                                             None => {
-                                                clack_log( "\u{25c7}", "Upgrade complete", );
-                                                clack_outro("Done");
+                                                super::p41::clack_log( "\u{25c7}", "Upgrade complete", );
+                                                super::p41::clack_outro("Done");
                                                 0
                                             }
                                             Some(error) => {
-                                                clack_log( "\u{25c7}", "Upgrade failed", );
+                                                super::p41::clack_log( "\u{25c7}", "Upgrade failed", );
                                                 clack_fail( &crate::stats_debug::format_upgrade_error( 80, &error, ),
                                                 )
                                             }
@@ -503,7 +520,9 @@ pub fn upgrade_command(args: Vec<String>) -> i64 {
                 }
             }
         }
-    }
+    };
+    install_info_consume(info);
+    result
 }
 
 pub fn remove_tree(path: &str) {
@@ -540,7 +559,7 @@ pub fn uninstall_command(args: Vec<String>) -> i64 {
     if let Some(message) = rt_positional_error(0, &parsed) {
         return rt_error_exit(&uninstall_help(), &message);
     }
-    clack_intro("Uninstall OpenCode");
+    super::p41::clack_intro("Uninstall OpenCode");
     let paths = crate::platform::paths::current();
     let info = install_info(&paths);
     let method_ = detect_method(&paths, &info);
@@ -608,7 +627,8 @@ pub fn uninstall_command(args: Vec<String>) -> i64 {
     }
     if rt_has_bool(&parsed, "--dry-run") {
         clack_warn("Dry run - no changes made");
-        clack_outro("Done");
+        super::p41::clack_outro("Done");
+        install_info_consume(info);
         return 0;
     }
     let confirmed: Result<bool, String> = if rt_has_bool(&parsed, "--force") || rt_has_bool(&parsed, "-f") {
@@ -626,9 +646,9 @@ pub fn uninstall_command(args: Vec<String>) -> i64 {
                     &answer.trim().to_ascii_lowercase().as_str(), )),
             }
         };
-    match confirmed {
+    let result = match confirmed {
         Err(message) => clack_fail(&message), Ok(false) => {
-            clack_outro("Cancelled");
+            super::p41::clack_outro("Cancelled");
             0
         }
         Ok(true) => {
@@ -642,7 +662,7 @@ pub fn uninstall_command(args: Vec<String>) -> i64 {
                 clack_spinner_stop("Background services stopped");
             }
             clack_spinner_start(());
-            match remove_tree(&paths.cache) {
+            match uninstall_remove_tree(&paths.cache) {
                 Ok(()) => clack_spinner_stop("Removed Cache"), Err(error) => {
                     clack_spinner_stop("Failed to remove Cache");
                     errors.push(format!("Cache: {}", error));
@@ -679,13 +699,15 @@ pub fn uninstall_command(args: Vec<String>) -> i64 {
                 }
             }
             if errors.is_empty() {
-                clack_outro("Done");
+                super::p41::clack_outro("Done");
                 0
             } else {
                 clack_fail(&errors.join("\n"))
             }
         }
-    }
+    };
+    install_info_consume(info);
+    result
 }
 
 /* Streaming variant of http_request for `api`: writes each chunk

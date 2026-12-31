@@ -390,6 +390,7 @@ fn main() {
         v
     };
     // RT-TODO: at_exit debug_log::log "process at_exit"
+    crate::runner_routing::init();
     crate::gc_policy::configure();
     crate::memdiag::start();
     // The same binary is the opencode-pty daemon when spawned as one

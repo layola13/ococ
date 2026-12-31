@@ -70,7 +70,7 @@ pub enum Phase {
     Running,
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct PermissionFooter {
     pub request: crate::permission::Request,
     pub footer: crate::mini_service::PermissionState,
@@ -411,7 +411,7 @@ pub fn permission_presentation(base: Option<String>, home: Option<String>,
     // (unit surfaces) the raw path stands.
     let fmt = |path: &str| -> String {
         if base == "" || path == "" { path.to_string() }
-        else { crate::tui_util::format_path(home.clone(), None, base.clone(),
+        else { crate::tui_util::format_path(home.clone(), None, &base,
             Some(path.to_string())) }
     };
     let action = match request.action.as_str() {

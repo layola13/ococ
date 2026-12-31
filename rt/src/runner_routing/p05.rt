@@ -44,12 +44,12 @@ pub fn prepare_extended(
     request: &Request,
     resolved: Resolved,
 ) -> Result<(Resolved, transport::Request), String> {
-    let request = rp::optimize_system(config, request, &resolved.model);
+    let request = rp::optimize_system(config, crate::session_runner::clone_request(request), &resolved.model);
     // model-request.ts prepare: unsupportedParts, then boundMedia
     // with learned caps.
     let history = crate::media_lowering::unsupported_history(
         &resolved.model.capabilities.input,
-        Some(&resolved.model.provider_id),
+        Some(resolved.model.provider_id.as_str()),
         Some(match resolved.route {
             Route::OpenaiResponses
             | Route::VertexResponses
@@ -73,7 +73,7 @@ pub fn prepare_extended(
             | Route::MetaMessages
             | Route::CloudflareGatewayMessages => "messages",
         }),
-        &request.history,
+        request.history.clone(),
     );
     let (history, _sent) = crate::media_limit_wire::bound_history(
         &request.session_id,
@@ -153,7 +153,7 @@ pub fn prepare_extended(
                 // (content-encoding, ...) :: headers in OCaml.
                 let mut all = vec![(
                     "content-encoding".to_string(),
-                    crate::ai_core::request_encoding::to_string(&encoding),
+                    crate::ai_core::request_encoding::to_string(encoding).to_string(),
                 )];
                 all.extend(headers.iter().cloned());
                 (compressed, all, true)
@@ -190,11 +190,11 @@ pub fn prepare_extended(
                         credentials,
                         &datetime_now(),
                     ),
-                    transport::Auth::No_auth,
+                    transport::Auth::NoAuth,
                 )
             }
             Some(crate::provider_bedrock::Auth_plan::Default_chain { .. }) => {
-                (headers, transport::Auth::No_auth)
+                (headers, transport::Auth::NoAuth)
             }
             None => (headers, resolved.auth.clone()),
         }
@@ -212,7 +212,7 @@ pub fn prepare_extended(
                     Some(headers),
                     Some(crate::provider_bedrock::vertex::auth_headers(plan)),
                 ]),
-                transport::Auth::No_auth,
+                transport::Auth::NoAuth,
             ),
             None => (headers, resolved.auth.clone()),
         }
@@ -261,7 +261,7 @@ pub fn prepare_inner(
         Err(_) => false,
     };
     if !extended {
-        return match rp::prepare(config, request) {
+        return match rp::prepare(config, crate::session_runner::clone_request(request)) {
             Ok((resolved, transport_request)) => {
                 Ok(Prepared::Legacy(resolved, transport_request))
             }
@@ -276,10 +276,13 @@ pub fn prepare_inner(
         profile,
     }) = &resolved.bedrock_auth
     {
+        let getenv_fn = config.getenv.clone();
+        let getenv: crate::credential_chain::Getenv = std::rc::Rc::new(
+            move |name: &str| getenv_fn(name.to_string()));
         match crate::credential_chain::aws_default_chain(
-            &config.getenv,
+            &getenv,
             region,
-            profile.as_deref(),
+            profile.clone(),
         ) {
             Some(credentials) => {
                 resolved.bedrock_auth =
@@ -300,7 +303,10 @@ pub fn prepare_inner(
             crate::provider_bedrock::vertex::Auth_plan::Application_default_credentials
         )
     ) {
-        match crate::credential_chain::google_adc_token(&config.getenv) {
+        let getenv_fn = config.getenv.clone();
+        let getenv: crate::credential_chain::Getenv = std::rc::Rc::new(
+            move |name: &str| getenv_fn(name.to_string()));
+        match crate::credential_chain::google_adc_token(&getenv) {
             Some(token) => {
                 resolved.vertex_auth = Some(
                     crate::provider_bedrock::vertex::Auth_plan::OAuth_bearer(
@@ -324,8 +330,8 @@ pub fn prepare_inner(
             None,
             None,
             false,
-            "provider.invalid-request",
-            &message,
+            "provider.invalid-request".to_string(),
+            message,
             None,
             None,
             None,

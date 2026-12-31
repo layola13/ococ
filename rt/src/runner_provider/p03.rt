@@ -628,20 +628,19 @@ pub fn direct_tool(
     (None, _) if definition.name == "shell" => {
       // Named for the selected compatible shell and OS;
       // persistent adds the cleanup sentence.
-      crate::tool_bash::description(
-        rt_option_value(
+      {
+        let shell = rt_option_value(
           shell_name,
           crate::platform::shell::name(
-            &crate::tool_bash::select_shell(()),
+            &crate::tool_bash::select_shell(),
           ),
-        ),
-        subagent_join,
-        (),
-      )
+        );
+        crate::tool_bash::description(Some(&shell), subagent_join)
+      }
     }
     (None, Some((_, description, _))) => description.clone(),
     (None, None) => {
-      crate::tool_loop::effective_description(definition.clone())
+      crate::tool_loop::effective_description(definition)
     }
   };
   let input_schema = if definition.name == "shell" {
@@ -661,7 +660,11 @@ pub fn direct_tool(
     input_schema,
     async_: definition.async_,
     native: definition.native.clone(),
-    freeform: definition.freeform.clone(),
+    freeform: definition.freeform.clone().map(|format| match format {
+      crate::tool_loop::FreeformFormat::Lark { grammar, field } => {
+        crate::ai_freeform::Format::Lark { grammar, field }
+      }
+    }),
   }
 }
 // Code Mode execute definition (codemode/tool.ts create): appended
@@ -807,7 +810,7 @@ pub static CATALOG_DENIED_ACTIONS: std::sync::Mutex<Vec<String>> =
 // limit refusal. Streaming only, as the original's doGenerate throws.
 pub fn stream_claude_agent(
   on_event: Option<
-    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop>,
   >,
   config: &Config,
   request: &crate::session_runner::Request,
@@ -816,7 +819,7 @@ pub fn stream_claude_agent(
   let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
   let emit_events = events.clone();
   let config_on_event = config.on_event.clone();
-  let emit: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop> =
+  let emit: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop> =
     std::sync::Arc::new(move |event: crate::turn::Event| {
       emit_events.lock().push(event.clone());
       (config_on_event)(event.clone());
@@ -861,10 +864,10 @@ pub fn stream_claude_agent(
     _ => None,
   };
   let connection = crate::claude_agent_proc::connection_env(
-    config.getenv.clone(),
-    resolved.settings.clone(),
-    Some(resolved.headers.clone()),
-    resolved.body_overlay.clone(),
+    &|name: &str| (config.getenv)(name.to_string()),
+    &resolved.settings,
+    &Some(resolved.headers.clone()),
+    &resolved.body_overlay,
   );
   let storage = match &config.claude_storage {
     Some(storage) => storage.clone(),
@@ -897,8 +900,8 @@ pub fn stream_claude_agent(
       None
     },
     config_dirs: crate::claude_agent_proc::config_dirs(
-      config.getenv.clone(),
-      match &resolved.settings {
+      &|name: &str| (config.getenv)(name.to_string()),
+      &match &resolved.settings {
         Some(settings) => rt_json_find("configDir", settings),
         None => None,
       },

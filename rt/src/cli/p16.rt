@@ -15,13 +15,13 @@ crate::permission::noninteractive_reply(false, request) }) }); let ask_by_value:
 match asks.get(&session.id).cloned() { Some(existing) => { *existing.lock() = ask_by_value.clone(); existing } None => { let created = rt_ref(ask_by_value.clone());
 asks.insert(session.id.clone(), created.clone()); created } } }; if let Some(context) = codemode_contexts().lock().get(&session.id).cloned() { let mut context = context.lock();
 let ask_fn = ask_fn.clone(); context.ask = Box::new(move |request| ask_fn(request)); if let Some(saved) = &saved { *context.saved.lock() = saved.lock().clone();
-context.permission_scope = Some(project_id_of( &session_directory(session.clone()), )); } } /* RT-TODO: the notice handler captures Arc<Context>, which is
+context.permission_scope = Some(project_id_of( &session_directory(session), )); } } /* RT-TODO: the notice handler captures Arc<Context>, which is
 not Send/Sync yet; boundary until Context gains bounds. */ { let notice_ctx = ctx.clone(); crate::codemode_exec::set_notice_handler( move |session_id, job_id, status, output, error| {
 let persist_ctx = notice_ctx.clone(); let resume_ctx = notice_ctx.clone(); crate::codemode_agents_wire::deliver_notice( &notice_ctx.store, &move |session: &crate::session::Session| {
-persist_session( persist_ctx.clone(), session.clone(), ); }, &move |resumed: &mut crate::session::Session| { let resumed_agent = resumed .agent .clone() .unwrap_or_else(|| {
+persist_session( persist_ctx.clone(), session, ); }, &move |resumed: &mut crate::session::Session| { let resumed_agent = resumed .agent .clone() .unwrap_or_else(|| {
 default_agent_id(resume_ctx.clone()) }); let resumed_model = resumed .model .clone() .unwrap_or_else(empty_model_ref); let _ = stream_turn( None, None, true, resume_ctx.clone(), resumed,
 &resumed_agent, resumed_model, std::sync::Arc::new(|_| {}), ); }, &session_id, &job_id, &status, output.as_deref(), error.as_deref(), ); }, ); }
-let flags = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(), &ctx.config_entries, ); let flag = |key: &str| { flags .iter()
+let flags = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(), &ctx.config_entries.lock(), ); let flag = |key: &str| { flags .iter()
 .find(|(name, _)| name == key) .map(|(_, state)| state.enabled) .unwrap_or(false) }; let mode = crate::codemode::Mode { full: flag("full_codemode"), agents: flag("codemode_agents"),
 repl: flag("codemode_repl"), subagent: session.parentID.is_some(), }; let wait = mode.full && flag("codemode_wait") && !flag("subagent_join"); if mode.full {
 let mut started = codemode_warmup_started.lock(); if !*started { *started = true; drop(started); rt_thread_create(|| crate::codemode_exec::warmup()); } } let entries_ctx = ctx.clone();
@@ -34,7 +34,7 @@ let plugin_entries = crate::codemode_exec::entries_of_schemas( plugin_tools .ite
 == crate::tool_loop::CodemodeOption::Direct || denied_actions .contains(&definition.permission_action) { None } else { Some(( definition.name.clone(), definition.description.clone(),
 input_schema.clone().unwrap_or_else(|| { crate::message::Json::Object(vec![ ( "type".to_string(), crate::message::Json::String( "object".to_string(), ), ), ( "properties".to_string(),
 crate::message::Json::Object( Vec::new(), ), ), ]) }), None, definition.freeform.is_some(), )) } }) .collect(), ); let model_pair = if entries_model.id.is_empty() { None } else {
-match crate::models_catalog::find_model( &entries_ctx.catalog, &entries_model.providerID, &entries_model.id, ) { Some(info) => Some((info.id, info.model_id)), None => {
+match crate::models_catalog::find_model( &entries_ctx.catalog.lock(), &entries_model.providerID, &entries_model.id, ) { Some(info) => Some((info.id, info.model_id)), None => {
 Some((entries_model.id.clone(), entries_model.id.clone())) } } }; let mut hidden = crate::codemode::model_tools_hidden( model_pair, websearch_available(entries_ctx.clone()),
 entries_mode.full, ); hidden.extend(plugin_claimed); let local = entries_session.location.workspaceID.is_none(); crate::codemode_exec::registry_entries( entries_mode.clone(),
 crate::runner_provider::tool_schemas(), crate::runner_provider::tool_output_schemas(), gates.clone(), if gates.artifacts { Some(artifact_description_of(entries_ctx.clone())) } else { None },
@@ -43,7 +43,7 @@ media_available(entries_ctx.clone(), "image"), media_available(entries_ctx.clone
 flag_of(entries_ctx.clone(), "codemode_shell_timeout"), /* RT-TODO: shell name comes from ctx.config_wire, still RtAny. */ None, local, local, ) };
 if let Some(host) = codemode_hosts().lock().get(&session.id).cloned() { crate::codemode_exec::set_entries(&mut host.lock(), codemode_entries()); return (mode, wait); }
 let generate_ctx = ctx.clone(); let generate_session = session.clone(); let generate_agent_id = agent_id.to_string(); let env = std::sync::Arc::new(crate::codemode_agents_wire::Env {
-store: ctx.store.clone(), agents: ctx.agents.clone(), catalog: ctx.catalog.clone(), parent_id: session.id.clone(), depth_limit: subagent_depth_limit(ctx.clone()), authorize: {
+store: ctx.store.clone(), agents: ctx.agents.lock().clone(), catalog: ctx.catalog.lock().clone(), parent_id: session.id.clone(), depth_limit: subagent_depth_limit(ctx.clone()), authorize: {
 let authorize_ctx = ctx.clone(); let authorize_session = session.clone(); let authorize_agent_id = agent_id.to_string(); let authorize_ask_ref = ask_ref.clone();
 let authorize_saved = saved.clone(); Box::new(move |agent: &str| { let info = agent_info( authorize_ctx.clone(), &authorize_agent_id, ); let policy = policy_of(&info, &authorize_session);
 let managed_ctx = authorize_ctx.clone(); let ask_ref = authorize_ask_ref.clone(); let ask: TurnAsk = std::sync::Arc::new( move |request: &crate::permission::Request| {
@@ -51,8 +51,7 @@ let ask = ask_ref.lock().clone(); ask(request.clone()) }, ); let on_save_ctx = a
 dyn Fn(&str, &str) + Send + Sync + Drop, > = std::sync::Arc::new(move |action, resource| { permission_saved_persist( on_save_ctx.clone(), on_save_session.clone(), action, resource, ); });
 let request = crate::tool_task::PermissionRequest { action: "subagent".to_string(), resources: vec![agent.to_string()], save: Some(vec![agent.to_string()]), };
 /* RT-TODO: authorize_subagent Err is mapped to false here, losing Corrected feedback; the Env.authorize shape is bool-only. */ authorize_subagent( &policy, Vec::new(),
-Some(std::sync::Arc::new(move || { crate::managed_policy::statements_of_entries( &managed_ctx.config_entries, ) })), &authorize_session.id, Some(project_id_of(&session_directory(
-authorize_session.clone(), ))), None, Some(ask), authorize_saved.clone(), Some(on_save), &request, ) .unwrap_or(false) }) }, run_turn: { let run_ctx = ctx.clone();
+Some(std::sync::Arc::new(move || { crate::managed_policy::statements_of_entries( &managed_ctx.config_entries.lock(), ) })), &authorize_session.id, Some(project_id_of(&session_directory(&authorize_session))), None, Some(ask), authorize_saved.clone(), Some(on_save), &request, ) .unwrap_or(false) }) }, run_turn: { let run_ctx = ctx.clone();
 let run_ask_ref = ask_ref.clone(); let run_emit = emit.clone(); Box::new(move |child: &mut crate::session::Session| { let ask_ref = run_ask_ref.clone();
 let ask: TurnAsk = std::sync::Arc::new( move |request: &crate::permission::Request| { let ask = ask_ref.lock().clone(); ask(request.clone()) }, ); let child_agent = child .agent .clone()
 .unwrap_or_else(|| "general".to_string()); let child_model = child.model.clone().unwrap_or_else(empty_model_ref); match stream_turn( Some(ask), None, false, run_ctx.clone(), child,
@@ -68,7 +67,7 @@ Some(system) => vec![system.to_string()], None => Vec::new(), }, history: vec![c
 Some(&on_event), false, &config, &request, ) { Err(error) => Err(crate::codemode_exec::call_error( crate::codemode_agents_wire::is_limit( &error.error.type_, ), error.error.message, )),
 Ok(_) => { let text = text.lock().clone(); if output.is_none() { Ok(crate::message::Json::String(text)) } else { match crate::json::parse(&text) { Ok(parsed) => {
 Ok(cli_p16_message_json(parsed)) } Err(_) => { Ok(crate::message::Json::String(text)) } } } } } }, ), persist: { let persist_ctx = ctx.clone();
-Box::new(move |session: &crate::session::Session| { persist_session(persist_ctx.clone(), session.clone()); }) }, stop: Box::new(|_| {}), }); let hooks = { let run_ctx = ctx.clone();
+Box::new(move |session: &crate::session::Session| { persist_session(persist_ctx.clone(), session); }) }, stop: Box::new(|_| {}), }); let hooks = { let run_ctx = ctx.clone();
 let run_ask_ref = ask_ref.clone(); let run_child: std::sync::Arc< dyn Fn(crate::session::Session) -> Result<(), String> + Send + Sync + Drop, > = std::sync::Arc::new(move |mut child| {
 let ask_ref = run_ask_ref.clone(); let ask: TurnAsk = std::sync::Arc::new( move |request: &crate::permission::Request| { let ask = ask_ref.lock().clone(); ask(request.clone()) }, );
 let child_agent = child .agent .clone() .unwrap_or_else(|| "general".to_string()); let child_model = child.model.clone().unwrap_or_else(empty_model_ref); stream_turn( Some(ask), None, true,
@@ -76,15 +75,15 @@ run_ctx.clone(), &mut child, &child_agent, child_model, std::sync::Arc::new(|_| 
 move |request: &crate::permission::Request| { let ask = ask_ref_for_hooks.lock().clone(); ask(request.clone()) }, ); let on_save_ctx = ctx.clone(); let on_save_session = session.clone();
 let on_save: std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + Drop> = std::sync::Arc::new(move |action, resource| { permission_saved_persist( on_save_ctx.clone(), on_save_session.clone(),
 action, resource, ); }); tool_hooks_of( ctx.clone(), session.clone(), agent_info(ctx.clone(), agent_id), emit.clone(), run_child, ask, saved.clone().unwrap_or_else(|| rt_ref(Vec::new())),
-on_save, ) }; let directory = session_directory(session.clone()); let mut context = crate::tool_loop::make_context( &session_cwd_directory(session.clone()), &session.id,
+on_save, ) }; let directory = session_directory(session); let mut context = crate::tool_loop::make_context( &session_cwd_directory(session), &session.id,
 crate::tool_loop::ContextOptions { location: Some(directory.clone()), project_directory: Some( crate::system_prompt::project_directory(&directory), ), message_id: None,
 policy: Some(policy_of( &agent_info(ctx.clone(), agent_id), session, )), saved: saved .as_ref() .map(|saved| saved.lock().clone()) .unwrap_or_default(), unattended: None,
-managed: crate::managed_policy::statements_of_entries( &ctx.config_entries, ), last_step: false, ends_turn_tool: None, codemode: false, todo_enabled: Some(flag_of(ctx.clone(), "todo")),
+managed: crate::managed_policy::statements_of_entries( &ctx.config_entries.lock(), ), last_step: false, ends_turn_tool: None, codemode: false, todo_enabled: Some(flag_of(ctx.clone(), "todo")),
 full_codemode: flag_of(ctx.clone(), "full_codemode"), automation: false, subagent_join: flag_of(ctx.clone(), "subagent_join"), codemode_shell_timeout: flag_of( ctx.clone(),
 "codemode_shell_timeout", ), wait_offered: wait, agent_id: Some(agent_id.to_string()), home: Some(crate::platform::paths::current().home), /* RT-TODO: simulated_tools_snapshot and
-simulated_permission_list are still RtAny in p04; this is the assumed typed shape. */ simulated_tools: simulated_permission_list( simulated_tools_snapshot(()).1, ), extra_tools: Vec::new(),
+simulated_permission_list are still RtAny in p04; this is the assumed typed shape. */ simulated_tools: simulated_permission_list( simulated_tools_snapshot().1, ), extra_tools: Vec::new(),
 permission_scope: Some(project_id_of(&directory)), }, ); { let ask_fn = ask_fn.clone(); context.ask = Box::new(move |request| ask_fn(request)); } { let managed_ctx = ctx.clone();
-context.managed = Box::new(move || { crate::managed_policy::statements_of_entries( &managed_ctx.config_entries, ) }); } { let on_save_ctx = ctx.clone();
+context.managed = Box::new(move || { crate::managed_policy::statements_of_entries( &managed_ctx.config_entries.lock(), ) }); } { let on_save_ctx = ctx.clone();
 let on_save_session = session.clone(); context.on_save = Box::new(move |action, resource| { permission_saved_persist( on_save_ctx.clone(), on_save_session.clone(), action, resource, ); }); }
 /* RT-TODO: formatter has no Clone in Context, and tool_output/shell_select come from ctx.config_wire (RtAny); all three stay None. */ context.formatter = None; context.tool_output = None;
 context.shell_select = None; context.question_ask = hooks.question_ask; context.subagent_handler = hooks.subagent_handler; context.websearch_handler = hooks.websearch_handler;
@@ -95,17 +94,17 @@ context.namespace_handler = hooks.namespace_handler; context.media_handler = hoo
 Option<Vec<(String, Json)>>), String> + Drop>>. */ context.simulated_handler = simulated_dynamic_handler( &session.id, agent_id, "", std::sync::Arc::new(|_| {}), );
 let context = std::sync::Arc::new(std::sync::Mutex::new(context)); let handler = { let plugin_ctx = ctx.clone(); crate::codemode_exec::registry_handler( if mode.agents {
 Some(crate::codemode_agents_wire::handler(env.clone())) } else { None }, Some(std::sync::Arc::new( move |context: &crate::tool_loop::Context, call: crate::tool_loop::Call| {
-match &plugin_ctx.plugin_wiring { Some(wiring) => { crate::plugin_wiring::execute_plugin_tool( wiring, context, call, ) } None => None, } }, )), context.clone(), ) };
+match &*plugin_ctx.plugin_wiring.lock() { Some(wiring) => { crate::plugin_wiring::execute_plugin_tool( wiring, context, call, ) } None => None, } }, )), context.clone(), ) };
 let api: crate::codemode_exec::ApiFn = { let api_ctx = ctx.clone(); let api_session = session.clone(); std::sync::Arc::new( move |request: crate::codemode_exec::ApiRequest| {
-let flags = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(), &api_ctx.config_entries, ); let enabled = flags .iter()
+let flags = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(), &api_ctx.config_entries.lock(), ); let enabled = flags .iter()
 .find(|(name, _)| name == "opencode_api") .map(|(_, state)| state.enabled) .unwrap_or(false); if !enabled { return Err(crate::codemode_exec::diagnostic( None, None, None,
-"ExecutionFailure".to_string(), crate::codemode::api_disabled_message.to_string(), )); } let directory = session_directory(api_session.clone());
+"ExecutionFailure".to_string(), crate::codemode::api_disabled_message.to_string(), )); } let directory = session_directory(&api_session);
 let headers = crate::codemode_fetch::opencode_headers( directory.clone(), request.api_path.clone(), request.api_headers.clone(), ); let (path, query) = match request.api_path.find('?') {
 Some(index) => { let query = request.api_path[index + 1..] .split('&') .filter_map(|pair| { if pair.is_empty() { None } else { match pair.find('=') { Some(equal) => Some((
 crate::http_server::percent_decode( &pair[..equal], ), crate::http_server::percent_decode( &pair[equal + 1..], ), )), None => Some(( crate::http_server::percent_decode( pair, ),
 String::new(), )), } } }) .collect(); (request.api_path[..index].to_string(), query) } None => (request.api_path.clone(), Vec::new()), }; /* RT-TODO: server_handlers callbacks are fn
 pointers and cannot capture ctx, so wake, compaction, skill, persist and worktree callbacks stay None. */ let mut server_ctx = crate::server_handlers::make_context( Some(directory.clone()),
-Some(project_id_of(&directory)), Some(version()), None, None, None, None, None, None, None, None, Some(crate::server_seed::entries_json( &api_ctx.config_entries, )), None,
+Some(project_id_of(&directory)), Some(version()), None, None, None, None, None, None, None, None, Some(crate::server_seed::entries_json( &api_ctx.config_entries.lock(), )), None,
 Some(api_ctx.deep.clone()), None, None, None, None, None, None, None, None, None, None, None, None, None, None, api_ctx.store.clone(), ); /* RT-TODO: config_entries_json_for is still
 RtAny in p04; assumed fn(&str) -> Option<Vec<Json>>. */ server_ctx.config_entries_for = Some(config_entries_json_for); let http_request = crate::http_server::Request {
 method_: request.api_method.clone(), path: path.clone(), query, headers, body: request.api_body.clone().unwrap_or_default(), }; let response = match crate::protocol::match_route(
@@ -120,7 +119,7 @@ crate::shell_registry::directory_name, ), &project, ), directory.clone(), ) }; {
 crate::codemode_exec::shell_durable_phases( crate::codemode_exec::ShellDurableArgs { registry: crate::codemode_exec::Shared::new( std::sync::Arc::new(std::sync::Mutex::new( shell_registry,
 )), ), authorize: std::sync::Arc::new( move |request: crate::tool_bash::PermissionRequest| { let context = authorize_context.lock(); cli_p16_authorize_result(
 crate::tool_loop::authorize_with_metadata( &context, &crate::tool_loop::call( false, "execute", "shell", crate::message::Json::Null, ), &request.action, request.resources.clone(),
-request.metadata.clone(), None, None, request.save.clone(), ), format!( "Permission denied: {}", request.action ), None, ) }, ), cwd: session_cwd_directory(session.clone()),
+request.metadata.clone(), None, None, request.save.clone(), ), format!( "Permission denied: {}", request.action ), None, ) }, ), cwd: session_cwd_directory(session),
 session_id: Some(session.id.clone()), codemode_timeout: flag_of( ctx.clone(), "codemode_shell_timeout", ), subagent_join: flag_of(ctx.clone(), "subagent_join"), automation: false,
 /* RT-TODO: shell and tool-output limits come from ctx.config_wire (RtAny). */ shell: None, max_lines: None, max_bytes: None, extra_env: if flag_of(ctx.clone(), "env_secrets") {
 env_secret_resolved( Some(session.clone()), ctx.clone(), ) } else { Vec::new() }, }, ), ); } { let fetch_context = context.clone(); let assert_context = context.clone();
@@ -135,7 +134,7 @@ crate::permission::Decision::Denied(blocked) => { Err(crate::permission::blocked
 cli_p16_authorize_result( crate::tool_loop::authorize( &context, &crate::tool_loop::call( false, "execute", "shell", crate::message::Json::Null, ), "shell", vec![format!(
 "opencode api {} {}", method.to_ascii_lowercase(), path )], Some(vec!["opencode *".to_string()]), ), "Permission denied: shell".to_string(), Some(format!( "The user rejected fetching {}: ",
 url )), ) }, )), ); } { let file_context = context.clone(); let file_session = session.clone(); crate::codemode_exec::set_file_authorize( &mut host,
-std::sync::Arc::new(move |action: String, path: String| { let cwd = session_directory(file_session.clone()); let access = crate::file_access::Context { directory: cwd.clone(),
+std::sync::Arc::new(move |action: String, path: String| { let cwd = session_directory(&file_session); let access = crate::file_access::Context { directory: cwd.clone(),
 project_directory: crate::system_prompt::project_directory(&cwd), home: crate::platform::paths::current().home, environment_id: "local".to_string(),
 type_following: Box::new(|absolute: &str| { match std::fs::metadata(absolute) { Ok(metadata) => { if metadata.is_dir() { Some(crate::file_access::Kind::Directory) } else {
 Some(crate::file_access::Kind::File) } } Err(_) => None, } }), exists: Box::new(|absolute: &str| { std::path::Path::new(absolute).exists() }), ready: true, };
@@ -143,7 +142,7 @@ let target = crate::file_access::resolve( &access, None, None, &path, ); let ask
 cli_p16_authorize_result( crate::tool_loop::authorize( &context, &crate::tool_loop::call( false, "execute", if action == "edit" { "write" } else { "read" }, crate::message::Json::Null, ),
 action, resources, save, ), format!("Permission denied: {}", action), None, ) }; match crate::file_access::external_directory_request( vec![target.clone()], ) {
 Some((ext_action, resources, save)) => { ask(&ext_action, resources, save)?; ask( &action, vec![target.resource.clone()], Some(vec![crate::file_access::always(&target)]), ) } None => ask(
-&action, vec![target.resource.clone()], Some(vec![crate::file_access::always(&target)]), ), } }), ); } if let Some(wiring) = &ctx.plugin_wiring { crate::codemode_exec::set_hooks( &mut host,
+&action, vec![target.resource.clone()], Some(vec![crate::file_access::always(&target)]), ), } }), ); } if let Some(wiring) = &*ctx.plugin_wiring.lock() { crate::codemode_exec::set_hooks( &mut host,
 crate::plugin_wiring::codemode_hooks(wiring, &session.id), ); } let host = std::sync::Arc::new(std::sync::Mutex::new(host)); codemode_hosts() .lock()
 .insert(session.id.clone(), host.clone()); codemode_contexts() .lock() .insert(session.id.clone(), context); crate::codemode_exec::register(session.id.clone(), mode.clone(), host);
 (mode, wait) }

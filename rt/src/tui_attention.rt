@@ -320,7 +320,7 @@ pub fn config_of_json(json: &crate::json::Json) -> Config {
     };
     let bool_field = |name: &str, default: bool| {
         match crate::json::find(name, &attention) {
-            Some(Json::Bool(value)) => *value,
+            Some(Json::Bool(value)) => value,
             _ => default,
         }
     };
@@ -329,7 +329,7 @@ pub fn config_of_json(json: &crate::json::Json) -> Config {
         sound: bool_field("sound", false),
         volume: match crate::json::find("volume", &attention) {
             Some(Json::Number(raw)) =>
-                float_of_string_opt(raw).unwrap_or(0.4),
+                float_of_string_opt(&raw).unwrap_or(0.4),
             _ => 0.4,
         },
         sound_pack: match crate::json::find("sound_pack", &attention) {
@@ -784,12 +784,21 @@ pub fn player_argv(volume: f64, path: &str) -> Vec<Vec<String>> {
     ]
 }
 
+// lib/platform.ml: path_delimiter/exe_suffix (platform.rt
+// exposes only is_windows()).
+fn path_delimiter() -> u8 {
+    if crate::platform::is_windows() { b';' } else { b':' }
+}
+fn exe_suffix() -> &'static str {
+    if crate::platform::is_windows() { ".exe" } else { "" }
+}
+
 pub fn command_exists(name: &str) -> bool {
     let path = sys::getenv_opt("PATH").unwrap_or_default();
-    string::split_on_char(crate::platform::path_delimiter(), &path)
+    string::split_on_char(path_delimiter(), &path)
         .iter().any(|dir| {
             dir != "" && sys::file_exists(&filename::concat(dir,
-                &format!("{}{}", name, crate::platform::exe_suffix())))
+                &format!("{}{}", name, exe_suffix())))
         })
 }
 

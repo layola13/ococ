@@ -65,7 +65,7 @@ impl CompactionExec {
         let admitted = crate::session_deep::admit_compaction(
             &mut self.deep.lock(),
             &mut self.store.lock(),
-            session_id.to_string(),
+            session_id,
             id,
             delivery,
         );
@@ -649,7 +649,7 @@ impl CompactionExec {
                         let agent = thread_session
                             .agent
                             .clone()
-                            .unwrap_or_else(|| crate::session::default_agent().to_string());
+                            .unwrap_or_else(|| crate::session::default_agent.to_string());
                         run_summary(
                             &thread_self.ops,
                             &thread_session_id,

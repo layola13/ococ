@@ -313,7 +313,7 @@ pub fn connect_string_choice_image(mut base: Option<notty_image::Image>, mut new
 pub fn usage_view_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut footer_hovered: Option<i64>, mut view: crate::tui_dialogs::UsageView) -> notty_image::Image {
     match view {
         crate::tui_dialogs::UsageView::Usage_limits_view { description, rows } => {
-            let state: crate::tui_dialog::State = crate::tui_dialogs::usage_dialog(Some(theme.clone()), None, description, rows);
+            let state: crate::tui_dialog::State = crate::tui_dialogs::usage_dialog(Some(theme.clone()), None, &description, &rows);
             select_image(base, None, None, None, theme, width, height, footer_hovered, state)
         }
         crate::tui_dialogs::UsageView::Usage_loading_view => {

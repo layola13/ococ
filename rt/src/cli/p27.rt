@@ -9,23 +9,24 @@ pub fn refresh_connected(ctx: &mut Context) {
     /* wired credential writes replace the store object; ctx held
        the load-time snapshot, so new sign-ins were invisible */
     if let Some(wired) = &ctx.wired {
-        ctx.credentials = (*crate::store_wiring::credentials(wired).lock()).clone();
+        *ctx.credentials.lock() = crate::store_wiring::credentials(wired).lock().clone();
     }
-    let mut ids: Vec<String> = crate::credential::all(&ctx.credentials)
+    let mut ids: Vec<String> = crate::credential::all(&ctx.credentials.lock().clone())
         .into_iter()
         .map(|entry| entry.integration_id)
         .collect();
     ids.sort();
     ids.dedup();
-    ctx.connected_ids = ids;
-    ctx.connected = ctx
-        .connected_ids
+    let connected = ids
         .iter()
         .any(|id| id == crate::free_models::provider_id);
+    *ctx.connected_ids.lock() = ids;
+    *ctx.connected.lock() = connected;
     /* the load-time free transform disabled paid opencode models
        while signed out; signing in/out mid-session flips them */
-    if ctx.connected {
-        for snapshot in ctx.catalog.iter_mut() {
+    if connected {
+        let mut catalog = ctx.catalog.lock();
+        for snapshot in catalog.iter_mut() {
             if snapshot.provider.id == crate::free_models::provider_id {
                 for model in snapshot.models.iter_mut() {
                     model.enabled = true;
@@ -33,8 +34,8 @@ pub fn refresh_connected(ctx: &mut Context) {
             }
         }
     } else {
-        let catalog = std::mem::take(&mut ctx.catalog);
-        ctx.catalog = crate::free_models::prepare(&rt_sys_getenv_opt, false, catalog);
+        let catalog = std::mem::take(&mut *ctx.catalog.lock());
+        *ctx.catalog.lock() = crate::free_models::prepare(&rt_sys_getenv_opt, false, catalog);
     }
 }
 
@@ -379,7 +380,7 @@ pub fn generate_for_session(
         .agent
         .clone()
         .unwrap_or_else(|| default_agent_id(ctx.clone()));
-    let agent = match crate::agent::resolve(&ctx.agents, Some(&agent_id)) {
+    let agent = match crate::agent::resolve(&ctx.agents.lock().clone(), Some(&agent_id)) {
         None => {
             return Err(format!("Agent not found: {:?}", agent_id));
         }
@@ -541,7 +542,7 @@ pub fn oauth_env(ctx: &mut Context) -> std::rc::Rc<crate::oauth_exec::Env> {
     let transport = oauth_transport();
     std::rc::Rc::new(crate::oauth_exec::Env {
         transport: std::rc::Rc::new(move |request| transport(request)),
-        user_agent: user_agent(()),
+        user_agent: user_agent(),
         now_ms: std::rc::Rc::new(|| (rt_unix_gettimeofday() * 1000.0) as i64),
         sleep_ms: std::rc::Rc::new(|ms: i64| rt_unix_sleepf(ms as f64 / 1000.0)),
         getenv: std::rc::Rc::new(|key: &str| rt_sys_getenv_opt(key)),
@@ -562,8 +563,10 @@ pub fn oauth_env(ctx: &mut Context) -> std::rc::Rc<crate::oauth_exec::Env> {
                     .map(|_| ())
                     .map_err(|error| crate::store_wiring::error_to_string(&error)),
                     None => {
+                        let cell = save_credentials.borrow();
+                        let mut store = cell.lock();
                         rt_ignore(crate::credential::create(
-                            &mut save_credentials.borrow_mut(),
+                            &mut *store,
                             None,
                             label,
                             Some(true),
@@ -600,7 +603,7 @@ pub fn oauth_env(ctx: &mut Context) -> std::rc::Rc<crate::oauth_exec::Env> {
             std::fs::rename(&tmp, &path).expect("oauth storage rename");
         }),
         active_credential: std::rc::Rc::new(move |integration_id: &str| {
-            crate::credential::all(&active_credentials.borrow())
+            crate::credential::all(&active_credentials.borrow().lock().clone())
                 .into_iter()
                 .find(|entry| entry.integration_id == integration_id && entry.active)
                 .map(|entry| entry.value)
@@ -639,8 +642,8 @@ pub fn build_identity_service(ctx: &mut Context) -> crate::identity::Service {
     let credentials = std::sync::Arc::new(std::sync::Mutex::new(ctx.credentials.clone()));
     crate::cli_wire::identity_service(
         &identity_env(ctx),
-        ctx.config_entries.clone(),
-        ctx.credentials.clone(),
+        ctx.config_entries.lock().clone(),
+        ctx.credentials.lock().clone(),
         std::sync::Arc::new(
             move |integration_id: &str, value: &crate::credential::Value| {
                 match &wired {
@@ -655,8 +658,10 @@ pub fn build_identity_service(ctx: &mut Context) -> crate::identity::Service {
                     .map(|_| ())
                     .map_err(|error| crate::store_wiring::error_to_string(&error)),
                     None => {
+                        let cell = credentials.lock();
+                        let mut store = cell.lock();
                         rt_ignore(crate::credential::create(
-                            &mut credentials.lock(),
+                            &mut *store,
                             None,
                             None,
                             Some(true),
@@ -691,7 +696,7 @@ pub fn identity_oauth_connect(
         None
     } else {
         let identity_id = &method_id[prefix.len()..];
-        let entries = crate::cli_wire::entries_configs(ctx.config_entries.clone());
+        let entries = crate::cli_wire::entries_configs(ctx.config_entries.lock().clone());
         let configured = crate::identity_wire::configured(entries);
         match configured
             .into_iter()

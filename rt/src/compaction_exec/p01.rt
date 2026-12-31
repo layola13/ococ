@@ -77,7 +77,7 @@ pub enum Event {
 // message, with the summary prompt appended last) in, reply text
 // plus recorded usage out. A failed call still carries the usage
 // it was billed for (compaction.ts spend on finish).
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct SummaryCall {
     pub text: String,
     pub usage: Option<crate::session_usage::Recorded>,
@@ -85,7 +85,7 @@ pub struct SummaryCall {
 
 // compactNatively result: the replacement window as plain JSON
 // LLM messages, billed like a summary call.
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct NativeCall {
     pub native_messages: Vec<crate::message::Json>,
     pub usage: Option<crate::session_usage::Recorded>,

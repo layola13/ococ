@@ -28,7 +28,7 @@ pub fn model_info_of_catalog(listed: Option<crate::models_catalog::ModelInfo>,
     billable: Option<bool>, model: super::CatalogModel) -> crate::models_catalog::ModelInfo {
     use crate::models_catalog::{Capabilities, Variant};
     let billable = billable.unwrap_or(false);
-    let base = crate::models_catalog::empty_model(super::provider_id, model.id.clone());
+    let base = crate::models_catalog::empty_model(super::provider_id.to_string(), model.id.clone());
     crate::models_catalog::ModelInfo {
         name: model_name(model.name.clone()),
         family: match &listed {
@@ -76,7 +76,7 @@ pub fn snapshot_of_catalog(existing: Option<crate::models_catalog::Snapshot>,
             name: "Claude Agent".to_string(),
             activation: Activation::Auto,
             package: format!("aisdk:{}", super::package),
-            ..crate::models_catalog::empty_provider(super::provider_id) }, };
+            ..crate::models_catalog::empty_provider(super::provider_id.to_string()) }, };
     Snapshot {
         provider,
         models: models.into_iter().map(|model| {
@@ -198,7 +198,7 @@ pub storage: super::Storage,
 pub watch: Option<Watch>, }
 #[derive(Clone, Drop)]
 pub struct Live {
-pub proc: crate::claude_agent_proc::ClaudeAgentProc,
+pub proc: std::sync::Arc<std::sync::Mutex<crate::claude_agent_proc::ClaudeAgentProc>>,
 pub pending: std::sync::Arc<std::sync::Mutex<super::Pending>>,
 pub model: String,
 pub effort: Option<String>,
@@ -249,8 +249,8 @@ pub fn launch_fingerprint(request: &Request) -> String {
     ])) }
 pub fn stop_entry(entry: &mut Entry) {
     if let Some(mut live) = entry.process.take() {
-        crate::claude_agent_proc::close(&mut live.proc);
-        super::pending_clear(&live.proc, &mut live.pending.lock()); } }
+        crate::claude_agent_proc::close(&mut live.proc.lock());
+        super::pending_clear(&live.proc.lock(), &mut live.pending.lock()); } }
 /* Idle retire: a finished process stops after IDLE_MS; its
    saved Claude session stays, so the next request resumes it. A
    turn waiting for tool results is still busy -- idle() arms
@@ -307,8 +307,8 @@ pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>
                 match super::string_field("hook_event_name", &input) .as_deref() {
                     Some("PreToolUse") => {
                         let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
-                            crate::provider_plugins::claude_agent::tool_aliases(tools.clone()),
-                            super::string_field("tool_name", &input) .unwrap_or_default());
+                            crate::provider_plugins::claude_agent::tool_aliases(&tools).as_deref(),
+                            &super::string_field("tool_name", &input) .unwrap_or_default());
                         let _ = super::pending_before(
                             &mut pending.lock(), tool_use_id, name);
                         Reply::Reply(Json::Object(Vec::new())) }
@@ -348,10 +348,10 @@ pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>
                     Some("tools/call") => {
                         let params = crate::json::find("params", &message) .unwrap_or(Json::Object(Vec::new()));
                         let name = format!("{}{}",
-                            crate::provider_plugins::claude_agent::tool_prefix(),
+                            crate::provider_plugins::claude_agent::tool_prefix,
                             super::string_field("name", &params) .unwrap_or_default());
                         if crate::provider_plugins::claude_agent::original_tool_name(
-                            name.clone(), tools.clone()).is_none() {
+                            &name, &tools).is_none() {
                             Reply::Error_reply(format!(
                                 "Claude Code called an unregistered OpenCode tool: {}", name)) } else {
                             let tool_use_id = match crate::json::find("_meta", &params) {
@@ -387,7 +387,7 @@ pub fn open_process(entry: &mut Entry, request: &Request) -> Result<(), String> 
             &proc::argv(&Some(request.model.clone()), &request.effort, true,
                 &Some(session_id.clone()), &resume, request.session_id.is_some()))?;
         entry.process = Some(Live {
-            proc: process,
+            proc: Arc::new(Mutex::new(process)),
             pending: Arc::new(Mutex::new(super::make_pending())),
             model: request.model.clone(),
             effort: request.effort.clone(),
@@ -409,7 +409,7 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
     if starting {
         let init = {
             let live = entry.process.as_mut().expect("process opened");
-            proc::control(&mut live.proc, &on_reverse, Some(60_000),
+            proc::control(&mut live.proc.lock(), &on_reverse, Some(60_000),
                 proc::initialize_request(true, &request.system, &request.tools)) };
         let init = match init {
             Ok(init) => init,
@@ -430,7 +430,7 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
             let live = entry.process.as_mut().expect("process opened");
             // owner set_model timeout is i64 (no Option); 30s as in
             // owner set_effort/interrupt defaults.
-            proc::set_model(&mut live.proc, &on_reverse, 30_000, &request.model) };
+            proc::set_model(&mut live.proc.lock(), &on_reverse, 30_000, &request.model) };
         if let Err(e) = result { return super::fail(e.message); }
         entry.process.as_mut().expect("process opened").model = request.model.clone(); }
     if starting || switching {
@@ -448,7 +448,7 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
     if effort_differs {
         let result = {
             let live = entry.process.as_mut().expect("process opened");
-            proc::set_effort(&mut live.proc, &on_reverse, &request.effort) };
+            proc::set_effort(&mut live.proc.lock(), &on_reverse, &request.effort) };
         if let Err(e) = result { return super::fail(e.message); }
         entry.process.as_mut().expect("process opened").effort = request.effort.clone(); }
     Ok(()) }
@@ -457,11 +457,11 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
    starts; only then clear pending tool handlers. */
 pub fn interrupt_and_drain(live: &mut Live, tools: Vec<String>) {
     use crate::claude_agent_proc as proc;
-    if live.turn_running && !proc::ended(&mut live.proc) {
+    if live.turn_running && !proc::ended(&mut live.proc.lock()) {
         let on_reverse = reverse_handler(live.pending.clone(), tools);
-        let _ = proc::interrupt(&mut live.proc, &on_reverse);
+        let _ = proc::interrupt(&mut live.proc.lock(), &on_reverse);
         loop {
-            match proc::next_frame(&mut live.proc, &on_reverse, Some(30_000)) {
+            match proc::next_frame(&mut live.proc.lock(), &on_reverse, Some(30_000)) {
                 Ok(frame) => {
                     if proc::frame_type(&frame).as_deref() == Some("result") {
                         live.turn_running = false;
@@ -469,7 +469,7 @@ pub fn interrupt_and_drain(live: &mut Live, tools: Vec<String>) {
                 Err(_) => {
                     live.turn_running = false;
                     break; } } } }
-    super::pending_clear(&live.proc, &mut live.pending.lock());
+    super::pending_clear(&live.proc.lock(), &mut live.pending.lock());
     live.waiting = None; }
 #[derive(Clone, PartialEq, Drop)]
 pub enum TurnOutcome {
@@ -489,7 +489,7 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
     let mut seen: Vec<String> = Vec::new();
     loop {
         let frame = if live.inbox.is_empty() {
-            match proc::next_frame(&mut live.proc, &on_reverse, None) {
+            match proc::next_frame(&mut live.proc.lock(), &on_reverse, None) {
                 Ok(frame) => frame,
                 Err(e) => {
                     return Err(super::failure_of(
@@ -530,10 +530,10 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
                             Some("tool_use") => {
                                 let raw_name = proc::string_field("name", &block) .unwrap_or_default();
                                 let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
-                                    convert.aliases.clone(), raw_name);
+                                    convert.aliases.as_deref(), &raw_name);
                                 let id = proc::string_field("id", &block) .unwrap_or_default();
                                 match crate::provider_plugins::claude_agent::original_tool_name(
-                                    name.clone(), tool_names.clone()) {
+                                    &name, &tool_names) {
                                     Some(original) => {
                                         called_tools = true;
                                         super::pending_expect(&mut live.pending.lock(),
@@ -546,13 +546,13 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
                                         }); }
                                     None => {
                                         if name.starts_with(
-                                            &crate::provider_plugins::claude_agent::tool_prefix()) {
+                                            crate::provider_plugins::claude_agent::tool_prefix) {
                                             /* A tool removed after this process started
                                                is still on its tool server; answer here
                                                so the turn goes on. */
                                             super::pending_expect(&mut live.pending.lock(),
                                                 id.clone(), name).map_err(super::failure_of)?;
-                                            super::pending_resolve(&live.proc,
+                                            super::pending_resolve(&live.proc.lock(),
                                                 &mut live.pending.lock(), id,
                                                 super::ToolResult {
                                                     mcp: Json::Object(vec![
@@ -614,9 +614,9 @@ pub fn pump_until_deferred(live: &mut Live, tools: Vec<String>, id: String)
     loop {
         if live.pending.lock().deferred.iter().any(|(call_id, _, _)| call_id == &id) {
             return Ok(()); }
-        let frame = proc::read_frame(&mut live.proc, Some(60_000)).map_err(|e| e.message)?;
+        let frame = proc::read_frame(&mut live.proc.lock(), Some(60_000)).map_err(|e| e.message)?;
         if proc::frame_type(&frame).as_deref() == Some("control_request") {
-            let _ = proc::handle_reverse(&live.proc, &on_reverse, &frame); } else {
+            let _ = proc::handle_reverse(&live.proc.lock(), &on_reverse, &frame); } else {
             let is_result = proc::frame_type(&frame).as_deref() == Some("result");
             live.inbox.push(frame);
             if is_result {
@@ -676,18 +676,18 @@ pub fn run_turn_inner(entry: &mut Entry, request: &Request, content: Vec<crate::
                 return Err(super::failure_of(
                     "Claude Code is still finishing the previous turn".to_string())); }
             live.turn_running = true;
-            proc::send_user(&live.proc, &None,
+            proc::send_user(&live.proc.lock(), &None,
                 &user_id.clone().expect("user id for a fresh turn"),
                 Json::Array(content))
                 .map_err(|e| super::failure_of(e.message))?; }
         Some((_, results)) => {
             if let Some(user_id) = user_id {
-                proc::send_user(&live.proc, &Some("next".to_string()),
+                proc::send_user(&live.proc.lock(), &Some("next".to_string()),
                     &user_id, Json::Array(content))
                     .map_err(|e| super::failure_of(e.message))?; }
             for (id, result) in results {
                 pump_until_deferred(live, tool_names.clone(), id.clone()).map_err(super::failure_of)?;
-                super::pending_resolve(&live.proc, &mut live.pending.lock(),
+                super::pending_resolve(&live.proc.lock(), &mut live.pending.lock(),
                     id.clone(), result.clone()).map_err(super::failure_of)?; } } }
     *started = true;
     let (outcome, message_id) = read_step(live, request, convert, reply,
@@ -773,7 +773,7 @@ pub fn prepare(entry: &mut Entry, request: &Request)
     -> Result<(i64, Option<(i64, Vec<(String, super::ToolResult)>)>), String> {
     if let Some(live) = &entry.process {
         let parked = live.waiting.is_some() && live.turn_running && !request.tools.is_empty();
-        let needs_restart = crate::claude_agent_proc::ended(&live.proc) || (live.launch != launch_fingerprint(request) && !parked);
+        let needs_restart = crate::claude_agent_proc::ended(&mut live.proc.lock()) || (live.launch != launch_fingerprint(request) && !parked);
         if needs_restart { stop_entry(entry); } }
     let session_id = match &request.session_id {
         None => return Ok((snapshot(entry, request)?, None)),

@@ -749,7 +749,7 @@ pub fn list_dialog(theme: crate::tui_theme::T, color_enabled: bool,
         selected: Option<String>, focus: Option<String>,
         state: &ListState) -> crate::tui_dialog::State {
     let size = dialog_size(terminal_width);
-    let width = min(crate::tui_dialog::dialog_width(size),
+    let width = min(crate::tui_dialog::dialog_width(size.clone()),
         max(0, terminal_width - 2));
     let text = max(0, width - 2 * crate::tui_dialog::dialog_list_inset());
     let options: Vec<crate::tui_dialog::Item> = ordered_rows(state).iter()
@@ -830,29 +830,29 @@ pub fn list_dialog(theme: crate::tui_theme::T, color_enabled: bool,
     let secondary = if creatable(state) { 1 } else { 0 };
     let (empty, empty_error) = empty_text(state, false);
     let (no_match, _) = empty_text(state, true);
-    let placeholder = match crate::tui_screens::basename(&directory).as_str() {
+    let placeholder = match crate::tui_screens::basename(directory.clone()).as_str() {
         "" => "Search automations".to_string(),
         name => "Search automations in ".to_string() + name,
     };
-    crate::tui_dialog::State {
-        kind: crate::tui_dialog::Kind::Commands,
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+        kind: Some(crate::tui_dialog::Kind::Commands),
         title: "Automations".to_string(),
-        title_placeholder: placeholder,
+        title_placeholder: Some(placeholder),
         search_in_title: true,
         flat: true,
-        size,
+        size: Some(size),
         footer_actions: searching_actions,
         footer_secondary: secondary,
-        empty_view: empty,
-        no_match_view: no_match,
+        empty_view: Some(empty),
+        no_match_view: Some(no_match),
         empty_error,
         preserve_selection: true,
         focus_target: focus,
-        theme,
-        color_enabled,
+        theme: Some(theme),
+        color_enabled: Some(color_enabled),
         options,
-        ..crate::tui_dialog::State::default()
-    }
+        ..Default::default()
+    })
 }
 
 // ---------- working directory menu ----------
@@ -876,17 +876,17 @@ pub fn working_directory_dialog(theme: crate::tui_theme::T,
             Some("to another working directory".to_string()), None, None,
             None, String::new(), false, None),
     ];
-    crate::tui_dialog::State {
-        kind: crate::tui_dialog::Kind::Commands,
+    crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+        kind: Some(crate::tui_dialog::Kind::Commands),
         title: "Working directory".to_string(),
-        title_placeholder: "Search".to_string(),
-        render_filter: false,
+        title_placeholder: Some("Search".to_string()),
+        render_filter: Some(false),
         flat: true,
-        theme,
-        color_enabled,
+        theme: Some(theme),
+        color_enabled: Some(color_enabled),
         options,
-        ..crate::tui_dialog::State::default()
-    }
+        ..Default::default()
+    })
 }
 
 // ---------- open automation (mod.rs opened) ----------

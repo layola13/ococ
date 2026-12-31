@@ -169,7 +169,7 @@ pub fn getcwd() -> String {
 // client carries none and keeps native behavior.
 pub fn credential_ok(headers: &[(String, String)],
                      query: &[(String, String)]) -> bool {
-    let expected = match crate::cxu_web::token() {
+    let expected = match crate::cxu_web::token(()) {
         None => return false,
         Some(expected) => expected,
     };
@@ -198,7 +198,7 @@ pub fn call(dispatch: &Dispatch, method_: &str, path: &str,
     -> Result<Json, String> {
     let body_text = match &body {
         Json::Null => String::new(),
-        _ => crate::json::to_string(jclone(&body)),
+        _ => crate::json::to_string(&body),
     };
     match dispatch(method_, path, query, &body_text) {
         None => Err(format!("no ococ route for {} {}", method_, path)),
@@ -346,7 +346,7 @@ pub fn relay_auto_entry_id(provider_id: &str) -> String {
 // a composer providerId outside this set is an opencode
 // catalog provider (free/connected) and routes directly.
 pub fn relay_provider_ids() -> Vec<String> {
-    match crate::cxu_web::providers_json_public() {
+    match crate::cxu_web::providers_json_public(()) {
         Json::Array(providers) => providers.iter()
             .filter_map(|p| str_field("id", p)).collect(),
         _ => vec![],

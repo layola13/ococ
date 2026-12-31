@@ -116,13 +116,12 @@ pub fn auth_provider(
                                                 &mut registry
                                                     .inner
                                                     .credentials
-                                                    .lock()
-                                                    .unwrap(),
+                                                    .lock(),
                                                 &entry.id,
                                                 None,
                                                 Some(refreshed),
                                             );
-                                            *spent.lock().unwrap() = None;
+                                            *spent.lock() = None;
                                             Ok(())
                                         }
                                         Err(message) => Err(message),
@@ -148,7 +147,7 @@ pub fn auth_provider(
                                 let value = entry.value.clone();
                                 match crate::mcp_remote::token_decision(
                                     now_ms(),
-                                    spent.lock().unwrap().as_deref(),
+                                    spent.lock().as_deref(),
                                     Some(&value),
                                 ) {
                                     crate::mcp_remote::RefreshDecision::Present(
@@ -160,7 +159,7 @@ pub fn auth_provider(
                                             ..
                                         } = &value
                                         {
-                                            *spent.lock().unwrap() =
+                                            *spent.lock() =
                                                 Some(refresh_token.clone());
                                         }
                                         match refresh() {
@@ -233,8 +232,7 @@ pub fn auth_provider(
                                     &registry
                                         .inner
                                         .credentials
-                                        .lock()
-                                        .unwrap(),
+                                        .lock(),
                                     &integration_id,
                                 );
                                 for entry in rows {
@@ -242,8 +240,7 @@ pub fn auth_provider(
                                         &mut registry
                                             .inner
                                             .credentials
-                                            .lock()
-                                            .unwrap(),
+                                            .lock(),
                                         &entry.id,
                                     );
                                 }
@@ -276,7 +273,7 @@ pub fn with_server_lock<R: Drop>(
     server: &ServerState,
     f: impl FnOnce() -> R,
 ) -> R {
-    let _guard = server.lock.lock().unwrap();
+    let _guard = server.lock.lock();
     f()
 }
 
@@ -285,7 +282,6 @@ pub fn record_changed(registry: &Registry, kind: &str, server: &str) {
         .inner
         .changed_events
         .lock()
-        .unwrap()
         .push((kind.to_string(), server.to_string()));
 }
 
@@ -506,11 +502,11 @@ static ELICITATION_PRESENT_HOOK: std::sync::Mutex<
 > = std::sync::Mutex::new(None);
 
 pub fn set_elicitation_present_hook(hook: Option<ElicitationPresentHook>) {
-    *ELICITATION_PRESENT_HOOK.lock().unwrap() = hook;
+    *ELICITATION_PRESENT_HOOK.lock() = hook;
 }
 
 pub fn elicitation_present_hook() -> Option<ElicitationPresentHook> {
-    ELICITATION_PRESENT_HOOK.lock().unwrap().clone()
+    ELICITATION_PRESENT_HOOK.lock().clone()
 }
 
 pub fn elicitation_ask_of(registry: &Registry) -> Option<ElicitationAsk> {
@@ -589,7 +585,7 @@ pub fn elicitation_handler(
                 if let (Some(form_id), Some(elicitation_id), Some(server)) =
                     (&request.id, &elicitation_id, &server)
                 {
-                    registry_ask.inner.url_elicitations.lock().unwrap().insert(
+                    registry_ask.inner.url_elicitations.lock().insert(
                         format!("{}\0{}", server, elicitation_id),
                         form_id.clone(),
                     );
@@ -602,7 +598,6 @@ pub fn elicitation_handler(
                         .inner
                         .url_elicitations
                         .lock()
-                        .unwrap()
                         .remove(&format!("{}\0{}", server, elicitation_id));
                 }
                 state
@@ -613,7 +608,6 @@ pub fn elicitation_handler(
                         .inner
                         .url_elicitations
                         .lock()
-                        .unwrap()
                         .get(&format!("{}\0{}", server, elicitation_id))
                         .cloned();
                     if let Some(form_id) = form_id {
@@ -623,7 +617,7 @@ pub fn elicitation_handler(
             ),
             new_form_id: Box::new(move || {
                 let mut counter =
-                    registry_counter.inner.form_counter.lock().unwrap();
+                    registry_counter.inner.form_counter.lock();
                 *counter += 1;
                 format!("frm_mcp{}", counter)
             }),

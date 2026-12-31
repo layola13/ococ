@@ -40,7 +40,7 @@ pub fn run_capture(argv: Vec<String>) -> (i64, String, String) {
     let stderr_fd = child.stderr;
     let err_thread = std::thread::spawn(move || read_all(stderr_fd));
     let stdout = read_all(child.stdout);
-    let stderr = err_thread.join().unwrap_or_default();
+    let stderr = err_thread.join();
     match crate::cshim::wait_pid(child.pid, 0) {
         Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
             (code as i64, stdout, stderr)

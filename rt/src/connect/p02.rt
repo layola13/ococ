@@ -338,13 +338,13 @@ pub const could_not_open_browser: &str =
 
 pub const poll_interval_ms: i64 = 500;
 
-#[derive(Clone, Copy, PartialEq, Drop)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum AttemptMode {
     Auto,
     Code,
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Attempt {
     pub attempt_id: String,
     pub url: String,
@@ -505,7 +505,7 @@ pub fn link_rows(terminal_width: i64, url: String) -> Vec<String> {
         let mut buf = String::new();
         let mut i = first;
         while i < last {
-            buf = crate::fuzzy::encode_cp(buf, chars[i as usize]);
+            crate::fuzzy::encode_cp(&mut buf, chars[i as usize]);
             i += 1;
         }
         buf

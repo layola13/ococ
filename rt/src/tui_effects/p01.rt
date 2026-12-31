@@ -68,7 +68,7 @@ pub fn get_path(json: crate::json::Json, path: Vec<String>)
     if path.is_empty() { return Some(json); }
     let key = path[0].clone();
     let rest: Vec<String> = path[1..].to_vec();
-    match crate::json::find(key, json) {
+    match crate::json::find(&key, &json) {
         Some(child) => get_path(child, rest),
         None => None,
     }
@@ -546,7 +546,7 @@ pub fn merge_cli_config(file: crate::json::Json,
 
 pub fn cli_config_content() -> Option<crate::json::Json> {
     match rt_sys_getenv_opt("OPENCODE_CLI_CONFIG_CONTENT") {
-        Some(text) if text != "" => match crate::json::parse(text) {
+        Some(text) if text != "" => match crate::json::parse(&text) {
             Ok(json) => decode_cli_config(json),
             Err(_) => None,
         },
@@ -630,7 +630,7 @@ pub fn load_config(path: &str) -> crate::json::Json {
             merge_cli_config(crate::json::Json::Object(Vec::new()),
                 content)),
         ReadConfig::Unreadable => recall_last(path),
-        ReadConfig::Text(text) => match crate::json::parse(text) {
+        ReadConfig::Text(text) => match crate::json::parse(&text) {
             Ok(json @ crate::json::Json::Object(_)) => {
                 if legacy {
                     remember_last(path, match content {
@@ -706,7 +706,7 @@ pub fn update_config_result(path: &str, config: crate::json::Json,
                     "https://opencode.ai/v2/cli.json".to_string()))]))
         }
         ReadConfig::Unreadable => None,
-        ReadConfig::Text(text) => match crate::json::parse(text) {
+        ReadConfig::Text(text) => match crate::json::parse(&text) {
             Ok(json @ crate::json::Json::Object(_)) => {
                 match decode_cli_config(json.clone()) {
                     Some(_) => Some(json),
@@ -804,7 +804,7 @@ pub fn update_config_result(path: &str, config: crate::json::Json,
                 mkdir_p(&rt_filename_dirname(path));
                 let tmp = path.to_string() + ".tmp";
                 std::fs::write(&tmp,
-                    crate::json::to_string_pretty(written.clone()) + "\n")
+                    crate::json::to_string_pretty(&written) + "\n")
                     .map_err(|e| e.to_string())?;
                 // std::fs::rename is the Result form of
                 // Unix.rename; rt_try propagates it, so a rename

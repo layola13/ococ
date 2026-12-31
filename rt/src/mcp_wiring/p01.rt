@@ -178,18 +178,18 @@ pub fn identity_provider(
             let refused = refused.clone();
             move || match (service.token)(&identity) {
                 Ok(token) => {
-                    *refused.lock().unwrap() = None;
+                    *refused.lock() = None;
                     Some(token)
                 }
                 Err(error) => {
-                    *refused.lock().unwrap() =
+                    *refused.lock() =
                         Some(crate::identity::error_message(&error));
                     None
                 }
             }
         }),
         on_unauthorized: Box::new(move |_challenge| {
-            match refused.lock().unwrap().clone() {
+            match refused.lock().clone() {
                 Some(message) => Err(message),
                 None => {
                     let name = match (service.get)(&identity) {
@@ -255,7 +255,7 @@ impl ServerState {
         &self,
         f: impl FnOnce(&mut ServerFields) -> R,
     ) -> R {
-        let mut fields = self.fields.lock().unwrap();
+        let mut fields = self.fields.lock();
         f(&mut fields)
     }
     pub fn config(&self) -> crate::mcp::ServerConfig {
@@ -345,7 +345,7 @@ pub type McpWiring = Registry;
 
 impl Registry {
     pub fn servers(&self) -> Vec<ServerState> {
-        self.inner.servers.lock().unwrap().clone()
+        self.inner.servers.lock().clone()
     }
 }
 
@@ -361,16 +361,12 @@ pub fn form_field_json(
             crate::json::Json::String(field.field_type.clone()),
         ),
     ];
-    let mut opt = |name: &str, value: &Option<String>| {
-        if let Some(value) = value {
-            fields.push((
-                name.to_string(),
-                crate::json::Json::String(value.clone()),
-            ));
-        }
-    };
-    opt("title", &field.title);
-    opt("description", &field.description);
+    if let Some(value) = &field.title {
+        fields.push(("title".to_string(), crate::json::Json::String(value.clone())));
+    }
+    if let Some(value) = &field.description {
+        fields.push(("description".to_string(), crate::json::Json::String(value.clone())));
+    }
     if field.required {
         fields.push(("required".to_string(), crate::json::Json::Bool(true)));
     }
@@ -401,26 +397,33 @@ pub fn form_field_json(
             ),
         ));
     }
-    opt("format", &field.format);
-    let mut opt_num = |name: &str, value: Option<String>| {
-        if let Some(value) = value {
-            fields.push((name.to_string(), crate::json::Json::Number(value)));
-        }
-    };
-    opt_num("minLength", field.min_length.map(|v| v.to_string()));
-    opt_num("maxLength", field.max_length.map(|v| v.to_string()));
-    opt("pattern", &field.pattern);
-    opt("placeholder", &field.placeholder);
-    opt_num(
-        "minimum",
-        field.minimum.map(crate::json::js_number_text),
-    );
-    opt_num(
-        "maximum",
-        field.maximum.map(crate::json::js_number_text),
-    );
-    opt_num("minItems", field.min_items.map(|v| v.to_string()));
-    opt_num("maxItems", field.max_items.map(|v| v.to_string()));
+    if let Some(value) = &field.format {
+        fields.push(("format".to_string(), crate::json::Json::String(value.clone())));
+    }
+    if let Some(value) = field.min_length.map(|v| v.to_string()) {
+        fields.push(("minLength".to_string(), crate::json::Json::Number(value)));
+    }
+    if let Some(value) = field.max_length.map(|v| v.to_string()) {
+        fields.push(("maxLength".to_string(), crate::json::Json::Number(value)));
+    }
+    if let Some(value) = &field.pattern {
+        fields.push(("pattern".to_string(), crate::json::Json::String(value.clone())));
+    }
+    if let Some(value) = &field.placeholder {
+        fields.push(("placeholder".to_string(), crate::json::Json::String(value.clone())));
+    }
+    if let Some(value) = field.minimum.map(crate::json::js_number_text) {
+        fields.push(("minimum".to_string(), crate::json::Json::Number(value)));
+    }
+    if let Some(value) = field.maximum.map(crate::json::js_number_text) {
+        fields.push(("maximum".to_string(), crate::json::Json::Number(value)));
+    }
+    if let Some(value) = field.min_items.map(|v| v.to_string()) {
+        fields.push(("minItems".to_string(), crate::json::Json::Number(value)));
+    }
+    if let Some(value) = field.max_items.map(|v| v.to_string()) {
+        fields.push(("maxItems".to_string(), crate::json::Json::Number(value)));
+    }
     if !field.options.is_empty() {
         fields.push((
             "options".to_string(),
@@ -463,7 +466,9 @@ pub fn form_field_json(
     if let Some(default) = &field.default {
         fields.push(("default".to_string(), default.clone()));
     }
-    opt("url", &field.url);
+    if let Some(value) = &field.url {
+        fields.push(("url".to_string(), crate::json::Json::String(value.clone())));
+    }
     crate::json::Json::Object(fields)
 }
 
@@ -526,9 +531,9 @@ static MAINTENANCE_DONE: std::sync::Mutex<
 > = std::sync::Mutex::new(None);
 
 pub fn run_maintenance(db: &crate::sqlite_store::SqliteStore) {
-    let path = db.path.clone();
+    let path = db.inner.lock().path.clone();
     let first = {
-        let mut done = MAINTENANCE_DONE.lock().unwrap();
+        let mut done = MAINTENANCE_DONE.lock();
         let done = done.get_or_insert_with(std::collections::HashSet::new);
         done.insert(path)
     };
@@ -647,11 +652,11 @@ pub fn create(
     {
         let registry = registry.clone();
         crate::credential::subscribe_switched(
-            &mut credentials.lock().unwrap(),
+            &mut credentials.lock(),
             std::sync::Arc::new(
                 move |integration_id: String,
                       _credential_id: Option<String>| {
-                    if *registry.inner.started.lock().unwrap() {
+                    if *registry.inner.started.lock() {
                         let registry = registry.clone();
                         std::thread::spawn(move || {
                             credential_switched_hook(
@@ -808,7 +813,7 @@ pub fn latest_credential(
     integration_id: &str,
 ) -> Option<crate::credential::Entry> {
     let rows = crate::credential::list(
-        &registry.inner.credentials.lock().unwrap(),
+        &registry.inner.credentials.lock(),
         integration_id,
     );
     rows.into_iter().last()

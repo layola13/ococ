@@ -1,463 +1,845 @@
 // Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 12 of 14,
 // source lines 3068-9688 (execute_action second arm group (4950-5383)).
-// Copy phase: script-assisted OCaml -> Rattle transliteration;
-// RT-TODO marks untranslatable shapes for the compile/fix loop.
-//
-// run continuation fragment, stitched into the compiled unit as a
-// macro_rules fragment (rattle has no include!): invoked from p05.rt
-// inside run, expanding to the next segment of that function body
-// (original copy-phase text verbatim except $ident substitution,
-// segment-boundary splits, and the execute_action delegation wrapper
-// in p11-p13). Cross-boundary locals are $ident parameters: plain
-// lets inside a macro do not leak to the caller, $ident definitions
-// do. Names not passed as parameters resolve in this module scope
-// (use super::*), as in the original stitch function. The rest of
-// run is passed as a token-tree continuation and expands inside the
-// blocks this segment leaves open; the closers after it close those
-// blocks, replacing the corresponding closers at the end of run.
 use super::*;
 
 #[macro_export]
 macro_rules! tui_wiring_run_p12 {
     (
         $action:ident, $connect_polling:ident, $draw:ident, $epilogue_updated_version:ident, $exn:ident,
-        $hooks:ident, $idle:ident, $mcp_toggle_mutex:ident, $mcp_toggles:ident, $palette_lookup_slot:ident,
+        $form_state_cell:ident, $hooks:ident, $idle:ident, $mcp_toggle_mutex:ident, $mcp_toggles:ident, $palette_lookup_slot:ident,
         $persist_update_dismiss:ident, $rename_mutex:ident, $rename_results:ident, $state:ident,
         $variant:ident,
         {$($deleg:tt)*}
     ) => {
         { let mut __rt_matched = true; let mut __rt_result = match ($action).clone() {
-Activate_session(session_id) => {
-                                            { (match $hooks.on_activate_session(($state).clone() /* deref */,
-                                            session_id) { Some(session) => {
-                                            $state = crate::tui_app::switch_session(($state).clone() /* deref */,
-                                            session)
-                                            }, None => { $state = crate::tui_app::activation_failed(($state).clone() /* deref */,
-                                            session_id)
-                                            }
-                                            }); true
-                                            }
-                                            }, Palette_session_lookup(session_id) => {
-                                            { $draw(true, ()); {
-                                            let _ = (thread_create(((| (): () | {
-                                            $palette_lookup_slot = Some((session_id, {
-                                            $hooks.on_session_lookup(session_id)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: _ -> None */))
-                                            })), ()));
-                                            }; true
-                                            }
-                                            }, Model_selected(value) => {
-                                            { let mut tui =
-                                            /* local.model.set(..., { recent: true }) / cycleFavorite:
-                                               persist + in-memory recent rank. The pair is the state's
-                                               selected provider/model: the joined value alone cannot
-                                               split "a/b"+"c" from "a"+"b/c" */
-                                            crate::tui_app::tui(($state).clone() /* deref */); if (string_cat(tui.provider,
-                                            string_cat("/", tui.model)) == value) {
-                                            { { { crate::model_preference::add_recent(crate::model_preference::Model {
-                                            provider_id: tui.provider, model_id: tui.model
-                                            }); $state = crate::tui_app::with_recent_model_identity(($state).clone() /* deref */,
-                                            (tui.provider, tui.model))
-                                            }
-                                            }; $hooks.on_model_selected(value); true
-                                            };
-                                            }
-                                            }
-                                            }, Model_selected_variant((value, $variant)) => {
-                                            { let mut tui =
-                                            /* dialogs/model.rs choose_variant: recent entry, the variant
-                                               saved under the model's own key, then the model selection
-                                               hook */
-                                            crate::tui_app::tui(($state).clone() /* deref */); if (string_cat(tui.provider,
-                                            string_cat("/", tui.model)) == value) {
-                                            { { { let mut model = crate::model_preference::Model {
-                                            provider_id: tui.provider, model_id: tui.model
-                                            }; { crate::model_preference::add_recent(model); crate::model_preference::save_variant(model,
-                                            (Some($variant))); $state = crate::tui_app::with_recent_model_identity(($state).clone() /* deref */,
-                                            (tui.provider, tui.model))
-                                            }
-                                            }
-                                            }; $hooks.on_model_selected(value); true
-                                            };
-                                            }
-                                            }
-                                            }, Model_cycled(value) => {
-                                            { $hooks.on_model_selected(value); true
-                                            }
-                                            }, Agent_selected(value) => {
-                                            { $hooks.on_agent_selected(value); true
-                                            }
-                                            }, Theme_selected(value) => {
-                                            { $hooks.on_theme_selected(value); true
-                                            }
-                                            }, Connect_selected(value) => {
-                                            { $state = $hooks.on_connect_selected(($state).clone() /* deref */,
-                                            value); true
-                                            }
-                                            }, Connect_prompt_warning => {
-                                            { $state = $hooks.on_connect_prompt_warning(($state).clone() /* deref */); true
-                                            }
-                                            }, $action @ Connect_method_selected(_) | Connect_key_submit(_) | Connect_account_activate(_) | Connect_account_rename(_) | Connect_account_delete(_) | Connect_oauth_open(_) | Connect_oauth_copy(_) | Connect_oauth_complete(_) | Connect_form_answer(_) =>
-                                            { { $draw(true, ()); $state = $hooks.on_connect_action(($state).clone() /* deref */,
-                                            $action); { let mut (next, active) = $hooks.on_connect_poll(($state).clone() /* deref */); {
-                                            $state = next; $connect_polling = active; true
-                                            }
-                                            }
-                                            }
-                                            }, Composer_select((tab, index)) => {
-                                            { (
-                                            /* Only Subagents entries are sessions; Shell output / Jobs
-                                               select are handled in the tab components (shell-tab.tsx
-                                               DialogShellOutput) -- never activate a job id as a session. */
-                                            match tab { crate::tui_sidebar::ComposerTabId::Subagents => {
-                                            (match list_nth_opt((option_value((list_assoc_opt(tab, (($state).clone() /* deref */).composer.entry_ids)),
-                                            Vec::new())), index) {
-                                            Some(session_id) => {
-                                            (match $hooks.on_activate_session(($state).clone() /* deref */,
-                                            session_id) { Some(session) => {
-                                            $state = crate::tui_app::switch_session(($state).clone() /* deref */,
-                                            session)
-                                            }, None => { $state = crate::tui_app::activation_failed(($state).clone() /* deref */,
-                                            session_id)
-                                            }
-                                            })
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }, _ => { ()
-                                            }
-                                            }); true
-                                            }
-                                            }, Composer_interrupt((tab, index)) => {
-                                            { (match list_nth_opt((option_value((list_assoc_opt(tab, (($state).clone() /* deref */).composer.entry_ids)),
-                                            Vec::new())), index) {
-                                            Some(id) => { (match tab {
-                                            crate::tui_sidebar::ComposerTabId::Subagents => {
-                                            list_iter((
-                                            /* subagents-tab.tsx interrupt: interrupt the session and
-                                               cancel every owned job in its tree (descendant subagent
-                                               drives, shell / media jobs, codemode scripts) */
-                                            (| mut member: String /* RT-TODO: param type */ | {
-                                            { { let _ = (crate::session_execution::interrupt(member));
-                                            }; list_iter(((| mut job: crate::background_jobs::Job | {
-                                            if (job.status == crate::background_jobs::Status::Running) {
-                                            { let _ = (crate::background_jobs::cancel_any(false, job.id));
-                                            };
-                                            }
-                                            })), (crate::background_jobs::list(member))); list_iter(((| mut job: crate::codemode_exec::JobInfo | {
-                                            { let _ = (crate::codemode_exec::cancel_job(false, job.id));
-                                            }
-                                            })), (crate::codemode_exec::running_jobs(member)))
-                                            }
-                                            })), (crate::tui_app::subagent_subtree_ids(($state).clone() /* deref */,
-                                            id)))
-                                            }, crate::tui_sidebar::ComposerTabId::Shell => {
-                                            { let _ = (crate::background_jobs::cancel_any(false, id));
-                                            }
-                                            }, crate::tui_sidebar::ComposerTabId::Jobs => {
-                                            if
-                                            /* jobs-tab.tsx cancel: experimental.job.cancel covers
-                                               codemode and media jobs alike; a user cancel is not quiet,
-                                               the cancelled notice still arrives */
-                                            (!(crate::codemode_exec::cancel_job(false, id))) {
-                                            { let _ = (crate::background_jobs::cancel_any(false, id));
-                                            };
-                                            }
-                                            }, crate::tui_sidebar::ComposerTabId::Terminals => {
-                                            ()
-                                            }
-                                            })
-                                            }, None => { ()
-                                            }
-                                            }); true
-                                            }
-                                            }, Variant_selected($variant) => {
-                                            { let mut tui = (($state).clone() /* deref */).live.app.tui; if ((tui.provider != "") && (tui.model != "")) {
-                                            { crate::model_preference::save_variant(crate::model_preference::Model {
-                                            provider_id: tui.provider, model_id: tui.model
-                                            }, $variant); true
-                                            };
-                                            }
-                                            }
-                                            }, Mcp_selected(_) | Skill_selected(_) | Setting_open_picker(_) =>
-                                            { true
-                                            }, Setting_changed((id, value)) => {
-                                            { (if /* frame/mod.rs follow_sidebar_setting: a config change clears the toggle's layout override */ (id == "session.sidebar") {
-                                            { crate::tui_sidebar::save_layout_value("sidebar", Json::Null); match $hooks.on_setting_changed(id,
-                                            value) { (Some(message), Some(revert)) => {
-                                            $state = crate::tui_app::setting_save_failed(($state).clone() /* deref */,
-                                            revert, message)
-                                            }, (Some(message), None) => {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            message)))
-                                            }, (None, _) => {
-                                            ()
-                                            }
-                                            }
-                                            };
-                                            }); true
-                                            }
-                                            }, Mcp_toggle(name) => {
-                                            { let mut slot = /* the loading mark (added by the toggle step) stays until the call settles on an idle tick */ ref_new(None); {
-                                            mutex_lock($mcp_toggle_mutex); $mcp_toggles = list_append(($mcp_toggles).clone() /* deref */,
-                                            vec![(name, slot)]); mutex_unlock($mcp_toggle_mutex); $hooks.on_mcp_toggle(name,
-                                            ((| mut error: String /* RT-TODO: param type */ | {
-                                            slot = Some(error)
-                                            }))); true
-                                            }
-                                            }
-                                            }, Mcp_sign_in((integration, server)) => {
-                                            { $state = $hooks.on_mcp_sign_in(($state).clone() /* deref */, integration,
-                                            server); { let mut (next, active) = $hooks.on_connect_poll(($state).clone() /* deref */); {
-                                            $state = next; $connect_polling = active; true
-                                            }
-                                            }
-                                            }
-                                            }, Debug_copy(text) => {
-                                            if (!($hooks.on_debug_copy(text))) {
-                                            { $state = crate::tui_app::debug_copy_failed(($state).clone() /* deref */); true
-                                            };
-                                            }
-                                            }, Rename_submit((session_id, title)) => {
-                                            if
-                                            /* routes/session rename run is a void async client call in
-                                               the original; ours persisted synchronously on the loop,
-                                               queueing behind swarm settles, and bare /rename gave no
-                                               sign while the title model ran (user 2026-12-26: rename
-                                               works, just slow). Named titles already show
-                                               optimistically; bare says it is generating; both settle
-                                               off-loop. */
-                                            (title == "") {
-                                            { $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            30000, "Generating title…"))); {
-                                            let mut slot = None; {
-                                            mutex_lock($rename_mutex); $rename_results = list_append(($rename_results).clone() /* deref */,
-                                            vec![slot]); mutex_unlock($rename_mutex); {
-                                            let _ = (thread_create(((| (): () | {
-                                            slot = Some((match $hooks.on_rename_submit(session_id, title) {
-                                            Ok(()) => { None
-                                            }, Error(message) => {
-                                            Some(message)
-                                            }, _ /* RT-TODO: exception pattern e */ => {
-                                            Some((printexc_to_string(e)))
-                                            }
-                                            }))
-                                            })), ()));
-                                            }; true
-                                            }
-                                            }
-                                            };
-                                            }
-                                            }, Session_delete(session_id) => {
-                                            { (match $hooks.on_session_delete(session_id) {
-                                            Ok(()) => { ()
-                                            }, Error(message) => {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            5000, (string_cat("Failed to delete session: ", message)))))
-                                            }
-                                            }); true
-                                            }
-                                            }, Session_pin_toggle(session_id) => {
-                                            { $hooks.on_session_pin_toggle(session_id); true
-                                            }
-                                            }, Session_all_projects(all_projects) => {
-                                            { $hooks.on_session_all_projects(all_projects); true
-                                            }
-                                            }, Secret_submit((name, value)) => {
-                                            { (match $hooks.on_secret_submit(name, value) {
-                                            Ok(()) => { $state = crate::tui_app::set_toast(($state).clone() /* deref */,
-                                            (Some((string_cat(name, " is now set")))))
-                                            }, Error(message) => {
-                                            $state = crate::tui_app::set_toast(($state).clone() /* deref */,
-                                            (Some(message)))
-                                            }
-                                            }); true
-                                            }
-                                            }, Secret_remove(name) => {
-                                            { (match $hooks.on_secret_remove(name) {
-                                            Ok(()) => { $state = crate::tui_app::set_toast(($state).clone() /* deref */,
-                                            (Some((string_cat(name, " removed")))))
-                                            }, Error(message) => {
-                                            $state = crate::tui_app::set_toast(($state).clone() /* deref */,
-                                            (Some(message)))
-                                            }
-                                            }); true
-                                            }
-                                            }, Open_selected(target) => {
-                                            { (match $hooks.on_open_selected(target) {
-                                            Some(session) => {
-                                            $state = crate::tui_app::switch_session(($state).clone() /* deref */,
-                                            session)
-                                            }, None => { ()
-                                            }
-                                            }); true
-                                            }
-                                            }, Open_new_worktree((project_id, name)) => {
-                                            { (match $hooks.on_open_new_worktree(project_id, name) {
-                                            Ok(session) => {
-                                            $state = crate::tui_app::switch_session(($state).clone() /* deref */,
-                                            session)
-                                            }, Error(message) => {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::open_creating_worktree_failed_title,
-                                            crate::tui_screens::ToastVariant::Toast_error, message)))
-                                            }
-                                            }); true
-                                            }
-                                            }, Experiment_changed((id, next)) => {
-                                            { $hooks.on_experiment_changed(id, next); true
-                                            }
-                                            }, Stash_push(entry) => {
-                                            (match $hooks.on_stash_push(entry) {
-                                            entries => { { $state = crate::tui_app::apply_stash_entries(crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
-                                            input: crate::tui_input::fresh(($state.input).clone() /* deref */),
-                                            .. (/* resetComposer + mode normal, once the push lands */ ($state).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */, entries); true
-                                            }
-                                            }, _ /* RT-TODO: exception pattern Failure(message) */ => {
-                                            { $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            message))); true
-                                            }
-                                            }
-                                            })
-                                            }, Stash_pop => {
-                                            (match $hooks.on_stash_pop(()) {
-                                            (entry, entries) => {
-                                            { $state = crate::tui_app::apply_stash_entries(($state).clone() /* deref */,
-                                            entries); (match entry {
-                                            Some(entry) => {
-                                            $state = crate::tui_app::restore_stash_prompt(($state).clone() /* deref */,
-                                            entry)
-                                            }, None => { ()
-                                            }
-                                            }); true
-                                            }
-                                            }, _ /* RT-TODO: exception pattern Failure(message) */ => {
-                                            { $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            message))); true
-                                            }
-                                            }
-                                            })
-                                            }, Stash_selected(stash_id) => {
-                                            (match $hooks.on_stash_selected(stash_id, ($state.screens.stash_entries).clone() /* deref */) {
-                                            (entry, entries) => {
-                                            { $state = crate::tui_app::apply_stash_entries(($state).clone() /* deref */,
-                                            entries); (match entry {
-                                            Some(entry) => {
-                                            $state = crate::tui_app::restore_stash_prompt(($state).clone() /* deref */,
-                                            entry)
-                                            }, None => { ()
-                                            }
-                                            }); true
-                                            }
-                                            }, _ /* RT-TODO: exception pattern Failure(message) */ => {
-                                            { $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            message))); true
-                                            }
-                                            }
-                                            })
-                                            }, Stash_delete(stash_id) => {
-                                            (match $hooks.on_stash_delete(stash_id, ($state.screens.stash_entries).clone() /* deref */) {
-                                            entries => { { $state = crate::tui_app::apply_stash_entries(($state).clone() /* deref */,
-                                            entries); true
-                                            }
-                                            }, _ /* RT-TODO: exception pattern Failure(message) */ => {
-                                            { $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            message))); true
-                                            }
-                                            }
-                                            })
-                                            }, Update_action($action) => {
-                                            { (match $action {
-                                            crate::tui_screens::UpdateAction::Update_skip => {
-                                            { $persist_update_dismiss(()); /* context/update-notification.tsx dismiss(): history persists, the home slot hides */ $state = crate::tui_app::AutomationAction {
-                                            update_dismissed: true, .. (($state).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }
-                                            }, crate::tui_screens::UpdateAction::Update_install => {
-                                            (match
-                                            /* install(): installing state, updater.apply off the UI
-                                               thread, then installed (epilogue armed) or failed with the
-                                               error message */
-                                            crate::tui_screens::update_install_start(($state.screens.update_state).clone() /* deref */) {
-                                            None => { ()
-                                            }, Some(installing) => {
-                                            { let mut version = match installing {
-                                            crate::tui_screens::UpdateState::Update_installing(version) =>
-                                            { version
-                                            }, _ => { ""
-                                            }
-                                            }; { let mut set_update = | mut update_state: String /* RT-TODO: param type */ | {
-                                            crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::AutomationAction {
-                                            update_active: crate::tui_screens::update_active_on_change(($state.screens.update_state(update_state,
-                                            ($state.update_active).clone() /* deref */)).clone() /* deref */),
-                                            screens: crate::tui_screens::Data {
-                                            update_state: update_state, .. (($state.screens).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (($state).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            })))
-                                            }; { set_update(installing); {
-                                            let _ = (thread_create(((| (): () | {
-                                            { let mut result = match update_apply_hook().lock().clone() {
-                                            Some(apply) => {
-                                            ({
-                                            apply(version)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: exn -> Error((printexc_to_string(exn))) */)
-                                            }, None => { Error("Could not detect the installation method. Update with your package manager or download the latest release.")
-                                            }
-                                            }; match result {
-                                            Ok(()) => { { $epilogue_updated_version = Some(version); set_update((crate::tui_screens::update_install_done(version)))
-                                            }
-                                            }, Error(message) => {
-                                            set_update((crate::tui_screens::update_install_failed(message)))
-                                            }
-                                            }
-                                            }
-                                            })), ()));
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })
-                                            }, crate::tui_screens::UpdateAction::Update_restart => {
-                                            if /* restart(): exit only; the epilogue tells the user to run opencode for the new version */ crate::tui_screens::update_restart(($state.screens.update_state).clone() /* deref */) {
-                                            panic!("{:?}", Exit_loop) /* RT-TODO: exception->Result */;
-                                            }
-                                            }, crate::tui_screens::UpdateAction::Update_none => {
-                                            ()
-                                            }
-                                            }); $hooks.on_update_action($action); true
-                                            }
-                                            }, Workspace_delete(directory) => {
-                                            { $hooks.on_workspace_delete(directory); (match $hooks.on_refresh_data(Full) {
-                                            Some(data) => {
-                                            $state = refresh_data(($state).clone() /* deref */, data)
-                                            }, None => { ()
-                                            }
-                                            }); $state = crate::tui_app::AutomationAction {
-                                            workspace_removing: None, workspace_to_delete: None, .. (($state).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */; $state = crate::tui_app::open_dialog(($state).clone() /* deref */,
-                                            crate::tui_app::DialogKind::Workspaces); true
-                                            }
-                                            }
-        , _ => { __rt_matched = false; false }
+            crate::tui_app::Action::Activate_session(session_id) => {
+                match (($hooks.on_activate_session)(($state).clone()))(session_id.clone()) {
+                    Some(session) => {
+                        $state = crate::tui_app::switch_session(($state).clone(), session);
+                    }
+                    None => {
+                        $state = crate::tui_app::activation_failed(
+                            ($state).clone(), session_id);
+                    }
+                }
+                true
+            }
+            crate::tui_app::Action::Palette_session_lookup(session_id) => {
+                $draw(true, ());
+                let hooks = $hooks.clone();
+                let slot = $palette_lookup_slot.clone();
+                let _ = thread_create(move |_: ()| {
+                    let entry = (hooks.on_session_lookup)(session_id.clone());
+                    *slot.lock() = Some((session_id, entry));
+                }, ());
+                true
+            }
+            crate::tui_app::Action::Model_selected(value) => {
+                /* local.model.set(..., { recent: true }) / cycleFavorite:
+                   persist + in-memory recent rank. The pair is the state's
+                   selected provider/model: the joined value alone cannot
+                   split "a/b"+"c" from "a"+"b/c" */
+                let tui = crate::tui_app::tui(($state).clone());
+                if format!("{}/{}", tui.provider, tui.model) == value {
+                    crate::model_preference::add_recent(crate::model_preference::Model {
+                        provider_id: tui.provider.clone(), model_id: tui.model.clone() });
+                    $state = crate::tui_app::with_recent_model_identity(
+                        ($state).clone(), (tui.provider, tui.model));
+                }
+                ($hooks.on_model_selected)(value);
+                true
+            }
+            crate::tui_app::Action::Model_selected_variant(value, variant) => {
+                /* dialogs/model.rs choose_variant: recent entry, the variant
+                   saved under the model's own key, then the model selection
+                   hook */
+                let tui = crate::tui_app::tui(($state).clone());
+                if format!("{}/{}", tui.provider, tui.model) == value {
+                    let model = crate::model_preference::Model {
+                        provider_id: tui.provider.clone(), model_id: tui.model.clone() };
+                    crate::model_preference::add_recent(model.clone());
+                    crate::model_preference::save_variant(model, Some(variant));
+                    $state = crate::tui_app::with_recent_model_identity(
+                        ($state).clone(), (tui.provider, tui.model));
+                }
+                ($hooks.on_model_selected)(value);
+                true
+            }
+            crate::tui_app::Action::Model_cycled(value) => {
+                ($hooks.on_model_selected)(value);
+                true
+            }
+            crate::tui_app::Action::Agent_selected(value) => {
+                ($hooks.on_agent_selected)(value);
+                true
+            }
+            crate::tui_app::Action::Theme_selected(value) => {
+                ($hooks.on_theme_selected)(value);
+                true
+            }
+            crate::tui_app::Action::Connect_selected(value) => {
+                $state = (($hooks.on_connect_selected)(($state).clone()))(value);
+                true
+            }
+            crate::tui_app::Action::Connect_prompt_warning => {
+                $state = ($hooks.on_connect_prompt_warning)(($state).clone());
+                true
+            }
+            crate::tui_app::Action::Connect_method_selected(_, _)
+            | crate::tui_app::Action::Connect_key_submit(_, _)
+            | crate::tui_app::Action::Connect_account_activate(_)
+            | crate::tui_app::Action::Connect_account_rename(_, _)
+            | crate::tui_app::Action::Connect_account_delete(_)
+            | crate::tui_app::Action::Connect_oauth_open(_)
+            | crate::tui_app::Action::Connect_oauth_copy(_)
+            | crate::tui_app::Action::Connect_oauth_complete(_, _)
+            | crate::tui_app::Action::Connect_form_answer(_, _, _) => {
+                $draw(true, ());
+                $state = (($hooks.on_connect_action)(($state).clone()))(($action).clone());
+                let (next, active) = ($hooks.on_connect_poll)(($state).clone());
+                $state = next;
+                $connect_polling = active;
+                true
+            }
+            crate::tui_app::Action::Composer_select(tab, index) => {
+                /* Only Subagents entries are sessions; Shell output / Jobs
+                   select are handled in the tab components -- never
+                   activate a job id as a session. */
+                if tab == crate::tui_sidebar::ComposerTabId::Subagents {
+                    let ids = ($state).composer.entry_ids.iter()
+                        .find(|(id, _)| *id == tab)
+                        .map(|(_, ids)| ids.clone()).unwrap_or_default();
+                    if let Some(session_id) = ids.get(index as usize).cloned() {
+                        match (($hooks.on_activate_session)(($state).clone()))(
+                                session_id.clone()) {
+                            Some(session) => {
+                                $state = crate::tui_app::switch_session(
+                                    ($state).clone(), session);
+                            }
+                            None => {
+                                $state = crate::tui_app::activation_failed(
+                                    ($state).clone(), session_id);
+                            }
+                        }
+                    }
+                }
+                true
+            }
+            crate::tui_app::Action::Composer_interrupt(tab, index) => {
+                let ids = ($state).composer.entry_ids.iter()
+                    .find(|(id, _)| *id == tab)
+                    .map(|(_, ids)| ids.clone()).unwrap_or_default();
+                if let Some(id) = ids.get(index as usize).cloned() {
+                    match tab {
+                        crate::tui_sidebar::ComposerTabId::Subagents => {
+                            /* subagents-tab.tsx interrupt: interrupt the
+                               session and cancel every owned job in its
+                               tree */
+                            for member in crate::tui_app::subagent_subtree_ids(
+                                    ($state).clone(), id) {
+                                let _ = crate::session_execution::interrupt(&member);
+                                for job in crate::background_jobs::list(&member) {
+                                    if job.status()
+                                        == crate::background_jobs::Status::Running {
+                                        let _ = crate::background_jobs::cancel_any(
+                                            false, &job.id);
+                                    }
+                                }
+                                for job in crate::codemode_exec::running_jobs(&member) {
+                                    let _ = crate::codemode_exec::cancel_job(
+                                        false, &job.id);
+                                }
+                            }
+                        }
+                        crate::tui_sidebar::ComposerTabId::Shell => {
+                            let _ = crate::background_jobs::cancel_any(false, &id);
+                        }
+                        crate::tui_sidebar::ComposerTabId::Jobs => {
+                            /* jobs-tab.tsx cancel: experimental.job.cancel
+                               covers codemode and media jobs alike */
+                            if !crate::codemode_exec::cancel_job(false, &id) {
+                                let _ = crate::background_jobs::cancel_any(false, &id);
+                            }
+                        }
+                        crate::tui_sidebar::ComposerTabId::Terminals => {}
+                    }
+                }
+                true
+            }
+            crate::tui_app::Action::Variant_selected(variant) => {
+                let tui = ($state).live.app.tui.clone();
+                if !tui.provider.is_empty() && !tui.model.is_empty() {
+                    crate::model_preference::save_variant(
+                        crate::model_preference::Model {
+                            provider_id: tui.provider, model_id: tui.model },
+                        variant);
+                }
+                true
+            }
+            crate::tui_app::Action::Mcp_selected(_)
+            | crate::tui_app::Action::Skill_selected(_)
+            | crate::tui_app::Action::Setting_open_picker(_) => true,
+            crate::tui_app::Action::Setting_changed(id, value) => {
+                // frame/mod.rs follow_sidebar_setting: a config change
+                // clears the toggle's layout override
+                if id == "session.sidebar" {
+                    crate::tui_sidebar::save_layout_value(None,
+                        "sidebar".to_string(), crate::json::Json::Null);
+                }
+                match (($hooks.on_setting_changed)(id))(value) {
+                    (Some(message), Some(revert)) => {
+                        $state = crate::tui_app::setting_save_failed(
+                            ($state).clone(), revert, message);
+                    }
+                    (Some(message), None) => {
+                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                            crate::tui_screens::toast_make(None, 5000, None, None, None,
+                                false, crate::tui_screens::ToastVariant::Toast_error,
+                                message));
+                    }
+                    (None, _) => {}
+                }
+                true
+            }
+            crate::tui_app::Action::Mcp_toggle(name) => {
+                // the loading mark stays until the call settles on an
+                // idle tick
+                let slot: std::sync::Arc<std::sync::Mutex<Option<Option<String>>>> =
+                    std::sync::Arc::new(std::sync::Mutex::new(None));
+                mutex_lock(&$mcp_toggle_mutex);
+                $mcp_toggles.push((name.clone(), slot.clone()));
+                mutex_unlock(&$mcp_toggle_mutex);
+                (($hooks.on_mcp_toggle)(name))(
+                    std::sync::Arc::new(move |error: Option<String>| {
+                        *slot.lock() = Some(error);
+                    }));
+                true
+            }
+            crate::tui_app::Action::Mcp_sign_in(integration, server) => {
+                $state = ((($hooks.on_mcp_sign_in)(($state).clone()))(integration))(server);
+                let (next, active) = ($hooks.on_connect_poll)(($state).clone());
+                $state = next;
+                $connect_polling = active;
+                true
+            }
+            crate::tui_app::Action::Debug_copy(text) => {
+                if !($hooks.on_debug_copy)(text) {
+                    $state = crate::tui_app::debug_copy_failed(($state).clone());
+                }
+                true
+            }
+            crate::tui_app::Action::Rename_submit(session_id, title) => {
+                /* routes/session rename run is a void async client call
+                   in the original; ours persisted synchronously on the
+                   loop, queueing behind swarm settles, and bare /rename
+                   gave no sign while the title model ran. Named titles
+                   already show optimistically; bare says it is
+                   generating; both settle off-loop. */
+                if title.is_empty() {
+                    $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        crate::tui_screens::toast_make(None, 30000, None, None, None,
+                            false, crate::tui_screens::ToastVariant::Toast_info,
+                            "Generating title\u{2026}".to_string()));
+                }
+                let slot: std::sync::Arc<std::sync::Mutex<Option<Option<String>>>> =
+                    std::sync::Arc::new(std::sync::Mutex::new(None));
+                mutex_lock(&$rename_mutex);
+                $rename_results.push(slot.clone());
+                mutex_unlock(&$rename_mutex);
+                let hooks = $hooks.clone();
+                let _ = thread_create(move |_: ()| {
+                    let result = match ((hooks.on_rename_submit)(session_id))(title) {
+                        Ok(()) => None,
+                        Err(message) => Some(message),
+                    };
+                    *slot.lock() = Some(result);
+                }, ());
+                true
+            }
+            crate::tui_app::Action::Session_delete(session_id) => {
+                if let Err(message) = ($hooks.on_session_delete)(session_id) {
+                    $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        crate::tui_screens::toast_make(None, 5000, None, None, None,
+                            false, crate::tui_screens::ToastVariant::Toast_error,
+                            format!("Failed to delete session: {}", message)));
+                }
+                true
+            }
+            crate::tui_app::Action::Session_pin_toggle(session_id) => {
+                ($hooks.on_session_pin_toggle)(session_id);
+                true
+            }
+            crate::tui_app::Action::Session_all_projects(all_projects) => {
+                ($hooks.on_session_all_projects)(all_projects);
+                true
+            }
+            crate::tui_app::Action::Secret_submit(name, value) => {
+                match (($hooks.on_secret_submit)(name.clone()))(value) {
+                    Ok(()) => {
+                        $state = crate::tui_app::set_toast(($state).clone(),
+                            Some(format!("{} is now set", name)));
+                    }
+                    Err(message) => {
+                        $state = crate::tui_app::set_toast(
+                            ($state).clone(), Some(message));
+                    }
+                }
+                true
+            }
+            crate::tui_app::Action::Secret_remove(name) => {
+                match ($hooks.on_secret_remove)(name.clone()) {
+                    Ok(()) => {
+                        $state = crate::tui_app::set_toast(($state).clone(),
+                            Some(format!("{} removed", name)));
+                    }
+                    Err(message) => {
+                        $state = crate::tui_app::set_toast(
+                            ($state).clone(), Some(message));
+                    }
+                }
+                true
+            }
+            crate::tui_app::Action::Open_selected(target) => {
+                if let Some(session) = ($hooks.on_open_selected)(target) {
+                    $state = crate::tui_app::switch_session(($state).clone(), session);
+                }
+                true
+            }
+            crate::tui_app::Action::Open_new_worktree(project_id, name) => {
+                match (($hooks.on_open_new_worktree)(project_id))(name) {
+                    Ok(session) => {
+                        $state = crate::tui_app::switch_session(
+                            ($state).clone(), session);
+                    }
+                    Err(message) => {
+                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                            crate::tui_screens::toast_make(
+                                Some(crate::tui_screens::open_creating_worktree_failed_title()),
+                                5000, None, None, None, false,
+                                crate::tui_screens::ToastVariant::Toast_error, message));
+                    }
+                }
+                true
+            }
+            crate::tui_app::Action::Experiment_changed(id, next) => {
+                (($hooks.on_experiment_changed)(id))(next);
+                true
+            }
+            crate::tui_app::Action::Stash_push(entry) => {
+                let entries = ($hooks.on_stash_push)(entry);
+                // resetComposer + mode normal, once the push lands
+                let mut next = ($state).clone();
+                next.input = crate::tui_input::fresh(&next.input);
+                $state = crate::tui_app::apply_stash_entries(next, entries);
+                true
+            }
+            crate::tui_app::Action::Stash_pop => {
+                let (entry, entries) = ($hooks.on_stash_pop)(());
+                $state = crate::tui_app::apply_stash_entries(($state).clone(), entries);
+                if let Some(entry) = entry {
+                    $state = crate::tui_app::restore_stash_prompt(($state).clone(), entry);
+                }
+                true
+            }
+            crate::tui_app::Action::Stash_selected(stash_id) => {
+                let (entry, entries) = (($hooks.on_stash_selected)(stash_id))(
+                    ($state).screens.stash_entries.clone());
+                $state = crate::tui_app::apply_stash_entries(($state).clone(), entries);
+                if let Some(entry) = entry {
+                    $state = crate::tui_app::restore_stash_prompt(($state).clone(), entry);
+                }
+                true
+            }
+            crate::tui_app::Action::Stash_delete(stash_id) => {
+                let entries = (($hooks.on_stash_delete)(stash_id))(
+                    ($state).screens.stash_entries.clone());
+                $state = crate::tui_app::apply_stash_entries(($state).clone(), entries);
+                true
+            }
+            crate::tui_app::Action::Update_action(update_action) => {
+                match update_action.clone() {
+                    crate::tui_screens::UpdateAction::Update_skip => {
+                        $persist_update_dismiss();
+                        // context/update-notification.tsx dismiss():
+                        // history persists, the home slot hides
+                        let mut next = ($state).clone();
+                        next.update_dismissed = true;
+                        $state = next;
+                    }
+                    crate::tui_screens::UpdateAction::Update_install => {
+                        /* install(): installing state, updater.apply off
+                           the UI thread, then installed (epilogue armed)
+                           or failed with the error message */
+                        if let Some(installing) = crate::tui_screens::update_install_start(
+                                ($state).screens.update_state.clone()) {
+                            let version = match &installing {
+                                crate::tui_screens::UpdateState::Update_installing(v) =>
+                                    v.clone(),
+                                _ => String::new(),
+                            };
+                            let mut next = ($state).clone();
+                            next.update_active =
+                                crate::tui_screens::update_active_on_change(
+                                    next.screens.update_state.clone(),
+                                    installing.clone(), next.update_active);
+                            next.screens.update_state = installing;
+                            $state = next;
+                            let state_cell = $form_state_cell.clone();
+                            let epilogue = $epilogue_updated_version.clone();
+                            let _ = thread_create(move |_: ()| {
+                                let result = match update_apply_hook().lock().clone() {
+                                    Some(apply) => apply(version.clone()),
+                                    None => Err("Could not detect the installation method. Update with your package manager or download the latest release.".to_string()),
+                                };
+                                let update_state = match result {
+                                    Ok(()) => {
+                                        *epilogue.lock() = Some(version.clone());
+                                        crate::tui_screens::update_install_done(
+                                            version.clone())
+                                    }
+                                    Err(message) =>
+                                        crate::tui_screens::update_install_failed(message),
+                                };
+                                let mut next = state_cell.lock().clone();
+                                next.update_active =
+                                    crate::tui_screens::update_active_on_change(
+                                        next.screens.update_state.clone(),
+                                        update_state.clone(), next.update_active);
+                                next.screens.update_state = update_state;
+                                *state_cell.lock() = next;
+                            }, ());
+                        }
+                    }
+                    crate::tui_screens::UpdateAction::Update_restart => {
+                        // restart(): exit only; the epilogue tells the
+                        // user to run opencode for the new version
+                        if crate::tui_screens::update_restart(
+                                ($state).screens.update_state.clone()) {
+                            panic!("Exit_loop");
+                        }
+                    }
+                    crate::tui_screens::UpdateAction::Update_none => {}
+                }
+                ($hooks.on_update_action)(update_action);
+                true
+            }
+            crate::tui_app::Action::Workspace_delete(directory) => {
+                ($hooks.on_workspace_delete)(directory);
+                if let Some(data) = ($hooks.on_refresh_data)("Full".to_string()) {
+                    $state = refresh_data(($state).clone(), data);
+                }
+                let mut next = ($state).clone();
+                next.workspace_removing = None;
+                next.workspace_to_delete = None;
+                $state = crate::tui_app::open_dialog(None, None, next,
+                    crate::tui_app::DialogKind::Workspaces);
+                true
+            }
+            _ => { __rt_matched = false; false }
         };
         if __rt_matched { __rt_result } else { $($deleg)* } }
     };
+}
+
+// Second half of hooks_of_env (lib/tui_wiring.ml:2838-3058):
+// stash, tab attention, session view, rename, fork, revert, diff
+// hooks. Split from p04 only to keep parts <1000 lines.
+pub fn apply_env_hooks_rest(hooks: &mut Hooks, shared: EnvShared) {
+    let EnvShared {
+        store, deep, directory, paths, stash_file, stash_watcher,
+        prompt_server,
+    } = shared;
+    {
+        let stash_file = stash_file.clone();
+        let state_dir = paths.state.clone();
+        hooks.on_stash_push = std::sync::Arc::new(
+            move |entry: crate::tui_input::HistoryEntry| {
+                // persistablePrompt: media bytes become kept
+                // files, server files record their origin; mode
+                // rides explicitly
+                let entry = crate::prompt_attach::persistable_entry(
+                    Some(&prompt_server), &state_dir, &entry);
+                let prompt = match crate::prompt_attach::entry_to_json(
+                        &entry) {
+                    crate::json::Json::Object(fields) => {
+                        let mut next: Vec<(String, crate::json::Json)> =
+                            fields.iter()
+                                .filter(|(key, _)| key != "mode")
+                                .cloned().collect();
+                        for key in ["files", "agents", "skills"] {
+                            if !fields.iter().any(|(k, _)| k == key) {
+                                next.push((key.to_string(),
+                                    crate::json::Json::Array(vec![])));
+                            }
+                        }
+                        next.push(("mode".to_string(),
+                            crate::json::Json::String(
+                                match entry.mode {
+                                    crate::tui_input::Mode::Shell =>
+                                        "shell".to_string(),
+                                    crate::tui_input::Mode::Normal =>
+                                        "normal".to_string(),
+                                })));
+                        crate::json::Json::Object(next)
+                    }
+                    other => other,
+                };
+                match crate::tui_data::stash_push_prompt(
+                        &stash_file, unix_gettimeofday() * 1000.0,
+                        &prompt) {
+                    Ok(entries) => entries,
+                    Err(error) => panic!("stash_push_prompt: {}", error),
+                }
+            });
+    }
+    {
+        let stash_file = stash_file.clone();
+        hooks.on_stash_pop = std::sync::Arc::new(move |()| {
+            match crate::tui_data::stash_pop(&stash_file) {
+                Ok((entry, entries)) => (
+                    entry.as_ref().map(stash_entry_of_prompt), entries),
+                Err(error) => panic!("stash_pop: {}", error),
+            }
+        });
+    }
+    {
+        let stash_file = stash_file.clone();
+        hooks.on_stash_selected = std::sync::Arc::new(
+            move |stash_id: String| {
+                let stash_file = stash_file.clone();
+                std::sync::Arc::new(move |current:
+                        Vec<crate::tui_screens::StashEntry>| {
+                    // DialogStash onSelect removes the entry, then
+                    // restores it; a row another terminal already
+                    // took restores nothing
+                    let (entry, entries) = stash_remove_by_id(
+                        &stash_file, &stash_id, &current);
+                    (entry.as_ref().map(stash_entry_of_prompt), entries)
+                })
+            });
+    }
+    {
+        let stash_file = stash_file.clone();
+        hooks.on_stash_delete = std::sync::Arc::new(
+            move |stash_id: String| {
+                let stash_file = stash_file.clone();
+                std::sync::Arc::new(move |current:
+                        Vec<crate::tui_screens::StashEntry>| {
+                    stash_remove_by_id(&stash_file, &stash_id, &current).1
+                })
+            });
+    }
+    {
+        let stash_watcher = stash_watcher.clone();
+        hooks.on_stash_reload = std::sync::Arc::new(
+            move |current: Vec<crate::tui_screens::StashEntry>| {
+                let mut watcher = stash_watcher.lock();
+                crate::tui_data::stash_watch_poll(
+                    &|name: &str| std::env::var(name).ok(),
+                    &mut watcher, &current)
+            });
+    }
+    {
+        let stash_file = stash_file.clone();
+        hooks.on_stash_loaded = std::sync::Arc::new(move |()| {
+            match crate::tui_data::stash_loaded(&stash_file) {
+                Ok(entries) => entries,
+                Err(error) => panic!("stash_loaded: {}", error),
+            }
+        });
+    }
+    {
+        let store = store.clone();
+        hooks.on_session_metadata = std::sync::Arc::new(
+            move |id: String| {
+                crate::session_store::get_metadata(&store, &id)
+            });
+    }
+    {
+        let store = store.clone();
+        hooks.on_tab_attention = std::sync::Arc::new(
+            move |ids: Vec<String>| {
+                ids.into_iter().filter_map(|id| {
+                    let cached = crate::session_store::get_metadata(
+                        &store, &id).map(|session|
+                            crate::session_view::attention_of_session(
+                                &session));
+                    let fresh = crate::session_store::fresh_metadata(
+                        &store, &id).map(|session|
+                            crate::session_view::attention_of_session(
+                                &session));
+                    match (cached, fresh) {
+                        (Some(cached), Some(fresh)) => Some((id,
+                            crate::session_view::merge_attention(
+                                cached, fresh))),
+                        (Some(attention), None)
+                        | (None, Some(attention)) =>
+                            Some((id, attention)),
+                        (None, None) => None,
+                    }
+                }).collect()
+            });
+    }
+    {
+        let deep = deep.clone();
+        hooks.on_session_view = std::sync::Arc::new(
+            move |session: crate::session::Session| {
+                let deep = deep.clone();
+                std::sync::Arc::new(move |idle: i64| {
+                    // The curried Fn shape cannot mutate the
+                    // caller's session in place (OCaml does); the
+                    // viewed watermark is applied to a clone and
+                    // persisted from it.
+                    let mut session = session.clone();
+                    crate::session_view::apply_view(&mut session, idle);
+                    match (deep.as_ref()
+                            .and_then(crate::session_deep::db_of),
+                            session.time_viewed) {
+                        (Some(db), Some(viewed)) =>
+                            match crate::sqlite_store::mark_session_viewed(
+                                    db, session.id.clone(), viewed) {
+                                Ok(()) => Ok(()),
+                                Err(_) => Err(
+                                    "session.view persist failed"
+                                        .to_string()),
+                            },
+                        _ => Ok(()),
+                    }
+                })
+            });
+    }
+    {
+        let store = store.clone();
+        hooks.on_rename_submit = std::sync::Arc::new(
+            move |session_id: String| {
+                let store = store.clone();
+                std::sync::Arc::new(move |title: String| {
+                    match crate::session_store::get(&store, &session_id) {
+                        Some(mut session) => {
+                            // an empty title is the regenerate
+                            // request (title.generate); never store
+                            // it as the title. rt get returns a
+                            // clone, so put it back to persist
+                            // (OCaml mutates the stored record).
+                            if !title.is_empty() {
+                                session.title = Some(title);
+                                crate::session::touch(&mut session);
+                                let _ = crate::session_store::put(
+                                    &store, session);
+                            }
+                            Ok(())
+                        }
+                        None => Err(format!(
+                            "Session not found: {}", session_id)),
+                    }
+                })
+            });
+    }
+    {
+        let store = store.clone();
+        let deep = deep.clone();
+        let directory = directory.clone();
+        let data_dir = paths.data.clone();
+        hooks.on_fork = std::sync::Arc::new(
+            move |state: crate::tui_app::State| {
+                let store = store.clone();
+                let deep = deep.clone();
+                let directory = directory.clone();
+                let data_dir = data_dir.clone();
+                std::sync::Arc::new(move |before: Option<String>| {
+                    let session =
+                        crate::tui_app::tui(state.clone()).session;
+                    // fork reads the server's history in the
+                    // original: a foreign owner's appends land
+                    // first; the live session may not be in the
+                    // store yet
+                    let session = match crate::session_store::reload(
+                            &store, &session.id) {
+                        Some(reloaded) => reloaded,
+                        None => {
+                            let _ = crate::session_store::put(
+                                &store, session.clone());
+                            session
+                        }
+                    };
+                    let blob_dir = format!("{}/blobs", data_dir);
+                    // dialog-fork.tsx: the prompt is restored
+                    // before the fork, allowMissing:false -- a
+                    // gone blob rejects and no fork is made
+                    let message = before.as_ref().and_then(|message_id|
+                        crate::tui_app::message_by_id(
+                            state.clone(), message_id.clone()));
+                    let missing = match &message {
+                        Some(message) => crate::prompt_attach::
+                            restored_media_missing(
+                                Some(&blob_dir), None, message),
+                        None => vec![],
+                    };
+                    if let Some(hash) = missing.first() {
+                        return Err(format!(
+                            "Media blob not found: {}", hash));
+                    }
+                    let (restored, entry) = match &message {
+                        Some(message) => (
+                            crate::tui_feature::restored_prompt_text(
+                                message),
+                            crate::prompt_attach::restored_prompt_entry(
+                                Some(&blob_dir), None, message)),
+                        None => (None, None),
+                    };
+                    let deep = deep.clone().unwrap_or_else(
+                        crate::session_deep::make_state);
+                    match crate::session_deep::fork(
+                            &deep, &store, &session.id, before,
+                            Some(crate::session_deep::Location {
+                                directory: directory.clone(),
+                                workspace_id: None,
+                                project_id: crate::project_id::resolve(
+                                    &directory),
+                                subpath: None,
+                            })) {
+                        Ok(forked) => Ok((forked, restored, entry)),
+                        Err(crate::session_deep::ForkFailure::
+                                Session_not_found) =>
+                            Err("Session not found".to_string()),
+                        Err(crate::session_deep::ForkFailure::Fork(
+                                crate::session_deep::ForkError::
+                                    Fork_message_not_found(id))) =>
+                            Err(format!("Message not found: {}", id)),
+                        Err(crate::session_deep::ForkFailure::Fork(
+                                crate::session_deep::ForkError::
+                                    Fork_empty)) =>
+                            Err("Cannot fork an empty session"
+                                .to_string()),
+                    }
+                })
+            });
+    }
+    {
+        let store = store.clone();
+        let deep = deep.clone();
+        let directory = directory.clone();
+        let data_dir = paths.data.clone();
+        hooks.on_revert = std::sync::Arc::new(
+            move |state: crate::tui_app::State| {
+                let store = store.clone();
+                let deep = deep.clone();
+                let directory = directory.clone();
+                let data_dir = data_dir.clone();
+                std::sync::Arc::new(move |message_id: String| {
+                    let session =
+                        crate::tui_app::tui(state.clone()).session;
+                    let session = match crate::session_store::reload(
+                            &store, &session.id) {
+                        Some(reloaded) => reloaded,
+                        None => {
+                            let _ = crate::session_store::put(
+                                &store, session.clone());
+                            session
+                        }
+                    };
+                    let blob_dir = format!("{}/blobs", data_dir);
+                    let message = crate::tui_app::message_by_id(
+                        state.clone(), message_id.clone());
+                    let (restored, entry) = match &message {
+                        Some(message) => (
+                            crate::tui_feature::restored_prompt_text(
+                                message),
+                            crate::prompt_attach::restored_prompt_entry(
+                                Some(&blob_dir), None, message)),
+                        None => (None, None),
+                    };
+                    let deep_state = deep.clone().unwrap_or_else(
+                        crate::session_deep::make_state);
+                    if deep.is_none() {
+                        crate::session_deep::attach_snapshot(
+                            &deep_state,
+                            crate::snapshot::create(
+                                &directory, &directory,
+                                &crate::platform::paths::current().data,
+                                &crate::project_id::resolve(&directory),
+                                crate::system_prompt::is_git_directory(
+                                    &directory),
+                                None));
+                    }
+                    match crate::session_deep::stage_revert(
+                            &deep_state, &store, &session.id,
+                            &message_id, None) {
+                        Ok(_) => Ok((restored, entry)),
+                        Err(crate::session_deep::RevertError::
+                                Revert_busy) =>
+                            Err("Session is busy".to_string()),
+                        Err(crate::session_deep::RevertError::
+                                Revert_message_not_found(id)) =>
+                            Err(format!("Message not found: {}", id)),
+                    }
+                })
+            });
+    }
+    {
+        let deep = deep.clone();
+        let directory = directory.clone();
+        hooks.on_diff_source = std::sync::Arc::new(
+            move |state: crate::tui_app::State| {
+                let deep = deep.clone();
+                let directory = directory.clone();
+                std::sync::Arc::new(move |mode: String| {
+                    if mode == "turn" {
+                        // diffs/load.rs: session.diff of the shown
+                        // session
+                        let session =
+                            crate::tui_app::tui(state.clone()).session;
+                        let deep_state = deep.clone().unwrap_or_else(
+                            crate::session_deep::make_state);
+                        if deep.is_none() {
+                            crate::session_deep::attach_snapshot(
+                                &deep_state,
+                                crate::snapshot::create(
+                                    &directory, &directory,
+                                    &crate::platform::paths::current()
+                                        .data,
+                                    &crate::project_id::resolve(
+                                        &directory),
+                                    crate::system_prompt::
+                                        is_git_directory(&directory),
+                                    None));
+                        }
+                        let history: Vec<crate::message::Message> =
+                            session.messages_rev.iter().rev()
+                                .cloned().collect();
+                        let snapshot =
+                            crate::session_deep::snapshot_of(&deep_state);
+                        crate::tui_data::turn_diff_files(
+                            &history,
+                            crate::session_deep::is_active(
+                                &deep_state, &session.id)
+                                || crate::tui_app::is_running(
+                                    state.clone()),
+                            snapshot.as_ref())
+                    } else {
+                        crate::tui_data::diff_files_of_source(
+                            &directory, &mode,
+                            state.screens.diff_base.as_deref())
+                    }
+                })
+            });
+    }
+    {
+        let directory = directory.clone();
+        hooks.on_diff_base = std::sync::Arc::new(
+            move |state: crate::tui_app::State| {
+                let directory = directory.clone();
+                let mode = state.screens.diff_source.clone();
+                let mode = if mode == "branch" || mode == "committed" {
+                    mode
+                } else {
+                    "branch".to_string()
+                };
+                std::sync::Arc::new(move |base: String| {
+                    let _state = &state;
+                    crate::tui_data::diff_files_of_source(
+                        &directory, &mode, Some(&base))
+                })
+            });
+    }
 }

@@ -99,7 +99,7 @@ pub fn curl_once(t: &CatalogFetch, url: &str, etag: Option<String>) -> Result<cr
     let deadline = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
         + t.options.timeout_seconds as f64;
     match crate::http_engine::request(
-        Some(t.options.curl_path.clone()),
+        Some(t.options.curl_path.as_str()),
         None,
         Some(deadline),
         None,
@@ -225,27 +225,27 @@ pub fn decode_bundled(bundled: &Bundled) -> Option<crate::models_catalog::Catalo
     match bundled {
         Bundled::Raw_gzip_base64(encoded) => {
             let streamed = base64_decode(encoded).and_then(|gz| {
-                gunzip_stream(gz, |ic: &mut std::fs::File| crate::models_catalog::decode_catalog_channel(ic))
+                gunzip_stream(gz, |ic: &mut std::fs::File| crate::models_catalog::decode_catalog_channel(None, None, ic))
             });
             if streamed.is_some() {
                 return streamed;
             }
             match base64_decode(encoded).and_then(gunzip_text) {
-                Some(text) => match crate::models_catalog::decode_catalog_text(text) {
+                Some(text) => match crate::models_catalog::decode_catalog_text(&text) {
                     Ok(catalog) => Some(catalog),
                     Err(_) => None,
                 },
                 None => None,
             }
         }
-        Bundled::Raw_text(text) => match crate::models_catalog::decode_catalog_text(text.clone()) {
+        Bundled::Raw_text(text) => match crate::models_catalog::decode_catalog_text(&text) {
             Ok(catalog) => Some(catalog),
             Err(_) => None,
         },
         Bundled::Compiled { base, date_costs } => {
             decode_base(base).map(|catalog| {
-                match crate::models_catalog::date_costs_of_json(date_costs.clone()) {
-                    Some(overrides) => crate::models_catalog::apply_date_costs(catalog, overrides),
+                match crate::models_catalog::date_costs_of_json(date_costs) {
+                    Some(overrides) => crate::models_catalog::apply_date_costs(None, catalog, overrides),
                     None => catalog,
                 }
             })
@@ -298,7 +298,7 @@ pub fn embedded_bundled_catalog(options: &Options, encoded: &str) -> Option<crat
     }
     match crate::catalog_marshal::decode(decoded_cache_schema, encoded, &decoded_cache_shape_ok) {
         Ok((catalog, date_costs)) => {
-            let catalog = crate::models_catalog::apply_date_costs(catalog, date_costs);
+            let catalog = crate::models_catalog::apply_date_costs(None, catalog, date_costs);
             // Thread.create (delay 2.0; decoded_cache_write): the
             // Marshal-cache write is a no-op (see p01), so no
             // thread is spawned; restore it with the cache.
@@ -357,13 +357,13 @@ pub fn bundled_snapshot(t: &CatalogFetch) -> Option<crate::models_catalog::Catal
 pub fn read_file_catalog(path: &str) -> Option<crate::models_catalog::Catalog> {
     use std::io::{Read, Seek};
     let mut channel = std::fs::File::open(path).ok()?;
-    if let Some(streamed) = crate::models_catalog::decode_catalog_channel(&mut channel) {
+    if let Some(streamed) = crate::models_catalog::decode_catalog_channel(None, None, &mut channel) {
         return Some(streamed);
     }
     channel.seek(std::io::SeekFrom::Start(0)).ok()?;
     let mut text = String::new();
     channel.read_to_string(&mut text).ok()?;
-    match crate::models_catalog::decode_catalog_text(text) {
+    match crate::models_catalog::decode_catalog_text(&text) {
         Ok(catalog) => Some(catalog),
         Err(_) => None,
     }
@@ -372,13 +372,13 @@ pub fn read_file_catalog(path: &str) -> Option<crate::models_catalog::Catalog> {
 /* consumePending: apply the pending date costs for today. */
 pub fn consume_pending(t: &CatalogFetch) -> Option<crate::models_catalog::Catalog> {
     let pending = t.pending.lock().take();
-    pending.map(|(catalog, date_costs)| crate::models_catalog::apply_date_costs(catalog, date_costs))
+    pending.map(|(catalog, date_costs)| crate::models_catalog::apply_date_costs(None, catalog, date_costs))
 }
 
 /* decodeSnapshotForCompile + gzipJson: the production bundled
    payload. [None] when the raw text is not a catalog object. */
 pub fn compile_snapshot(text: String) -> Option<Bundled> {
-    match crate::models_catalog::decode_catalog_text_collect(true, text) {
+    match crate::models_catalog::decode_catalog_text_collect(None, true, &text) {
         Ok((catalog, date_costs, providers)) if providers >= 0 => Some(Bundled::Compiled {
             base: encode_base(&catalog),
             date_costs: crate::models_catalog::date_costs_to_json(date_costs),
@@ -389,7 +389,7 @@ pub fn compile_snapshot(text: String) -> Option<Bundled> {
 
 pub fn decode_compiled_snapshot(compiled: &crate::models_catalog::CompiledSnapshot, today: Option<String>) -> Option<crate::models_catalog::Catalog> {
     decode_base(&compiled.base).map(|catalog| {
-        crate::models_catalog::apply_date_costs_today(today, catalog, compiled.date_costs.clone())
+        crate::models_catalog::apply_date_costs(today, catalog, compiled.date_costs.clone())
     })
 }
 
@@ -420,7 +420,7 @@ pub fn populate(t: &CatalogFetch, now_ms: Option<f64>) -> Result<crate::models_c
                         Ok(crate::free_models::FetchOutcome::Not_modified) => Ok(Vec::new()),
                         Ok(crate::free_models::FetchOutcome::Updated { catalog, date_costs, etag, digest }) => {
                             let _ = write_cache(t, now_ms, &catalog, etag, digest, Some(date_costs.clone()));
-                            Ok(crate::models_catalog::apply_date_costs(catalog, date_costs))
+                            Ok(crate::models_catalog::apply_date_costs(None, catalog, date_costs))
                         }
                     },
                 },
@@ -506,7 +506,7 @@ pub fn refresh(t: &CatalogFetch, force: Option<bool>, now_ms: Option<f64>, on_ev
     };
     if !force {
         if let Some(meta) = &stored {
-            if now_ms - meta.updated_at < crate::models_catalog::cache_ttl_ms() as f64 {
+            if now_ms - meta.updated_at < crate::models_catalog::cache_ttl_ms as f64 {
                 return RefreshOutcome::Skipped_fresh;
             }
         }

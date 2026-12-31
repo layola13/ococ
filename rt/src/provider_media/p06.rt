@@ -331,7 +331,7 @@ pub fn decode_google_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
    inputType query|document lowers to search_query/search_document. */
 pub fn cohere_embed_body(r: &EmbeddingRequest) -> Json {
     let request = crate::provider_cohere::embed_request(
-        &r.model,
+        r.model.clone(),
         Some(r.values.clone()),
         None,
         r.input_type.clone(),

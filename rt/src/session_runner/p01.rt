@@ -90,7 +90,7 @@ pub fn provider_error(
     }
 }
 
-#[derive(Debug, Drop)]
+#[derive(Drop)]
 pub struct Request {
     pub session_id: String,
     pub agent: crate::agent::Info,
@@ -319,7 +319,7 @@ pub struct ToolHooks {
         Box<
             dyn Fn(
                     &crate::message::Json,
-                    &dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync + Drop,
+                    &dyn Fn(Vec<(String, crate::message::Json)>) + Sync,
                 ) -> crate::tool_loop::HostedResult
                 + Send + Sync + Drop,
         >,
@@ -328,7 +328,7 @@ pub struct ToolHooks {
         Box<
             dyn Fn(
                     &crate::message::Json,
-                    &dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync + Drop,
+                    &dyn Fn(Vec<(String, crate::message::Json)>) + Sync,
                 ) -> crate::tool_loop::HostedResult
                 + Send + Sync + Drop,
         >,

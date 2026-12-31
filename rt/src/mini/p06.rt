@@ -169,12 +169,15 @@ pub fn run(options: Option<Options>,
     }
     /* Windows: console VT raw mode; POSIX: the exact termios
        transform (icanon/echo/isig/ixon/icrnl off, vmin 1,
-       vtime 0). platform::terminal::create is not yet wired to
-       cshim term_raw; the transform is opaque bytes there. */
-    let term_mode = crate::platform::terminal::create(
+       vtime 0). platform::terminal::create captures the exact
+       termios bytes; the transform is opaque bytes there. */
+    let term_mode = match crate::platform::terminal::create(
         input_fd,
         crate::platform::terminal::WindowsMode::Raw_no_isig,
-        |original: &[u8]| original.to_vec());
+        |original: &[u8]| original.to_vec()) {
+        Ok(term_mode) => term_mode,
+        Err(message) => return fail(&message),
+    };
     let mut footer_height = 0i64;
     let mut parked_row = 0i64;
     let mut stdout = std::io::stdout();
@@ -184,7 +187,9 @@ pub fn run(options: Option<Options>,
             let _ = write!(stdout, "\r\x1b[{}A", parked_row);
         }
     };
-    crate::platform::terminal::apply(&term_mode);
+    if let Err(message) = crate::platform::terminal::apply(&term_mode) {
+        return fail(&message);
+    }
     print!("\x1b[?2004h\x1b[?1004h");
     let _ = stdout.flush();
     let (width, _) = terminal_size();
@@ -266,7 +271,9 @@ pub fn run(options: Option<Options>,
     }
     print!("\x1b[?2004l\x1b[?1004l");
     let _ = stdout.flush();
-    crate::platform::terminal::restore(&term_mode);
+    if let Err(message) = crate::platform::terminal::restore(&term_mode) {
+        eprintln!("Error: {}", message);
+    }
     // Terminal has no Drop derive; move its fields out explicitly
     let _ = (term_mode.fd, term_mode.saved_tc, term_mode.applied_tc,
              term_mode.saved_in_mode, term_mode.applied_in_mode,

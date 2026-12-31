@@ -324,7 +324,7 @@ pub fn decode_images(
                             .flat_map(|candidate| {
                                 match crate::json::find("content", &candidate)
                                     .and_then(|content| {
-                                        crate::json::find("parts", content)
+                                        crate::json::find("parts", &content)
                                     }) {
                                     Some(Json::Array(parts)) => parts
                                         .iter()
@@ -527,7 +527,7 @@ pub fn decode_images(
                             let reply = candidates.iter().find_map(|candidate| {
                                 match crate::json::find("content", &candidate)
                                     .and_then(|content| {
-                                        crate::json::find("parts", content)
+                                        crate::json::find("parts", &content)
                                     }) {
                                     Some(Json::Array(parts)) => {
                                         parts.iter().find_map(|part| {

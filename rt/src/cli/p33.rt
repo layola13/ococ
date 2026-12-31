@@ -457,8 +457,8 @@ pub fn session_export_command(args: Vec<String>) -> i64 {
             }
         }
         None => {
-            if !(rt_unix_isatty(rt_unix_stdin)
-                && rt_unix_isatty(rt_unix_stderr))
+            if !(rt_unix_isatty(rt_unix_stdin())
+                && rt_unix_isatty(rt_unix_stderr()))
             {
                 /* an explicit --server still resolves first, like
                    the original handler */
@@ -749,6 +749,230 @@ pub fn session_command(args: Vec<String>) -> i64 {
                 0
             } else {
                 rt_error_exit(&session_help(), "Unknown command")
+            }
+        }
+    }
+}
+
+/* root_tui workspace hooks (lib/cli.ml:23366-23553). */
+pub fn root_install_workspace_hooks(
+    state: &std::sync::Arc<RootTui>,
+    hooks: &mut crate::tui_wiring::Hooks,
+) {
+    {
+        let state = state.clone();
+        hooks.on_workspace_delete = std::sync::Arc::new(move |directory: String| {
+            let current = state.current();
+            let (wiring, project) =
+                workspace_wiring_for_session(state.ctx_arc(), &current);
+            let _ = crate::worktree::remove(
+                &wiring.service,
+                &project,
+                &crate::worktree::RemoveInput {
+                    project_id: current.projectID.clone(),
+                    directory,
+                    force: false,
+                },
+            );
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_workspace_refresh = std::sync::Arc::new(move |()| {
+            let (wiring, project) =
+                workspace_wiring_for_session(state.ctx_arc(), &state.current());
+            let _ = crate::worktree::refresh(&wiring.service, &project);
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_open_new_worktree = std::sync::Arc::new(move |project_id: String| {
+            let state = state.clone();
+            std::sync::Arc::new(move |name: Option<String>| {
+                root_open_new_worktree(&state, &project_id, name.clone())
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_workspace_move = std::sync::Arc::new(move |state0| {
+            let state = state.clone();
+            std::sync::Arc::new(move |mode: String| {
+                let state = state.clone();
+                let state0 = state0.clone();
+                std::sync::Arc::new(move |selection| {
+                    root_workspace_move(&state, &state0, &mode, selection)
+                })
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_cd_directory = std::sync::Arc::new(move |_state0| {
+            let state = state.clone();
+            std::sync::Arc::new(move |input: String| {
+                /* prompt/index.tsx session.cd: session.move with
+                   the raw input; on success the recent is touched
+                   under the SOURCE project */
+                let mut session = state.current();
+                let source_project_id = session.projectID.clone();
+                match move_session_to(state.ctx_arc(), &mut session, &input) {
+                    Ok(moved) => {
+                        *state.current_session.lock() = moved.clone();
+                        crate::tui_wiring::directory_recents_touch(
+                            source_project_id,
+                            moved.location.directory.clone(),
+                        );
+                        Ok(moved)
+                    }
+                    Err(message) => Err(message),
+                }
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_directory_recent_remove =
+            std::sync::Arc::new(move |directory: String| {
+                crate::tui_wiring::directory_recents_remove(
+                    state.current().projectID,
+                    directory,
+                );
+            });
+    }
+}
+
+/* dialog-open.tsx onConfirm: worktree.create then navigate
+   home at the created directory */
+pub fn root_open_new_worktree(
+    state: &RootTui,
+    project_id: &str,
+    name: Option<String>,
+) -> Result<crate::session::Session, String> {
+    let ctx = state.ctx_arc();
+    let (wiring, _current) =
+        workspace_wiring_for_session(ctx.clone(), &state.current());
+    let checkout = match &ctx.wired {
+        Some(wired) => match crate::sqlite_store::get_project(
+            crate::store_wiring::db(wired),
+            project_id.to_string(),
+        ) {
+            Ok(Some(project)) => Some(project.worktree),
+            _ => None,
+        },
+        None => None,
+    };
+    let checkout = match checkout {
+        None => return Err("Unable to determine project".to_string()),
+        Some(checkout) => checkout,
+    };
+    let project = crate::cli_wire::worktree_project(
+        ctx.wired
+            .as_ref()
+            .map(|wired| crate::store_wiring::db(wired)),
+        project_id.to_string(),
+        checkout.clone(),
+    );
+    match crate::worktree::create(
+        &wiring.service,
+        &project,
+        &crate::worktree::CreateInput {
+            project_id: project_id.to_string(),
+            from: Some(checkout),
+            branch: None,
+            directory: None,
+            name,
+        },
+    ) {
+        Err(error) => Err(crate::worktree::error_message(&error)),
+        Ok(created) => {
+            let fresh = root_new_session_at(
+                Some(project_id.to_string()),
+                created.directory,
+                None,
+                None,
+            );
+            crate::session_store::put(&ctx.store, fresh.clone());
+            /* home draft at the new location: no row until the
+               first prompt */
+            *state.current_session.lock() = fresh.clone();
+            Ok(fresh)
+        }
+    }
+}
+
+pub fn root_workspace_move(
+    state: &RootTui,
+    state0: &crate::tui_app::State,
+    mode: &str,
+    selection: crate::worktree::Selection,
+) -> Result<crate::session::Session, String> {
+    let ctx = state.ctx_arc();
+    let mut session = state.current();
+    let directory = match selection {
+        crate::worktree::Selection::Directory { directory, .. } => directory,
+        crate::worktree::Selection::New(name) => {
+            let (wiring, project) =
+                workspace_wiring_for_session(ctx.clone(), &session);
+            match crate::worktree::create(
+                &wiring.service,
+                &project,
+                &crate::worktree::CreateInput {
+                    project_id: session.projectID.clone(),
+                    from: Some(project.worktree.clone()),
+                    branch: None,
+                    directory: None,
+                    name: if name.trim().is_empty() {
+                        None
+                    } else {
+                        Some(name.trim().to_string())
+                    },
+                },
+            ) {
+                Ok(created) => created.directory,
+                Err(error) => {
+                    return Err(crate::worktree::error_message(&error));
+                }
+            }
+        }
+    };
+    if mode == "Move" || state0.workspace_recovery {
+        match move_session_to(ctx, &mut session, &directory) {
+            Ok(moved) => {
+                *state.current_session.lock() = moved.clone();
+                Ok(moved)
+            }
+            Err(message) => Err(message),
+        }
+    } else {
+        /* ordinary Enter: navigate home at the location (new
+           empty session there) */
+        let home = match crate::platform::paths::current().home.as_str() {
+            "" => directory.clone(),
+            home => home.to_string(),
+        };
+        match crate::session_deep::resolve_destination(
+            &session.location.directory,
+            &home,
+            &directory,
+        ) {
+            Err(crate::session_deep::MoveError::Destination_not_found(directory)) => {
+                Err(format!("Directory does not exist: {}", directory))
+            }
+            Err(crate::session_deep::MoveError::Destination_not_directory(
+                directory,
+            )) => Err(format!("Not a directory: {}", directory)),
+            Ok(destination) => {
+                let fresh = root_new_session_at(
+                    Some(destination.project_id),
+                    destination.directory,
+                    destination.workspace_id,
+                    destination.subpath,
+                );
+                crate::session_store::put(&ctx.store, fresh.clone());
+                /* home draft: no row until first prompt */
+                *state.current_session.lock() = fresh.clone();
+                Ok(fresh)
             }
         }
     }

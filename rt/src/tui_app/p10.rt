@@ -237,7 +237,7 @@ pub fn apply_layout_request_inner(
                             state.clone(),
                             split_dir.clone(),
                             current.clone(),
-                            Some(state.live.clone()),
+                            Some(clone_live(&state.live)),
                             unix_gettimeofday(),
                         );
                         let fresh = crate::session::create_new(

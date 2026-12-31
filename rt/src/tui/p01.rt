@@ -251,8 +251,8 @@ pub fn placeholder_text(state: &State) -> String {
    min(75, width - 4) - 5, Locale.takeWidth, trimEnd */
 pub fn placeholder_visible(terminal_width: i64, state: &State) -> String {
     let width = if terminal_width < 44 { terminal_width - 5 } else { std::cmp::min(75, terminal_width - 4) - 5 };
-    let shown = crate::tui_util::take_width(placeholder_text(state), std::cmp::max(1, width));
-    crate::tui_input::trim_end_unicode(shown)
+    let shown = crate::tui_util::take_width(&placeholder_text(state), std::cmp::max(1, width));
+    crate::tui_input::trim_end_unicode(&shown)
 }
 
 /* config/keybind.ts: leader ctrl+x, app.exit ctrl+c/ctrl+d/<leader>q,
@@ -300,17 +300,22 @@ pub fn agent_color(state: &State) -> crate::tui_theme::Color {
     let fallback = |state: &State| {
         let colors = categorical_colors(state);
         if colors.is_empty() {
-            state.theme.border_base
+            state.theme.border_base.clone()
         } else {
-            colors[(state.agent_index % (colors.len() as i64)) as usize]
+            colors[(state.agent_index % (colors.len() as i64)) as usize].clone()
         }
     };
     match &state.agent_color_override {
-        Some(hex) => match crate::tui_theme::of_hex(hex) {
-            Ok(color) => color,
-            Err(_) => fallback(state),
-        },
-        None => fallback(state),
+        /* of_hex panics on a malformed override; validate first so
+           a bad agent color keeps the categorical fallback. */
+        Some(hex) if hex == "transparent"
+            || (hex.starts_with('#')
+                && matches!(hex.len(), 4 | 5 | 7 | 9)
+                && hex[1..].bytes().all(|b| b.is_ascii_hexdigit())) =>
+        {
+            crate::tui_theme::of_hex(hex)
+        }
+        _ => fallback(state),
     }
 }
 
@@ -319,13 +324,13 @@ pub fn agent_color(state: &State) -> crate::tui_theme::Color {
    when there is only one), else text.action.primary.selected */
 pub fn shell_color(state: &State) -> crate::tui_theme::Color {
     if !state.new_designs {
-        state.theme.text_action_primary.selected
+        state.theme.text_action_primary.selected.clone()
     } else if state.theme.categorical.len() >= 2 {
         crate::tui_theme::hue_get(&state.theme.categorical[1], 400)
     } else if state.theme.categorical.len() == 1 {
         crate::tui_theme::hue_get(&state.theme.categorical[0], 400)
     } else {
-        state.theme.text_action_primary.selected
+        state.theme.text_action_primary.selected.clone()
     }
 }
 
@@ -485,14 +490,14 @@ pub fn metadata_layout(width: i64, terminal_width: i64, state: &State) -> Metada
                     let suffix = format!("{}{}",
                         match &base.m_variant { Some(variant) => format!(" \u{00b7} {}", variant), None => "".to_string() },
                         match &base.m_limit { Some((text, _)) => format!("  {}", text), None => "".to_string() });
-                    let truncated = crate::tui_util::truncate_width(model, std::cmp::max(9,
+                    let truncated = crate::tui_util::truncate_width(&model, std::cmp::max(9,
                         width - crate::tui_util::string_width(&prefix) - crate::tui_util::string_width(&suffix)));
                     /* .replace(/\s+\u2026$/, "\u2026"): \s is JS whitespace,
                        NBSP/U+3000/U+FEFF included */
                     let ellipsis = "\u{2026}";
                     let truncated = if truncated.ends_with(ellipsis) {
                         let body = truncated[..truncated.len() - ellipsis.len()].to_string();
-                        format!("{}{}", crate::tui_input::trim_end_unicode(body), ellipsis)
+                        format!("{}{}", crate::tui_input::trim_end_unicode(&body), ellipsis)
                     } else { truncated };
                     MetadataLayout { m_auto: false, m_provider: "".to_string(), m_model: truncated, ..base }
                 }
@@ -544,7 +549,7 @@ pub fn create(agent: Option<String>, model: Option<String>, provider: Option<Str
 }
 
 pub fn styled(color: Option<bool>, state: &State, fg: Option<crate::tui_theme::Color>, bg: Option<crate::tui_theme::Color>, bold: Option<bool>, dim: Option<bool>, italic: Option<bool>, text: &str) -> String {
-    crate::tui_theme::style(Some(color.unwrap_or(state.color_enabled)), fg, bg, bold, dim, italic, None, None, text.to_string())
+    crate::tui_theme::style(Some(color.unwrap_or(state.color_enabled)), fg, bg, bold, dim, italic, None, None, text)
 }
 
 /* --- pure rendering --- */
@@ -554,7 +559,7 @@ pub fn styled(color: Option<bool>, state: &State, fg: Option<crate::tui_theme::C
 pub fn text_width(s: &str) -> i64 { crate::tui_util::string_width(s) }
 
 pub fn truncate(width: i64, s: &str) -> String {
-    if text_width(s) <= width { s.to_string() } else { crate::tui_util::take_width(s.to_string(), width) }
+    if text_width(s) <= width { s.to_string() } else { crate::tui_util::take_width(s, width) }
 }
 
 pub fn pad(width: i64, s: &str) -> String {

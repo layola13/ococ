@@ -43,7 +43,7 @@ pub fn tab_status_of(state: State, tab: crate::tui_sidebar::Tab) -> crate::tui_s
         || crate::session_claim::foreign_active(tab.session_id.clone()))
         || list_exists(|entry: PendingPrompt| in_family(entry.pending_session_id), state.queued.clone());
     let attention = if ((match state.permission_owner.clone() {
-        Some(owner) => in_family(owner) && (state.live.permission != None),
+        Some(owner) => in_family(owner) && (state.live.permission.is_some()),
         None => false,
     }) || list_exists(|request: crate::permission::Request| in_family(request.session_id), crate::permission::pending_requests())) {
         Some(crate::tui_sidebar::Attention::Attention_permission)
@@ -666,11 +666,11 @@ pub fn leader_deadline(state: State) -> Option<f64> {
 
 pub fn arm_leader(now: f64, state: State) -> State {
     let mut app = state.live.app.clone();
-    { let timeout = state.screens.leader_timeout_ms; let mut __r = state.clone(); __r.live = { let mut __r = state.live.clone(); __r.app = { let mut __r = app; __r.leader = crate::tui_dialog::LeaderState::Leader_pending(now + (timeout as f64 / 1000.0)); __r }; __r }; __r }
+    { let timeout = state.screens.leader_timeout_ms; let mut __r = state.clone(); __r.live = { let mut __r = clone_live(&state.live); __r.app = { let mut __r = app; __r.leader = crate::tui_dialog::LeaderState::Leader_pending(now + (timeout as f64 / 1000.0)); __r }; __r }; __r }
 }
 
 pub fn dialog_open(state: State) -> bool {
-    (((state.dialog != None) || (state.panel != None)) || (state.connect_view != None))
+    (state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some())
 }
 
 // config/index.tsx useNewDesigns: on unless turned off
@@ -717,7 +717,7 @@ pub fn sidebar_config_hide(state: State) -> bool {
         Some("hide") => true,
         Some("auto") => false,
         _ => {
-            (match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "sidebar".to_string()])), crate::tui_dialogs::settings()) {
+            (match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["session".to_string(), "sidebar".to_string()]) {
                 Some(setting) => {
                     (match (state.settings_stored)(setting) {
                         Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "hide" => true,

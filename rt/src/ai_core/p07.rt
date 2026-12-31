@@ -150,7 +150,7 @@ impl RtStubCommand {
 pub mod request_encoding {
     use std::io::{Read, Write};
 
-    #[derive(Clone, Copy, PartialEq, Drop)]
+    #[derive(Clone, Copy, Debug, PartialEq, Drop)]
     pub enum RequestEncoding {
         Zstd,
         Gzip,

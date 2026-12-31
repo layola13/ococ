@@ -210,12 +210,12 @@ pub fn run_git(
     extra.push("GIT_TERMINAL_PROMPT=0".to_string());
     extra.push("GCM_INTERACTIVE=never".to_string());
     counter.fetch_add(1, Ordering::SeqCst);
-    let key_of = |pair: &str| -> &str {
+    fn key_of<'a>(pair: &'a str) -> &'a str {
         match pair.find('=') {
             Some(index) => &pair[..index],
             None => pair,
         }
-    };
+    }
     let mut environment: Vec<String> = std::env::vars_os()
         .map(|(key, value)| {
             format!(
@@ -317,7 +317,7 @@ pub fn run_git(
         let _ = thread.join();
     }
     let stderr = match stderr_thread {
-        Some(thread) => thread.join().unwrap_or_default(),
+        Some(thread) => thread.join(),
         None => String::new(),
     };
     let code = if timed_out {

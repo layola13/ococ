@@ -24,13 +24,13 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
         session_id: session.id.clone(),
         store: ctx.store.clone(),
         deep: ctx.deep.clone(),
-        agents: ctx.agents.clone(),
-        catalog: ctx.catalog.clone(),
+        agents: ctx.agents.lock().clone(),
+        catalog: ctx.catalog.lock().clone(),
         project_id: session.projectID.clone(),
-        directory: session_directory(session.clone()),
+        directory: session_directory(&session),
         home: crate::platform::paths::current().home,
         gates: namespace_gates(Some(&session.id), ctx.clone()),
-        persist: std::sync::Arc::new(move |session: crate::session::Session| persist_session(persist_ctx.clone(), session)),
+        persist: std::sync::Arc::new(move |session: crate::session::Session| persist_session(persist_ctx.clone(), &session)),
         deliver_prompt: std::sync::Arc::new(move |session_id: String| {
             let ctx = deliver_ctx.clone();
             let run_child = deliver_run_child.clone();
@@ -92,7 +92,7 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
             let hook = worktree_wiring_hook.lock().clone();
             match hook {
                 Some(wiring) => {
-                    let (wiring, project) = wiring(worktree_ctx.clone(), session_directory(worktree_session.clone()));
+                    let (wiring, project) = wiring(worktree_ctx.clone(), session_directory(&worktree_session));
                     (wiring.service, project)
                 }
                 None => {
@@ -107,7 +107,7 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
                     };
                     let project = crate::worktree::Project {
                         id: worktree_session.projectID.clone(),
-                        worktree: session_directory(worktree_session.clone()),
+                        worktree: session_directory(&worktree_session),
                         start_command: None,
                     };
                     (service, project)
@@ -121,20 +121,20 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
                 Some(registry) => registry,
                 None => {
                     let registry = crate::mcp_wiring::of_config(
-                        session_directory(mcp_session.clone()),
+                        session_directory(&mcp_session),
                         version(),
-                        std::sync::Arc::new(std::sync::Mutex::new(mcp_ctx.credentials.clone())),
+                        std::sync::Arc::new(std::sync::Mutex::new(mcp_ctx.credentials.lock().clone())),
                         std::sync::Arc::new(|request: &crate::oauth_refresh::TokenRequest| mcp_refresh_send(request.clone())),
                         None,
                         None,
                         Some(mcp_ctx.deep.clone()),
                         mcp_ctx.wired.as_ref().map(|wired| crate::store_wiring::db(wired)),
                         None, /* local location: workspaceID undefined */
-                        identity_service_of(mcp_ctx.clone()).map(std::sync::Arc::new),
-                        crate::identity_wire::configured(crate::cli_wire::entries_configs(mcp_ctx.config_entries.clone())),
+                        identity_service_of(mcp_ctx.clone()),
+                        crate::identity_wire::configured(crate::cli_wire::entries_configs(mcp_ctx.config_entries.lock().clone())),
                         flag_enabled(mcp_ctx.clone(), "mcp_apps"),
-                        crate::managed_policy::statements_of_entries(&mcp_ctx.config_entries),
-                        &mcp_ctx.config.extra,
+                        crate::managed_policy::statements_of_entries(&mcp_ctx.config_entries.lock()),
+                         &mcp_ctx.config.lock().extra,
                     );
                     let _ = crate::mcp_wiring::connect_all(&registry);
                     *namespace_mcp_registry.lock() = Some(registry.clone());
@@ -149,7 +149,7 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
         let skill_ctx = ctx.clone();
         let skill_session = session.clone();
         *crate::tool_namespace_wire::skill_virtual().lock() = std::sync::Arc::new(move |id: String| {
-            match skills_of(Some(session_directory(skill_session.clone())), skill_ctx.clone()).into_iter().find(|skill| skill.id == id) {
+            match skills_of(Some(session_directory(&skill_session)), skill_ctx.clone()).into_iter().find(|skill| skill.id == id) {
                 Some(skill) => skill.path.starts_with("skill://"),
                 None => false,
             }
@@ -167,7 +167,7 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
 pub fn media_setting(ctx: std::sync::Arc<Context>, kind: &str) -> crate::tool_media::Setting {
     let key = format!("{}_generate", kind);
     let mut value: Option<crate::json::Json> = None;
-    for entry in &ctx.config_entries {
+    for entry in ctx.config_entries.lock().iter() {
         let info = match entry {
             crate::config_load::Entry::Document { info, .. } => Some(info),
             crate::config_load::Entry::Integration { info, .. } => Some(info),
@@ -189,8 +189,8 @@ pub fn media_setting(ctx: std::sync::Arc<Context>, kind: &str) -> crate::tool_me
 pub fn media_models(ctx: std::sync::Arc<Context>, kind: &str) -> Vec<crate::models_catalog::ModelInfo> {
     let catalog = crate::models_catalog::available_catalog(
         std::sync::Arc::new(|name: String| rt_sys_getenv_opt(&name)),
-        ctx.connected_ids.clone(),
-        ctx.catalog.clone(),
+        ctx.connected_ids.lock().clone(),
+        ctx.catalog.lock().clone(),
     );
     crate::models_catalog::available_of_types(&catalog, vec![kind.to_string()])
 }
@@ -351,10 +351,10 @@ pub fn language_generate_of(ctx: std::sync::Arc<Context>, model: crate::server_m
 pub fn media_env(ctx: std::sync::Arc<Context>) -> crate::generate_ops::Env {
     let language_ctx = ctx.clone();
     crate::generate_ops::make_env(
-        ctx.catalog.clone(),
-        ctx.credentials.clone(),
+        ctx.catalog.lock().clone(),
+        ctx.credentials.lock().clone(),
         None,
-        Some(ctx.connected_ids.clone()),
+        Some(ctx.connected_ids.lock().clone()),
         None,
         std::sync::Arc::new(|_prompt: String, _model: Option<crate::server_media::ModelRef>| Err(crate::server_media::GenError::Unavailable {
             message: "Generation credentials are unavailable".to_string(),
@@ -363,7 +363,7 @@ pub fn media_env(ctx: std::sync::Arc<Context>) -> crate::generate_ops::Env {
         Some(std::sync::Arc::new(move |model: crate::server_media::ModelRef, system: String, parts: Vec<crate::generate_ops::LanguagePart>, native_safety: Option<Vec<(String, String)>>| {
             language_generate_of(language_ctx.clone(), model, system, parts, native_safety)
         })),
-        Some(user_agent(())),
+        Some(user_agent()),
         None,
         ctx.wired.as_ref().map(|wired| crate::store_wiring::db(wired)),
         None,
@@ -626,7 +626,7 @@ pub fn track_video(ctx: std::sync::Arc<Context>, session_id: &str, notification_
                             request.save.clone(),
                             None,
                             None,
-                            project_id_of(&session_directory(session.clone())),
+                            Some(project_id_of(&session_directory(&session))),
                             None,
                             None,
                             None,
@@ -637,7 +637,7 @@ pub fn track_video(ctx: std::sync::Arc<Context>, session_id: &str, notification_
                             request.action.clone(),
                             request.resources.clone(),
                         );
-                        match crate::permission::decide(None, None, &crate::managed_policy::statements_of_entries(&authorize_ctx.config_entries), &policy, &saved, &permission_request) {
+                        match crate::permission::decide(None, None, &crate::managed_policy::statements_of_entries(&authorize_ctx.config_entries.lock()), &policy, &saved, &permission_request) {
                             crate::permission::Decision::Allowed => Ok(()),
                             crate::permission::Decision::Denied(blocked) => Err(crate::permission::blocked_message(&blocked)),
                             crate::permission::Decision::Asking(asking) => match request.mode {

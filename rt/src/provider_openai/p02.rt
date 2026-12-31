@@ -890,7 +890,7 @@ pub struct ToolState {
     pub custom: bool,
 }
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct Parser {
     pub metadata_key: String,
     pub custom_tools: CustomTools,

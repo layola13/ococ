@@ -135,7 +135,7 @@ pub const venice_native_keys: [&str; 17] = [
     "user",
 ];
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub enum VeniceMessage {
     Chat_message(provider_openai::Message),
     Assistant {
@@ -424,7 +424,7 @@ pub fn venice_body(
 
 pub const encrypted_marker: &str = "__ENCRYPTED_REASONING__";
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct VeniceParser {
     pub shared: provider_openai::Parser,
     pub include_raw: bool,

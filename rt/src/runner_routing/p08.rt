@@ -37,13 +37,23 @@ pub fn stream(
         let prepared = prepare(config, request)?;
         let (resolved, transport_request) = match prepared {
             Prepared::Legacy(resolved, transport_request) => {
-                return rp::stream(
-                    on_event,
+                // rp::stream wants an owned Send+Sync callback; ours
+                // is a borrowed &dyn Fn, so collect then replay in
+                // order. RT-TODO: callback timing is after the
+                // stream completes, not during it.
+                let result = rp::stream(
+                    None,
                     include_raw,
                     Some((resolved, transport_request)),
                     config,
                     request,
                 );
+                if let (Ok(events), Some(callback)) = (&result, on_event) {
+                    for event in events {
+                        callback(event.clone());
+                    }
+                }
+                return result;
             }
             Prepared::Extended(resolved, transport_request) => {
                 (resolved, transport_request)
@@ -73,7 +83,7 @@ pub fn stream(
                 // (api-version dropped); anything else stays HTTP.
                 let azure_url = if azure_responses_route(&resolved) {
                     crate::responses_ws::azure_websocket_url(
-                        &transport_request.url,
+                        transport_request.url.clone(),
                     )
                 } else {
                     Some(transport_request.url.clone())
@@ -86,12 +96,15 @@ pub fn stream(
                     } else {
                         None
                     };
-                    let url_transform = if azure_responses_route(&resolved) {
-                        let target = azure_url.clone().unwrap();
-                        Some(move |_: &str| target.clone())
-                    } else {
-                        None
-                    };
+                    let url_transform: Option<crate::responses_ws::UrlTransform> =
+                        if azure_responses_route(&resolved) {
+                            let target = azure_url.clone().unwrap();
+                            Some(std::sync::Arc::new(move |_: String| {
+                                target.clone()
+                            }))
+                        } else {
+                            None
+                        };
                     stream_responses_ws(
                         &request.session_id,
                         &websocket_name(&resolved),
@@ -104,9 +117,7 @@ pub fn stream(
                         None,
                         shape,
                         Some(openai_protocol_route(&resolved)),
-                        url_transform
-                            .as_ref()
-                            .map(|f| f as &dyn Fn(&str) -> String),
+                        url_transform,
                         &transport_request,
                         &emit,
                     )
@@ -195,9 +206,7 @@ pub fn stream(
                 stream_sse_parser(
                     Some(true),
                     None,
-                    Some(Arc::new(|payload: &str| {
-                        crate::stream::done_terminal(payload)
-                    })),
+                    Some(crate::stream::done_terminal),
                     &transport_request,
                     &mut step,
                     &mut finish,
@@ -249,10 +258,10 @@ pub fn stream(
                     &mut emit_mut,
                 ) {
                     Ok(Ok(_)) => Ok(()),
-                    Ok(Err(error)) => Err(rp::error_of_transport(&error)),
-                    Err(exception) => {
-                        Err(rp::error_of_transport_exception(exception))
-                    }
+                    Ok(Err(error)) => Err(rp::error_of_transport(error)),
+                    Err(exception) => Err(rp::error_of_transport(
+                        transport_exception_error(exception),
+                    )),
                 }
             }
             Route::BedrockMantleMessages => {
@@ -264,19 +273,19 @@ pub fn stream(
                     &mut emit_mut,
                 ) {
                     Ok(Ok(_)) => Ok(()),
-                    Ok(Err(error)) => Err(rp::error_of_transport(&error)),
-                    Err(exception) => {
-                        Err(rp::error_of_transport_exception(exception))
-                    }
+                    Ok(Err(error)) => Err(rp::error_of_transport(error)),
+                    Err(exception) => Err(rp::error_of_transport(
+                        transport_exception_error(exception),
+                    )),
                 }
             }
             Route::MetaResponses => {
                 let parser = RefCell::new(crate::provider_meta::create_parser(
-                    include_raw,
-                    custom_tools.clone(),
+                    Some(include_raw),
+                    Some(custom_tools.clone()),
                 ));
                 let mut step = |payload: &str| {
-                    crate::provider_meta::step(&mut parser.borrow_mut(), payload)
+                    crate::provider_meta::step(&mut parser.borrow_mut(), payload.to_string())
                 };
                 let finished = || parser.borrow().inner.finished;
                 let ws = if explicit_websocket(&resolved) {
@@ -312,9 +321,7 @@ pub fn stream(
                         stream_sse_parser(
                             None,
                             None,
-                            Some(Arc::new(|payload: &str| {
-                                crate::stream::responses_terminal(payload)
-                            })),
+                            Some(crate::stream::responses_terminal),
                             &transport_request,
                             &mut step,
                             &mut finish,
@@ -325,12 +332,12 @@ pub fn stream(
             }
             Route::MetaMessages => {
                 let parser = RefCell::new(
-                    crate::provider_meta::create_messages_parser(include_raw),
+                    crate::provider_meta::create_messages_parser(Some(include_raw)),
                 );
                 let mut step = |payload: &str| {
                     crate::provider_meta::messages_step(
                         &mut parser.borrow_mut(),
-                        payload,
+                        payload.to_string(),
                     )
                 };
                 let mut finish = || {
@@ -345,9 +352,7 @@ pub fn stream(
                 stream_sse_parser(
                     None,
                     None,
-                    Some(Arc::new(|payload: &str| {
-                        crate::stream::never_terminal(payload)
-                    })),
+                    Some(crate::stream::never_terminal),
                     &transport_request,
                     &mut step,
                     &mut finish,
@@ -459,10 +464,10 @@ pub fn stream(
                     &mut emit_mut,
                 ) {
                     Ok(Ok(_)) => Ok(()),
-                    Ok(Err(error)) => Err(rp::error_of_transport(&error)),
-                    Err(exception) => {
-                        Err(rp::error_of_transport_exception(exception))
-                    }
+                    Ok(Err(error)) => Err(rp::error_of_transport(error)),
+                    Err(exception) => Err(rp::error_of_transport(
+                        transport_exception_error(exception),
+                    )),
                 }
             }
             Route::AlibabaResponses => {
@@ -499,7 +504,7 @@ pub fn stream(
                 } else {
                     None
                 };
-                match ws {
+                let result = match ws {
                     Some(result) => result,
                     None => {
                         let mut finish = || {
@@ -512,16 +517,18 @@ pub fn stream(
                         stream_sse_parser(
                             None,
                             None,
-                            Some(Arc::new(|payload: &str| {
-                                crate::stream::responses_terminal(payload)
-                            })),
+                            Some(crate::stream::responses_terminal),
                             &transport_request,
                             &mut step,
                             &mut finish,
                             &emit,
                         )
                     }
-                }
+                };
+                drop(step);
+                drop(finished);
+                drop(parser);
+                result
             }
         };
         match result {
@@ -544,7 +551,7 @@ pub fn stream(
                         &route,
                         &error.error.type_,
                         &error.error.message,
-                        &sent,
+                        sent,
                     )
                 {
                     recoveries -= 1;
@@ -580,7 +587,7 @@ pub fn compact_native(
     config: &Config,
     request: &Request,
     retained: Vec<MessageJson>,
-) -> Result<(Vec<MessageJson>, Option<MessageJson>), ProviderError> {
+) -> Result<(Vec<MessageJson>, Option<crate::turn::Usage>), ProviderError> {
     let legacy_unsupported = match select_model(config, request) {
         Ok((snapshot, model, _variant)) => match rp::package_of(&snapshot, &model)
         {
@@ -593,8 +600,8 @@ pub fn compact_native(
                         None,
                         None,
                         false,
-                        "provider.unsupported-operation",
-                        &format!(
+                        "provider.unsupported-operation".to_string(),
+                        format!(
                             "Native compaction is not supported for {}/{}",
                             model.provider_id,
                             rp::route_api_name(&route)
@@ -632,8 +639,8 @@ pub fn compact_native(
                 None,
                 None,
                 false,
-                "provider.unsupported-operation",
-                &format!(
+                "provider.unsupported-operation".to_string(),
+                format!(
                     "Native compaction is not supported for {}/{}",
                     resolved.model.provider_id,
                     route_to_string(resolved.route)
@@ -647,7 +654,7 @@ pub fn compact_native(
         }
         Some(api) => api,
     };
-    let paths = (config.attachment_paths)(&request.history);
+    let paths = (config.attachment_paths)(request.history.clone());
     let hosted_items = rp::hosted_items(request);
     let hosted_ids: Vec<String> = hosted_items
         .iter()
@@ -665,7 +672,7 @@ pub fn compact_native(
     let mut responses_request = crate::provider_responses::default_request(
         &resolved.model.provider_id,
         &resolved.model.model_id,
-        rp::openai_messages_compact(paths.as_ref(), &hosted_ids, true, request),
+        rp::openai_messages(paths, hosted_ids, false, false, true, request),
     );
     responses_request.tools = if resolved.model.capabilities.tools {
         config.tools.clone()
@@ -687,31 +694,16 @@ pub fn compact_native(
     // persistent reasoning.
     responses_request.persistent_deadline = match api {
         crate::provider_compact::Api::XaiResponses
-        | crate::provider_compact::Api::UnsupportedApi(_) => None,
+        | crate::provider_compact::Api::UnsupportedApi { .. } => None,
         crate::provider_compact::Api::OpenaiResponses
         | crate::provider_compact::Api::AzureResponses => {
             let native = crate::provider3_wire::responses_native(
-                &resolved.settings,
-                &resolved.body_overlay,
+                resolved.settings.clone(),
+                resolved.body_overlay.clone(),
             );
-            // OCaml validate raises Failure here; compact_native has
-            // no Failure catch, so surface it as invalid-request.
-            if let Err(message) =
-                crate::provider3_wire::validate_persistent_deadline(&native)
-            {
-                return Err(rp::make_provider_error(
-                    None,
-                    None,
-                    false,
-                    "provider.invalid-request",
-                    &message,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                ));
-            }
+            // validate_persistent_deadline panics on a bad deadline,
+            // as the OCaml Failure did; compact_native has no catch.
+            crate::provider3_wire::validate_persistent_deadline(&native);
             native.persistent_deadline
         }
     };
@@ -723,7 +715,7 @@ pub fn compact_native(
         .unwrap_or_default();
     let mut options = crate::provider_responses::default_options();
     options.store = Some(false);
-    options.include = Some(vec!["reasoning.encrypted_content".to_string()]);
+    options.include_ = Some(vec!["reasoning.encrypted_content".to_string()]);
     options.reasoning_effort = super::p03::effort_of(
         &resolved,
         &resolved.settings,
@@ -753,7 +745,7 @@ pub fn compact_native(
     let overlay = resolved
         .body_overlay
         .as_ref()
-        .map(|json| rp::message_json_of_json(json));
+        .map(|json| rp::message_json_of_json(json.clone()));
     let mechanism = if crate::provider_compact::can_compact("trigger", &api) {
         Some("trigger")
     } else {

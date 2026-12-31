@@ -170,7 +170,7 @@ pub fn tool_delta_text(delta: &crate::message::Json) -> String {
     Some(function) => match field("arguments", &function) {
       Some(crate::message::Json::String(text)) => text,
       Some(value @ crate::message::Json::Object(_)) => {
-        crate::provider_openai::json_to_string(value)
+        crate::provider_openai::json_to_string(&value)
       }
       _ => String::new(),
     },
@@ -618,4 +618,50 @@ pub fn parse_sse(
   }
   acc.extend(finish_events(&mut parser)?);
   Ok(acc)
+}
+
+// PartialEq for p01 types (Tool/ToolCall/ToolChoice in
+// provider_openai have no PartialEq derive); kept here so
+// p01 stays under the 1000-line cap.
+// ToolCall (provider_openai) has no PartialEq derive, so
+// AssistantPart compares it field by field.
+impl PartialEq for AssistantPart {
+  fn eq(&self, other: &Self) -> bool { match (self, other) {
+    (AssistantPart::AText(a), AssistantPart::AText(b)) => a == b,
+    (AssistantPart::AReasoning { text: a, native_thinking: x },
+     AssistantPart::AReasoning { text: b, native_thinking: y }) => a == b && x == y,
+    (AssistantPart::ATool_call(a), AssistantPart::ATool_call(b)) =>
+      a.id == b.id && a.name == b.name && a.input == b.input && a.native == b.native,
+    (AssistantPart::AMedia(a), AssistantPart::AMedia(b)) => a == b,
+    _ => false } }
+}
+// Tool/ToolChoice (provider_openai) have no PartialEq derive, so
+// Request compares them field by field; other fields derive it.
+impl PartialEq for Request {
+  fn eq(&self, other: &Self) -> bool {
+    self.provider == other.provider && self.model == other.model
+      && self.system == other.system && self.messages == other.messages
+      && self.tools.len() == other.tools.len()
+      && self.tools.iter().zip(other.tools.iter()).all(|(a, b)|
+        a.name == b.name && a.description == b.description
+          && a.input_schema == b.input_schema && a.async_ == b.async_
+          && a.native == b.native && a.freeform == b.freeform)
+      && match (&self.tool_choice, &other.tool_choice) {
+        (None, None) => true,
+        (Some(crate::provider_openai::ToolChoice::Auto),
+         Some(crate::provider_openai::ToolChoice::Auto)) => true,
+        (Some(crate::provider_openai::ToolChoice::None_choice),
+         Some(crate::provider_openai::ToolChoice::None_choice)) => true,
+        (Some(crate::provider_openai::ToolChoice::Required),
+         Some(crate::provider_openai::ToolChoice::Required)) => true,
+        (Some(crate::provider_openai::ToolChoice::Function(a)),
+         Some(crate::provider_openai::ToolChoice::Function(b))) => a == b,
+        _ => false }
+      && self.disable_parallel_tool_use == other.disable_parallel_tool_use
+      && self.affinity == other.affinity && self.cache_none == other.cache_none
+      && self.cache_affinity == other.cache_affinity
+      && self.max_tokens == other.max_tokens && self.temperature == other.temperature
+      && self.top_p == other.top_p && self.frequency_penalty == other.frequency_penalty
+      && self.presence_penalty == other.presence_penalty && self.seed == other.seed
+      && self.stop == other.stop && self.options == other.options }
 }

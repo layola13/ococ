@@ -67,7 +67,7 @@ Execute_panel => {
              };
              (
              open_panel(
-             State { export_row: row, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.export_row = row; __rt_upd },
              Export_options,
              ),
              Continue,
@@ -84,11 +84,7 @@ Execute_panel => {
              };
              (
              open_panel(
-             State {
-             export_options: options,
-             export_row: row,
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.export_options = options; __rt_upd.export_row = row; __rt_upd },
              Export_options,
              ),
              Continue,
@@ -105,17 +101,11 @@ Execute_panel => {
              let by = if crate::tui_notty::is_shift_tab(super::local_event_to_tui_notty(event.clone())) { -(1) } else { 1 };
              (
              open_panel(
-             State {
-             export_options: crate::tui_screens::ExportOptions {
-             export_active: cycle_in(
+             { let mut __rt_upd: State = state.clone(); __rt_upd.export_options = { let mut __rt_upd: crate::tui_screens::ExportOptions = options.clone(); __rt_upd.export_active = cycle_in(
              export_legacy_order(options.clone()),
              options.export_active.clone(),
              by,
-             ),
-             ..options.clone()
-             },
-             ..state.clone()
-             },
+             ); __rt_upd }; __rt_upd },
              Export_options,
              ),
              Continue,
@@ -126,20 +116,14 @@ Execute_panel => {
              "markdown" | "json" => {
              (
              open_panel(
-             State {
-             export_options: crate::tui_screens::ExportOptions {
-             export_format: if 
+             { let mut __rt_upd: State = state.clone(); __rt_upd.export_options = { let mut __rt_upd: crate::tui_screens::ExportOptions = options.clone(); __rt_upd.export_format = if 
              options.export_active.clone()
              == "markdown".to_string()
               {
              crate::tui_screens::ExportFormat::Export_markdown
              } else {
              crate::tui_screens::ExportFormat::Export_json
-             },
-             ..options.clone()
-             },
-             ..state.clone()
-             },
+             }; __rt_upd }; __rt_upd },
              Export_options,
              ),
              Continue,
@@ -148,10 +132,7 @@ Execute_panel => {
              "thinking" | "tools" | "sanitize" => {
              (
              open_panel(
-             State {
-             export_options: export_change(options.clone(), options.export_active.clone()),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.export_options = export_change(options.clone(), options.export_active.clone()); __rt_upd },
              Export_options,
              ),
              Continue,
@@ -176,7 +157,7 @@ Execute_panel => {
              crate::tui_dialog::Key::Char(__c) if (__c == "c".to_string()) && new_designs(state.clone()) => {
              (
              open_panel(
-             State { export_copied: true, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.export_copied = true; __rt_upd },
              Export_result,
              ),
              Export_result_copy(state.export_path.clone()),
@@ -210,10 +191,7 @@ Execute_panel => {
              crate::tui_dialog::Key::Left => {
              (
              open_panel(
-             State {
-             workspace_changes_active: "no".to_string(),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.workspace_changes_active = "no".to_string(); __rt_upd },
              Workspace_changes,
              ),
              Continue,
@@ -222,10 +200,7 @@ Execute_panel => {
              crate::tui_dialog::Key::Right => {
              (
              open_panel(
-             State {
-             workspace_changes_active: "yes".to_string(),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.workspace_changes_active = "yes".to_string(); __rt_upd },
              Workspace_changes,
              ),
              Continue,
@@ -248,7 +223,7 @@ Execute_panel => {
 /* legacy kind, detail now rides Error_details */
              match key {
              crate::tui_dialog::Key::Escape => {
-             (State { panel: None, mcp_detail: None, ..state.clone() }, Continue)
+             ({ let mut __rt_upd: State = state.clone(); __rt_upd.panel = None; __rt_upd.mcp_detail = None; __rt_upd }, Continue)
              }
              crate::tui_dialog::Key::Ctrl_c => (close_dialog(state.clone()), Continue),
              _ => (state.clone(), Continue),
@@ -268,7 +243,7 @@ Execute_panel => {
              Some(offset) => {
              (
              open_panel(
-             State { screen_scroll: offset, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = offset; __rt_upd },
              Highlights,
              ),
              Continue,
@@ -302,14 +277,11 @@ Execute_panel => {
              crate::tui_dialog::Key::Left => {
              (
              open_panel(
-             State {
-             update_active: crate::tui_screens::update_move(
+             { let mut __rt_upd: State = state.clone(); __rt_upd.update_active = crate::tui_screens::update_move(
              update_state,
              state.update_active.clone(),
              -(1),
-             ),
-             ..state.clone()
-             },
+             ); __rt_upd },
              Update,
              ),
              Continue,
@@ -318,14 +290,11 @@ Execute_panel => {
              crate::tui_dialog::Key::Right => {
              (
              open_panel(
-             State {
-             update_active: crate::tui_screens::update_move(
+             { let mut __rt_upd: State = state.clone(); __rt_upd.update_active = crate::tui_screens::update_move(
              update_state,
              state.update_active.clone(),
              1,
-             ),
-             ..state.clone()
-             },
+             ); __rt_upd },
              Update,
              ),
              Continue,
@@ -335,8 +304,7 @@ Execute_panel => {
 /* dialog-update.tsx: tab/shift+tab cycle buttons */
              (
              open_panel(
-             State {
-             update_active: crate::tui_screens::update_move(
+             { let mut __rt_upd: State = state.clone(); __rt_upd.update_active = crate::tui_screens::update_move(
              update_state,
              state.update_active.clone(),
              if crate::tui_notty::is_shift_tab(super::local_event_to_tui_notty(event.clone())) {
@@ -344,9 +312,7 @@ Execute_panel => {
              } else {
              1
              },
-             ),
-             ..state.clone()
-             },
+             ); __rt_upd },
              Update,
              ),
              Continue,
@@ -366,10 +332,7 @@ Execute_panel => {
              crate::tui_dialog::Key::Left => {
              (
              open_panel(
-             State {
-             image_index: crate::tui_screens::image_move(/*count=*/ (state.screens.images.clone()).len() as i64, /*index_=*/ state.image_index.clone(), /*direction=*/ -(1)),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.image_index = crate::tui_screens::image_move(/*count=*/ (state.screens.images.clone()).len() as i64, /*index_=*/ state.image_index.clone(), /*direction=*/ -(1)); __rt_upd },
              Image_preview,
              ),
              Continue,
@@ -378,10 +341,7 @@ Execute_panel => {
              crate::tui_dialog::Key::Right => {
              (
              open_panel(
-             State {
-             image_index: crate::tui_screens::image_move(/*count=*/ (state.screens.images.clone()).len() as i64, /*index_=*/ state.image_index.clone(), /*direction=*/ 1),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.image_index = crate::tui_screens::image_move(/*count=*/ (state.screens.images.clone()).len() as i64, /*index_=*/ state.image_index.clone(), /*direction=*/ 1); __rt_upd },
              Image_preview,
              ),
              Continue,
@@ -401,7 +361,7 @@ Execute_panel => {
              _ => false,
              };
              let flash = |state: State, message: String| {
-             State { media_osd: Some((message, now + 1.2)), ..state.clone() }
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_osd = Some((message, now + 1.2)); __rt_upd }
              };
              let keep = |state: State| (open_panel(state.clone(), Image_preview), Continue);
              let go = |direction: i64| {
@@ -410,13 +370,7 @@ Execute_panel => {
              (state.clone(), Continue)
              } else {
              keep(
-             State {
-             image_index: crate::tui_screens::image_move(/*count=*/ count, /*index_=*/ state.image_index.clone(), /*direction=*/ direction),
-             media_position: 0.0,
-             media_playing: true,
-             media_zoom: 1.0,
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.image_index = crate::tui_screens::image_move(/*count=*/ count, /*index_=*/ state.image_index.clone(), /*direction=*/ direction); __rt_upd.media_position = 0.0; __rt_upd.media_playing = true; __rt_upd.media_zoom = 1.0; __rt_upd },
              )
              }
              };
@@ -427,7 +381,7 @@ Execute_panel => {
              let target = (0.0f64).max(if state.media_duration > 0.0 { state.media_duration.min(target) } else { target });
              keep(
              flash(
-             State { media_position: target, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_position = target; __rt_upd },
              message,
              ),
              )
@@ -436,10 +390,7 @@ Execute_panel => {
              let arrow = |dx, dy| {
              if state.media_keys && dy != 0 {
              keep(
-             State {
-             media_keys_scroll: std::cmp::max(0, (state.media_keys_scroll + dy)),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_keys_scroll = std::cmp::max(0, (state.media_keys_scroll + dy)); __rt_upd },
              )
              } else if 
              match item.clone() {
@@ -471,7 +422,7 @@ Execute_panel => {
              / 10.0;
              keep(
              flash(
-             State { media_volume: volume, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_volume = volume; __rt_upd },
              format!("Volume {}%", (((volume * 100.0)).round()) as i64),
              ),
              )
@@ -481,18 +432,11 @@ Execute_panel => {
              __k if __k == crate::tui_dialog::Key::Escape || __k == crate::tui_dialog::Key::Ctrl_c || __k == crate::tui_dialog::Key::Char("q".to_string()) => {
              if state.media_keys || state.media_info {
              keep(
-             State {
-             media_keys: false,
-             media_info: false,
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_keys = false; __rt_upd.media_info = false; __rt_upd },
              )
              } else {
              (
-             State {
-             media_viewer: false,
-             ..close_dialog(state.clone()).clone()
-             },
+             { let mut __rt_upd: State = close_dialog(state.clone()).clone(); __rt_upd.media_viewer = false; __rt_upd },
              Continue,
              )
              }
@@ -514,9 +458,7 @@ Execute_panel => {
              (state.clone(), Continue)
              } else {
              keep(
-             State {
-             media_playing: !(state.media_playing.clone()),
-             media_position: if 
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_playing = !(state.media_playing.clone()); __rt_upd.media_position = if 
              !(state.media_playing.clone())
              && state.media_duration > 0.0
              && state.media_position >= state.media_duration
@@ -524,9 +466,7 @@ Execute_panel => {
              0.0
              } else {
              state.media_position
-             },
-             ..state.clone()
-             },
+             }; __rt_upd },
              )
              }
              }
@@ -534,7 +474,7 @@ Execute_panel => {
              if !(playable) {
              (state.clone(), Continue)
              } else {
-             (|(state, action): (State, Action)| (State { media_playing: false, ..state.clone() }, action))(
+             (|(state, action): (State, Action)| ({ let mut __rt_upd: State = state.clone(); __rt_upd.media_playing = false; __rt_upd }, action))(
              seek(
              (((state.media_position * 30.0)).round() + 1.0) / 30.0,
              "Next frame".to_string(),
@@ -546,7 +486,7 @@ Execute_panel => {
              if !(playable) {
              (state.clone(), Continue)
              } else {
-             (|(state, action): (State, Action)| (State { media_playing: false, ..state.clone() }, action))(
+             (|(state, action): (State, Action)| ({ let mut __rt_upd: State = state.clone(); __rt_upd.media_playing = false; __rt_upd }, action))(
              seek(
              (((state.media_position * 30.0)).round() - 1.0) / 30.0,
              "Previous frame".to_string(),
@@ -564,10 +504,7 @@ Execute_panel => {
              (state.clone(), Continue)
              } else {
              keep(
-             State {
-             media_position: state.media_duration * (n) as f64 / 10.0,
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_position = state.media_duration * (n) as f64 / 10.0; __rt_upd },
              )
              }
              }
@@ -575,7 +512,7 @@ Execute_panel => {
              let muted = !(state.media_muted.clone());
              keep(
              flash(
-             State { media_muted: muted, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_muted = muted; __rt_upd },
              if muted {
              "Muted".to_string()
              } else {
@@ -588,7 +525,7 @@ Execute_panel => {
              let loop_ = !(state.media_loop.clone());
              keep(
              flash(
-             State { media_loop: loop_, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_loop = loop_; __rt_upd },
              if loop_ {
              "Loop on".to_string()
              } else {
@@ -601,7 +538,7 @@ Execute_panel => {
              let zoom = (32.0f64).min(state.media_zoom * 1.5);
              keep(
              flash(
-             State { media_zoom: zoom, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_zoom = zoom; __rt_upd },
              format!("Zoom {}%", ((zoom * 100.0)) as i64),
              ),
              )
@@ -610,7 +547,7 @@ Execute_panel => {
              let zoom = (1.0f64).max(state.media_zoom / 1.5);
              keep(
              flash(
-             State { media_zoom: zoom, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_zoom = zoom; __rt_upd },
              if zoom <= 1.0 {
              "Fit".to_string()
              } else {
@@ -622,7 +559,7 @@ Execute_panel => {
              crate::tui_dialog::Key::Char(__c) if __c == "r".to_string() => {
              keep(
              flash(
-             State { media_zoom: 1.0, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_zoom = 1.0; __rt_upd },
              "Fit".to_string(),
              ),
              )
@@ -637,10 +574,10 @@ Execute_panel => {
              } else {
              (1.0, "Fit".to_string())
              };
-             keep(flash(State { media_zoom: zoom, ..state.clone() }, label))
+             keep(flash({ let mut __rt_upd: State = state.clone(); __rt_upd.media_zoom = zoom; __rt_upd }, label))
              }
              crate::tui_dialog::Key::Char(__c) if __c == "i".to_string() => {
-             keep(State { media_info: !(state.media_info.clone()), ..state.clone() })
+             keep({ let mut __rt_upd: State = state.clone(); __rt_upd.media_info = !(state.media_info.clone()); __rt_upd })
              }
              crate::tui_dialog::Key::Char(__c) if __c == "c".to_string() => {
              match
@@ -652,11 +589,7 @@ Execute_panel => {
              }
              crate::tui_dialog::Key::Char(__c) if __c == "?".to_string() => {
              keep(
-             State {
-             media_keys: !(state.media_keys.clone()),
-             media_keys_scroll: 0,
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.media_keys = !(state.media_keys.clone()); __rt_upd.media_keys_scroll = 0; __rt_upd },
              )
              }
              crate::tui_dialog::Key::Char(__c) if __c == "p".to_string() => media_to_pip(state.clone()),
@@ -691,10 +624,7 @@ Execute_panel => {
              } else {
              (
              open_panel(
-             State {
-             shell_copied: Some(kind.clone()),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.shell_copied = Some(kind.clone()); __rt_upd },
              Shell_output,
              ),
              Shell_copy(kind.clone(), value.clone()),
@@ -717,7 +647,7 @@ Execute_panel => {
              Some(offset) => {
              (
              open_panel(
-             State { screen_scroll: offset, ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = offset; __rt_upd },
              Shell_output,
              ),
              Continue,
@@ -753,10 +683,7 @@ terminal row; select with nothing selected
              let index = if state.screen_scroll < 0 { 0 } else { state.screen_scroll };
              (
              open_panel(
-             State {
-             screen_scroll: (index + len) % (len + 1),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = (index + len) % (len + 1); __rt_upd },
              Terminal,
              ),
              Continue,
@@ -765,10 +692,7 @@ terminal row; select with nothing selected
              _ if bound(state.clone(), "composer.terminal.down".to_string(), event.clone()) => {
              (
              open_panel(
-             State {
-             screen_scroll: (state.screen_scroll + 1) % (len + 1),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = (state.screen_scroll + 1) % (len + 1); __rt_upd },
              Terminal,
              ),
              Continue,
@@ -829,19 +753,12 @@ diff.* bindings */
              {
              Some(line) => {
              reveal_diff_tree(
-             State {
-             diff_selected: Some(index),
-             diff_exhausted: None,
-             diff_scroll: clamp_scroll((if line > 0 { line - 1 } else { 0 })),
-             diff_hunk: None,
-             diff_expanded: { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), index)].concat())).clone(); __v.sort(); __v.dedup(); __v },
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.diff_selected = Some(index); __rt_upd.diff_exhausted = None; __rt_upd.diff_scroll = clamp_scroll((if line > 0 { line - 1 } else { 0 })); __rt_upd.diff_hunk = None; __rt_upd.diff_expanded = { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), index)].concat())).clone(); __v.sort(); __v.dedup(); __v }; __rt_upd },
              )
              }
              None => {
              reveal_diff_tree(
-             State { diff_selected: Some(index), ..state.clone() },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.diff_selected = Some(index); __rt_upd },
              )
              }
              }
@@ -850,22 +767,11 @@ diff.* bindings */
 in the tree, scroll the one patch to its top */
              let select_single = |index| {
              reveal_diff_tree(
-             State {
-             diff_selected: Some(index),
-             diff_exhausted: None,
-             diff_scroll: 0,
-             diff_hunk: None,
-             diff_expanded: { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), index)].concat())).clone(); __v.sort(); __v.dedup(); __v },
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.diff_selected = Some(index); __rt_upd.diff_exhausted = None; __rt_upd.diff_scroll = 0; __rt_upd.diff_hunk = None; __rt_upd.diff_expanded = { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), index)].concat())).clone(); __v.sort(); __v.dedup(); __v }; __rt_upd },
              )
              };
              let clear_selection = |state: State| {
-             State {
-             diff_hunk: None,
-             diff_selected: (if state.diff_single { state.diff_selected.clone() } else { None }),
-             ..state.clone()
-             }
+             { let mut __rt_upd: State = state.clone(); __rt_upd.diff_hunk = None; __rt_upd.diff_selected = (if state.diff_single { state.diff_selected.clone() } else { None }); __rt_upd }
              };
              let reopen = |state: State| open_panel(state.clone(), Diff);
              match key {
@@ -883,7 +789,7 @@ in the tree, scroll the one patch to its top */
              }
              }
              crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
-             (State { diff_menu: None, ..state.clone() }, Continue)
+             ({ let mut __rt_upd: State = state.clone(); __rt_upd.diff_menu = None; __rt_upd }, Continue)
              }
              _ => (state.clone(), Continue),
              }
@@ -900,16 +806,13 @@ in the tree, scroll the one patch to its top */
              let max_help_scroll = std::cmp::max(0, (content - shown));
              let scroll_by = |delta| {
              reopen(
-             State {
-             diff_help_scroll: std::cmp::max(0, std::cmp::min(max_help_scroll, (state.diff_help_scroll + delta))),
-             ..state.clone()
-             },
+             { let mut __rt_upd: State = state.clone(); __rt_upd.diff_help_scroll = std::cmp::max(0, std::cmp::min(max_help_scroll, (state.diff_help_scroll + delta))); __rt_upd },
              )
              };
              match key {
              crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (
-             reopen(State { diff_help: false, ..state.clone() }),
+             reopen({ let mut __rt_upd: State = state.clone(); __rt_upd.diff_help = false; __rt_upd }),
              Continue,
              )
              }

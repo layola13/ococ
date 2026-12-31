@@ -175,7 +175,7 @@ pub fn has_measured_prompt(model: &crate::message::ModelRef, entry: &Entry) -> b
     }
 }
 
-pub fn last_index_where<T, F: Fn(&T) -> bool>(predicate: F, entries: &[T]) -> i64 {
+pub fn last_index_where<T, F: Fn(&T) -> bool + Drop>(predicate: F, entries: &[T]) -> i64 {
     let mut found: i64 = -1;
     for (index, entry) in entries.iter().enumerate() {
         if predicate(entry) {
@@ -669,7 +669,7 @@ pub fn oldest_to_drop(sizes: &[i64], budget: i64) -> i64 {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Split {
     // First message kept verbatim beside the summary; [None] keeps
     // nothing and summarizes everything.

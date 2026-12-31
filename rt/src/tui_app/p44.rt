@@ -14,7 +14,7 @@ use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
 pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, theme: crate::tui_theme::TuiTheme, width: i64, height: i64, base: Box<dyn Fn(()) -> crate::tui_pixel::notty_image::Image + Drop>, base_lines: Box<dyn Fn(super::State) -> crate::tui_pixel::notty_image::Image + Drop>, dim_base_lines: Box<dyn Fn(super::State) -> crate::tui_pixel::notty_image::Image + Drop>) -> crate::tui_pixel::notty_image::Image {
-match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_state panel arms continued from p43
+match &state.panel { Some((Image_preview, _)) => { // stitch: image_of_state panel arms continued from p43
 /* media viewer zIndex 2500 < toast 2600 (ui/toast.tsx);
       pip zIndex 2000 draws under the viewer */
                  let viewer = if state.media_viewer {
@@ -53,12 +53,12 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                      /*theme=*/ theme.clone(),
                      /*width=*/ width,
                      /*height=*/ height,
-                     /*panel=*/ panel,
+                     /*panel=*/ rt_clone_panel(panel),
                  )
              }
              Some((File_preview | File_list, panel)) => {
 /* lines are pre-sliced at open_panel time */
-                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ panel)
+                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ rt_clone_panel(panel))
              }
              Some((Status, _)) => {
                  crate::tui_pixel::status_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*servers=*/ state.mcp_servers.clone())
@@ -88,7 +88,7 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                          crate::tui_pixel::shell_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*copied=*/ state.shell_copied.clone(), /*view=*/ view.clone())
                      }
                      None => {
-                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel { theme: theme.clone(), title: crate::tui_screens::shell_title(), lines: vec![crate::tui_screens::shell_loading()], ..Default::default() }))
+                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel({ let mut __rt_upd: crate::tui_dialogs::MakePanel = Default::default(); __rt_upd.theme = theme.clone(); __rt_upd.title = crate::tui_screens::shell_title(); __rt_upd.lines = vec![crate::tui_screens::shell_loading()]; __rt_upd }))
                      }
                  }
              }
@@ -102,7 +102,7 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                              }), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*copied=*/ state.error_copied.clone(), /*details=*/ details)
                      }
                      None => {
-                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel { theme: theme.clone(), title: "Error".to_string(), lines: Vec::new(), ..Default::default() }))
+                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel({ let mut __rt_upd: crate::tui_dialogs::MakePanel = Default::default(); __rt_upd.theme = theme.clone(); __rt_upd.title = "Error".to_string(); __rt_upd.lines = Vec::new(); __rt_upd }))
                      }
                  }
              }
@@ -113,12 +113,12 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                  crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ (format!("{}{}", "Provide ".to_string(), state.secret_name.clone())), /*placeholder=*/ "Secret value".to_string(), /*value=*/ std::iter::repeat((b'*') as char).take(((state.rename_text.clone()).len() as i64) as usize).collect::<String>(), /*cursor=*/ state.rename_cursor.clone())
              }
              Some((Mcp_detail, panel)) => {
-                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ panel)
+                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ rt_clone_panel(panel))
              }
              Some((Go_upsell, _)) => {
                  crate::tui_pixel::go_upsell_image(/*base=*/ Some(base(())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*selected=*/ Some(state.go_selected.clone()), /*reset=*/ None, /*elapsed_ms=*/ Some(((state.live.frame.clone()) as f64 * 40.0)), /*animate=*/ Some(match
                          (state.settings_stored)(
-                             (crate::tui_dialogs::settings()).iter().find(|__x| ((|setting: crate::tui_dialogs::Setting| setting.path == vec!["animations".to_string()]))((*__x).clone())).cloned().unwrap(),
+                             crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["animations".to_string()]).unwrap(),
                          )
                      {
                          Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
@@ -165,7 +165,7 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                       /*theme=*/ theme.clone(),
                       /*width=*/ width,
                       /*height=*/ height,
-                      /*panel=*/ panel,
+                      /*panel=*/ rt_clone_panel(panel),
                   )
              }
              Some((Execute_panel, _)) => {
@@ -202,11 +202,7 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                      Some((_, dialog)) => {
                          crate::tui_pixel::select_image(
                               /*base=*/ Some(dim_base_lines(
-                             State {
-                             dialog: None,
-                             toast_queue: crate::tui_screens::toast_empty(),
-                             ..state.clone()
-                             },
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.dialog = None; __rt_upd.toast_queue = crate::tui_screens::toast_empty(); __rt_upd },
                               )),
                               /*new_designs=*/ Some(new_designs(state.clone())),
                               /*frame=*/ Some(((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() / 0.08)) as i64),
@@ -220,7 +216,7 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
                      }
                      None => {
                          let base = base_lines(
-                             State { toast_queue: crate::tui_screens::toast_empty(), ..state.clone() },
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.toast_queue = crate::tui_screens::toast_empty(); __rt_upd },
                          );
                          let base = if !(state.screens.session_scrollbar.clone()) || is_home(state.clone()) {
                              base
@@ -272,7 +268,7 @@ match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_st
 written after the cell frame; [None] on the blocks protocol or
 when no preview is open. */
 pub fn graphics_overlay(state: State) -> Option<String> {
- match state.panel.clone() {
+ match &state.panel {
      Some((Image_preview, _)) if !(state.media_viewer.clone()) => {
          crate::tui_pixel::image_preview_graphics(/*protocol=*/ None, /*width=*/ width(state.clone()), /*height=*/ height(state.clone()), /*failed=*/ state.image_failed.clone(), /*index=*/ state.image_index.clone(), /*images=*/ state.screens.images.clone())
      }
@@ -386,7 +382,7 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
          _ => None,
      }
  } else if 
-     match state.panel.clone() {
+     match &state.panel {
          Some((Rename | Secret | Btw_prompt | Worktree_name | super::PanelKind::Open_new_worktree, _)) => true,
          _ => false,
      }

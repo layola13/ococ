@@ -60,7 +60,7 @@ pub fn empty_request() -> Request {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct Info {
     pub id: String,
     pub name: String,
@@ -268,7 +268,7 @@ pub fn builtins(home: &str, full_codemode: bool) -> Vec<Info> {
 
 // ---------- registry / selection (core/src/agent.ts) ----------
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct Registry {
     pub agents: Vec<Info>,
     pub default: Option<String>,
@@ -331,7 +331,7 @@ pub fn resolve(registry: &Registry, id: Option<&str>) -> Option<Info> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct Selection {
     pub id: String,
     pub info: Option<Info>,

@@ -72,7 +72,7 @@ pub fn polling(t: &ConnectExec) -> bool {
 }
 
 pub fn toast(state: crate::tui_app::State, variant: crate::tui_screens::ToastVariant, message: String) -> crate::tui_app::State {
-    crate::tui_app::show_toast(None, state, crate::tui_screens::toast_make(variant, message))
+    crate::tui_app::show_toast(None, state, crate::tui_screens::toast_make(None, 5000, None, None, None, false, variant, message))
 }
 
 pub fn toast_error(state: crate::tui_app::State, message: String) -> crate::tui_app::State {
@@ -258,7 +258,32 @@ pub fn reopen_accounts(preserve: Option<bool>, t: &ConnectExec, state: crate::tu
                             Some(item) => item.value,
                             None => "add".to_string(),
                         };
-                        crate::tui_app::open_connect_accounts_preserving(state, integration, selected, dialog.selected, dialog.filter, dialog.scroll_offset)
+                        {
+                            // tui_app::open_connect_accounts_preserving
+                            // types `selected` as i64 and stringifies it,
+                            // but connect::accounts_dialog reselects by
+                            // row value ("add" / credential id). Build
+                            // the same dialog directly so preserveSelection
+                            // keeps reselect-by-value + clamped index.
+                            let members = crate::connect::members(integration.clone(), state.integrations.clone());
+                            let choices = crate::connect::choices(members.clone());
+                            let tui = crate::tui_app::tui(state.clone());
+                            let dialog = crate::connect::accounts_dialog(
+                                Some(tui.theme.clone()),
+                                Some(tui.color_enabled),
+                                crate::tui_app::new_designs(state.clone()),
+                                None,
+                                Some(selected),
+                                Some(dialog.selected),
+                                dialog.filter,
+                                dialog.scroll_offset,
+                                crate::tui_app::integration_shortcut(state.clone(), "dialog.integration.rename".to_string()),
+                                crate::tui_app::integration_shortcut(state.clone(), "dialog.integration.delete".to_string()),
+                                members,
+                                choices,
+                            );
+                            crate::tui_app::set_connect_view(state, Some(crate::tui_app::ConnectView::Connect_accounts { integration_id: integration.id.clone(), dialog, deleting: None }))
+                        }
                     },
                     None => crate::tui_app::open_connect_accounts(state, integration),
                 },

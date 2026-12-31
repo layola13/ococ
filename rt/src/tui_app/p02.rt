@@ -654,7 +654,7 @@ pub fn move_progress_dots(now: f64, since: Option<f64>) -> String {
 // config diffs.view (routes/session Edit + permission): the
 // string setting, plus the transcript enum form
 pub fn diff_view_setting(state: State) -> String {
-    match (state.settings_stored)((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "view".to_string()])), crate::tui_dialogs::settings()))) {
+    match (state.settings_stored)((crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["diffs".to_string(), "view".to_string()]).expect("List.find: Not_found"))) {
         Some(crate::tui_dialogs::SettingValue::SString(value)) => value,
         _ => "auto".to_string(),
     }
@@ -670,7 +670,7 @@ pub fn diff_view_of_setting(state: State) -> crate::tui_message::DiffView {
 
 // config diffs.wrap (app.tsx diffWrapMode): "word" default
 pub fn diff_wrap_setting(state: State) -> String {
-    match (state.settings_stored)((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "wrap".to_string()])), crate::tui_dialogs::settings()))) {
+    match (state.settings_stored)((crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["diffs".to_string(), "wrap".to_string()]).expect("List.find: Not_found"))) {
         Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "none" => "none".to_string(),
         _ => "word".to_string(),
     }
@@ -689,7 +689,7 @@ pub fn diff_wrap_of_setting(state: State) -> crate::tui_message::DiffWrap {
 // keeps the remainder); acceleration grows the step over a
 // rapid burst and resets after a pause.
 pub fn scroll_setting(state: State, path: Vec<String>) -> Option<crate::tui_dialogs::SettingValue> {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == path)), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == path) {
         Some(setting) => (state.settings_stored)(setting),
         None => None,
     }

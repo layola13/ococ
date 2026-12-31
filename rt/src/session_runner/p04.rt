@@ -189,23 +189,53 @@ fn drain_active(
                     let ask = Arc::clone(&runner.ask);
                     move |request: &crate::permission::Request| ask(request)
                 });
-                context.formatter = runner.formatter.clone();
-                context.tool_output = runner.tool_output.clone();
-                context.shell_select = runner.shell_select.clone();
-                context.question_ask = hooks.question_ask;
-                context.subagent_handler = hooks.subagent_handler;
-                context.websearch_handler = hooks.websearch_handler;
-                context.skill_resolve = hooks.skill_resolve;
-                context.instruction_discover = hooks.instruction_discover;
-                context.wait_handler = hooks.wait_handler;
-                context.cancel_handler = hooks.cancel_handler;
-                context.env_secret_handler = hooks.env_secret_handler;
-                context.shell_env = hooks.shell_env;
-                context.redactor = hooks.redactor;
-                context.namespace_handler = hooks.namespace_handler;
-                context.media_handler = hooks.media_handler;
-                context.cd_handler = hooks.cd_handler;
-                context.classify_handler = hooks.classify_handler;
+                // RT-TODO: tool_loop::Context holds plain
+                // Option<Formatter>/Option<ToolOutput>/
+                // Option<Shell> (no Clone on any of them), while
+                // the runner shares them as Rc service records
+                // like the OCaml Formatter.t/Tool_output.t/
+                // Platform.Shell.t fields. Until Context takes
+                // Option<Rc<..>> these stay None here (same
+                // stub as cli p16/p17): formatting, outcome
+                // bounding and shell selection do not run.
+                let _ = (&runner.formatter, &runner.tool_output, &runner.shell_select);
+                context.formatter = None;
+                context.tool_output = None;
+                context.shell_select = None;
+                // Destructure fully: a partially-moved ToolHooks
+                // cannot be dropped at the end of the step.
+                let ToolHooks {
+                    question_ask,
+                    subagent_handler,
+                    websearch_handler,
+                    todo_enabled: _,
+                    full_codemode: _,
+                    skill_resolve,
+                    instruction_discover,
+                    wait_handler,
+                    cancel_handler,
+                    env_secret_handler,
+                    shell_env,
+                    redactor,
+                    namespace_handler,
+                    media_handler,
+                    cd_handler,
+                    classify_handler,
+                } = hooks;
+                context.question_ask = question_ask;
+                context.subagent_handler = subagent_handler;
+                context.websearch_handler = websearch_handler;
+                context.skill_resolve = skill_resolve;
+                context.instruction_discover = instruction_discover;
+                context.wait_handler = wait_handler;
+                context.cancel_handler = cancel_handler;
+                context.env_secret_handler = env_secret_handler;
+                context.shell_env = shell_env;
+                context.redactor = redactor;
+                context.namespace_handler = namespace_handler;
+                context.media_handler = media_handler;
+                context.cd_handler = cd_handler;
+                context.classify_handler = classify_handler;
                 if structured.is_some() {
                     let session = session.clone();
                     context.structured_output = Some(Box::new(

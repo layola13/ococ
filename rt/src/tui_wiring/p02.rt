@@ -5,11 +5,13 @@
 use super::*;
 
 // lib/tui_wiring.ml:573-574
-pub fn pinned_path(_unit: ()) { filename_concat((crate::platform::paths::current(())).state, "session.json")
+pub fn pinned_path(_unit: ()) -> String {
+    filename_concat(crate::platform::paths::current().state,
+        "session.json".to_string())
 }
 
 // lib/tui_wiring.ml:576-582
-pub fn read_json_file(mut path: String /* RT-TODO: param type */) {
+pub fn read_json_file(path: String) -> Option<crate::json::Json> {
     // OCaml try/with _ -> None: read/parse Err propagates to None here.
     match std::fs::read_to_string(&path) {
         Ok(text) => match crate::json::parse(&text) {
@@ -21,70 +23,60 @@ pub fn read_json_file(mut path: String /* RT-TODO: param type */) {
 }
 
 // lib/tui_wiring.ml:584-599
-pub fn write_json_file(mut path: String /* RT-TODO: param type */, mut json: String /* RT-TODO: param type */) {
-    {
-            { let mut dir = filename_dirname(path); { fn mkdir_p(mut dir: String /* RT-TODO: param type */) {
-                        if (((dir != "") && (dir != ".")) && (!(sys_file_exists(dir)))) {
-                            { { mkdir_p((filename_dirname(dir))); { let _ = std::fs::create_dir(&dir); }
-                                    /* RT-TODO: try/with direct-call arm: crate::unix::Unix::Unix_error(_) -> () */
-                                }
-                            };
-                        }
-                    }
-                     { mkdir_p(dir); {
-                            let mut tmp = string_cat(path, ".tmp"); {
-                                let mut channel = open_out_bin_stub(tmp); {
-                                    output_string_stub(channel, (crate::json::to_string(json))); close_out_stub(channel); sys_rename(tmp,
-                                    path)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+pub fn write_json_file(path: String, json: crate::json::Json) {
+    // OCaml try/with _ -> (): failures are swallowed by design.
+    fn mkdir_p(dir: String) {
+        if dir != "" && dir != "." && !sys_file_exists(dir.clone()) {
+            mkdir_p(filename_dirname(dir.clone()));
+            let _ = std::fs::create_dir(&dir);
         }
-    /* RT-TODO: try/with direct-call arm: _ -> () */
+    }
+    mkdir_p(filename_dirname(path.clone()));
+    let tmp = string_cat(path.clone(), ".tmp".to_string());
+    let mut channel = open_out_bin_stub(tmp.clone());
+    output_string_stub(&mut channel, crate::json::to_string(&json));
+    close_out_stub(channel);
+    sys_rename(tmp, path);
 }
 
 // lib/tui_wiring.ml:601-607
-pub fn load_session_all_projects(mut tabs_scope: String /* RT-TODO: param type */) {
-    match read_json_file((session_list_path(()))) { Some(json) => {
-            (match crate::json::find("allProjects", json) {
-                    Some(Json::Bool(value)) => { value
-                    }, _ => { (tabs_scope != "cwd")
-                    }
-                })
-        }, None => { (tabs_scope != "cwd")
-        }
+pub fn load_session_all_projects(tabs_scope: String) -> bool {
+    match read_json_file(session_list_path(())) {
+        Some(json) => match crate::json::find("allProjects", &json) {
+            Some(crate::json::Json::Bool(value)) => value,
+            _ => tabs_scope != "cwd",
+        },
+        None => tabs_scope != "cwd",
     }
 }
 
 // lib/tui_wiring.ml:609-611
-pub fn save_session_all_projects(mut value: String /* RT-TODO: param type */) {
-    write_json_file((session_list_path(())), (Json::Object(vec![("allProjects", Json::Bool(value))])))
+pub fn save_session_all_projects(value: bool) {
+    write_json_file(session_list_path(()),
+        crate::json::Json::Object(vec![("allProjects".to_string(), crate::json::Json::Bool(value))]));
 }
 
 // lib/tui_wiring.ml:613-622
-pub fn load_pinned(_unit: ()) { match read_json_file((pinned_path(()))) {
-        Some(json) => { (match crate::json::find("pinned", json) {
-                    Some(Json::Array(items)) => { list_filter_map(((| __arg | match __arg {
-                            Json::String(id) => { Some(id)
-                            }, _ => { None
-                            }
-                        })), items)
-                    }, _ => { Vec::new()
-                    }
-                })
-        }, None => { Vec::new()
-        }
+pub fn load_pinned(_unit: ()) -> Vec<String> {
+    match read_json_file(pinned_path(())) {
+        Some(json) => match crate::json::find("pinned", &json) {
+            Some(crate::json::Json::Array(items)) => list_filter_map(|item: crate::json::Json| {
+                match item {
+                    crate::json::Json::String(id) => Some(id),
+                    _ => None,
+                }
+            }, items),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
     }
 }
 
 // lib/tui_wiring.ml:624-630
-pub fn save_pinned(mut pinned: String /* RT-TODO: param type */) {
-    write_json_file((pinned_path(())), (Json::Object(vec![("pinned", Json::Array((list_map(((| mut id: String /* RT-TODO: param type */ | {
-            Json::String(id)
-        })), pinned))))])))
+pub fn save_pinned(pinned: Vec<String>) {
+    write_json_file(pinned_path(()), crate::json::Json::Object(vec![
+        ("pinned".to_string(), crate::json::Json::Array(list_map(
+            |id: String| crate::json::Json::String(id), pinned)))]));
 }
 
 // lib/tui_wiring.ml:641-644
@@ -97,105 +89,115 @@ pub fn save_pinned(mut pinned: String /* RT-TODO: param type */) {
 // missing or non-number usedAt (read as 0), extra fields --
 // survive a touch/remove of another directory, as do other
 // projects, extra top-level fields, and key order.
-pub fn directory_recents_path(_unit: ()) { filename_concat((crate::platform::paths::current(())).state, "latest/tui/directory-recents.json")
+pub fn directory_recents_path(_unit: ()) -> String {
+    filename_concat(crate::platform::paths::current().state,
+        "latest/tui/directory-recents.json".to_string())
 }
 
 // lib/tui_wiring.ml:646-649
-pub fn directory_recents_root(_unit: ()) { match read_json_file((directory_recents_path(()))) {
-        Some(Json::Object(fields)) => { fields
-        }, _ => { Vec::new()
-        }
+pub fn directory_recents_root(_unit: ()) -> Vec<(String, crate::json::Json)> {
+    match read_json_file(directory_recents_path(())) {
+        Some(crate::json::Json::Object(fields)) => fields,
+        _ => Vec::new(),
     }
 }
 
 // lib/tui_wiring.ml:651-657
-pub fn directory_recents_items(mut project_id: String /* RT-TODO: param type */) {
-    match list_assoc_opt("projects", (directory_recents_root(()))) {
-        Some(Json::Object(projects)) => { (match list_assoc_opt(project_id, projects) {
-                    Some(Json::Array(items)) => { items
-                    }, _ => { Vec::new()
-                    }
-                })
-        }, _ => { Vec::new()
+pub fn directory_recents_items(project_id: String) -> Vec<crate::json::Json> {
+    match list_assoc_opt("projects".to_string(), directory_recents_root(())) {
+        Some(crate::json::Json::Object(projects)) => {
+            match list_assoc_opt(project_id, projects) {
+                Some(crate::json::Json::Array(items)) => items,
+                _ => Vec::new(),
+            }
         }
+        _ => Vec::new(),
     }
 }
 
 // lib/tui_wiring.ml:659-673
-pub fn directory_recents_list(mut project_id: String /* RT-TODO: param type */) {
-    list_map(fst_pair, list_stable_sort(((| (_, a): String /* RT-TODO: param type */, (_, b): String /* RT-TODO: param type */ | {
-            compare_generic(b, a)
-        })), list_filter_map(((| mut item: String /* RT-TODO: param type */ | {
-            match crate::json::find("directory", item) { Some(Json::String(directory)) => {
-                    { let mut used_at = match crate::json::find("usedAt", item) {
-                            Some(Json::Number(text)) => { option_value(, 0.0, float_of_string_opt(text))
-                            }, _ => { 0.0
-                            }
-                        }; Some((directory, used_at))
-                    }
-                }, _ => { None
+pub fn directory_recents_list(project_id: String) -> Vec<String> {
+    list_map(|pair: (String, f64)| pair.0,
+        list_stable_sort(|a: &(String, f64), b: &(String, f64)| {
+            compare_generic(b.1, a.1)
+        }, list_filter_map(|item: crate::json::Json| {
+            match crate::json::find("directory", &item) {
+                Some(crate::json::Json::String(directory)) => {
+                    let used_at = match crate::json::find("usedAt", &item) {
+                        Some(crate::json::Json::Number(text)) => {
+                            option_value(float_of_string_opt(text), 0.0)
+                        }
+                        _ => 0.0,
+                    };
+                    Some((directory, used_at))
                 }
+                _ => None,
             }
-        })), directory_recents_items(project_id))))
+        }, directory_recents_items(project_id))))
 }
 
 // lib/tui_wiring.ml:675-691
-pub fn directory_recents_write(mut project_id: String /* RT-TODO: param type */, mut items: String /* RT-TODO: param type */) {
-    { let mut replace = | mut key: String /* RT-TODO: param type */, mut value: String /* RT-TODO: param type */,
-        mut fields: String /* RT-TODO: param type */ | { if list_mem_assoc(key, fields) {
-                list_map(((| (name, old): String /* RT-TODO: param type */ | {
-                        if (name == key) { (name, value)
-                        }  else { (name, old)
-                        }
-                    })), fields)
-            }  else { list_append(fields, vec![(key, value)])
-            }
-        }; { let mut root = directory_recents_root(()); { let mut projects = match list_assoc_opt("projects",
-                    root) { Some(Json::Object(projects)) => {
-                        projects
-                    }, _ => { Vec::new()
-                    }
-                }; { let mut projects = replace(project_id, (Json::Array(items)), projects);
-                    write_json_file((directory_recents_path(())), (Json::Object((replace("projects", (Json::Object(projects)),
-                        root)))))
-                }
-            }
+pub fn directory_recents_write(project_id: String, items: Vec<crate::json::Json>) {
+    fn replace(key: String, value: Json, fields: Vec<(String, crate::json::Json)>)
+            -> Vec<(String, crate::json::Json)> {
+        if list_mem_assoc(key.clone(), fields.clone()) {
+            list_map(|(name, old): (String, Json)| {
+                if name == key { (name, value.clone()) }
+                else { (name, old) }
+            }, fields)
+        } else {
+            list_append(fields, vec![(key, value)])
         }
     }
+    let root = directory_recents_root(());
+    let projects = match list_assoc_opt("projects".to_string(), root.clone()) {
+        Some(crate::json::Json::Object(projects)) => projects,
+        _ => Vec::new(),
+    };
+    let projects = replace(project_id, crate::json::Json::Array(items), projects);
+    write_json_file(directory_recents_path(()),
+        crate::json::Json::Object(replace("projects".to_string(),
+            crate::json::Json::Object(projects), root)));
 }
 
 // lib/tui_wiring.ml:693-707
-pub fn directory_recents_touch(mut project_id: String /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */) {
-    { let mut now = (unix_gettimeofday() *1000.0); { let mut items = cons(Json::Object(vec![("directory",
-                Json::String(directory)), ("usedAt", Json::Number((format!("{.0f}", now))))]), list_filter(((| mut item: String /* RT-TODO: param type */ | {
-                    (crate::json::find("directory", item) != Some((Json::String(directory))))
-                })), (directory_recents_items(project_id))));
-            directory_recents_write(project_id, (list_filteri(((| mut i: String /* RT-TODO: param type */,
-                _: String /* RT-TODO: param type */ | { (i<10)
-                })), items)))
-        }
-    }
+pub fn directory_recents_touch(project_id: String, directory: String) {
+    let now = unix_gettimeofday() * 1000.0;
+    let items = cons(crate::json::Json::Object(vec![
+            ("directory".to_string(), crate::json::Json::String(directory.clone())),
+            ("usedAt".to_string(),
+                crate::json::Json::Number(format!("{:.0}", now)))]),
+        list_filter(|item: &Json| {
+            crate::json::find("directory", item)
+                != Some(crate::json::Json::String(directory.clone()))
+        }, directory_recents_items(project_id.clone())));
+    directory_recents_write(project_id,
+        list_filteri(|i: i64, _: &Json| i < 10, items));
 }
 
 // lib/tui_wiring.ml:709-714
-pub fn directory_recents_remove(mut project_id: String /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */) {
-    directory_recents_write(project_id, (list_filter(((| mut item: String /* RT-TODO: param type */ | {
-            (crate::json::find("directory", item) != Some((Json::String(directory))))
-        })), (directory_recents_items(project_id)))))
+pub fn directory_recents_remove(project_id: String, directory: String) {
+    directory_recents_write(project_id.clone(),
+        list_filter(|item: &Json| {
+            crate::json::find("directory", item)
+                != Some(crate::json::Json::String(directory.clone()))
+        }, directory_recents_items(project_id)));
 }
 
 // lib/tui_wiring.ml:716-727
-pub fn tabs_enabled_of(mut settings_stored: String /* RT-TODO: param type */) {
-    match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
-            (setting.path == vec!["tabs", "mode"])
-        })), crate::tui_dialogs::settings) { Some(setting) => {
-            (match settings_stored(setting) { Some(crate::tui_dialogs::SettingValue::SString("off")) => {
-                        false
-                    }, _ => { true
-                    }
-                })
-        }, None => { true
-        }
+pub fn tabs_enabled_of(settings_stored: &std::sync::Arc<
+        dyn Fn(crate::tui_dialogs::Setting)
+            -> Option<crate::tui_dialogs::SettingValue>
+            + Send + Sync + Drop>) -> bool {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| {
+        setting.path == vec!["tabs".to_string(), "mode".to_string()]
+    }) {
+        Some(setting) => match settings_stored(setting) {
+            Some(crate::tui_dialogs::SettingValue::SString(value))
+                if value == "off" => false,
+            _ => true,
+        },
+        None => true,
     }
 }
 
@@ -203,177 +205,240 @@ pub fn tabs_enabled_of(mut settings_stored: String /* RT-TODO: param type */) {
 // @file candidates: walk the project directory, skipping VCS and
 // dependency trees, capped so a huge tree cannot stall startup.
 // Ranking stays with Tui_input's fuzzy filter over these.
-pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut prefix: Option<String> /* RT-TODO: param type */,
-    mut kind: Option<String> /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */) {
-    let mut cap = cap.unwrap_or(2000); let mut prefix = prefix.unwrap_or("");
-    let mut kind = kind.unwrap_or(crate::tui_input::OptionKind::OFile);
-    { let mut skip = vec![".git", "node_modules", "_build", ".opencode"];
-        { let mut found = Vec::new(); { let mut count = 0; {
-                    let mut deadline =
-                    /* Slow mounts (WSL /mnt) can make each stat tens of ms; bound the walk so @file
-                       completion degrades to a partial list instead of pinning the startup thread for
-                       tens of seconds. */
-                    (unix_gettimeofday() + 2.0); { let mut expired = | (): () | {
-                            (unix_gettimeofday()> deadline)
-                        }; { let walk_slot: RecursiveSlot<dyn Fn(String, String) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via walk_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let walk: RecursiveFn<dyn Fn(String, String) -> () + Send + Sync + Drop> = { let walk_slot = walk_slot.clone(); std::sync::Arc::new(move |mut depth: String /* RT-TODO: param type */, mut relative: String /* RT-TODO: param type */| {
-                                if ((((count).clone() /* deref */ <cap) && (depth <= 8)) && (!(expired(())))) {
-                                    { { let mut absolute = if (relative == "") {
-                                        directory
-                                        }  else { filename_concat(directory, relative)
-                                        }; match sys_readdir(absolute) {
-                                        _ /* RT-TODO: exception pattern Sys_error(_) */ => {
-                                        ()
-                                        }, entries => { { array_sort(string_compare, entries);
-                                        array_iter(((| mut entry: String /* RT-TODO: param type */ | {
-                                            if ((((count).clone() /* deref */ <cap) && (!(list_mem(entry,
-                                            skip)))) && (((((count).clone() /* deref */ &63) != 0) || (!(expired(())))))) {
-                                            { { let mut rel = if (relative == "") {
-                                            entry
-                                            }  else { string_cat(relative, string_cat("/", entry))
-                                            }; { let mut path = filename_concat(directory, rel); {
-                                            let mut is_dir = {
-                                            sys_is_directory(path)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: Sys_error(_) -> false */; {
-                                            let mut symlink_dir =
-                                            /* reference-completion.ts listReferenceEntries: /api/fs/list
-                                               omits symlink directories, so a reference walk never
-                                               descends through one into files outside the referenced
-                                               root. */
-                                            (((kind == crate::tui_input::OptionKind::OReference) && is_dir) && {
-                                            ((unix_lstat(path)).st_kind == "S_LNK".to_string() /* Unix.S_LNK */)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: crate::unix::Unix::Unix_error(_) -> false */); if symlink_dir {
-                                            ()
-                                            }  else { if is_dir {
-                                            { { incr_ref(count); /* file.find entries include directories (value with trailing slash); tab expands them */ found = cons(crate::tui_input::OptionKind {
-                                            display: string_cat(prefix, string_cat(rel, "/")), value: string_cat(prefix,
-                                            string_cat(rel, "/")), description: None, kind: kind, is_directory: true,
-                                            aliases: Vec::new(), queueable: false, takes_arguments: false,
-                                            command_id: None, plugin_owner: None, server_path: (if (kind == crate::tui_input::OptionKind::OReference) {
-                                            Some((string_cat(filename_concat(directory, rel), "/")))
-                                            }  else { None
-                                            })
-                                            }, (found).clone() /* deref */); ({ let __recursive = walk_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(((depth + 1)), rel)
-                                            }
-                                            }
-                                            }  else { { { incr_ref(count); found = cons(crate::tui_input::OptionKind {
-                                            display: string_cat(prefix, rel), value: string_cat(prefix, rel),
-                                            description: None, kind: kind, is_directory: false, aliases: Vec::new(),
-                                            queueable: false, takes_arguments: false, command_id: None, plugin_owner: None,
-                                            server_path: (if (kind == crate::tui_input::OptionKind::OReference) {
-                                            Some((filename_concat(directory, rel)))
-                                            }  else { None
-                                            })
-                                            }, (found).clone() /* deref */)
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            };
-                                            }
-                                            })), entries)
-                                        }
-                                        }
-                                        }
-                                        }
-                                    };
-                                }
-                            }) }; *walk_slot.lock() = Some(walk.clone());
-                            /* walk filled into walk_slot above */;
-                            { walk(0, ""); list_rev((found).clone() /* deref */)
-                            }
-                        }
+pub fn file_candidates(cap: i64, prefix: String,
+        kind: crate::tui_input::OptionKind, directory: String)
+        -> Vec<crate::tui_input::CompletionOption> {
+    let skip = vec![".git".to_string(), "node_modules".to_string(),
+        "_build".to_string(), ".opencode".to_string()];
+    let mut found: Vec<crate::tui_input::CompletionOption> = Vec::new();
+    let mut count: i64 = 0;
+    /* Slow mounts (WSL /mnt) can make each stat tens of ms; bound
+       the walk so @file completion degrades to a partial list
+       instead of pinning the startup thread for tens of seconds. */
+    let deadline = unix_gettimeofday() + 2.0;
+    fn walk(depth: i64, relative: String, cap: i64, prefix: &str,
+            kind: &crate::tui_input::OptionKind, directory: &str,
+            skip: &Vec<String>, deadline: f64,
+            found: &mut Vec<crate::tui_input::CompletionOption>,
+            count: &mut i64) {
+        if *count < cap && depth <= 8 && unix_gettimeofday() <= deadline {
+            let absolute = if relative == "" { directory.to_string() }
+                else { filename_concat(directory.to_string(), relative.clone()) };
+            let mut entries = match std::fs::read_dir(&absolute) {
+                Ok(rd) => rd.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect::<Vec<String>>(),
+                Err(_) => return,
+            };
+            entries.sort();
+            for entry in entries {
+                if *count < cap && !skip.contains(&entry)
+                        && (*count & 63 != 0
+                            || unix_gettimeofday() <= deadline) {
+                    let rel = if relative == "" { entry.clone() }
+                        else { format!("{}/{}", relative, entry) };
+                    let path = filename_concat(
+                        directory.to_string(), rel.clone());
+                    let is_dir = sys_is_directory(path.clone());
+                    /* reference-completion.ts listReferenceEntries: /api/fs/list
+                       omits symlink directories, so a reference walk never
+                       descends through one into files outside the referenced
+                       root. */
+                    let symlink_dir =
+                        *kind == crate::tui_input::OptionKind::OReference
+                        && is_dir
+                        && std::fs::symlink_metadata(&path)
+                            .map(|m| m.file_type().is_symlink())
+                            .unwrap_or(false);
+                    if symlink_dir {
+                        // skip
+                    } else if is_dir {
+                        *count += 1;
+                        /* file.find entries include directories (value with trailing slash); tab expands them */
+                        found.push(crate::tui_input::CompletionOption {
+                            display: format!("{}{}/", prefix, rel),
+                            value: format!("{}{}/", prefix, rel),
+                            description: None,
+                            kind: kind.clone(),
+                            is_directory: true,
+                            aliases: Vec::new(),
+                            queueable: false,
+                            takes_arguments: false,
+                            command_id: None,
+                            plugin_owner: None,
+                            server_path:
+                                if *kind == crate::tui_input::OptionKind::OReference {
+                                    Some(format!("{}/", filename_concat(
+                                        directory.to_string(), rel.clone())))
+                                } else { None },
+                        });
+                        walk(depth + 1, rel, cap, prefix, kind, directory,
+                            skip, deadline, found, count);
+                    } else {
+                        *count += 1;
+                        found.push(crate::tui_input::CompletionOption {
+                            display: format!("{}{}", prefix, rel),
+                            value: format!("{}{}", prefix, rel),
+                            description: None,
+                            kind: kind.clone(),
+                            is_directory: false,
+                            aliases: Vec::new(),
+                            queueable: false,
+                            takes_arguments: false,
+                            command_id: None,
+                            plugin_owner: None,
+                            server_path:
+                                if *kind == crate::tui_input::OptionKind::OReference {
+                                    Some(filename_concat(
+                                        directory.to_string(), rel.clone()))
+                                } else { None },
+                        });
                     }
                 }
             }
         }
     }
+    walk(0, String::new(), cap, &prefix, &kind, &directory, &skip,
+        deadline, &mut found, &mut count);
+    found
 }
 
 // lib/tui_wiring.ml:831-836
 // reference.list entries for @ completion: (name, path,
 // description shown after a space, hidden)
-#[derive(Clone, Debug)] pub struct ReferenceCandidate { pub ref_name: String, pub ref_path: String, pub ref_description: Option<String>,
+#[derive(Clone, Debug, Drop)]
+pub struct ReferenceCandidate {
+    pub ref_name: String,
+    pub ref_path: String,
+    pub ref_description: Option<String>,
     pub ref_hidden: bool,
 }
 
 // lib/tui_wiring.ml:838-953
-pub fn candidates_of(mut files: Option<String> /* RT-TODO: param type */, mut skills: Option<String> /* RT-TODO: param type */,
-    mut references: Option<String> /* RT-TODO: param type */, mut server_commands: Option<String> /* RT-TODO: param type */,
-    mut goal_enabled: Option<String> /* RT-TODO: param type */, mut automation_enabled: Option<String> /* RT-TODO: param type */,
-    mut project_id: Option<String> /* RT-TODO: param type */, mut frecency: Option<String> /* RT-TODO: param type */,
-    mut plugin_commands: String /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */,
-    mut agents: String /* RT-TODO: param type */, mut commands: String /* RT-TODO: param type */, (): ()) {
-    let mut files = files.unwrap_or(true); let mut skills = skills.unwrap_or(Vec::new());
-    let mut references = references.unwrap_or(Vec::new()); let mut server_commands = server_commands.unwrap_or(Vec::new());
-    let mut goal_enabled = goal_enabled.unwrap_or(true); let mut automation_enabled = automation_enabled.unwrap_or(true);
-    let mut frecency = frecency.unwrap_or(Vec::new()); { { let _ = commands;
-        }; crate::tui_input::Candidates { directory_root: directory, directory_recents: (match project_id {
-                    Some(project_id) => { directory_recents_list(project_id)
-                    }, None => { Vec::new()
-                    }
-                }), frecency: frecency, files: (if files { list_append(file_candidates(directory), list_concat_map(((| mut reference: String /* RT-TODO: param type */ | {
-                        /* The @file walk stats the whole tree (seconds on a large home directory or a
-                           slow WSL mount); the original searches files on demand, so the light
-                           first-frame build skips it and the startup-thread full build fills it in. */
-                        if reference.ref_hidden { Vec::new()
-                        }  else { file_candidates(500, (string_cat(reference.ref_name, "/")), crate::tui_input::OptionKind::OReference,
+pub fn candidates_of(files: bool, skills: Vec<crate::tui_dialogs::Skill>,
+        references: Vec<ReferenceCandidate>,
+        server_commands: Vec<(String, Option<String>)>,
+        goal_enabled: bool, automation_enabled: bool,
+        project_id: Option<String>, frecency: Vec<(String, f64, f64)>,
+        plugin_commands: Vec<crate::tui_plugin_js::Command>,
+        directory: String, agents: Vec<(String, Option<String>)>,
+        commands: Vec<crate::tui_dialog::Command>)
+        -> crate::tui_input::Candidates {
+    let _ = commands;
+    crate::tui_input::Candidates {
+        directory_root: directory.clone(),
+        directory_recents: match project_id {
+            Some(project_id) => directory_recents_list(project_id),
+            None => Vec::new(),
+        },
+        frecency,
+        /* The @file walk stats the whole tree (seconds on a large
+           home directory or a slow WSL mount); the original searches
+           files on demand, so the light first-frame build skips it
+           and the startup-thread full build fills it in. */
+        files: if files {
+            list_append(
+                file_candidates(2000, String::new(),
+                    crate::tui_input::OptionKind::OFile, directory),
+                list_concat_map(|reference: ReferenceCandidate| {
+                    if reference.ref_hidden { Vec::new() }
+                    else {
+                        file_candidates(500,
+                            format!("{}/", reference.ref_name),
+                            crate::tui_input::OptionKind::OReference,
                             reference.ref_path)
-                        }
-                    })), references))
-                }  else { Vec::new()
-                }), agents: list_map(((| (id, description): String /* RT-TODO: param type */ | {
-                    crate::tui_input::OptionKind { display: string_cat("@", id), value: id, description: description,
-                        kind: crate::tui_input::OptionKind::OAgent, is_directory: false, aliases: Vec::new(),
-                        queueable: false, takes_arguments: false, command_id: None, plugin_owner: None, server_path: None
                     }
-                })), agents), skills: list_map(((| mut skill: crate::tui_dialogs::Skill | {
-                    crate::tui_input::OptionKind { display: string_cat("@", skill.id), value: skill.id, description: skill.description,
-                        kind: crate::tui_input::OptionKind::OSkill, is_directory: false, aliases: Vec::new(),
-                        queueable: false, takes_arguments: false, command_id: None, plugin_owner: None, server_path: None
+                }, references.clone()))
+        } else { Vec::new() },
+        agents: list_map(|(id, description): (String, Option<String>)| {
+            crate::tui_input::CompletionOption {
+                display: format!("@{}", id),
+                value: id,
+                description,
+                kind: crate::tui_input::OptionKind::OAgent,
+                is_directory: false,
+                aliases: Vec::new(),
+                queueable: false,
+                takes_arguments: false,
+                command_id: None,
+                plugin_owner: None,
+                server_path: None,
+            }
+        }, agents),
+        skills: list_map(|skill: crate::tui_dialogs::Skill| {
+            crate::tui_input::CompletionOption {
+                display: format!("@{}", skill.id),
+                value: skill.id,
+                description: skill.description,
+                kind: crate::tui_input::OptionKind::OSkill,
+                is_directory: false,
+                aliases: Vec::new(),
+                queueable: false,
+                takes_arguments: false,
+                command_id: None,
+                plugin_owner: None,
+                server_path: None,
+            }
+        }, skills),
+        references: list_map(|reference: ReferenceCandidate| {
+            crate::tui_input::CompletionOption {
+                display: format!("@{}", reference.ref_name),
+                value: reference.ref_name,
+                description: reference.ref_description,
+                kind: crate::tui_input::OptionKind::OReference,
+                is_directory: true,
+                aliases: Vec::new(),
+                queueable: false,
+                takes_arguments: false,
+                command_id: None,
+                plugin_owner: None,
+                server_path: Some(reference.ref_path),
+            }
+        }, list_filter(|reference: &ReferenceCandidate| {
+            !reference.ref_hidden
+        }, references)),
+        /* slash completion candidates are the Tui_slash registry
+           (display "/name", padded, aliases, argument commands
+           insert); palette-only commands have no slash entry.
+           [commands] still drives the command palette. */
+        commands: crate::tui_slash::completion_options(
+            (),
+            Some(list_map(|(name, description): (String, Option<String>)| {
+                crate::tui_slash::ServerCommand {
+                    server_name: name,
+                    server_description: description,
+                }
+            }, server_commands)),
+            Some(list_filter_map(|c: crate::tui_plugin_js::Command| {
+                match (c.id.clone(), c.slash_name.clone()) {
+                    (Some(id), Some(name)) => {
+                        Some(crate::tui_slash::PluginCommand {
+                            plugin_id: id,
+                            plugin_owner: c.owner.clone(),
+                            plugin_name: name,
+                            plugin_aliases: c.slash_aliases.clone(),
+                            plugin_description: match c.description.clone() {
+                                Some(_) => c.description.clone(),
+                                None => c.title.clone(),
+                            },
+                            plugin_arguments: c.slash_arguments,
+                        })
                     }
-                })), skills), references: list_map(((| mut reference: String /* RT-TODO: param type */ | {
-                    crate::tui_input::OptionKind { display: string_cat("@", reference.ref_name), value: reference.ref_name,
-                        description: reference.ref_description, kind: crate::tui_input::OptionKind::OReference,
-                        is_directory: true, aliases: Vec::new(), queueable: false, takes_arguments: false,
-                        command_id: None, plugin_owner: None, server_path: Some(reference.ref_path)
-                    }
-                })), list_filter(((| mut reference: String /* RT-TODO: param type */ | {
-                    (!reference.ref_hidden)
-                })), references)), commands: crate::tui_slash::completion_options(goal_enabled, automation_enabled,
-                true, true, true, true, true, (list_map(((| (name, description): String /* RT-TODO: param type */ | {
-                    /* slash completion candidates are the Tui_slash registry (display "/name", padded,
-                       aliases, argument commands insert); palette-only commands have no slash entry.
-                       [commands] still drives the command palette. */
-                    crate::tui_slash::ServerCommand { server_name: name, server_description: description
-                    }
-                })), server_commands)), (list_filter_map(((| mut c: crate::tui_plugin_js::Command | {
-                    match (c.id, c.slash_name) { (Some(id), Some(name)) => {
-                            Some(crate::tui_slash::PluginCommand {
-                                plugin_id: id, plugin_owner: c.owner, plugin_name: name, plugin_aliases: c.slash_aliases,
-                                plugin_description: (match c.description {
-                                    d @ Some(_) => { d
-                                    }, None => { c.title
-                                    }
-                                }), plugin_arguments: c.slash_arguments
-                            })
-                        }, _ => { None
-                        }
-                    }
-                })), plugin_commands)), ())
-        }
+                    _ => None,
+                }
+            }, plugin_commands)),
+            None,
+            Some(goal_enabled),
+            Some(automation_enabled),
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(true),
+            None),
     }
 }
 
-// lib/tui_wiring.ml:962-1138
 // Sidebar usage from the session history: last assistant tokens
 // and summed cost (routes/session/sidebar context section).
 // contextUsage (util/session.ts): last assistant with usage,
@@ -381,206 +446,245 @@ pub fn candidates_of(mut files: Option<String> /* RT-TODO: param type */, mut sk
 // Token usage detail aggregate (user 2026-12-30): every
 // assistant step in this session, totals + per-model,
 // sorted by cost then tokens. None when no usage yet.
-pub fn usage_detail_of_history(mut prices: Option<String> /* RT-TODO: param type */, mut history: String /* RT-TODO: param type */) {
-    { let mut prices =
-        /* hand-set token prices (user 2026-12-31) override the catalog cost per model, computed per step
-           so the context tier judges each step's own context; models without a hand-set price keep their
-           catalog cost (USD). The store is mtime-cached, so the tick refresh does not re-read the file. */
-        option_value(prices, (crate::token_price::load_cached(())));
-        { let mut models = hashtbl_create(8); { let mut totals = (0.0, 0.0, 0.0, 0.0, 0.0);
-                { let mut cost_totals = Vec::new(); { let mut add_cost = | mut currency: String /* RT-TODO: param type */,
-                        mut amount: String /* RT-TODO: param type */ | {
-                            { let mut prev = option_value((list_assoc_opt(currency, (cost_totals).clone() /* deref */)),
-                                    0.0); cost_totals = cons((currency, (prev + amount)), crate::list::remove_assoc(currency,
-                                    (cost_totals).clone() /* deref */))
+// lib/tui_wiring.ml:962-1138
+pub fn usage_detail_of_history(
+        prices: Option<crate::token_price::Store>,
+        history: Vec<crate::message::Message>)
+        -> Option<crate::tui_sidebar::UsageDetail> {
+    /* hand-set token prices (user 2026-12-31) override the
+       catalog cost per model, computed per step so the
+       context tier judges each step's own context; models
+       without a hand-set price keep their catalog cost (USD).
+       The store is mtime-cached, so the tick refresh does not
+       re-read the file. */
+    let prices = prices.unwrap_or_else(||
+        crate::token_price::load_cached(None));
+    let mut models: Vec<crate::tui_sidebar::UsageModel> = Vec::new();
+    let mut totals = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut cost_totals: Vec<(crate::token_price::Currency, f64)> =
+        Vec::new();
+    /* activity counts ride this same history pass (user
+       2026-12-31): no extra scan, same refresh rhythm as the
+       token detail. Own session only, like the detail totals
+       (family/subagent cost is separate). Turns are user
+       messages; synthetic/system/compaction rows are not. */
+    let mut thoughts: i64 = 0;
+    let mut tools: i64 = 0;
+    let mut edits: i64 = 0;
+    let mut turns: i64 = 0;
+    /* compaction history rides this same pass (user
+       2026-12-31): completed entries prepended, so the list
+       is newest-first; only the last 3 are kept for the
+       sidebar, summaries included for the copy click */
+    let mut compactions: Vec<crate::tui_sidebar::CompactionEntry> =
+        Vec::new();
+    for message in history {
+        match message {
+            crate::message::Message::User { .. } => { turns += 1; }
+            crate::message::Message::Compaction { base, status, .. } => {
+                if let crate::message::CompactionStatus::Compaction_completed {
+                        summary, tokens, .. } = status {
+                    let time_ms = match base.metadata.as_ref()
+                            .and_then(|metadata| list_assoc_opt(
+                                "completedAt".to_string(),
+                                metadata.clone())) {
+                        Some(crate::message::Json::Int(ms)) => ms,
+                        Some(crate::message::Json::Float(ms)) => ms as i64,
+                        _ => base.time_created,
+                    };
+                    let (input, output) = match tokens {
+                        Some(t) => (t.input + t.cache_read + t.cache_write,
+                            t.output + t.reasoning),
+                        None => (0.0, 0.0),
+                    };
+                    compactions = cons(
+                        crate::tui_sidebar::CompactionEntry {
+                            comp_id: base.id,
+                            comp_time_ms: time_ms,
+                            comp_input: input,
+                            comp_output: output,
+                            comp_summary: summary,
+                        }, compactions);
+                }
+            }
+            crate::message::Message::Assistant {
+                    content, tokens, cost: c, model, .. } => {
+                for part in content {
+                    match part {
+                        crate::message::AssistantContent::Reasoning {
+                                .. } => { thoughts += 1; }
+                        crate::message::AssistantContent::Tool {
+                                name, .. } => {
+                            tools += 1;
+                            /* edit-class tools that change files
+                               (tool_edit.ml edit/write/patch, plus the
+                               apply_patch alias); read/grep/glob/shell
+                               do not count */
+                            if ["edit", "write", "patch", "apply_patch"]
+                                    .contains(&name.as_str()) {
+                                edits += 1;
                             }
-                        }; { let mut thoughts =
-                            /* activity counts ride this same history pass (user 2026-12-31): no extra
-                               scan, same refresh rhythm as the token detail. Own session only, like the
-                               detail totals (family/subagent cost is separate). Turns are user messages;
-                               synthetic/system/compaction rows are not. */
-                            ref_new(0); let mut tools = 0; {
-                                let mut edits = 0; let mut turns = 0;
-                                { let mut compactions =
-                                    /* compaction history rides this same pass (user 2026-12-31):
-                                       completed entries prepended, so the list is newest-first; only the
-                                       last 3 are kept for the sidebar, summaries included for the copy
-                                       click */
-                                    ref_new(Vec::new()); { list_iter(((| __arg | match __arg {
-                                            crate::message::Message::User(_) => {
-                                            incr_ref(turns)
-                                            }, crate::message::Message::Compaction {
-                                            base, status: crate::message::Message::Compaction_completed {
-                                            summary, tokens, _
-                                            }, _
-                                            }
-                                            => { { let mut time_ms = match option_bind(base.metadata, (list_assoc_opt("completedAt"))) {
-                                            Some(crate::message::Message::Int(ms)) => {
-                                            int64_of_int(ms)
-                                            }, Some(crate::message::Message::Float(ms)) => {
-                                            int64_of_float(ms)
-                                            }, _ => { base.time_created
-                                            }
-                                            }; { let mut (input, output) = match tokens {
-                                            Some(t) => { (((t.input + t.cache_read) + t.cache_write), (t.output + t.reasoning))
-                                            }, None => { (0.0, 0.0)
-                                            }
-                                            }; compactions = cons(crate::tui_sidebar::CompactionEntry {
-                                            comp_id: base.id, comp_time_ms: time_ms, comp_input: input, comp_output: output,
-                                            comp_summary: summary
-                                            }, (compactions).clone() /* deref */)
-                                            }
-                                            }
-                                            }, crate::message::Message::Assistant {
-                                            content, tokens, cost: c, model, _
-                                            }
-                                            => { { list_iter(((| __arg | match __arg {
-                                            crate::message::Message::Reasoning(_) => {
-                                            incr_ref(thoughts)
-                                            }, crate::message::Message::Tool {
-                                            name, _
-                                            }
-                                            => { { incr_ref(tools); if
-                                            /* edit-class tools that change files (tool_edit.ml
-                                               edit/write/patch, plus the apply_patch alias);
-                                               read/grep/glob/shell do not count */
-                                            list_mem(name, vec!["edit", "write", "patch", "apply_patch"]) {
-                                            incr_ref(edits);
-                                            }
-                                            }
-                                            }, crate::message::Message::Text(_) | crate::message::Message::Compaction_part(_) =>
-                                            { ()
-                                            }
-                                            })), content); (match tokens {
-                                            None => { ()
-                                            }, Some(t) => {
-                                            { let mut key = string_cat(model.providerID, string_cat("/", model.id)); {
-                                            let mut (currency, step_cost, priced) = match crate::token_price::find_for_model(prices,
-                                            key) { Some(price) => {
-                                            (price.currency, crate::token_price::step_cost(price, t.input,
-                                            t.output, t.reasoning, t.cache_read, t.cache_write), true)
-                                            }, None => { (crate::token_price::Currency::USD, option_value(c,
-                                            0.0), false)
-                                            }
-                                            }; { add_cost(currency, step_cost); {
-                                            let mut (i, o, r, cr, cw) = (totals).clone() /* deref */; {
-                                            totals = ((i + t.input), (o + t.output), (r + t.reasoning), (cr + t.cache_read),
-                                            (cw + t.cache_write)); {
-                                            let mut prev = option_value((hashtbl_find_opt(models, key)), crate::tui_sidebar::UsageModel {
-                                            model_name: key, steps: 0, model_cost: 0.0, model_currency: currency,
-                                            model_priced: priced, m_input: 0.0, m_output: 0.0, m_reasoning: 0.0,
-                                            m_cache_read: 0.0, m_cache_write: 0.0
-                                            }); hashtbl_replace(models, key, crate::tui_sidebar::UsageModel {
-                                            steps: (prev.steps + 1), model_cost: (prev.model_cost + step_cost),
-                                            model_currency: currency, model_priced: priced, m_input: (prev.m_input + t.input),
-                                            m_output: (prev.m_output + t.output), m_reasoning: (prev.m_reasoning + t.reasoning),
-                                            m_cache_read: (prev.m_cache_read + t.cache_read), m_cache_write: (prev.m_cache_write + t.cache_write),
-                                            .. (prev).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })
-                                            }
-                                            }, _ => { ()
-                                            }
-                                            })), history); {
-                                        let mut (i, o, r, cr, cw) = (totals).clone() /* deref */;
-                                        { let mut usd_cost = option_value((list_assoc_opt(crate::token_price::Currency::USD,
-                                            (cost_totals).clone() /* deref */)), 0.0);
-                                        if (((((((i + o) + r) + cr) + cw) <= 0.0) && list_for_all(((| (_,
-                                            amount): String /* RT-TODO: param type */ | {
-                                            (amount <= 0.0)
-                                            })), (cost_totals).clone() /* deref */)) && ((compactions).clone() /* deref */ == Vec::new())) {
-                                        None
-                                        }  else { Some(crate::tui_sidebar::UsageDetail {
-                                            u_thoughts: (thoughts).clone() /* deref */, u_tools: (tools).clone() /* deref */,
-                                            u_edits: (edits).clone() /* deref */, u_turns: (turns).clone() /* deref */,
-                                            u_input: i, u_output: o, u_reasoning: r, u_cache_read: cr, u_cache_write: cw,
-                                            u_cost: usd_cost, u_costs: (cost_totals).clone() /* deref */,
-                                            u_models: list_sort(((| mut a: String /* RT-TODO: param type */,
-                                            mut b: String /* RT-TODO: param type */ | {
-                                            { let mut by_cost = compare_generic(b.model_cost, a.model_cost); if (by_cost != 0) {
-                                            by_cost
-                                            }  else { compare_generic(((b.m_input + b.m_output)), ((a.m_input + a.m_output)))
-                                            }
-                                            }
-                                            })), hashtbl_fold(((| _: String /* RT-TODO: param type */, mut m: String /* RT-TODO: param type */,
-                                            mut acc: String /* RT-TODO: param type */ | {
-                                            cons(m, acc)
-                                            })), models, Vec::new())), u_compactions: (match (compactions).clone() /* deref */ {
-                                            /* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [a,
-                                            b @ ..], c @ ..], _ @ ..] => {
-                                            vec![a, b, c]
-                                            }, entries => {
-                                            entries
-                                            }
-                                            })
-                                            })
-                                        }
-                                        }
-                                        }
-                                    }
-                                }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(t) = tokens {
+                    let key = format!("{}/{}", model.providerID, model.id);
+                    let (currency, step_cost, priced) =
+                        match crate::token_price::find_for_model(
+                                prices.clone(), &key) {
+                            Some(price) => {
+                                let currency = price.currency.clone();
+                                (currency,
+                                    crate::token_price::step_cost(price,
+                                        t.input, t.output, t.reasoning,
+                                        t.cache_read, t.cache_write),
+                                    true)
                             }
+                            None => (crate::token_price::Currency::USD,
+                                option_value(c, 0.0), false),
+                        };
+                    // add_cost: prepend updated currency total
+                    let prev = cost_totals.iter()
+                        .find(|(cur, _)| *cur == currency)
+                        .map(|(_, amount)| *amount).unwrap_or(0.0);
+                    cost_totals = cons((currency.clone(), prev + step_cost),
+                        list_filter(|(cur, _):
+                                &(crate::token_price::Currency, f64)| {
+                            *cur != currency
+                        }, cost_totals));
+                    totals = (totals.0 + t.input, totals.1 + t.output,
+                        totals.2 + t.reasoning, totals.3 + t.cache_read,
+                        totals.4 + t.cache_write);
+                    match models.iter_mut()
+                            .find(|m| m.model_name == key) {
+                        Some(prev) => {
+                            prev.steps += 1;
+                            prev.model_cost += step_cost;
+                            prev.model_currency = currency;
+                            prev.model_priced = priced;
+                            prev.m_input += t.input;
+                            prev.m_output += t.output;
+                            prev.m_reasoning += t.reasoning;
+                            prev.m_cache_read += t.cache_read;
+                            prev.m_cache_write += t.cache_write;
+                        }
+                        None => {
+                            models.push(crate::tui_sidebar::UsageModel {
+                                model_name: key,
+                                steps: 1,
+                                model_cost: step_cost,
+                                model_currency: currency,
+                                model_priced: priced,
+                                m_input: t.input,
+                                m_output: t.output,
+                                m_reasoning: t.reasoning,
+                                m_cache_read: t.cache_read,
+                                m_cache_write: t.cache_write,
+                            });
                         }
                     }
                 }
             }
+            _ => {}
         }
+    }
+    let (i, o, r, cr, cw) = totals;
+    let usd_cost = cost_totals.iter()
+        .find(|(cur, _)| *cur == crate::token_price::Currency::USD)
+        .map(|(_, amount)| *amount).unwrap_or(0.0);
+    if i + o + r + cr + cw <= 0.0
+            && cost_totals.iter().all(|(_, amount)| *amount <= 0.0)
+            && compactions.is_empty() {
+        None
+    } else {
+        models.sort_by(|a, b| {
+            let by_cost = compare_generic(b.model_cost, a.model_cost);
+            if by_cost != 0 { by_cost.cmp(&0) }
+            else {
+                compare_generic(b.m_input + b.m_output,
+                    a.m_input + a.m_output).cmp(&0)
+            }
+        });
+        Some(crate::tui_sidebar::UsageDetail {
+            u_thoughts: thoughts,
+            u_tools: tools,
+            u_edits: edits,
+            u_turns: turns,
+            u_input: i,
+            u_output: o,
+            u_reasoning: r,
+            u_cache_read: cr,
+            u_cache_write: cw,
+            u_cost: usd_cost,
+            u_costs: cost_totals,
+            u_models: models,
+            u_compactions: compactions.into_iter().take(3).collect(),
+        })
     }
 }
 
 // lib/tui_wiring.ml:1140-1177
-pub fn usage_of_session_raw(mut cache_support: Option<String> /* RT-TODO: param type */, mut session: String /* RT-TODO: param type */) {
-    let mut cache_support = cache_support.unwrap_or(Vec::new());
-    { let mut cost = 0.0; { list_iter(((| __arg | match __arg {
-                    crate::message::Message::Assistant { cost: c, _
+pub fn usage_of_session_raw(cache_support: Vec<(String, bool)>,
+        session: &crate::session::Session)
+        -> (Option<(i64, f64)>, f64, Option<crate::message::ModelRef>,
+            Option<String>, bool,
+            Option<crate::tui_sidebar::UsageDetail>) {
+    // Session.history is chronological; messages_rev is its reverse.
+    let history: Vec<crate::message::Message> =
+        session.messages_rev.iter().rev().cloned().collect();
+    let mut cost = 0.0;
+    for message in &history {
+        match message {
+            crate::message::Message::Assistant { cost: c, .. } => {
+                cost += option_value(*c, 0.0);
+            }
+            crate::message::Message::Compaction { status, .. } => {
+                match status {
+                    crate::message::CompactionStatus::Compaction_completed {
+                            cost: c, .. } => {
+                        cost += option_value(*c, 0.0);
                     }
-                    => { cost = ((cost).clone() /* deref */ + option_value(c, 0.0))
-                    }, crate::message::Message::Compaction {
-                        status: crate::message::Message::Compaction_completed {
-                            cost: c, _
-                        }
-                        | crate::message::Message::Compaction_failed {
-                            cost: c, _
-                        }, _
+                    crate::message::CompactionStatus::Compaction_failed {
+                            cost: c, .. } => {
+                        cost += option_value(*c, 0.0);
                     }
-                    => { cost = ((cost).clone() /* deref */ + option_value(c, 0.0))
-                    }, _ => { ()
-                    }
-                })), (crate::session::history(session))); {
-                let mut usage =
-                /* util/session.ts contextUsage: last assistant with usage after the last completed
-                   compaction, before the revert boundary; cache support from message history or the
-                   model's cost tiers pricing cache ([cache_support] from the catalog) */
-                crate::context_usage::of_messages((option_map(((| mut revert: crate::session::Revert | {
-                        revert.messageID
-                    })), session.revert)), cache_support, (crate::session::history(session)));
-                { let mut detail = usage_detail_of_history((crate::session::history(session)));
-                    match usage { None => { (None, (cost).clone() /* deref */, None, None, false, detail)
-                        }, Some(usage) => { (Some((usage.tokens, usage.raw_tokens)), (cost).clone() /* deref */,
-                                Some(usage.model), usage.cached_percent, usage.cold_start, detail)
-                        }
-                    }
+                    _ => {}
                 }
             }
+            _ => {}
         }
+    }
+    /* util/session.ts contextUsage: last assistant with usage after
+       the last completed compaction, before the revert boundary;
+       cache support from message history or the model's cost tiers
+       pricing cache ([cache_support] from the catalog) */
+    let usage = crate::context_usage::of_messages(
+        session.revert.as_ref().map(|revert| revert.messageID.clone()),
+        cache_support, &history);
+    let detail = usage_detail_of_history(None, history);
+    match usage {
+        None => (None, cost, None, None, false, detail),
+        Some(usage) => (
+            Some((usage.tokens, usage.raw_tokens)),
+            cost,
+            Some(usage.model),
+            usage.cached_percent,
+            usage.cold_start,
+            detail),
     }
 }
 
 // lib/tui_wiring.ml:1181-1185
 // Display-count form of [usage_of_session_raw] for callers that
 // only show the rounded token count.
-pub fn usage_of_session(mut cache_support: Option<String> /* RT-TODO: param type */, mut session: String /* RT-TODO: param type */) {
-    { let mut (tokens, cost, model, cached, cold, _detail) = usage_of_session_raw(cache_support, session);
-        (option_map(fst_pair, tokens), cost, model, cached, cold)
-    }
+pub fn usage_of_session(cache_support: Vec<(String, bool)>,
+        session: &crate::session::Session)
+        -> (Option<i64>, f64, Option<crate::message::ModelRef>,
+            Option<String>, bool) {
+    let (tokens, cost, model, cached, cold, _detail) =
+        usage_of_session_raw(cache_support, session);
+    (tokens.map(|pair| pair.0), cost, model, cached, cold)
 }
 
 // lib/tui_wiring.ml:1193-1234
@@ -590,45 +694,50 @@ pub fn usage_of_session(mut cache_support: Option<String> /* RT-TODO: param type
 // is family minus own, root only. [own_cost] is the live
 // session's summed cost (fresher than its snapshot entry);
 // descendants come from the sessions snapshot entries.
-pub fn family_costs(mut sessions: Vec<crate::tui_dialog::SessionEntry>, mut session: crate::session::Session,
-    mut own_cost: String /* RT-TODO: param type */) { match
-    /* client solid/data.ts cost(): session.parentID is falsy when empty, so such a session still reports
-       the family sum; the sum is the raw descendant costs (a negative entry lowers it), each family id
-       counted once, and the sidebar/footer subagent share is max(0, family - own) */
-    session.parentID { Some(parent) if (parent != "") => { (own_cost, 0.0)
-        }, _ => { { let mut parent_of = | mut id: String /* RT-TODO: param type */ | {
-                    match list_find_opt(((| mut e: crate::tui_dialog::SessionEntry | {
-                            (e.id == id)
-                        })), sessions) { Some(entry) => { (match entry.parent_id {
-                                    Some("") => { None
-                                    }, parent => { parent
-                                    }
-                                })
-                        }, None => { None
-                        }
-                    }
-                }; { fn in_family(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */, mut session: String /* RT-TODO: param type */, mut parent_of: String /* RT-TODO: param type */) {
-                        if (id == session.id) { true
-                        }  else { if list_mem(id, seen) { false
-                            }  else { match parent_of(id) {
-                                    Some(parent) => { in_family((cons(id, seen)), parent, session, parent_of)
-                                    }, None => { false
-                                    }
-                                }
-                            }
-                        }
-                    }
-                     { let mut (_, descendants) = list_fold_left(((| (seen,
-                            acc): String /* RT-TODO: param type */, mut entry: crate::tui_dialog::SessionEntry | {
-                                if (((entry.id != session.id) && ((!(list_mem(entry.id, seen))))) && in_family(Vec::new(),
-                                entry.id, session, parent_of)) { (cons(entry.id, seen), (acc + entry.cost))
-                                }  else { (seen, acc)
-                                }
-                            })), (Vec::new(), 0.0), sessions);
-                        ((own_cost + descendants), max_generic(0.0, descendants))
+pub fn family_costs(sessions: &Vec<crate::tui_dialog::SessionEntry>,
+        session: &crate::session::Session, own_cost: f64) -> (f64, f64) {
+    /* client solid/data.ts cost(): session.parentID is falsy when
+       empty, so such a session still reports the family sum; the
+       sum is the raw descendant costs (a negative entry lowers
+       it), each family id counted once, and the sidebar/footer
+       subagent share is max(0, family - own) */
+    match &session.parentID {
+        Some(parent) if parent != "" => (own_cost, 0.0),
+        _ => {
+            let parent_of = |id: &str| -> Option<String> {
+                match sessions.iter().find(|e| e.id == id) {
+                    Some(entry) => match &entry.parent_id {
+                        Some(parent) if parent == "" => None,
+                        parent => parent.clone(),
+                    },
+                    None => None,
+                }
+            };
+            fn in_family(seen: Vec<String>, id: String,
+                    root_id: &str,
+                    parent_of: &dyn Fn(&str) -> Option<String>) -> bool {
+                if id == root_id { true }
+                else if seen.contains(&id) { false }
+                else {
+                    match parent_of(&id) {
+                        Some(parent) => in_family(
+                            cons(id, seen), parent, root_id, parent_of),
+                        None => false,
                     }
                 }
             }
+            let mut seen: Vec<String> = Vec::new();
+            let mut descendants = 0.0;
+            for entry in sessions {
+                if entry.id != session.id
+                        && !seen.contains(&entry.id)
+                        && in_family(Vec::new(), entry.id.clone(),
+                            &session.id, &parent_of) {
+                    seen = cons(entry.id.clone(), seen);
+                    descendants += entry.cost;
+                }
+            }
+            (own_cost + descendants, max_generic(0.0, descendants))
         }
     }
 }
@@ -639,132 +748,131 @@ pub fn family_costs(mut sessions: Vec<crate::tui_dialog::SessionEntry>, mut sess
 // boundary id absent from history slices nothing); a latest
 // call whose todos is not an array clears the list, and items
 // without non-empty string content are dropped.
-pub fn todos_of_session(mut session: String /* RT-TODO: param type */) {
-    { let mut history = crate::session::history(session); {
-            let mut boundary = match session.revert { /* util/todo.ts: an empty boundary id is falsy, no slice */ None | Some {
-                    messageID: "", _
-                }
-                => { None
-                }, Some(revert) => { { fn go(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut revert: String /* RT-TODO: param type */) {
-                            match __arg { [] => {
-                                        None
-                                    }, /* RT-TODO: cons pattern */ [message, rest @ ..] => {
-                                        if (crate::message::id(message) == revert.messageID) {
-                                            Some(index)
-                                        }  else { go(((index + 1)), rest, revert)
+pub fn todos_of_session(session: &crate::session::Session)
+        -> Vec<crate::tui_sidebar::Todo> {
+    let history: Vec<crate::message::Message> =
+        session.messages_rev.iter().rev().cloned().collect();
+    let boundary = match &session.revert {
+        /* util/todo.ts: an empty boundary id is falsy, no slice */
+        None => None,
+        Some(revert) if revert.messageID == "" => None,
+        Some(revert) => history.iter().position(|message| {
+            crate::message::id(message) == revert.messageID
+        }).map(|index| index as i64),
+    };
+    let mut found: Vec<crate::tui_sidebar::Todo> = Vec::new();
+    for (index, message) in history.into_iter().enumerate() {
+        if let Some(boundary) = boundary {
+            if index as i64 >= boundary { continue; }
+        }
+        if let crate::message::Message::Assistant { content, .. } = message {
+            for part in content {
+                if let crate::message::AssistantContent::Tool {
+                        name, state, .. } = part {
+                    if name == "todowrite" {
+                        if let crate::message::ToolState::Completed {
+                                input, .. } = state {
+                            match list_assoc_opt("todos".to_string(), input) {
+                                Some(crate::message::Json::Array(items)) => {
+                                    found = list_filter_map(
+                                        |item: crate::message::Json| {
+                                        let field = |name: &str|
+                                                -> Option<crate::message::Json> {
+                                            match &item {
+                                                crate::message::Json::Object(fields) => {
+                                                    list_assoc_opt(
+                                                        name.to_string(),
+                                                        fields.clone())
+                                                }
+                                                _ => None,
+                                            }
+                                        };
+                                        match (field("content"),
+                                                field("status")) {
+                                            (Some(crate::message::Json::String(content)),
+                                                    status)
+                                                if content != "" => {
+                                                Some(crate::tui_sidebar::Todo {
+                                                    content,
+                                                    status: match status {
+                                                        Some(crate::message::Json::String(s))
+                                                            if s == "in_progress" =>
+                                                            crate::tui_sidebar::TodoStatus::In_progress,
+                                                        Some(crate::message::Json::String(s))
+                                                            if s == "completed" =>
+                                                            crate::tui_sidebar::TodoStatus::Completed,
+                                                        Some(crate::message::Json::String(s))
+                                                            if s == "cancelled" =>
+                                                            crate::tui_sidebar::TodoStatus::Cancelled,
+                                                        _ => crate::tui_sidebar::TodoStatus::Pending,
+                                                    },
+                                                })
+                                            }
+                                            _ => None,
                                         }
-                                    }
+                                    }, items);
                                 }
-                        }
-                         go(0, history, revert)
-                    }
-                }
-            }; { let mut found = Vec::new(); { list_iteri(((| mut index: String /* RT-TODO: param type */,
-                        mut message: String /* RT-TODO: param type */ | {
-                            if ((boundary != None) && (index >= option_get(boundary))) {
-                                ()
-                            }  else { match message { crate::message::Message::Assistant {
-                                        content, _
-                                    }
-                                    => { list_iter(((| __arg | match __arg {
-                                            crate::message::Message::Tool {
-                                            name: "todowrite", state: crate::message::Message::Completed {
-                                            input, _
-                                            }, _
-                                            }
-                                            => { (match list_assoc_opt("todos", input) {
-                                            Some(crate::message::Message::Array(items)) => {
-                                            found = list_filter_map(((| mut item: String /* RT-TODO: param type */ | {
-                                            { let mut field = | mut name: String /* RT-TODO: param type */ | {
-                                            match item { crate::message::Message::Object(fields) => {
-                                            list_assoc_opt(name, fields)
-                                            }, _ => { None
-                                            }
-                                            }
-                                            }; match (field("content"), field("status")) {
-                                            (Some(crate::message::Message::String(content)), status) if (content != "") =>
-                                            { Some(/* RT-TODO: record type */ crate::tui_sidebar::Todo {
-                                            content: content, status: (match status {
-                                            Some(crate::message::Message::String("in_progress")) => {
-                                            crate::tui_sidebar::TodoStatus::In_progress
-                                            }, Some(crate::message::Message::String("completed")) => {
-                                            crate::tui_sidebar::TodoStatus::Completed
-                                            }, Some(crate::message::Message::String("cancelled")) => {
-                                            crate::tui_sidebar::TodoStatus::Cancelled
-                                            }, _ => { crate::tui_sidebar::TodoStatus::Pending
-                                            }
-                                            })
-                                            })
-                                            }, _ => { None
-                                            }
-                                            }
-                                            }
-                                            })), items)
-                                            },
-                                            /* util/todo.ts sessionTodos + parseTodos: the latest
-                                               completed call supplies the list, so a missing "todos" key
-                                               (parseTodos of undefined) or a non-array value clears it.
-                                               cli-rs sidebar_todo.rs skips a missing key; TS is the
-                                               shipped surface and wins. */
-                                            Some(_) | None => {
-                                            found = Vec::new()
-                                            }
-                                            })
-                                            }, _ => { ()
-                                            }
-                                        })), content)
-                                    }, _ => { ()
-                                    }
-                                }
+                                /* util/todo.ts sessionTodos + parseTodos: the
+                                   latest completed call supplies the list, so
+                                   a missing "todos" key (parseTodos of
+                                   undefined) or a non-array value clears it.
+                                   cli-rs sidebar_todo.rs skips a missing key;
+                                   TS is the shipped surface and wins. */
+                                _ => { found = Vec::new(); }
                             }
-                        })), history); (found).clone() /* deref */
+                        }
+                    }
                 }
             }
         }
     }
+    found
 }
 
 // lib/tui_wiring.ml:1318-1357
 // feature-plugins/sidebar/limit.tsx: workspace limit row for the
 // selected model from the usage snapshot ("$X left" footer).
-pub fn limit_of_usage(mut usage_view: String /* RT-TODO: param type */, mut provider: String /* RT-TODO: param type */,
-    mut model: String /* RT-TODO: param type */) { match usage_view {
-        crate::tui_dialogs::UsageView::Usage_limits_view {
-            rows, _
-        }
-        => { { let mut value = string_cat(provider, string_cat("/", model));
-                list_find_map(((| mut row: crate::tui_dialogs::UsageRow | {
-                        if (row.usage_value != value) { None
-                        }  else { match row.usage_left { Some(left) => {
-                                    Some((left, row.usage_footer_danger))
-                                }, None => { (match
-                                    /* rows built without the exact amount: parse the formatDollars footer
-                                       ("$5 left", "$1,234.50 left", "<$0.01 left") */
-                                    row.usage_footer { Some(footer) if ((string_length(footer)> 6) && (string_sub(footer,
-                                        ((string_length(footer) -5)), 5) == " left")) => {
-                                            { let mut amount = string_sub(footer, 0, ((string_length(footer) -5))); {
-                                            let mut amount = if (amount == "<$0.01") {
-                                            Some(0.005)
-                                            }  else { if ((string_length(amount)> 1) && (string_get(amount,
-                                            0) == '$')) { float_of_string_opt((string_concat("", (string_split_on_char(',',
-                                            (string_sub(amount, 1, ((string_length(amount) -1)))))))))
-                                            }  else { None
-                                            }
-                                            }; option_map(((| mut left: String /* RT-TODO: param type */ | {
-                                            (left, row.usage_footer_danger)
-                                            })), amount)
-                                            }
-                                            }
-                                        }, _ => { None
-                                        }
+pub fn limit_of_usage(usage_view: &crate::tui_dialogs::UsageView,
+        provider: &str, model: &str) -> Option<(f64, bool)> {
+    match usage_view {
+        crate::tui_dialogs::UsageView::Usage_limits_view { rows, .. } => {
+            let value = format!("{}/{}", provider, model);
+            list_find_map(|row: crate::tui_dialogs::UsageRow| {
+                if row.usage_value != value { None }
+                else {
+                    match row.usage_left {
+                        Some(left) => {
+                            Some((left, row.usage_footer_danger))
+                        }
+                        None => {
+                            /* rows built without the exact amount: parse the
+                               formatDollars footer
+                               ("$5 left", "$1,234.50 left", "<$0.01 left") */
+                            match &row.usage_footer {
+                                Some(footer)
+                                    if footer.len() > 6
+                                        && footer.ends_with(" left") => {
+                                    let amount =
+                                        &footer[..footer.len() - 5];
+                                    let amount = if amount == "<$0.01" {
+                                        Some(0.005)
+                                    } else if amount.len() > 1
+                                            && amount.starts_with('$') {
+                                        float_of_string_opt(
+                                            amount[1..].replace(',', ""))
+                                    } else { None };
+                                    amount.map(|left| {
+                                        (left, row.usage_footer_danger)
                                     })
                                 }
+                                _ => None,
                             }
                         }
-                    })), rows)
-            }
-        }, _ => { None
+                    }
+                }
+            }, rows.clone())
         }
+        _ => None,
     }
 }
 
@@ -772,26 +880,21 @@ pub fn limit_of_usage(mut usage_view: String /* RT-TODO: param type */, mut prov
 // component/prompt/index.tsx limit: limitLabel for the selected
 // model from the usage snapshot rows (computed with the row, so
 // plenty/unlimited models carry no label)
-pub fn limit_label_of_usage(mut usage_view: String /* RT-TODO: param type */, mut provider: String /* RT-TODO: param type */,
-    mut model: String /* RT-TODO: param type */) { match usage_view {
-        crate::tui_dialogs::UsageView::Usage_limits_view {
-            rows, _
+pub fn limit_label_of_usage(usage_view: &crate::tui_dialogs::UsageView,
+        provider: &str, model: &str) -> Option<(String, bool)> {
+    match usage_view {
+        crate::tui_dialogs::UsageView::Usage_limits_view { rows, .. } => {
+            let value = format!("{}/{}", provider, model);
+            list_find_map(|row: crate::tui_dialogs::UsageRow| {
+                if row.usage_value == value { row.usage_label }
+                else { None }
+            }, rows.clone())
         }
-        => { { let mut value = string_cat(provider, string_cat("/", model));
-                list_find_map(((| mut row: crate::tui_dialogs::UsageRow | {
-                        if (row.usage_value == value) { row.usage_label
-                        }  else { None
-                        }
-                    })), rows)
-            }
-        }, _ => { None
-        }
+        _ => None,
     }
 }
 
 // lib/tui_wiring.ml:1372-1372
-// RT-TODO: alias of session_title_fallback (value shape in compile phase)
-pub fn sidebar_title(arg: String /* RT-TODO: param type */) -> String {
-    session_title_fallback(arg)
+pub fn sidebar_title(session: &crate::session::Session) -> String {
+    session_title_fallback(session)
 }
-

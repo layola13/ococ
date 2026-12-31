@@ -277,24 +277,7 @@ match items.clone().as_slice() {
         _ =>
             (
                 super::open_panel(
-                    super::State {
-                    media_items: items.clone(),
-                    media_viewer: true,
-                    media_info: false,
-                    media_keys: false,
-                    media_keys_scroll: 0,
-                    media_osd: None,
-                    media_playing: playing,
-                    media_position: position,
-                    media_duration: 0.0,
-                    media_muted: muted,
-                    media_volume: volume,
-                    media_loop: loop_,
-                    media_zoom: 1.0,
-                    image_index: crate::tui_screens::image_clamp_index((items.len() as i64), index),
-                    image_failed: false,
-                    ..super::close_dialog(state)
-                },
+                    ({ let __rt_f0 = items.clone(); let __rt_f1 = true; let __rt_f2 = false; let __rt_f3 = false; let __rt_f4 = 0; let __rt_f5 = None; let __rt_f6 = playing; let __rt_f7 = position; let __rt_f8 = 0.0; let __rt_f9 = muted; let __rt_f10 = volume; let __rt_f11 = loop_; let __rt_f12 = 1.0; let __rt_f13 = crate::tui_screens::image_clamp_index((items.len() as i64), index); let __rt_f14 = false; let mut __rt_upd: super::State = super::close_dialog(state); __rt_upd.media_items = __rt_f0; __rt_upd.media_viewer = __rt_f1; __rt_upd.media_info = __rt_f2; __rt_upd.media_keys = __rt_f3; __rt_upd.media_keys_scroll = __rt_f4; __rt_upd.media_osd = __rt_f5; __rt_upd.media_playing = __rt_f6; __rt_upd.media_position = __rt_f7; __rt_upd.media_duration = __rt_f8; __rt_upd.media_muted = __rt_f9; __rt_upd.media_volume = __rt_f10; __rt_upd.media_loop = __rt_f11; __rt_upd.media_zoom = __rt_f12; __rt_upd.image_index = __rt_f13; __rt_upd.image_failed = __rt_f14; __rt_upd }),
                     super::PanelKind::Image_preview,
                 ),
                 super::Action::Continue,
@@ -332,14 +315,7 @@ match super::draft_images(state.clone()).as_slice() {
                 };
                 (
                     super::open_panel(
-                        super::State {
-                        screens: crate::tui_screens::Data { images: images.to_vec(), ..state.screens.clone() },
-                        media_viewer: false,
-                        image_index: crate::tui_screens::image_clamp_index((images.len() as i64), index),
-                        image_failed: false,
-                        image_preview_url: url.clone(),
-                        ..state
-                    },
+                        ({ let __rt_f0 = ({ let __rt_f0 = images.to_vec(); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.images = __rt_f0; __rt_upd }); let __rt_f1 = false; let __rt_f2 = crate::tui_screens::image_clamp_index((images.len() as i64), index); let __rt_f3 = false; let __rt_f4 = url.clone(); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.media_viewer = __rt_f1; __rt_upd.image_index = __rt_f2; __rt_upd.image_failed = __rt_f3; __rt_upd.image_preview_url = __rt_f4; __rt_upd }),
                         super::PanelKind::Image_preview,
                     ),
                     super::Action::Continue,
@@ -472,18 +448,7 @@ pub fn media_to_pip(state: super::State) -> (super::State, super::Action) {
     match state.media_items.get(state.image_index as usize).cloned() {
         Some(item) if crate::tui_screens::media_is_playable(item.clone()) =>
             (
-                super::State {
-                    media_viewer: false,
-                    pip_item: Some(item),
-                    pip_playing: state.media_playing,
-                    pip_position: state.media_position,
-                    pip_duration: state.media_duration,
-                    pip_muted: state.media_muted,
-                    pip_volume: state.media_volume,
-                    pip_loop: state.media_loop,
-                    pip_moved: None,
-                    ..super::close_dialog(state)
-                },
+                ({ let __rt_f0 = false; let __rt_f1 = Some(item); let __rt_f2 = state.media_playing; let __rt_f3 = state.media_position; let __rt_f4 = state.media_duration; let __rt_f5 = state.media_muted; let __rt_f6 = state.media_volume; let __rt_f7 = state.media_loop; let __rt_f8 = None; let mut __rt_upd: super::State = super::close_dialog(state); __rt_upd.media_viewer = __rt_f0; __rt_upd.pip_item = __rt_f1; __rt_upd.pip_playing = __rt_f2; __rt_upd.pip_position = __rt_f3; __rt_upd.pip_duration = __rt_f4; __rt_upd.pip_muted = __rt_f5; __rt_upd.pip_volume = __rt_f6; __rt_upd.pip_loop = __rt_f7; __rt_upd.pip_moved = __rt_f8; __rt_upd }),
                 super::Action::Continue,
             ),
         _ => (state, super::Action::Continue),
@@ -492,12 +457,12 @@ pub fn media_to_pip(state: super::State) -> (super::State, super::Action) {
 
 // pip.tsx expand(): closePip + openViewer([item], 0, playback)
 pub fn pip_expand(state: super::State) -> (super::State, super::Action) {
-    match state.pip_item {
+    match state.pip_item.clone() {
         None => (state, super::Action::Continue),
         Some(item) => {
             let (pip_playing, pip_position, pip_muted, pip_volume, pip_loop) =
                 (state.pip_playing, state.pip_position, state.pip_muted, state.pip_volume, state.pip_loop);
-            let state = super::State { pip_item: None, ..state };
+            let state = ({ let __rt_f0 = None; let mut __rt_upd: super::State = state; __rt_upd.pip_item = __rt_f0; __rt_upd });
             super::open_media_viewer(
                 state,
                 vec![item],
@@ -587,22 +552,10 @@ match ranked.clone().as_slice() {
                     super::preferred_variant(state.clone(), entry.provider_id.clone(), entry.model_id.clone(), variants.clone())
                 };
                 let app = state.live.app.clone();
-                let tui = crate::tui::State {
-                    provider: entry.provider_id.clone(),
-                    model: entry.model_id.clone(),
-                    variant: variant.clone(),
-                    model_label: entry.name.clone(),
-                    provider_label: entry.provider_name.clone(),
-                    ..app.tui.clone()
-                };
+                let tui = ({ let __rt_f0 = entry.provider_id.clone(); let __rt_f1 = entry.model_id.clone(); let __rt_f2 = variant.clone(); let __rt_f3 = entry.name.clone(); let __rt_f4 = entry.provider_name.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.provider = __rt_f0; __rt_upd.model = __rt_f1; __rt_upd.variant = __rt_f2; __rt_upd.model_label = __rt_f3; __rt_upd.provider_label = __rt_f4; __rt_upd });
                 (
                     super::close_dialog(
-                        super::State {
-                        variants: variants,
-                        variant_current: variant,
-                        live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
-                        ..state
-                    },
+                        ({ let __rt_f0 = variants; let __rt_f1 = variant; let __rt_f2 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.variants = __rt_f0; __rt_upd.variant_current = __rt_f1; __rt_upd.live = __rt_f2; __rt_upd }),
                     ),
                     if favorite { super::Action::Model_selected(value) } else { super::Action::Model_cycled(value) },
                 )
@@ -664,10 +617,10 @@ pub fn toggle_setting(state: super::State, id: String, next: crate::tui_dialogs:
     let previous = state.settings_stored.clone();
     let (id_c, next_c) = (id.clone(), next.clone());
     let settings_stored = move |candidate: crate::tui_dialogs::Setting| if crate::tui_dialogs::setting_id(&candidate) == id_c { Some(next_c.clone()) } else { (previous)(candidate) };
-    let state = super::State { settings_stored: std::sync::Arc::new(settings_stored), ..state };
+    let state = ({ let __rt_f0 = std::sync::Arc::new(settings_stored); let mut __rt_upd: super::State = state; __rt_upd.settings_stored = __rt_f0; __rt_upd });
     let state = match (id.as_str(), next.clone()) {
         ("animations", crate::tui_dialogs::SettingValue::SBool(value)) => super::apply_animations(state, value),
-        ("prompt.paste", crate::tui_dialogs::SettingValue::SString(value)) => super::State { input: crate::tui_input::State { paste_full: value == "full", ..state.input.clone() }, ..state },
+        ("prompt.paste", crate::tui_dialogs::SettingValue::SString(value)) => ({ let __rt_f0 = ({ let __rt_f0 = value == "full"; let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.paste_full = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.input = __rt_f0; __rt_upd }),
         _ => state,
     };
     (super::close_dialog(state), super::Action::Setting_changed(id, next))

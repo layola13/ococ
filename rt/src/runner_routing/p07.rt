@@ -34,7 +34,7 @@ pub fn stream_google(
         ),
     );
     let initial_body = match crate::json::parse(&transport_request.body) {
-        Ok(json) => rp::message_json_of_json(&json),
+        Ok(json) => rp::message_json_of_json(json),
         Err(_) => MessageJson::Object(Vec::new()),
     };
     let stored = crate::provider_openai::field("store", &initial_body)
@@ -249,24 +249,22 @@ pub fn stream_google(
         let result = match transport::send_sse(
             None,
             None,
-            Some(Arc::new(|payload: &str| {
-                crate::stream::google_interactions_terminal(payload)
-            })),
+            Some(crate::stream::google_interactions_terminal),
             Some(&on_info),
             &request,
             &mut on_payload,
         ) {
             Ok(result) => result,
-            Err(exception) => Err(rp::transport_error_of_exception(exception)),
+            Err(exception) => Err(transport_exception_error(exception)),
         };
         if let Some(e) = step_error.into_inner() {
             let e = google_error_of(&e);
             let e = match (&e.http, &*info.borrow()) {
                 (None, Some(info)) => crate::provider_openai::with_http(
                     e,
-                    &request.url,
-                    Some(info.status),
-                    Some(info.headers.clone()),
+                    request.url.clone(),
+                    info.status,
+                    info.headers.clone(),
                 ),
                 _ => e,
             };
@@ -309,7 +307,7 @@ pub fn stream_google(
                 return match last_error {
                     None => Err(incomplete_stream()),
                     Some(error) => {
-                        Err(rp::error_of_transport_for(provider_id, &error))
+                        Err(rp::error_of_transport_for(provider_id, error))
                     }
                 };
             }
@@ -353,7 +351,7 @@ pub fn stream_google(
             continue;
         }
         return match result {
-            Err(error) => Err(rp::error_of_transport_for(provider_id, &error)),
+            Err(error) => Err(rp::error_of_transport_for(provider_id, error)),
             Ok(_) => {
                 if parser.borrow().finished {
                     Ok(())
@@ -382,9 +380,7 @@ pub fn stream_venice_chat(
     stream_sse_parser(
         Some(true),
         None,
-        Some(Arc::new(|payload: &str| {
-            crate::stream::done_terminal(payload)
-        })),
+        Some(crate::stream::done_terminal),
         transport_request,
         &mut step,
         &mut finish,
@@ -397,14 +393,16 @@ pub fn stream_venice_chat(
 pub fn stream_cloudflare_chat(
     metadata_key: &str,
     include_raw: bool,
-    custom_tools: Option<Vec<String>>,
+    custom_tools: Option<crate::provider_openai::CustomTools>,
     transport_request: &transport::Request,
     on_event: &dyn Fn(Event),
 ) -> Result<(), ProviderError> {
     let parser = RefCell::new(crate::provider_openai::create_parser(
         Some(metadata_key.to_string()),
+        None,
         Some(include_raw),
         custom_tools,
+        None,
     ));
     // OCaml details is built reversed (rev_append) and reversed
     // again at decorate time; keep arrival order here, same result.
@@ -415,7 +413,7 @@ pub fn stream_cloudflare_chat(
         events
             .into_iter()
             .map(|event| match event {
-                Event::ReasoningEnd(mut r) => {
+                Event::Reasoning_end { id, text, native: mut native } => {
                     let mut fields: Vec<(String, MessageJson)> = Vec::new();
                     if !details.borrow().is_empty() {
                         fields.push((
@@ -434,20 +432,20 @@ pub fn stream_cloudflare_chat(
                         ));
                     }
                     if !fields.is_empty() {
-                        let mut native = vec![(
+                        let mut merged = vec![(
                             metadata_key.to_string(),
                             MessageJson::Object(fields),
                         )];
-                        native.extend(
-                            r.native
+                        merged.extend(
+                            native
                                 .clone()
                                 .unwrap_or_default()
                                 .into_iter()
                                 .filter(|(k, _)| k != metadata_key),
                         );
-                        r.native = Some(native);
+                        native = Some(merged);
                     }
-                    Event::ReasoningEnd(r)
+                    Event::Reasoning_end { id, text, native }
                 }
                 other => other,
             })
@@ -506,9 +504,7 @@ pub fn stream_cloudflare_chat(
     stream_sse_parser(
         Some(true),
         None,
-        Some(Arc::new(|payload: &str| {
-            crate::stream::done_terminal(payload)
-        })),
+        Some(crate::stream::done_terminal),
         transport_request,
         &mut step,
         &mut finish,

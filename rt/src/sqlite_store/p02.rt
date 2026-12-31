@@ -125,7 +125,7 @@ pub fn blob_dir_of(mut store: SqliteStore) -> String {
 
 pub fn externalize_for_store(mut store: SqliteStore, mut message: crate::message::Message) -> Result<(crate::message::Message, Vec<crate::session_blob::Blob>), Error> {
     let enabled = store.inner.lock().media_blob;
-    match crate::session_blob::externalize(enabled, blob_dir_of(store), message) {
+    match crate::session_blob::externalize(enabled, &blob_dir_of(store), message) {
         Ok(pair) => Ok(pair),
         Err(message) => Err(Error::Sqlite_error(message)),
     }

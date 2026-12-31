@@ -13,10 +13,40 @@ use crate::turn::Event;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+pub fn transport_exception_error(
+    exception: transport::StreamException,
+) -> transport::Error {
+    match exception {
+        transport::StreamException::ProviderError(error) => {
+            transport::of_provider_error(None, &error)
+        }
+        other => transport::make_error(
+            &format!("{:?}", other),
+            "unknown",
+        ),
+    }
+}
+
+fn make_provider_openai_error(
+    message: &str,
+    problem: &str,
+) -> ProviderOpenaiError {
+    ProviderOpenaiError {
+        message: message.to_string(),
+        problem: problem.to_string(),
+        status: None,
+        code: None,
+        retry_after_ms: None,
+        body: None,
+        http: None,
+        cause: None,
+    }
+}
+
 pub fn stream_sse_parser(
     include_done: Option<bool>,
     events: Option<Vec<String>>,
-    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync + Drop>>,
+    terminal: Option<fn(&str) -> bool>,
     transport_request: &transport::Request,
     step: &mut dyn FnMut(&str) -> Result<Vec<Event>, ProviderOpenaiError>,
     finish: &mut dyn FnMut() -> Result<Vec<Event>, ProviderOpenaiError>,
@@ -26,9 +56,9 @@ pub fn stream_sse_parser(
     let attach = |e: ProviderOpenaiError| match (&e.http, &*info.borrow()) {
         (None, Some(info)) => crate::provider_openai::with_http(
             e,
-            &transport_request.url,
-            Some(info.status),
-            Some(info.headers.clone()),
+            transport_request.url.clone(),
+            info.status,
+            info.headers.clone(),
         ),
         _ => e,
     };
@@ -63,8 +93,8 @@ pub fn stream_sse_parser(
         Err(transport::StreamException::ProviderError(e)) => {
             Err(error_of_provider(&attach(*e)))
         }
-        Err(other) => Err(rp::error_of_transport_exception(other)),
-        Ok(Err(e)) => Err(rp::error_of_transport(&e)),
+        Err(other) => Err(rp::error_of_transport(transport_exception_error(other))),
+        Ok(Err(e)) => Err(rp::error_of_transport(e)),
         Ok(Ok(_)) => match finish() {
             Ok(events) => {
                 for event in events {
@@ -78,7 +108,7 @@ pub fn stream_sse_parser(
 }
 
 pub fn incomplete_provider_error() -> ProviderOpenaiError {
-    crate::provider_openai::make_error(
+    make_provider_openai_error(
         "The stream ended without a finish event.",
         "incomplete-stream",
     )
@@ -88,14 +118,14 @@ pub fn stream_responses(
     metadata_key: Option<&str>,
     include_raw: Option<bool>,
     hosted: Option<crate::provider_responses::HostedVocabulary>,
-    custom_tools: Vec<String>,
+    custom_tools: crate::provider_responses::CustomTools,
     transport_request: &transport::Request,
     on_event: &dyn Fn(Event),
 ) -> Result<(), ProviderError> {
     let metadata_key = metadata_key.unwrap_or("openresponses");
     let parser = RefCell::new(crate::provider_responses::create_parser(
         metadata_key,
-        include_raw,
+        include_raw.unwrap_or(false),
         hosted,
         custom_tools,
     ));
@@ -112,9 +142,7 @@ pub fn stream_responses(
     stream_sse_parser(
         None,
         None,
-        Some(Arc::new(|payload: &str| {
-            crate::stream::responses_terminal(payload)
-        })),
+        Some(crate::stream::responses_terminal),
         transport_request,
         &mut step,
         &mut finish,
@@ -183,21 +211,21 @@ pub fn stream_responses_ws(
     metadata_key: Option<&str>,
     include_raw: Option<bool>,
     hosted: Option<crate::provider_responses::HostedVocabulary>,
-    custom_tools: Vec<String>,
+    custom_tools: crate::provider_responses::CustomTools,
     step_override: Option<
         &mut dyn FnMut(&str) -> Result<Vec<Event>, ProviderOpenaiError>,
     >,
     finished_override: Option<&dyn Fn() -> bool>,
     shape: Option<crate::responses_ws::ContinuationShape>,
     openai_beta: Option<bool>,
-    url_transform: Option<&dyn Fn(&str) -> String>,
+    url_transform: Option<crate::responses_ws::UrlTransform>,
     transport_request: &transport::Request,
     on_event: &dyn Fn(Event),
 ) -> Option<Result<(), ProviderError>> {
     let metadata_key = metadata_key.unwrap_or("openresponses");
     let parser = RefCell::new(crate::provider_responses::create_parser(
         metadata_key,
-        include_raw,
+        include_raw.unwrap_or(false),
         hosted,
         custom_tools,
     ));
@@ -224,20 +252,26 @@ pub fn stream_responses_ws(
             Err(e) => *failure.borrow_mut() = Some(e),
         }
     };
+    let on_payload_cell = RefCell::new(on_payload);
     match crate::responses_ws::execute(
-        session_id,
-        name,
+        session_id.to_string(),
+        name.to_string(),
         idle_timeout_ms,
         rotate_after_ms,
+        None,
+        None,
+        None,
+        None,
         shape,
+        None,
         openai_beta,
         url_transform,
-        transport_request,
-        &mut on_payload,
+        transport_request.clone(),
+        &|payload: String| (on_payload_cell.borrow_mut())(&payload),
     ) {
         crate::responses_ws::Outcome::Fallback => None,
         crate::responses_ws::Outcome::Failed(error) => {
-            Some(Err(rp::error_of_transport(&error)))
+            Some(Err(rp::error_of_transport(error)))
         }
         crate::responses_ws::Outcome::Done => {
             match failure.into_inner() {
@@ -313,8 +347,8 @@ pub fn stream_gemini_with(
 ) -> Result<(), ProviderError> {
     let metadata_key = metadata_key.unwrap_or("google");
     let parser = RefCell::new(crate::provider_gemini::create_parser(
-        metadata_key,
-        route,
+        Some(metadata_key.to_string()),
+        route.map(|route| route.to_string()),
         include_raw,
     ));
     let with_token = |token: &str| {
@@ -371,9 +405,9 @@ pub fn stream_gemini_with(
             let e = match (&e.http, &result) {
                 (None, Ok(info)) => crate::provider_openai::with_http(
                     e,
-                    &request.url,
-                    Some(info.status),
-                    Some(info.headers.clone()),
+                    request.url.clone(),
+                    info.status,
+                    info.headers.clone(),
                 ),
                 _ => e,
             };
@@ -393,7 +427,7 @@ pub fn stream_gemini_with(
                     request = with_token(&resume_token);
                     continue;
                 }
-                return Err(rp::error_of_transport(&error));
+                return Err(rp::error_of_transport(error));
             }
             Ok(_) => {
                 if resumable {
@@ -404,7 +438,7 @@ pub fn stream_gemini_with(
                     continue;
                 } else if finish_value.as_deref() == Some("CONTINUATION") {
                     return Err(error_of_provider(
-                        &crate::provider_openai::make_error(
+                        &make_provider_openai_error(
                             "Gemini continued the response without a token",
                             "invalid-output",
                         ),
@@ -444,15 +478,13 @@ pub fn stream_gemini(
         match transport::send_sse(
             None,
             None,
-            Some(Arc::new(|payload: &str| {
-                crate::stream::never_terminal(payload)
-            })),
+            Some(crate::stream::never_terminal),
             None,
             request,
             &mut wrapped,
         ) {
             Ok(result) => result,
-            Err(exception) => Err(rp::transport_error_of_exception(exception)),
+            Err(exception) => Err(transport_exception_error(exception)),
         }
     };
     stream_gemini_with(
@@ -504,8 +536,8 @@ pub fn stream_bedrock(
         Ok(())
     };
     match transport::send_stream(None, transport_request, &mut feed) {
-        Err(exception) => Err(rp::error_of_transport_exception(exception)),
-        Ok(Err(e)) => Err(rp::error_of_transport(&e)),
+        Err(exception) => Err(rp::error_of_transport(transport_exception_error(exception))),
+        Ok(Err(e)) => Err(rp::error_of_transport(e)),
         Ok(Ok(_)) => match failure.into_inner() {
             Some(e) => Err(error_of_provider(&e)),
             None => {
@@ -538,7 +570,7 @@ pub fn stream_vertex_messages(
     on_event: &dyn Fn(Event),
 ) -> Result<(), ProviderError> {
     let parser = RefCell::new(crate::provider_anthropic::create_parser(
-        Some(crate::provider_bedrock::vertex::metadata_key()),
+        Some(crate::provider_bedrock::vertex::metadata_key().to_string()),
         include_raw,
     ));
     let mut step = |payload: &str| {
@@ -560,9 +592,7 @@ pub fn stream_vertex_messages(
         } else {
             Some(crate::provider_anthropic::sse_events())
         },
-        Some(Arc::new(|payload: &str| {
-            crate::stream::never_terminal(payload)
-        })),
+        Some(crate::stream::never_terminal),
         transport_request,
         &mut step,
         &mut finish,

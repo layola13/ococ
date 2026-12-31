@@ -27,12 +27,7 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                    match hit.clone() {
                        Some((_, tab)) => {
                        (
-                       State {
-                       tab_dragging: Some(tab.session_id),
-                       tab_did_drag: false,
-                       tab_preview: None,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tab_dragging = Some(tab.session_id); __rt_upd.tab_did_drag = false; __rt_upd.tab_preview = None; __rt_upd },
                        Continue,
                        )
                        }
@@ -53,15 +48,11 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                        };
                        let source_index = ordered.iter().position(|t| t.session_id == source).map(|i| i as i64);
                        (
-                       State {
-                       tab_did_drag: true,
-                       tab_preview: if source_index == Some(target) {
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tab_did_drag = true; __rt_upd.tab_preview = if source_index == Some(target) {
                        state.tab_preview.clone()
                        } else {
                        Some((source.clone(), target))
-                       },
-                       ..state.clone()
-                       },
+                       }; __rt_upd },
                        Continue,
                        )
                        }
@@ -100,37 +91,21 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                        Some(tab) => {
                        let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id.clone());
                        after_tab_close(
-                       State {
-                       tabs: tabs_state,
-                       tab_hovered: None,
-                       tab_dragging: None,
-                       tab_preview: None,
-                       tab_did_drag: false,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tabs = tabs_state; __rt_upd.tab_hovered = None; __rt_upd.tab_dragging = None; __rt_upd.tab_preview = None; __rt_upd.tab_did_drag = false; __rt_upd },
                        tab.session_id.clone(),
                        )
                        }
                        None => {
                        let tabs_state = match state.tab_preview.clone() {
                        Some((id, at)) if id == source && state.tab_did_drag => {
-                       crate::tui_sidebar::TabsState {
-                       tabs: crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), id, at),
-                       ..state.tabs.clone()
-                       }
+                       { let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), id, at); __rt_upd }
                        }
                        _ => state.tabs.clone(),
                        };
                        let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source.clone());
                        (
                        sync_tab_window(
-                       State {
-                       tabs: tabs_state,
-                       tab_dragging: None,
-                       tab_preview: None,
-                       tab_did_drag: false,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tabs = tabs_state; __rt_upd.tab_dragging = None; __rt_upd.tab_preview = None; __rt_upd.tab_did_drag = false; __rt_upd },
                        ),
                        Activate_session(source.clone()),
                        )
@@ -184,13 +159,7 @@ click activates (session-tabs.tsx) */
                        }
                        Some((_, tab, _)) => {
                        (
-                       State {
-                       tab_dragging: Some(tab.session_id.clone()),
-                       tab_did_drag: false,
-                       tab_preview: None,
-                       tab_close_hold: None,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tab_dragging = Some(tab.session_id.clone()); __rt_upd.tab_did_drag = false; __rt_upd.tab_preview = None; __rt_upd.tab_close_hold = None; __rt_upd },
                        Continue,
                        )
                        }
@@ -198,7 +167,7 @@ click activates (session-tabs.tsx) */
                        if 
                        crate::tui_sidebar::add_at_horizontal(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*x=*/ x)
                         {
-                       (State { tab_close_hold: None, ..state.clone() }, Continue)
+                       ({ let mut __rt_upd: State = state.clone(); __rt_upd.tab_close_hold = None; __rt_upd }, Continue)
                        } else {
                        (state.clone(), Continue)
                        }
@@ -220,15 +189,11 @@ click activates (session-tabs.tsx) */
                        };
                        let source_index = ordered.iter().position(|t| t.session_id == source).map(|i| i as i64);
                        (
-                       State {
-                       tab_did_drag: true,
-                       tab_preview: if source_index == Some(target) {
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tab_did_drag = true; __rt_upd.tab_preview = if source_index == Some(target) {
                        state.tab_preview.clone()
                        } else {
                        Some((source.clone(), target))
-                       },
-                       ..state.clone()
-                       },
+                       }; __rt_upd },
                        Continue,
                        )
                        }
@@ -244,23 +209,14 @@ click activates (session-tabs.tsx) */
                    let source = (state.tab_dragging.clone()).unwrap();
                    let tabs_state = match state.tab_preview.clone() {
                        Some((id, at)) if id == source => {
-                       crate::tui_sidebar::TabsState {
-                       tabs: crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), id, at),
-                       ..state.tabs.clone()
-                       }
+                       { let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), id, at); __rt_upd }
                        }
                        _ => state.tabs.clone(),
                    };
                    let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source.clone());
                    (
                        sync_tab_window(
-                       State {
-                       tabs: tabs_state,
-                       tab_dragging: None,
-                       tab_preview: None,
-                       tab_did_drag: false,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tabs = tabs_state; __rt_upd.tab_dragging = None; __rt_upd.tab_preview = None; __rt_upd.tab_did_drag = false; __rt_upd },
                        ),
                        Activate_session(source.clone()),
                    )
@@ -271,7 +227,7 @@ click activates (session-tabs.tsx) */
                        crate::tui_sidebar::add_at_horizontal(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*x=*/ x)
                         => {
                        dispatch_command(
-                       State { tab_close_hold: None, ..state.clone() },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tab_close_hold = None; __rt_upd },
                        "session.new".to_string(),
                        )
                        }
@@ -288,14 +244,7 @@ click activates (session-tabs.tsx) */
                        let hold = crate::tui_sidebar::make_mouse_close_hold(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*session_id=*/ tab.session_id.clone(), /*x=*/ x);
                        let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id.clone());
                        let (next, action) = after_tab_close(
-                       State {
-                       tabs: tabs_state,
-                       tab_hovered: None,
-                       tab_dragging: None,
-                       tab_preview: None,
-                       tab_close_hold: None,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tabs = tabs_state; __rt_upd.tab_hovered = None; __rt_upd.tab_dragging = None; __rt_upd.tab_preview = None; __rt_upd.tab_close_hold = None; __rt_upd },
                        tab.session_id.clone(),
                        );
                        match hold {
@@ -308,11 +257,7 @@ click activates (session-tabs.tsx) */
                      it takes the hover (and its marquee)
                      without waiting for a motion event */
                        (
-                       tab_marquee_enter(/*now=*/ now, /*state=*/ State {
-                       tab_close_hold: Some((hold.clone(), now + 5.0, w)),
-                       tab_window_start: layout.hl_start,
-                       ..next.clone()
-                       }, /*hovered=*/ Some(hold.hold_target)),
+                       tab_marquee_enter(/*now=*/ now, /*state=*/ { let mut __rt_upd: State = next.clone(); __rt_upd.tab_close_hold = Some((hold.clone(), now + 5.0, w)); __rt_upd.tab_window_start = layout.hl_start; __rt_upd }, /*hovered=*/ Some(hold.hold_target)),
                        action,
                        )
                        }
@@ -325,12 +270,7 @@ click activates (session-tabs.tsx) */
                        let (tabs_state, _) = crate::tui_sidebar::activate(state.tabs.clone(), tab.session_id.clone());
                        (
                        sync_tab_window(
-                       State {
-                       tabs: tabs_state,
-                       tab_dragging: None,
-                       tab_preview: None,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.tabs = tabs_state; __rt_upd.tab_dragging = None; __rt_upd.tab_preview = None; __rt_upd },
                        ),
                        Activate_session(tab.session_id.clone()),
                        )
@@ -344,7 +284,7 @@ click activates (session-tabs.tsx) */
            match state.connect_view.clone() {
                Some(view) => step_connect_mouse(state.clone(), view, super::poly_of_term_mouse_kind(kind.clone()), /*x=*/ x, /*y=*/ y),
                None => {
-                   match (state.panel.clone(), state.dialog.clone()) {
+                   match (&state.panel, state.dialog.clone()) {
                        (Some((Rename, _)), _) => {
                        let lay = crate::tui_pixel::prompt_layout(/*width=*/ w, /*height=*/ h, /*busy=*/ None);
                        match kind {
@@ -363,11 +303,7 @@ click activates (session-tabs.tsx) */
                        let session_id = (state.rename_target.clone()).unwrap_or(crate::session::id(&tui(state.clone()).session));
                        (
                        close_dialog(
-                       State {
-                       rename_target: None,
-                       rename_text: "".to_string(),
-                       ..rename_optimistic(state.clone(), session_id.clone(), title.clone()).clone()
-                       },
+                       { let mut __rt_upd: State = rename_optimistic(state.clone(), session_id.clone(), title.clone()).clone(); __rt_upd.rename_target = None; __rt_upd.rename_text = "".to_string(); __rt_upd },
                        ),
                        Rename_submit(session_id.clone(), title.clone()),
                        )
@@ -440,13 +376,13 @@ click activates (session-tabs.tsx) */
                        let offset = std::cmp::max(0, std::cmp::min((state.screen_scroll + delta), std::cmp::max(0, (total - max_height))));
                        (
                        open_panel(
-                       State { screen_scroll: offset, ..state.clone() },
-                       pkind,
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = offset; __rt_upd },
+                       *pkind,
                        ),
                        Continue,
                        )
                        }
-                       super::TermMouseKind::Drag | super::TermMouseKind::Press(super::PressKind::Left) | super::TermMouseKind::Release if pkind == Export_options && new_designs(state.clone()) => {
+                       super::TermMouseKind::Drag | super::TermMouseKind::Press(super::PressKind::Left) | super::TermMouseKind::Release if *pkind == Export_options && new_designs(state.clone()) => {
 /* DialogExportOptionsList is a DialogSelect: mouse
          move/down moves to the row, mouse up on a row
          changes its value, footer copy/save trigger,
@@ -466,7 +402,7 @@ click activates (session-tabs.tsx) */
                        };
                        (
                        open_panel(
-                       State { export_row: row, ..state.clone() },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.export_row = row; __rt_upd },
                        Export_options,
                        ),
                        Continue,
@@ -481,11 +417,7 @@ click activates (session-tabs.tsx) */
                        };
                        (
                        open_panel(
-                       State {
-                       export_options: options.clone(),
-                       export_row: row,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.export_options = options.clone(); __rt_upd.export_row = row; __rt_upd },
                        Export_options,
                        ),
                        Continue,
@@ -531,7 +463,7 @@ click activates (session-tabs.tsx) */
          dialog stack and navigates, winning over the
          URL link / button / backdrop handling below */
                        let btw_session_link = if 
-                       pkind == Btw
+                       *pkind == Btw
                        && kind == super::TermMouseKind::Release
                        && press_cell == Some((x, y))
                        && state.text_selection.is_none()
@@ -553,7 +485,7 @@ click activates (session-tabs.tsx) */
                        )
                        }
                        None => {
-                       let lines = feature_panel_lines(state.clone(), pkind);
+                       let lines = feature_panel_lines(state.clone(), *pkind);
                        let link = if plain_click {
                        crate::tui_notty::link_at_lines(/*lines=*/ lines.clone(), /*x=*/ x, /*y=*/ y)
                        } else {
@@ -704,10 +636,7 @@ click activates (session-tabs.tsx) */
 /* onMouseOver selects */
                        (
                        open_panel(
-                       State {
-                       go_selected: action,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.go_selected = action; __rt_upd },
                        Go_upsell,
                        ),
                        Continue,
@@ -716,10 +645,7 @@ click activates (session-tabs.tsx) */
                        (super::TermMouseKind::Drag, Some((_, super::PanelMouseAction::Workspace(choice)))) => {
                        (
                        open_panel(
-                       State {
-                       workspace_changes_active: choice,
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.workspace_changes_active = choice; __rt_upd },
                        Workspace_changes,
                        ),
                        Continue,
@@ -727,10 +653,7 @@ click activates (session-tabs.tsx) */
                        }
                        (super::TermMouseKind::Release, Some((_, super::PanelMouseAction::Go(action)))) if plain_click => {
                        go_upsell_run(
-                       State {
-                       go_selected: action.clone(),
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.go_selected = action.clone(); __rt_upd },
                        action,
                        )
                        }
@@ -750,32 +673,22 @@ click activates (session-tabs.tsx) */
                        let options = state.export_options.clone();
                        let options = match row.as_str() {
                        "markdown" | "json" => {
-                       crate::tui_screens::ExportOptions {
-                       export_active: row.clone(),
-                       export_format: if 
+                       { let mut __rt_upd: crate::tui_screens::ExportOptions = options.clone(); __rt_upd.export_active = row.clone(); __rt_upd.export_format = if 
                        row.clone()
                        == "markdown".to_string()
                         {
                        crate::tui_screens::ExportFormat::Export_markdown
                        } else {
                        crate::tui_screens::ExportFormat::Export_json
-                       },
-                       ..options.clone()
-                       }
+                       }; __rt_upd }
                        }
                        _ => {
-                       crate::tui_screens::ExportOptions {
-                       export_active: row.clone(),
-                       ..export_change(options.clone(), row.clone()).clone()
-                       }
+                       { let mut __rt_upd: crate::tui_screens::ExportOptions = export_change(options.clone(), row.clone()).clone(); __rt_upd.export_active = row.clone(); __rt_upd }
                        }
                        };
                        (
                        open_panel(
-                       State {
-                       export_options: options.clone(),
-                       ..state.clone()
-                       },
+                       { let mut __rt_upd: State = state.clone(); __rt_upd.export_options = options.clone(); __rt_upd },
                        Export_options,
                        ),
                        Continue,
@@ -809,7 +722,7 @@ click activates (session-tabs.tsx) */
                        _ => crate::tui_dialog::Size::Medium,
                        });
                        let box_x = std::cmp::max(0, ((w - bw) / 2));
-                       let box_y = if pkind == Go_upsell && h < 22 {
+                       let box_y = if *pkind == Go_upsell && h < 22 {
                        0
                        } else {
                        ((((h) as f64 / 4.0)).ceil()) as i64
@@ -833,17 +746,17 @@ click activates (session-tabs.tsx) */
                        + 3
                        && !(state.dialog_dismiss_blocked.clone())
                         {
-                       if pkind == Workspace_changes {
+                       if *pkind == Workspace_changes {
                        (
                        close_dialog(state.clone()),
                        Workspace_changes_cancel,
                        )
-                       } else if pkind == Go_upsell_connect {
+                       } else if *pkind == Go_upsell_connect {
                        (
                        close_dialog(state.clone()),
                        Go_connect_cancel,
                        )
-                       } else if pkind == Export_result {
+                       } else if *pkind == Export_result {
                        (
                        close_dialog(state.clone()),
                        Export_result_close,

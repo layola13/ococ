@@ -8,13 +8,13 @@ pub type RtAny = String;
    replace earlier ones (State editor map set). */
 /* tool/plugin/automation.ts PROMPT_AUTOMATION
    (plugin/command/automation.txt) */
-pub fn command_automation_template() -> String { "Manage this project's automations.\n\nRequest: $ARGUMENTS\n\nUse \
+pub fn command_automation_template() -> String { ("Manage this project's automations.\n\nRequest: $ARGUMENTS\n\nUse \
        the `automation` tools: `tools.automation.create` to add one, and \
        `list`, `update`, `pause`, `resume` or `delete` to manage them \
        (find ids with `list`). Their descriptions explain triggers and \
        actions. If the request is empty, list the automations with \
        their name, trigger, status and next run.\n\nReply in one line: \
-       what changed and when it runs.\n" }
+       what changed and when it runs.\n").to_string() }
 pub fn server_command_registry( ctx: &Context, directory: &str, mcp_registry: &crate::mcp_wiring::Registry,
 ) -> Vec<(String, ServerCommand)> { let mut registry: Vec<(String, ServerCommand)> = Vec::new();
     let mut add = |registry: &mut Vec<(String, ServerCommand)>, name: String, command: ServerCommand| {
@@ -26,7 +26,7 @@ pub fn server_command_registry( ctx: &Context, directory: &str, mcp_registry: &c
     add( &mut registry, "review".to_string(), ServerCommand::Command_template { template: command_review_template(),
             agent: None, model: None, subagent: None, description: Some(
                 "review changes [commit|branch|pr], defaults to uncommitted" .to_string(), ), }, );
-    if ctx.config.automations != Some(false) { add( &mut registry, "automation".to_string(),
+    if ctx.config.lock().automations != Some(false) { add( &mut registry, "automation".to_string(),
             ServerCommand::Command_template { template: command_automation_template(), agent: None, model: None,
                 subagent: None, description: Some(
                     "create an automation, or update, pause, resume and delete this project's automations"
@@ -34,7 +34,7 @@ pub fn server_command_registry( ctx: &Context, directory: &str, mcp_registry: &c
     for prompt in crate::mcp_wiring::prompts(mcp_registry) { let name = crate::mcp_wiring::prompt_command_name(
             &prompt.server, &prompt.name, );
         add( &mut registry, name, ServerCommand::Command_mcp_prompt(prompt), ); }
-    for entry in &ctx.config_entries { match entry { crate::config_load::Entry::Document { info, .. }
+    for entry in &ctx.config_entries.lock().clone() { match entry { crate::config_load::Entry::Document { info, .. }
             | crate::config_load::Entry::Integration { info, .. }
             | crate::config_load::Entry::Wellknown { info, .. } => { for (name, command) in
                     info.commands.clone().unwrap_or_default()
@@ -64,7 +64,7 @@ pub fn server_command_registry( ctx: &Context, directory: &str, mcp_registry: &c
        command named goal already sits in the registry as a
        template and keeps replacing the goal plugin, as in the
        original registration order. */
-    for (name, _description) in &ctx.plugin_commands { if name != "goal"
+    for (name, _description) in &ctx.plugin_commands.lock().clone() { if name != "goal"
             && !registry.iter().any(|(existing, _)| existing == name)
         { add( &mut registry, name.clone(), ServerCommand::Command_plugin, ); } }
     registry }
@@ -168,7 +168,7 @@ pub fn execute_server_command( ctx: std::sync::Arc<Context>, directory: &str,
                         stderr: crate::cshim::Stdio::Pipe, }, ) .map_err(|error| error.message())?;
                 let mut output = String::new();
                 if let Some(fd) = child.stdout { use std::io::Read;
-                    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+                    use std::os::unix::io::FromRawFd as _; let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
                     let mut bytes = Vec::new();
                     rt_ignore(file.read_to_end(&mut bytes));
                     output = String::from_utf8_lossy(&bytes).into_owned(); }
@@ -178,9 +178,9 @@ pub fn execute_server_command( ctx: std::sync::Arc<Context>, directory: &str,
             let evaluated = match crate::server_seed::evaluate_template( &run_shell, &template, text, ) {
                 Err(message) => { return Err(("execution".to_string(), message)) }
                 Ok(evaluated) => evaluated, };
-            if let Some(agent_id) = &agent { if crate::agent::resolve(&ctx.agents, Some(agent_id)) .is_none()
+            if let Some(agent_id) = &agent { if crate::agent::resolve(&ctx.agents.lock().clone(), Some(agent_id)) .is_none()
                 { return Err(( "execution".to_string(), format!("Agent not found: {}", agent_id), )); } }
-            let agent_mode_subagent = match &agent { Some(agent_id) => { match crate::agent::resolve( &ctx.agents,
+            let agent_mode_subagent = match &agent { Some(agent_id) => { match crate::agent::resolve( &ctx.agents.lock().clone(),
                         Some(agent_id), ) { Some(info) => { info.mode == crate::agent::Mode::Subagent }
                         None => false, } }
                 None => false, };
@@ -275,7 +275,7 @@ pub fn configure_automation_hooks( ctx: std::sync::Arc<Context>, mcp_registry: c
         std::collections::HashMap::new(), ));
     let config_ctx = ctx.clone();
     let directory_config = move |directory: String| -> Option<bool> { if directory.is_empty() {
-            return config_ctx.config.automations; }
+            return config_ctx.config.lock().automations; }
         let truthy = |name: &str| match rt_sys_getenv_opt(name) {
             Some(value) => value == "1" || value.to_lowercase() == "true", None => false, };
         let truthy_fallback = |first: &str, second: &str| { if rt_sys_getenv_opt(first).is_some() { truthy(first)
@@ -324,7 +324,7 @@ pub fn configure_automation_hooks( ctx: std::sync::Arc<Context>, mcp_registry: c
             let authorized = match crate::json::find("eventPosition", &item) { Some(position) => {
                         crate::cli::p36::json_string_field( &position, "agent", ) }
                     None => None, };
-            let selection = crate::agent::select( &watch_ctx.agents, owner.agent.as_deref(), );
+            let selection = crate::agent::select( &watch_ctx.agents.lock().clone(), owner.agent.as_deref(), );
             if selection.info.is_none() || Some(selection.id.clone()) != authorized
             { return Err( "The session agent that authorized this watch changed" .to_string(), ); }
             let agent = selection.info.unwrap();
@@ -335,7 +335,7 @@ pub fn configure_automation_hooks( ctx: std::sync::Arc<Context>, mcp_registry: c
             match crate::permission::decide( None, Some(&vec![crate::permission::Rule {
                     action: "opencode_watch_mcp_event".to_string(), resource: server.clone(),
                     effect: crate::permission::Effect::Allow, }]), &crate::managed_policy::statements_of_entries(
-                    &watch_ctx.config_entries, ), &policy_of(&agent, &owner), &[], &request, ) {
+                    &watch_ctx.config_entries.lock().clone(), ), &policy_of(&agent, &owner), &[], &request, ) {
                 crate::permission::Decision::Allowed => Ok(()), crate::permission::Decision::Denied(blocked) => Err(
                     blocked.reason.unwrap_or_else(|| { format!( "Permission opencode_watch_mcp_event denied for {}",
                             server ) }), ), crate::permission::Decision::Asking(_) => Err(format!(
@@ -372,3 +372,429 @@ pub fn configure_automation_hooks( ctx: std::sync::Arc<Context>, mcp_registry: c
     state.automation_session_agent = Some(std::sync::Arc::new(session_agent));
     state.automation_watch_check = Some(std::sync::Arc::new(watch_check));
     state.automation_event_source = Some(std::sync::Arc::new(event_source)); }
+
+/* mcp authorize remote steps (split from p39 for the
+   <1000-line file limit). */
+pub fn mcp_authorize_remote(
+    name: &str,
+    remote: &crate::mcp::Remote,
+) -> Result<crate::credential::Value, String> {
+    let oauth = match &remote.oauth {
+        crate::mcp::OauthSetting::Oauth_config(config) => config.clone(),
+        crate::mcp::OauthSetting::Oauth_default
+        | crate::mcp::OauthSetting::Oauth_disabled => crate::mcp::Oauth {
+            client_id: None,
+            client_secret: None,
+            scope: None,
+            callback_port: None,
+            redirect_uri: None,
+            auth_server_metadata_url: None,
+        },
+    };
+    let port = oauth.callback_port.unwrap_or(19876);
+    let redirect_uri = oauth
+        .redirect_uri
+        .clone()
+        .unwrap_or_else(|| format!("http://127.0.0.1:{}/callback", port));
+    let state = crate::mcp_remote::new_state();
+    let verifier = crate::mcp_remote::new_code_verifier();
+    let configured_headers = remote.headers.clone().unwrap_or_default();
+    let listener: std::sync::Arc<
+        std::sync::Mutex<Option<std::net::TcpListener>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let steps = {
+        let server_url = remote.url.clone();
+        let configured = configured_headers.clone();
+        let auth_server_metadata_url =
+            oauth.auth_server_metadata_url.clone();
+        let discover_name = name.to_string();
+        let discover = Box::new(move || {
+            let fetch = |url: &str| {
+                fetch_json(&server_url, configured.clone(), url)
+            };
+            let resource_meta =
+                match crate::mcp_remote::protected_resource_metadata_url(
+                    &server_url,
+                ) {
+                    None => None,
+                    Some(url) => fetch(&url).and_then(|json| {
+                        crate::mcp_remote::decode_resource_metadata(&json)
+                    }),
+                };
+            let issuer = match &auth_server_metadata_url {
+                Some(_) => None,
+                None => match &resource_meta {
+                    Some(meta)
+                        if !meta.authorization_servers.is_empty() =>
+                    {
+                        Some(meta.authorization_servers[0].clone())
+                    }
+                    _ => crate::mcp_remote::parse_url(&server_url)
+                        .map(|parts| {
+                            crate::mcp_remote::origin_of(&parts)
+                        }),
+                },
+            };
+            let metadata_urls = match &auth_server_metadata_url {
+                Some(url) => vec![url.clone()],
+                None => match &issuer {
+                    Some(issuer) => {
+                        crate::mcp_remote::authorization_server_metadata_urls(
+                            issuer,
+                        )
+                    }
+                    None => Vec::new(),
+                },
+            };
+            let metadata = metadata_urls.iter().find_map(|url| {
+                fetch(url).and_then(|json| {
+                    crate::mcp_remote::decode_server_metadata(&json)
+                })
+            });
+            match (issuer, metadata) {
+                (None, None) => Err(format!(
+                    "Could not discover OAuth authorization server for {}",
+                    discover_name
+                )),
+                (Some(expected), Some(metadata)) => {
+                    /* RFC 8414 section 3.3, with Entra's {tenantid}
+                       template forgiven. */
+                    crate::mcp_remote::validate_metadata_issuer(
+                        &expected, &metadata,
+                    )?;
+                    Ok(crate::mcp_remote::Discovery {
+                        authorization_server: expected,
+                        metadata: Some(metadata),
+                        resource: resource_meta
+                            .and_then(|meta| meta.resource),
+                    })
+                }
+                (issuer, metadata) => {
+                    let authorization_server = match issuer {
+                        Some(issuer) => issuer,
+                        None => match &metadata {
+                            Some(meta) => match &meta.issuer {
+                                Some(issuer) => issuer.clone(),
+                                None => server_url.clone(),
+                            },
+                            None => server_url.clone(),
+                        },
+                    };
+                    Ok(crate::mcp_remote::Discovery {
+                        authorization_server,
+                        metadata,
+                        resource: resource_meta
+                            .and_then(|meta| meta.resource),
+                    })
+                }
+            }
+        });
+        let oauth_setting = remote.oauth.clone();
+        let register_oauth = oauth.clone();
+        let register_redirect = redirect_uri.clone();
+        let register_url = remote.url.clone();
+        let register_headers = configured_headers.clone();
+        let register = Box::new(
+            move |discovery: &crate::mcp_remote::Discovery| {
+                match crate::mcp_remote::registration_kind(
+                    &oauth_setting,
+                    discovery.metadata.as_ref(),
+                ) {
+                    crate::mcp_remote::RegistrationKind::Static => {
+                        Ok(crate::mcp_remote::ClientInformation {
+                            client_id: register_oauth
+                                .client_id
+                                .clone()
+                                .unwrap_or_default(),
+                            client_secret: register_oauth
+                                .client_secret
+                                .clone(),
+                            redirect_uris: Some(vec![
+                                register_redirect.clone()
+                            ]),
+                            raw: crate::json::Json::Object(Vec::new()),
+                        })
+                    }
+                    crate::mcp_remote::RegistrationKind::Cimd => {
+                        Ok(crate::mcp_remote::ClientInformation {
+                            client_id:
+                                crate::mcp_remote::CLIENT_METADATA_URL
+                                    .to_string(),
+                            client_secret: None,
+                            redirect_uris: None,
+                            raw: crate::json::Json::Object(Vec::new()),
+                        })
+                    }
+                    crate::mcp_remote::RegistrationKind::Dynamic => {
+                        let endpoint = match &discovery.metadata {
+                            Some(meta) => {
+                                meta.registration_endpoint.clone()
+                            }
+                            None => None,
+                        };
+                        match endpoint {
+                            None => Err(
+                                "OAuth server does not support dynamic client registration"
+                                    .to_string(),
+                            ),
+                            Some(endpoint) => {
+                                let body = crate::json::to_string(
+                                    &crate::mcp_remote::client_metadata(
+                                        &crate::mcp_remote::loopback_redirects(
+                                            port, "/callback",
+                                        ),
+                                        register_oauth.scope.as_deref(),
+                                        register_oauth
+                                            .client_secret
+                                            .is_some(),
+                                    ),
+                                );
+                                let response = http_json(
+                                    "POST",
+                                    &endpoint,
+                                    crate::mcp_remote::oauth_headers(
+                                        &register_url,
+                                        &register_headers,
+                                        &endpoint,
+                                        &[
+                                            (
+                                                "Content-Type".to_string(),
+                                                "application/json"
+                                                    .to_string(),
+                                            ),
+                                            (
+                                                "Accept".to_string(),
+                                                "application/json"
+                                                    .to_string(),
+                                            ),
+                                        ],
+                                    ),
+                                    &body,
+                                )?;
+                                match crate::json::parse(&response.body)
+                                {
+                                    Ok(json) => {
+                                        match crate::mcp_remote::decode_client_information(
+                                            &json,
+                                        ) {
+                                            Some(client) => Ok(client),
+                                            None => Err(
+                                                "OAuth client registration did not return a client_id"
+                                                    .to_string(),
+                                            ),
+                                        }
+                                    }
+                                    Err(_) => Err(
+                                        "OAuth client registration failed"
+                                            .to_string(),
+                                    ),
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        );
+        let open_listener = listener.clone();
+        let open_redirect = redirect_uri.clone();
+        let open_name = name.to_string();
+        let open_url = Box::new(move |url: &str| {
+            /* Bind the loopback listener before opening the browser
+               so the redirect cannot race past us. */
+            if let Some(parts) =
+                crate::mcp_remote::parse_url(&open_redirect)
+            {
+                if parts.authority.starts_with("127.0.0.1")
+                    || parts.authority.starts_with("localhost")
+                {
+                    match std::net::TcpListener::bind((
+                        "127.0.0.1", port as u16,
+                    )) {
+                        Ok(sock) => {
+                            let _ = sock.set_nonblocking(true);
+                            *open_listener.lock() = Some(sock);
+                        }
+                        Err(error) => {
+                            return Err(format!(
+                                "OAuth callback listener failed: {}",
+                                error
+                            ))
+                        }
+                    }
+                }
+            }
+            super::p38::clack_log(
+                "\u{25c7}",
+                &crate::mcp_remote::authorize_instructions(&open_name),
+            );
+            print!("\u{2502}  {}\n", url);
+            rt_ignore(open_url_detached(url));
+            Ok(())
+        });
+        let wait_listener = listener.clone();
+        let wait_state = state.clone();
+        let wait_callback = Box::new(move || {
+            let sock = wait_listener.lock().take();
+            match sock {
+                None => Err(
+                    "OAuth callback listener is not available for this redirect_uri"
+                        .to_string(),
+                ),
+                Some(sock) => {
+                    let deadline = std::time::Instant::now()
+                        + std::time::Duration::from_secs(300);
+                    loop {
+                        match sock.accept() {
+                            Ok((mut client, _)) => {
+                                use std::io::{Read, Write};
+                                let mut buf = [0u8; 8192];
+                                let count =
+                                    client.read(&mut buf).unwrap_or(0);
+                                let request =
+                                    String::from_utf8_lossy(
+                                        &buf[..count],
+                                    )
+                                    .to_string();
+                                let target = request
+                                    .split(' ')
+                                    .nth(1)
+                                    .unwrap_or("/")
+                                    .to_string();
+                                let html = "<!doctype html><html><body><p>Authorization complete. You can close this window.</p></body></html>";
+                                let response = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                    html.len(),
+                                    html
+                                );
+                                let _ =
+                                    client.write_all(response.as_bytes());
+                                break Ok(
+                                    crate::mcp_remote::parse_callback(
+                                        &wait_state,
+                                        Some("127.0.0.1"),
+                                        &format!(
+                                            "http://127.0.0.1{}",
+                                            target
+                                        ),
+                                    ),
+                                );
+                            }
+                            Err(error)
+                                if error.kind()
+                                    == std::io::ErrorKind::WouldBlock =>
+                            {
+                                if std::time::Instant::now() >= deadline
+                                {
+                                    break Err(
+                                        "OAuth authorization timed out"
+                                            .to_string(),
+                                    );
+                                }
+                                std::thread::sleep(
+                                    std::time::Duration::from_millis(
+                                        50,
+                                    ),
+                                );
+                            }
+                            Err(error) => {
+                                break Err(format!(
+                                    "OAuth callback accept failed: {}",
+                                    error
+                                ))
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let exchange_url = remote.url.clone();
+        let exchange_headers = configured_headers.clone();
+        let exchange_scope = oauth.scope.clone();
+        let exchange = Box::new(
+            move |discovery: &crate::mcp_remote::Discovery,
+                  client: &crate::mcp_remote::ClientInformation,
+                  code: &str,
+                  redirect_uri: &str,
+                  verifier: &str| {
+                let endpoint = match &discovery.metadata {
+                    Some(meta) => match &meta.token_endpoint {
+                        Some(endpoint) => endpoint.clone(),
+                        None => format!(
+                            "{}/token",
+                            discovery.authorization_server
+                        ),
+                    },
+                    None => format!(
+                        "{}/token",
+                        discovery.authorization_server
+                    ),
+                };
+                let resource = crate::mcp_remote::select_resource(
+                    &exchange_url,
+                    discovery.resource.as_deref(),
+                )
+                .ok();
+                let body = crate::mcp_remote::token_request_body(
+                    "authorization_code",
+                    client,
+                    Some(redirect_uri),
+                    Some(code),
+                    Some(verifier),
+                    None,
+                    exchange_scope.as_deref(),
+                    resource.as_deref(),
+                );
+                let response = http_json(
+                    "POST",
+                    &endpoint,
+                    crate::mcp_remote::oauth_headers(
+                        &exchange_url,
+                        &exchange_headers,
+                        &endpoint,
+                        &[
+                            (
+                                "Content-Type".to_string(),
+                                "application/x-www-form-urlencoded"
+                                    .to_string(),
+                            ),
+                            (
+                                "Accept".to_string(),
+                                "application/json".to_string(),
+                            ),
+                        ],
+                    ),
+                    &body,
+                )?;
+                match crate::json::parse(&response.body) {
+                    Ok(json) => {
+                        crate::mcp_remote::decode_tokens(&json)
+                    }
+                    Err(_) => {
+                        Err("OAuth token response was not JSON"
+                            .to_string())
+                    }
+                }
+            },
+        );
+        crate::mcp_remote::AuthorizeSteps {
+            discover,
+            register,
+            open_url,
+            wait_callback,
+            exchange,
+        }
+    };
+    let result = crate::mcp_remote::run_authorize(
+        name,
+        &remote.url,
+        &crate::mcp_wiring::method_id(name, &remote.url),
+        oauth.scope.as_deref(),
+        &redirect_uri,
+        &state,
+        &verifier,
+        (rt_unix_gettimeofday() * 1000.0) as i64,
+        &steps,
+    );
+    let _ = listener.lock().take();
+    result.map(|result| result.credential)
+}

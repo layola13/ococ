@@ -64,13 +64,11 @@ pub fn stream_turn(
             session,
         ) > 0
         {
-            persist_session(ctx.clone(), session.clone());
+            persist_session(ctx.clone(), session);
         }
-        /* cxu save call limit turn-boundary trigger. RT-TODO:
-           save_limit_turn_hook is still a garbled declaration in
-           p07; this is the shape its owner must install:
-           Mutex<Option<Arc<dyn Fn(Arc<Context>,
-           &mut Session, &ModelRef) + Send + Sync + Drop>>>. */
+        /* cxu save call limit turn-boundary trigger: the hook
+           borrows the live session mutably so its notice lands
+           in this turn's history (installed in p19). */
         if let Some(boundary) = save_limit_turn_hook.lock().clone() {
             boundary(ctx.clone(), session, &model);
         }
@@ -96,9 +94,11 @@ pub fn stream_turn(
             }
             _ => emit.clone(),
         };
-        let goal_event = |event: crate::goal::ExecutionEvent| {
-            if let Some(goal) = goal_of(ctx.clone()) {
-                crate::goal_wire::on_event(&goal, &session.id, event);
+        let goal_ctx = ctx.clone();
+        let goal_session_id = session_id.clone();
+        let goal_event = move |event: crate::goal::ExecutionEvent| {
+            if let Some(goal) = goal_of(goal_ctx.clone()) {
+                crate::goal_wire::on_event(&goal, &goal_session_id, event);
             }
         };
         goal_event(crate::goal::ExecutionEvent::Execution_started);
@@ -181,7 +181,7 @@ pub fn stream_turn(
                             turn.content,
                         ),
                     );
-                    persist_session(ctx.clone(), session.clone());
+                    persist_session(ctx.clone(), session);
                 }
             }
         }
@@ -301,7 +301,7 @@ pub fn wake_session_ids(
                                 &config, &request,
                             );
                         let costs = match crate::models_catalog::find_model(
-                            &ctx.catalog,
+                            &ctx.catalog.lock(),
                             &model.providerID,
                             &model.id,
                         ) {
@@ -528,7 +528,7 @@ pub fn wake_session_ids(
                         );
                     }
                 }
-                persist_session(ctx.clone(), session.clone());
+                persist_session(ctx.clone(), &session);
                 false
         })();
         drain_continue = body;

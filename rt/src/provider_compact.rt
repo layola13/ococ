@@ -121,7 +121,7 @@ pub fn transport_error(e: crate::provider_transport::Error) -> Error {
 }
 
 pub fn make_transport(config: &Config, url: &str, body: crate::message::Json) -> crate::provider_transport::Request {
-    crate::provider_transport::make_request(url, &crate::provider_openai::json_to_string(body), config.headers.clone(), config.auth.clone(), config.timeouts.clone(), &config.curl_path, "POST", "application/json", config.encoding.clone(), true)
+    crate::provider_transport::make_request(url, &crate::provider_openai::json_to_string(&body), config.headers.clone(), config.auth.clone(), config.timeouts.clone(), &config.curl_path, "POST", "application/json", config.encoding.clone(), true)
 }
 
 pub fn trim_trailing_slashes(value: &str) -> String {
@@ -203,7 +203,7 @@ pub fn apply_persistent_compact(request: &crate::provider_responses::Request, fi
             }).collect::<Vec<_>>()
         }
         match &request.persistent_deadline {
-            None => map_input(&|__xs: Vec<crate::message::Json>| __xs.iter().cloned().filter(|x| !crate::provider_responses::is_persistent_timing_item(x.clone())).collect::<Vec<_>>(), fields),
+            None => map_input(&|__xs: Vec<crate::message::Json>| __xs.iter().cloned().filter(|x| !crate::provider_responses::is_persistent_timing_item(x)).collect::<Vec<_>>(), fields),
             Some(deadline) => {
                 let deadline = deadline.clone();
                 let reasoning = match fields.iter().find(|(k, _)| *k == "reasoning").map(|(_, v)| v.clone()) {

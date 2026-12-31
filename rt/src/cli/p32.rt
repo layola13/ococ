@@ -2,16 +2,44 @@
 // RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
-// Shared context handle for auth closures: the Client fields are
-// Send+Sync Fn, so ctx capture goes through a Mutex (the OCaml
-// closures captured the mutable context record directly).
-pub type AuthCtx = std::sync::Arc<std::sync::Mutex<Context>>;
+// Shared context handle for auth closures: load_context hands out
+// Arc<Context> and the mutable fields are RtRefs. Context itself
+// is not Send (config_wire/upstream fields), but the auth Client
+// closures are Send+Sync Fn; in the original they captured the
+// mutable context record on the single CLI thread, and every
+// field they touch here is an RtRef or a clone, so the wrapper
+// carries the Send/Sync claim for that capture shape.
+pub struct AuthCtx(pub std::sync::Arc<Context>);
+impl Clone for AuthCtx {
+    fn clone(&self) -> Self {
+        AuthCtx(self.0.clone())
+    }
+}
+impl Drop for AuthCtx {
+    fn drop(&mut self) {
+        let _ = unsafe { std::ptr::read(&self.0) };
+    }
+}
+/* Executor fields are plain Box<dyn Fn> (not Send/Drop); the
+   Client closures capture it under the same single-thread claim
+   as AuthCtx, through the leaked-pointer shared cell. */
+pub type AuthExecutor = crate::server_gap::RtShared<
+    std::sync::Mutex<crate::oauth_exec::Executor>,
+>;
+unsafe impl Send for AuthCtx {}
+unsafe impl Sync for AuthCtx {}
+impl std::ops::Deref for AuthCtx {
+    type Target = Context;
+    fn deref(&self) -> &Context {
+        &self.0
+    }
+}
 pub fn auth_wellknown_add(ctx: &AuthCtx, url: String) -> Result<(), String> {
     /* WellKnown.add: fetch + persist the manifest and source; the
        Updated publish reloads its config document, and the
        integration row (hostname + command login) joins
        load_integrations for resolution. */
-    let db = ctx .lock() .wired .as_ref() .map(|wired| crate::store_wiring::db(wired));
+    let db = ctx .wired .as_ref() .map(|wired| crate::store_wiring::db(wired));
     let http = crate::wellknown::Http { get: Box::new( |url: String, headers: Vec<(String, String)>|
              -> Result<(i64, String), String> { let curl_argv = |_config: &str| -> Vec<String> {
                     let mut argv: Vec<String> = [ "curl", "-sSL", "-i", "--max-time", "15", ] .iter()
@@ -47,9 +75,311 @@ pub fn auth_wellknown_add(ctx: &AuthCtx, url: String) -> Result<(), String> {
     // RT-TODO: publish reload hook sibling is still RtAny.
     let mut service = crate::wellknown::make_service(http, kv, Box::new(|| ()));
     crate::wellknown::add(&mut service, &url).map(|_entry| ()) }
+/* Oauth_exec env over the shared context (oauth_env in p27 takes
+   &mut Context; the fields it reads are RtRefs/clones, so the
+   Arc<Context> shape carries the same wiring, with credential
+   writes landing in the live store instead of a snapshot). */
+pub fn auth_oauth_env(
+    ctx: &AuthCtx,
+) -> std::rc::Rc<crate::oauth_exec::Env> {
+    let wired = ctx.wired.clone();
+    let credentials = ctx.credentials.clone();
+    let config_entries = ctx.config_entries.clone();
+    let save_wired = wired.clone();
+    let save_credentials = credentials.clone();
+    let active_credentials = credentials.clone();
+    let litellm_base_url = configured_providers(ctx)
+        .into_iter()
+        .find(|(id, _)| id == "litellm")
+        .and_then(|(_, provider)| provider.settings)
+        .and_then(|settings| match crate::json::find("baseURL", &settings) {
+            Some(crate::json::Json::String(url)) => Some(url),
+            _ => None,
+        });
+    let transport = oauth_transport();
+    std::rc::Rc::new(crate::oauth_exec::Env {
+        transport: std::rc::Rc::new(move |request| transport(request)),
+        user_agent: user_agent(),
+        now_ms: std::rc::Rc::new(|| {
+            (rt_unix_gettimeofday() * 1000.0) as i64
+        }),
+        sleep_ms: std::rc::Rc::new(|ms: i64| {
+            rt_unix_sleepf(ms as f64 / 1000.0)
+        }),
+        getenv: std::rc::Rc::new(|key: &str| rt_sys_getenv_opt(key)),
+        save: std::rc::Rc::new(
+            move |integration_id: String,
+                  label: Option<String>,
+                  value: crate::credential::Value|
+                  -> Result<(), String> {
+                match &save_wired {
+                    Some(wired) => {
+                        crate::store_wiring::credential_create(
+                            wired,
+                            None,
+                            label.as_deref(),
+                            Some(true),
+                            &integration_id,
+                            value,
+                        )
+                        .map(|_| ())
+                        .map_err(|error| {
+                            crate::store_wiring::error_to_string(&error)
+                        })
+                    }
+                    None => {
+                        rt_ignore(crate::credential::create(
+                            &mut save_credentials.lock(),
+                            None,
+                            label,
+                            Some(true),
+                            integration_id,
+                            value,
+                        ));
+                        Ok(())
+                    }
+                }
+            },
+        ),
+        storage_get: std::rc::Rc::new(|key: &str| {
+            oauth_storage_load(())
+                .into_iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value)
+        }),
+        storage_set: std::rc::Rc::new(
+            |key: String, value: crate::json::Json| {
+                let mut fields = vec![(key.clone(), value)];
+                fields.extend(
+                    oauth_storage_load(())
+                        .into_iter()
+                        .filter(|(name, _)| name != &key),
+                );
+                let path = oauth_storage_path(());
+                let tmp = format!("{}.{}.tmp", path, rt_unix_getpid());
+                std::fs::write(
+                    &tmp,
+                    crate::json::to_string(
+                        &crate::json::Json::Object(fields),
+                    ),
+                )
+                .expect("oauth storage write");
+                std::fs::rename(&tmp, &path)
+                    .expect("oauth storage rename");
+            },
+        ),
+        active_credential: std::rc::Rc::new(
+            move |integration_id: &str| {
+                crate::credential::all(&active_credentials.lock())
+                    .into_iter()
+                    .find(|entry| {
+                        entry.integration_id == integration_id
+                            && entry.active
+                    })
+                    .map(|entry| entry.value)
+            },
+        ),
+        command_of: std::rc::Rc::new(
+            move |integration_id: String, method_id: String| {
+                let _ = &config_entries;
+                // RT-TODO: needs auth_integrations(ctx) rows; ctx is
+                // not capturable here yet.
+                let _ = (integration_id, method_id);
+                None
+            },
+        ),
+        litellm_base_url,
+    })
+}
+
+/* auth_credential_create over Arc<Context> (the &mut Context
+   original in p31 stays for the p27 identity status caller). */
+pub fn auth_credential_create_ctx(
+    ctx: &AuthCtx,
+    label: Option<String>,
+    activate: bool,
+    integration_id: &str,
+    value: crate::credential::Value,
+) -> Result<(), String> {
+    let label = match label {
+        Some(label) => label,
+        None => {
+            let base = auth_integrations(ctx)
+                .into_iter()
+                .find(|integration| integration.id == integration_id)
+                .map(|integration| integration.name)
+                .unwrap_or_else(|| integration_id.to_string());
+            crate::credential::unique_label(
+                &ctx.credentials.lock(),
+                integration_id,
+                &base,
+            )
+        }
+    };
+    match &ctx.wired {
+        Some(wired) => crate::store_wiring::credential_create(
+            wired,
+            None,
+            Some(&label),
+            Some(activate),
+            integration_id,
+            value,
+        )
+        .map(|_| ())
+        .map_err(|error| crate::store_wiring::error_to_string(&error)),
+        None => {
+            rt_ignore(crate::credential::create(
+                &mut ctx.credentials.lock(),
+                None,
+                Some(label),
+                Some(activate),
+                integration_id.to_string(),
+                value,
+            ));
+            Ok(())
+        }
+    }
+}
+
+/* Identity sign-in attempt over Arc<Context> (identity_oauth_*
+   in p27 take &mut Context; same flow, shared identity_attempt
+   slot). */
+pub fn auth_identity_oauth_connect(
+    ctx: &AuthCtx,
+    integration_id: &str,
+    method_id: &str,
+) -> Option<Result<crate::auth_login::Attempt, String>> {
+    let _ = integration_id;
+    let prefix = "identity:";
+    if method_id.len() <= prefix.len() || !method_id.starts_with(prefix) {
+        None
+    } else {
+        let identity_id = &method_id[prefix.len()..];
+        let entries = crate::cli_wire::entries_configs(
+            ctx.config_entries.lock().clone(),
+        );
+        let configured = crate::identity_wire::configured(entries);
+        match configured
+            .into_iter()
+            .find(|(id, _)| id == identity_id)
+            .map(|(_, info)| info)
+        {
+            Some(crate::identity::Info::Oidc(identity)) => {
+                let env = std::sync::Arc::new(crate::identity::Env {
+                    transport: oauth_transport(),
+                    now_ms: std::sync::Arc::new(|| {
+                        (rt_unix_gettimeofday() * 1000.0) as i64
+                    }),
+                });
+                match crate::identity::authorize(
+                    &env,
+                    identity_id,
+                    &identity,
+                ) {
+                    Err(message) => Some(Err(message)),
+                    Ok(authorization) => {
+                        let attempt_id = format!(
+                            "con_{}",
+                            crate::message::identifier::ascending()
+                        );
+                        let now =
+                            (rt_unix_gettimeofday() * 1000.0) as i64;
+                        let attempt = crate::auth_login::Attempt {
+                            attempt_id: attempt_id.clone(),
+                            url: authorization.url.clone(),
+                            instructions: authorization
+                                .instructions
+                                .clone(),
+                            mode: "auto".to_string(),
+                            paste: authorization.paste,
+                            notice: authorization.notice.clone(),
+                            created_ms: now,
+                            expires_ms: authorization
+                                .expires_at
+                                .unwrap_or(now + 10 * 60 * 1000),
+                        };
+                        identity_attempt.with(|slot| {
+                            *slot.borrow_mut() = Some((
+                                attempt_id,
+                                identity_id.to_string(),
+                                Box::new(authorization),
+                            ));
+                        });
+                        Some(Ok(attempt))
+                    }
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+pub fn auth_identity_oauth_status(
+    ctx: &AuthCtx,
+    attempt_id: &str,
+) -> Option<Result<crate::auth_login::AttemptStatus, String>> {
+    enum Action {
+        None,
+        Pending,
+        Failed(String),
+        Settled(String, Option<String>, crate::credential::Value),
+    }
+    let action = identity_attempt.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match slot.as_mut() {
+            Some((id, identity_id, authorization))
+                if id == attempt_id =>
+            {
+                match (authorization.poll)() {
+                    None => Action::Pending,
+                    Some(crate::oauth_exec::Outcome::Failed(
+                        message,
+                    )) => {
+                        *slot = None;
+                        Action::Failed(message)
+                    }
+                    Some(crate::oauth_exec::Outcome::Settled(
+                        label,
+                        value,
+                    )) => {
+                        let integration_id =
+                            crate::identity::integration_id(identity_id);
+                        *slot = None;
+                        Action::Settled(integration_id, label, value)
+                    }
+                }
+            }
+            _ => Action::None,
+        }
+    });
+    match action {
+        Action::None => None,
+        Action::Pending => {
+            Some(Ok(crate::auth_login::AttemptStatus::Pending))
+        }
+        Action::Failed(message) => Some(Ok(
+            crate::auth_login::AttemptStatus::Failed(message),
+        )),
+        Action::Settled(integration_id, label, value) => Some(Ok(
+            match auth_credential_create_ctx(
+                ctx,
+                label,
+                true,
+                &integration_id,
+                value,
+            ) {
+                Ok(()) => crate::auth_login::AttemptStatus::Complete,
+                Err(message) => {
+                    crate::auth_login::AttemptStatus::Failed(message)
+                }
+            },
+        )),
+    }
+}
 pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std::sync::Arc<
         std::sync::Mutex<Option<(String, String, i64, i64)>>, > = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let executor = std::sync::Arc::new(std::sync::Mutex::new( oauth_executor(&mut ctx.lock()), ));
+    let env = crate::server_gap::RtShared::new(auth_oauth_env(&ctx));
+    let executor = AuthExecutor::new(std::sync::Mutex::new( crate::oauth_exec::create(env.get()), ));
     let json_string = |json: &crate::json::Json, key: &str| { crate::json::find(key, json)
             .and_then(|value| crate::json::as_string(&value)) };
     let load_ctx = ctx.clone();
@@ -69,7 +399,7 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
     let command_status_executor = executor.clone();
     let command_cancel_executor = executor.clone();
     crate::auth_login::Client { load_integrations: std::sync::Arc::new(move |_unit: ()| {
-            Ok(auth_integrations(&mut load_ctx.lock())) }), wellknown_add: std::sync::Arc::new(move |url: String| {
+            Ok(auth_integrations(&load_ctx)) }), wellknown_add: std::sync::Arc::new(move |url: String| {
             auth_wellknown_add(&wellknown_ctx, url) }),
         connect_key: std::sync::Arc::new(move |integration_id: String| { let ctx = key_ctx.clone();
             std::sync::Arc::new(move |key: String| { let ctx = ctx.clone();
@@ -77,7 +407,7 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                 std::sync::Arc::new( move |answer: Option<crate::auth_login::Answer>| { let metadata = match answer {
                             Some(fields) if !fields.is_empty() => { Some(fields) }
                             _ => None, };
-                        auth_credential_create( &mut ctx.lock(), None, true, &integration_id,
+                        auth_credential_create_ctx( &ctx, None, true, &integration_id,
                             crate::credential::Value::Key { key: key.clone(), metadata, }, ) }, ) }) }),
         connect_external: std::sync::Arc::new( move |integration_id: String| { let ctx = external_ctx.clone();
                 std::sync::Arc::new(move |method_id: String| { let ctx = ctx.clone();
@@ -85,7 +415,7 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                     std::sync::Arc::new( move |answer: Option<crate::auth_login::Answer>| {
                             let metadata = match answer { Some(fields) if !fields.is_empty() => { Some(fields) }
                                 _ => None, };
-                            auth_credential_create( &mut ctx.lock(), None, true, &integration_id,
+                            auth_credential_create_ctx( &ctx, None, true, &integration_id,
                                 crate::credential::Value::External { method_id: method_id.clone(), metadata, }, ) }, )
                 }) }, ), oauth_connect: std::sync::Arc::new(move |integration_id: String| {
             let ctx = connect_ctx.clone();
@@ -134,18 +464,18 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                                                         * 1000.0)
                                                         as i64, expires_ms, }) }
                                         _ => Err( "Device authorization failed" .to_string(), ), } } else {
-                                    match identity_oauth_connect( &mut ctx.lock(), &integration_id, &method_id, ) {
-                                        Some(result) => result, None => (executor .lock() .oauth_connect)(
+                                    match auth_identity_oauth_connect( &ctx, &integration_id, &method_id, ) {
+                                        Some(result) => result, None => (executor.get().lock().oauth_connect)(
                                             integration_id.clone(), method_id.clone(), answer.clone(), label, ), } }
                             }, ) }, ) }) }), oauth_status: std::sync::Arc::new(move |integration_id: String| {
             let ctx = status_ctx.clone();
             let executor = status_executor.clone();
             let device = status_device.clone();
             std::sync::Arc::new(move |attempt_id: String| { if let Some(result) =
-                    identity_oauth_status(&mut ctx.lock(), &attempt_id)
+                    auth_identity_oauth_status(&ctx, &attempt_id)
                 { return result; }
                 let device_state = device.lock().clone();
-                match device_state { None => (executor.lock().oauth_status)( integration_id.clone(),
+                match device_state { None => (executor.get().lock().oauth_status)( integration_id.clone(),
                         attempt_id.clone(), ), Some((server, device_code, interval, next_poll_ms)) => {
                         /* Never sleep here: the TUI wiring loop calls
                            this on its idle tick, and sleeping the
@@ -194,8 +524,7 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                                             user_headers, ) }, );
                                 let orgs_json = auth_http_get_json( &crate::connect::console_orgs_url( server.clone(),
                                     ), headers, );
-                                let user = user_thread .join() .unwrap_or_else(|_| { Err("request failed".to_string())
-                                    });
+                                let user = user_thread.join();
                                 let orgs: Vec<(String, String)> = match orgs_json { Ok(crate::json::Json::Array(
                                             items, )) => items .iter() .filter_map(|item| { match (
                                                     json_string(item, "id"), json_string( item, "name", ), ) { (
@@ -211,7 +540,7 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                                                 email, org, ) }
                                         Err(_) => vec![( "server".to_string(), crate::json::Json::String( server, ),
                                         )], };
-                                match auth_credential_create( &mut ctx.lock(), crate::connect::console_label(
+                                match auth_credential_create_ctx( &ctx, crate::connect::console_label(
                                         metadata.clone(), ), true, crate::connect::console_integration_id,
                                     crate::credential::Value::OAuth { method_id: crate::connect::console_method_id
                                                 .to_string(), refresh, access, expires, metadata: Some(metadata), },
@@ -229,7 +558,7 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                                             None => Err( "This sign-in does not accept a pasted code" .to_string(), ),
                                         }) }
                                     _ => None, } }, );
-                        match identity_result { Some(result) => result, None => (executor.lock().oauth_complete)(
+                        match identity_result { Some(result) => result, None => (executor.get().lock().oauth_complete)(
                                 integration_id.clone(), attempt_id.clone(), code, ), } }) }) }, ),
         oauth_cancel: std::sync::Arc::new(move |integration_id: String| { let executor = cancel_executor.clone();
             let device = cancel_device.clone();
@@ -238,16 +567,16 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
                 identity_attempt.with(|slot| { let mut slot = slot.borrow_mut();
                     let matched = match slot.as_ref() { Some((id, _, _)) => *id == attempt_id, None => false, };
                     if matched { if let Some((_, _, authorization)) = slot.take() { (authorization.cancel)(); } } });
-                (executor.lock().oauth_cancel)( integration_id.clone(), attempt_id.clone(), ); }) }),
+                (executor.get().lock().oauth_cancel)( integration_id.clone(), attempt_id.clone(), ); }) }),
         command_connect: std::sync::Arc::new( move |integration_id: String| {
                 let executor = command_connect_executor.clone();
-                std::sync::Arc::new(move |method_id: String| { (executor.lock().command_connect)(
+                std::sync::Arc::new(move |method_id: String| { (executor.get().lock().command_connect)(
                         integration_id.clone(), method_id.clone(), ) }) }, ), command_status: std::sync::Arc::new(
             move |integration_id: String| { let executor = command_status_executor.clone();
-                std::sync::Arc::new(move |attempt_id: String| { (executor.lock().command_status)(
+                std::sync::Arc::new(move |attempt_id: String| { (executor.get().lock().command_status)(
                         integration_id.clone(), attempt_id.clone(), ) }) }, ), command_cancel: std::sync::Arc::new(
             move |integration_id: String| { let executor = command_cancel_executor.clone();
-                std::sync::Arc::new(move |attempt_id: String| { (executor.lock().command_cancel)(
+                std::sync::Arc::new(move |attempt_id: String| { (executor.get().lock().command_cancel)(
                         integration_id.clone(), attempt_id.clone(), ); }) }, ),
         select_integration: std::sync::Arc::new( |choices: Vec<crate::auth_login::Choice>| { auth_prompt_select(
                     "Select integration", choices .into_iter() .map(|choice| (choice.value, choice.label)) .collect(),
@@ -265,34 +594,33 @@ pub fn auth_client(ctx: AuthCtx) -> crate::auth_login::Client { let device: std:
    external attempts poll through the wiring loop, accounts
    activate/rename/remove persist through the credential store, connected opens the model picker (openAfterSignIn). */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn auth_credential_rename( ctx: &mut Context, id: &str, label: &str, ) -> Result<(), String> { match &ctx.wired {
+pub fn auth_credential_rename( ctx: &AuthCtx, id: &str, label: &str, ) -> Result<(), String> { match &ctx.wired {
         Some(wired) => crate::store_wiring::credential_update( wired, id, Some(label), None, ) .map(|_| ())
         .map_err(|error| crate::store_wiring::error_to_string(&error)), None => { if crate::credential::update(
-                &mut ctx.credentials, id, Some(label.to_string()), None, ) { Ok(()) } else {
+                &mut ctx.credentials.lock(), id, Some(label.to_string()), None, ) { Ok(()) } else {
                 Err("Credential not found".to_string()) } } } }
 pub fn connect_open_url(url: String) -> Result<(), String> { open_url_detached(&url) }
 // RT-TODO: compile-loop fix: closure
 // connect_exec::Env fields are plain fn pointers (no capture), so
 // the ctx handle is stashed thread-locally for the callbacks.
 thread_local! { pub static connect_exec_ctx: std::cell::RefCell<Option<AuthCtx>> = std::cell::RefCell::new(None); }
-pub fn connect_exec_with_ctx<R>( f: impl FnOnce(&AuthCtx) -> R, ) -> Option<R> { connect_exec_ctx.with(|slot| {
-        let ctx = slot.borrow().clone()?;
-        Some(f(&ctx)) }) }
+pub fn connect_exec_with_ctx<R: Drop>( f: impl FnOnce(&AuthCtx) -> R + Drop, ) -> Option<R> { connect_exec_ctx.with(|slot| {
+        match slot.borrow().clone() { Some(ctx) => Some(f(&ctx)), None => None } }) }
 pub fn build_connect_executor( ctx: AuthCtx, ) -> crate::connect_exec::ConnectExec { connect_exec_ctx.with(|slot| {
         *slot.borrow_mut() = Some(ctx.clone()); });
     crate::connect_exec::create(crate::connect_exec::Env { client: auth_client(ctx), integrations: |_unit: ()| {
-            connect_exec_with_ctx(|ctx| { auth_integrations(&mut ctx.lock()) .into_iter()
+            connect_exec_with_ctx(|ctx| { auth_integrations(ctx) .into_iter()
                     .map(crate::connect::of_auth_login) .collect() }) .unwrap_or_default() },
         open_url: connect_open_url, copy: |text: String| { crate::tui_effects::copy_to_clipboard(
                 None, None, None, None, &text, ) }, rename_credential: |id: String, label: String| {
-            connect_exec_with_ctx(|ctx| { auth_credential_rename(&mut ctx.lock(), &id, &label) }) .unwrap_or_else(|| {
+            connect_exec_with_ctx(|ctx| { auth_credential_rename(ctx, &id, &label) }) .unwrap_or_else(|| {
                 Err("Credential not found".to_string()) }) }, remove_credential: |id: String| {
-            connect_exec_with_ctx(|ctx| { auth_credential_remove(&mut ctx.lock(), &id) }) .unwrap_or_else(|| {
+            connect_exec_with_ctx(|ctx| { auth_credential_remove(ctx, &id) }) .unwrap_or_else(|| {
                 Err("Credential not found".to_string()) }) }, activate_credential: |id: String| {
-            connect_exec_with_ctx(|ctx| { auth_credential_activate(&mut ctx.lock(), &id) }) .unwrap_or_else(|| {
+            connect_exec_with_ctx(|ctx| { auth_credential_activate(ctx, &id) }) .unwrap_or_else(|| {
                 Err("Credential not found".to_string()) }) }, on_connected: Some(
             |integration_id: String, state: crate::tui_app::State| { connect_exec_with_ctx(|ctx| {
-                    refresh_connected(&mut ctx.lock()); });
+                    (ctx.refresh_connected)(); });
                 crate::tui_app::open_after_sign_in(state, integration_id) }, ),
         now_ms: |_unit: ()| (rt_unix_gettimeofday() * 1000.0) as i64, }) }
 // RT-TODO init: connect_executor_hook = Some(build_connect_executor)
@@ -310,7 +638,7 @@ pub fn auth_parse_positionals( help: &str, value_flags: Vec<(&str, &str)>, args:
 // populate-only, direct store open), mirroring auth_export's
 // original lightweight path. Plugin transforms that full
 // load_context would apply are not replicated.
-pub struct AuthLocal { pub paths: crate::platform::paths::Paths, pub config: crate::config::Config,
+#[derive(Drop)] pub struct AuthLocal { pub paths: crate::platform::paths::Paths, pub config: crate::config::Config,
     pub entries: Vec<crate::config_load::Entry>, pub wired: Option<crate::store_wiring::StoreWiring>,
     pub credentials: crate::credential::Store, pub catalog: crate::models_catalog::Catalog, }
 pub fn auth_local_load() -> Result<AuthLocal, String> { let paths = crate::platform::paths::current();
@@ -331,7 +659,7 @@ pub fn auth_local_load() -> Result<AuthLocal, String> { let paths = crate::platf
     let credentials = match &wired { Some(wired) => { crate::store_wiring::credentials(wired).lock().clone() }
         None => crate::credential::create_store(), };
     let catalog = if simulation_enabled() { Vec::new() } else {
-        let mut options = crate::catalog_fetch::default_options( version(), user_agent(()), paths.cache.clone(), );
+        let mut options = crate::catalog_fetch::default_options( version(), user_agent(), paths.cache.clone(), );
         if let Some(source) = rt_sys_getenv_opt("OPENCODE_MODELS_URL") { if !source.is_empty() {
                 options.source = source; } }
         options.file = match rt_sys_getenv_opt("OPENCODE_MODELS_PATH") {
@@ -360,16 +688,16 @@ pub fn auth_login_command(args: Vec<String>) -> i64 { let help = auth_login_help
                    creation: no target without a TTY fails immediately
                    (even with a bogus --method), before context load. */
                 auth_fail( "Pass an integration ID or name when running without an interactive terminal", ) } else {
-                // RT-STUB: load_context sibling is still RtAny; the
-                // flow above is restored and runs once a real
-                // Context constructor lands.
-                panic!("RT-STUB: auth_login_command load_context sibling") } } } }
+                let ctx = load_context(false, false, false);
+                let code = auth_login_with_ctx(AuthCtx(ctx.clone()), &parsed);
+                close_context(ctx);
+                code } } } }
 /* Interactive account picker (account.ts chooseIntegration /
    chooseCredential) runs before the flow when arguments are
    omitted on a TTY; non-interactive omission errors inside the
    flow with the original wording. */
 pub fn auth_account_with_ctx( ctx: AuthCtx, logout: bool, parsed: &Parsed, interactive: bool, ) -> i64 {
-    let integrations = crate::auth_login::sort_integrations( auth_integrations(&mut ctx.lock()), );
+    let integrations = crate::auth_login::sort_integrations( auth_integrations(&ctx), );
     let (target, credential) = match parsed.positionals.as_slice() { [target, credential] => {
             (Some(target.clone()), Some(credential.clone())) }
         [target] => (Some(target.clone()), None), _ => (None, None), };
@@ -404,10 +732,10 @@ pub fn auth_account_with_ctx( ctx: AuthCtx, logout: bool, parsed: &Parsed, inter
                            here, run deferred plugins to completion
                            before the revoke in auth_credential_remove. RT-TODO: run_deferred_plugins sibling is
                            still RtAny. */
-                        auth_credential_remove( &mut remove_ctx.lock(), &id, ) }), auth_client(ctx), input, ) } else {
+                        auth_credential_remove( &remove_ctx, &id, ) }), auth_client(ctx), input, ) } else {
                 let activate_ctx = ctx.clone();
                 crate::auth_login::switch( std::sync::Arc::new(move |id: String| { auth_credential_activate(
-                            &mut activate_ctx.lock(), &id, ) }), auth_client(ctx), input, ) } } };
+                            &activate_ctx, &id, ) }), auth_client(ctx), input, ) } } };
     match result { Ok(()) => 0, Err(message) => auth_fail(&message), } }
 pub fn auth_account_command(kind: String, args: Vec<String>) -> i64 { let logout = kind != "switch";
     let help = if logout { auth_logout_help() } else { auth_switch_help() };
@@ -422,10 +750,15 @@ pub fn auth_account_command(kind: String, args: Vec<String>) -> i64 { let logout
                         "Pass an integration ID or name when running without an interactive terminal", )
                 } else if !interactive && parsed.positionals.len() == 1 { auth_fail(
                         "Pass a credential ID or label when running without an interactive terminal", ) } else {
-                    // RT-STUB: load_context sibling is still RtAny;
-                    // auth_account_with_ctx above is the restored
-                    // flow.
-                    panic!("RT-STUB: auth_account_command load_context sibling") } } } } }
+                    let ctx = load_context(false, false, false);
+                    let code = auth_account_with_ctx(
+                        AuthCtx(ctx.clone()),
+                        logout,
+                        &parsed,
+                        interactive,
+                    );
+                    close_context(ctx);
+                    code } } } } }
 pub fn auth_export_command(args: Vec<String>) -> i64 { let help = auth_export_help();
     match auth_parse_positionals(&help, Vec::new(), args) { Err(code) => code, Ok(parsed) => {
             if parsed.positionals.len() > 1 { return rt_error_exit( &help, &unexpected_positionals(
@@ -437,7 +770,7 @@ pub fn auth_export_command(args: Vec<String>) -> i64 { let help = auth_export_he
                (cached/bundled catalog, direct store open). */
             let local = match auth_local_load() { Ok(local) => local, Err(message) => { eprintln!("{}", message);
                     return 1; } };
-            let result = crate::auth_login::export_output( rt_unix_isatty(rt_unix_stdout), auth_integrations_of(
+            let result = crate::auth_login::export_output( rt_unix_isatty(rt_unix_stdout()), auth_integrations_of(
                     *integrations_activated.lock(), &local.config, local.entries.clone(), &local.catalog,
                     &local.credentials, ), parsed.positionals.first().cloned(),
                 crate::credential::all(&local.credentials), );
@@ -454,13 +787,13 @@ pub fn auth_import_command(args: Vec<String>) -> i64 { let help = auth_import_he
             if parsed.positionals.len() > 1 { return rt_error_exit( &help, &unexpected_positionals(
                         parsed.positionals[1..].to_vec(), ), ); }
             let file = parsed.positionals.first().cloned();
-            if file.is_none() && rt_unix_isatty(rt_unix_stdin) {
+            if file.is_none() && rt_unix_isatty(rt_unix_stdin()) {
                 eprintln!("{}", crate::auth_login::import_no_input_error);
                 return 1; }
             let text_result = match &file { Some(path) => match std::fs::read(path) { Ok(bytes) => {
                         Ok(String::from_utf8_lossy(&bytes).into_owned()) }
                     Err(_) => Err(format!( "ENOENT: no such file or directory, open '{}'", path )), },
-                None => Ok(read_fd_all(rt_unix_stdin)), };
+                None => Ok(read_fd_all(rt_unix_stdin())), };
             let text = match text_result { Err(message) => { eprintln!("{}", message);
                     return 1; }
                 Ok(text) => text, };

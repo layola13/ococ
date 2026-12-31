@@ -389,7 +389,7 @@ pub fn rpc_call(method_: String, input: Option<Json>) -> Result<Option<Json>, Rp
                 Err(error) => Err(of_connection_error(error)), Ok(attempt) => { let hook = (*super::issue_ticket_hook().lock()).clone(); match hook {
                         None => Err(unavailable("Browser stream tunnel is disabled.".to_string())), Some(issue) => { let upgrade_session = session_id.clone();
                             let upgrade_connection = connection_id.clone(); let on_upgrade: super::OnUpgrade = Arc::new( move |socket: crate::browser_stream_mux::Socket| {
-                                    crate::browser_connection::attach_stream( &(*super::connection().lock()).clone(), &upgrade_session, &upgrade_connection, attempt, socket) });
+                                    crate::browser_connection::attach_stream( &(*super::connection().lock()).clone(), &upgrade_session, &upgrade_connection, attempt, socket).map(|mux| (*mux).clone()) });
                             match issue(session_id, connection_id, attempt, protocol, on_upgrade) { Ok(ticket) => Ok(Some(ticket)), Err(message) => Err(unavailable(message)), } } } } } }
         "tunnel.grant" => { let (session_id, connection_id) = rpc_attachment(&input)?; let target = match crate::json::find("target", &input) {
                 None => return Err(invalid_input("missing field target".to_string())), Some(target) => match crate::browser_rpc::tunnel_target_of_json(target) {

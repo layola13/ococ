@@ -86,7 +86,7 @@ pub fn domain_to_ascii(host: String) -> Option<String> {
             i += 1;
         }
     }
-    let cps: Vec<i64> = crate::tui_util::codepoints(String::from_utf8_lossy(&bytes).into_owned())
+    let cps: Vec<i64> = crate::tui_util::codepoints(&String::from_utf8_lossy(&bytes).into_owned())
         .into_iter()
         .map(|(cp, _)| cp)
         .collect();

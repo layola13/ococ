@@ -33,30 +33,18 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
         }) => {
             let (composer, hit) = super::composer_mouse_hit(state.clone(), x, y).unwrap();
             let app = state.live.app.clone();
-            let state = super::State {
-                live: crate::tui_live::State { app: crate::tui_notty::App { mouse: Some((x, y)), ..app.clone() }, ..state.live.clone() },
-                tab_hovered: None,
-                ..state.clone()
-            };
-            let store = |composer: crate::tui_sidebar::Composer| super::State {
-                    composer: crate::tui_sidebar::Composer { open_: state.composer.open_ && composer.open_, ..composer.clone() },
-                    ..state.clone()
-                };
+            let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.mouse = Some((x, y)); __rt_upd }; __rt_upd.tab_hovered = None; __rt_upd };
+            let store = |composer: crate::tui_sidebar::Composer| { let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = { let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.open_ = state.composer.open_ && composer.open_; __rt_upd }; __rt_upd };
             match (kind, hit.clone()) {
-                (super::TermMouseKind::Drag, super::ComposerMouseHit::Composer_row_hit(index)) => (store(crate::tui_sidebar::Composer { selected: index, ..composer.clone() }), super::Action::Continue),
+                (super::TermMouseKind::Drag, super::ComposerMouseHit::Composer_row_hit(index)) => (store({ let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.selected = index; __rt_upd }), super::Action::Continue),
                 (super::TermMouseKind::Press(super::PressKind::Left), super::ComposerMouseHit::Composer_row_hit(index)) =>
                     (
-                        super::State {
-                            mouse_press: Some((x, y)),
-                            text_selection: None,
-                            text_selecting: false,
-                            ..store(crate::tui_sidebar::Composer { selected: index, ..composer.clone() })
-                        },
+                        { let mut __rt_upd: super::State = store({ let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.selected = index; __rt_upd }); __rt_upd.mouse_press = Some((x, y)); __rt_upd.text_selection = None; __rt_upd.text_selecting = false; __rt_upd },
                         super::Action::Continue,
                     ),
                 (super::TermMouseKind::Press(super::PressKind::Left), _) =>
                     (
-                        super::State { mouse_press: Some((x, y)), text_selection: None, text_selecting: false, ..state.clone() },
+                        { let mut __rt_upd: super::State = state.clone(); __rt_upd.mouse_press = Some((x, y)); __rt_upd.text_selection = None; __rt_upd.text_selecting = false; __rt_upd },
                         super::Action::Continue,
                     ),
                 (super::TermMouseKind::Press(super::PressKind::Scroll(direction)), _) => {
@@ -64,14 +52,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     let count = (crate::tui_sidebar::composer_entries(composer.clone()).len() as i64);
                     let scroll = (0i64).max((composer.scroll + delta).min((0i64).max(count - 5)));
                     (
-                        super::State {
-                            composer: crate::tui_sidebar::Composer {
-                                scroll: scroll,
-                                open_: state.composer.open_ && composer.open_,
-                                ..composer.clone()
-                            },
-                            ..state.clone()
-                        },
+                        { let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = { let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.scroll = scroll; __rt_upd.open_ = state.composer.open_ && composer.open_; __rt_upd }; __rt_upd },
                         super::Action::Continue,
                     )
                 }
@@ -80,30 +61,18 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                         Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1,
                         None => false,
                     };
-                    let state = super::State { mouse_press: None, ..state.clone() };
+                    let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.mouse_press = None; __rt_upd };
                     if !plain_click {
                         (state.clone(), super::Action::Continue)
                     } else {
                         match hit {
                             super::ComposerMouseHit::Composer_tab_hit(tab) =>
                                 (
-                                    super::State {
-                                        composer: crate::tui_sidebar::Composer {
-                                            open_: state.composer.open_ && composer.open_,
-                                            ..super::composer_activate_tab(state.clone(), composer, tab)
-                                        },
-                                        ..state.clone()
-                                    },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = { let __rt_open = state.composer.open_ && composer.open_; let mut __rt_upd: crate::tui_sidebar::Composer = super::composer_activate_tab(state.clone(), composer, tab); __rt_upd.open_ = __rt_open; __rt_upd }; __rt_upd },
                                     super::Action::Continue,
                                 ),
                             super::ComposerMouseHit::Composer_esc_hit => {
-                                let state = super::State {
-                                    composer: crate::tui_sidebar::Composer {
-                                        open_: false,
-                                        ..super::composer_save_selection(composer)
-                                    },
-                                    ..state.clone()
-                                };
+                                let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = { let mut __rt_upd: crate::tui_sidebar::Composer = super::composer_save_selection(composer); __rt_upd.open_ = false; __rt_upd }; __rt_upd };
                                 match super::tui(state.clone()).session.parentID {
                                     Some(parent) if parent != "" => (state.clone(), super::Action::Activate_session(parent)),
                                     _ => (state.clone(), super::Action::Continue),
@@ -111,14 +80,8 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             }
                             super::ComposerMouseHit::Composer_entries_hit => (state.clone(), super::Action::Continue),
                             super::ComposerMouseHit::Composer_row_hit(index) => {
-                                let composer = crate::tui_sidebar::Composer { selected: index, ..composer.clone() };
-                                let state = super::State {
-                                    composer: crate::tui_sidebar::Composer {
-                                        open_: state.composer.open_ && composer.open_,
-                                        ..composer.clone()
-                                    },
-                                    ..state.clone()
-                                };
+                                let composer = { let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.selected = index; __rt_upd };
+                                let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = { let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.open_ = state.composer.open_ && composer.open_; __rt_upd }; __rt_upd };
                                 match composer.active_tab {
                                     crate::tui_sidebar::ComposerTabId::Jobs => (state.clone(), super::Action::Continue),
                                     crate::tui_sidebar::ComposerTabId::Subagents => (state.clone(), super::Action::Composer_select(crate::tui_sidebar::ComposerTabId::Subagents, index)),
@@ -130,13 +93,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                             None => (state.clone(), super::Action::Continue),
                                         },
                                     crate::tui_sidebar::ComposerTabId::Terminals => {
-                                        let state = super::State {
-                                            composer: crate::tui_sidebar::Composer {
-                                                open_: false,
-                                                ..super::composer_save_selection(state.composer.clone())
-                                            },
-                                            ..state.clone()
-                                        };
+                                        let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = { let mut __rt_upd: crate::tui_sidebar::Composer = super::composer_save_selection(state.composer.clone()); __rt_upd.open_ = false; __rt_upd }; __rt_upd };
                                         match state.terminal_entries.get(index as usize).cloned() {
                                             Some((id, _)) =>
                                                 (
@@ -176,20 +133,12 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 super::TermMouseKind::Drag => (super::autocomplete_move_to(state.clone(), index), super::Action::Continue),
                 super::TermMouseKind::Press(super::PressKind::Left) =>
                     (
-                        super::State {
-                            mouse_press: Some((x, y)),
-                            text_selection: None,
-                            click_history: None,
-                            sel_behavior: "Cell",
-                            sel_anchor_span: None,
-                            sel_clip: None,
-                            ..super::autocomplete_move_to(state.clone(), index)
-                        },
+                        { let mut __rt_upd: super::State = super::autocomplete_move_to(state.clone(), index); __rt_upd.mouse_press = Some((x, y)); __rt_upd.text_selection = None; __rt_upd.click_history = None; __rt_upd.sel_behavior = "Cell"; __rt_upd.sel_anchor_span = None; __rt_upd.sel_clip = None; __rt_upd },
                         super::Action::Continue,
                     ),
                 super::TermMouseKind::Release => {
                     { let _ = index; }
-                    let state = super::State { mouse_press: None, ..state.clone() };
+                    let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.mouse_press = None; __rt_upd };
                     super::step_term_event(now, false, state.clone(), super::TermEvent::Key((crate::tui_app::notty::Key::Enter, vec![])))
                 }
                 super::TermMouseKind::Press(super::PressKind::Scroll(direction)) => {
@@ -209,7 +158,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let selected = if ac.selected < offset {
                                 offset
                             } else if ac.selected >= offset + size { offset + size - 1 } else { ac.selected };
-                            let state = super::State { autocomplete_offset: offset, ..state.clone() };
+                            let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.autocomplete_offset = offset; __rt_upd };
                             (super::autocomplete_move_to(state.clone(), selected), super::Action::Continue)
                         }
                     }
@@ -232,7 +181,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             let geom = super::prompt_mouse_geometry(state.clone()).unwrap();
             let offset = super::prompt_offset_at(geom.clone(), state.clone(), x, y);
             let state = match kind {
-                super::TermMouseKind::Press(super::PressKind::Left) => super::State { prompt_scroll: geom.pm_visual.pv_start, ..state.clone() },
+                super::TermMouseKind::Press(super::PressKind::Left) => { let mut __rt_upd: super::State = state.clone(); __rt_upd.prompt_scroll = geom.pm_visual.pv_start; __rt_upd },
                 super::TermMouseKind::Drag | super::TermMouseKind::Release | super::TermMouseKind::Press(_) => state,
             };
             match kind {
@@ -245,15 +194,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let input = crate::tui_input::replace(&state.input, p.start, p.stop, p.text.as_str());
                             (
                                 super::sync_input(
-                                    super::State {
-                                    input: crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone())),
-                                    mouse_press: Some((x, y)),
-                                    composer_press: None,
-                                    composer_span: None,
-                                    text_selection: None,
-                                    click_history: None,
-                                    ..state.clone()
-                                },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone())); __rt_upd.mouse_press = Some((x, y)); __rt_upd.composer_press = None; __rt_upd.composer_span = None; __rt_upd.text_selection = None; __rt_upd.click_history = None; __rt_upd },
                                 ),
                                 super::Action::Continue,
                             )
@@ -279,36 +220,13 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             };
                             let input = match span {
                                 Some((lo, hi)) =>
-                                    crate::tui_input::State {
-                                        cursor: hi,
-                                        anchor: Some(lo),
-                                        goal_col: None,
-                                        ..state.input.clone()
-                                    },
+                                    { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = hi; __rt_upd.anchor = Some(lo); __rt_upd.goal_col = None; __rt_upd },
                                 None =>
-                                    crate::tui_input::State {
-                                        cursor: offset,
-                                        anchor: Some(offset),
-                                        goal_col: None,
-                                        ..state.input.clone()
-                                    },
+                                    { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = offset; __rt_upd.anchor = Some(offset); __rt_upd.goal_col = None; __rt_upd },
                             };
                             (
                                 super::sync_input(
-                                    super::State {
-                                    input: crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone())),
-                                    mouse_press: Some((x, y)),
-                                    composer_press: Some(offset),
-                                    composer_span: span,
-                                    text_selection: None,
-                                    text_selecting: false,
-                                    click_history: Some((now, x, y, count)),
-                                    sel_behavior: "Cell",
-                                    sel_anchor_span: None,
-                                    sel_clip: None,
-                                    sel_autoscroll: None,
-                                    ..state.clone()
-                                },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone())); __rt_upd.mouse_press = Some((x, y)); __rt_upd.composer_press = Some(offset); __rt_upd.composer_span = span; __rt_upd.text_selection = None; __rt_upd.text_selecting = false; __rt_upd.click_history = Some((now, x, y, count)); __rt_upd.sel_behavior = "Cell"; __rt_upd.sel_anchor_span = None; __rt_upd.sel_clip = None; __rt_upd.sel_autoscroll = None; __rt_upd },
                                 ),
                                 super::Action::Continue,
                             )
@@ -320,63 +238,33 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     let input = match state.composer_span.clone() {
                         Some((lo, hi)) =>
                             if offset < lo {
-                                crate::tui_input::State {
-                                    cursor: offset,
-                                    anchor: Some(hi),
-                                    goal_col: None,
-                                    ..state.input.clone()
-                                }
+                                { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = offset; __rt_upd.anchor = Some(hi); __rt_upd.goal_col = None; __rt_upd }
                             } else if offset > hi {
-                                crate::tui_input::State {
-                                    cursor: offset,
-                                    anchor: Some(lo),
-                                    goal_col: None,
-                                    ..state.input.clone()
-                                }
+                                { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = offset; __rt_upd.anchor = Some(lo); __rt_upd.goal_col = None; __rt_upd }
                             } else {
-                                crate::tui_input::State { cursor: hi, anchor: Some(lo), goal_col: None, ..state.input.clone() }
+                                { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = hi; __rt_upd.anchor = Some(lo); __rt_upd.goal_col = None; __rt_upd }
                             },
                         None =>
-                            crate::tui_input::State {
-                                cursor: crate::tui_input::mouse_snap_from(&state.input, press, offset),
-                                anchor: Some(press),
-                                goal_col: None,
-                                ..state.input.clone()
-                            },
+                            { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = crate::tui_input::mouse_snap_from(&state.input, press, offset); __rt_upd.anchor = Some(press); __rt_upd.goal_col = None; __rt_upd },
                     };
-                    (super::State { input: input, ..state.clone() }, super::Action::Continue)
+                    ({ let mut __rt_upd: super::State = state.clone(); __rt_upd.input = input; __rt_upd }, super::Action::Continue)
                 }
                 super::TermMouseKind::Release => {
                     let press = state.composer_press.clone().unwrap();
                     let input = match state.composer_span.clone() {
                         Some((lo, hi)) =>
                             if offset < lo {
-                                crate::tui_input::State {
-                                    cursor: offset,
-                                    anchor: Some(hi),
-                                    goal_col: None,
-                                    ..state.input.clone()
-                                }
+                                { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = offset; __rt_upd.anchor = Some(hi); __rt_upd.goal_col = None; __rt_upd }
                             } else if offset > hi {
-                                crate::tui_input::State {
-                                    cursor: offset,
-                                    anchor: Some(lo),
-                                    goal_col: None,
-                                    ..state.input.clone()
-                                }
+                                { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = offset; __rt_upd.anchor = Some(lo); __rt_upd.goal_col = None; __rt_upd }
                             } else {
                                 state.input.clone()
                             },
                         None =>
-                            crate::tui_input::State {
-                                cursor: crate::tui_input::mouse_snap_from(&state.input, press, offset),
-                                anchor: Some(press),
-                                goal_col: None,
-                                ..state.input.clone()
-                            },
+                            { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.cursor = crate::tui_input::mouse_snap_from(&state.input, press, offset); __rt_upd.anchor = Some(press); __rt_upd.goal_col = None; __rt_upd },
                     };
                     let state = super::sync_input(
-                        super::State { input: input, mouse_press: None, composer_press: None, composer_span: None, ..state.clone() },
+                        { let mut __rt_upd: super::State = state.clone(); __rt_upd.input = input; __rt_upd.mouse_press = None; __rt_upd.composer_press = None; __rt_upd.composer_span = None; __rt_upd },
                     );
                     let selected = crate::tui_input::selected_text(&state.input);
                     if selected != "" && super::copy_on_select_enabled(state.clone()) {
@@ -401,24 +289,17 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             },
         super::TermEvent::Mouse((kind, (x, y), _mods)) if super::diff_mouse_hit(state.clone(), kind, x, y).is_some() => {
             let hit = super::diff_mouse_hit(state.clone(), kind, x, y);
-            let state = super::State {
-                live: crate::tui_live::State {
-                    app: crate::tui_notty::App { mouse: Some((x, y)), ..state.live.app.clone() },
-                    ..state.live.clone()
-                },
-                mouse_press: match kind { super::TermMouseKind::Press(_) => Some((x, y)), _ => None },
-                ..state.clone()
-            };
+            let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = state.live.app.clone(); __rt_upd.mouse = Some((x, y)); __rt_upd }; __rt_upd.mouse_press = match kind { super::TermMouseKind::Press(_) => Some((x, y)), _ => None }; __rt_upd };
             match hit {
                 Some(super::DiffMouseHit::Diff_menu_row) =>
                     match kind {
-                        super::TermMouseKind::Press(super::PressKind::Right) => (super::State { diff_menu: None, ..state.clone() }, super::Action::Continue),
+                        super::TermMouseKind::Press(super::PressKind::Right) => ({ let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_menu = None; __rt_upd }, super::Action::Continue),
                         super::TermMouseKind::Release =>
                             match state.diff_menu.clone() {
                                 Some((index, _, _)) =>
                                     (
                                         super::open_panel(
-                                            super::State { diff_focused: true, ..super::toggle_diff_reviewed(state.clone(), index) },
+                                            { let mut __rt_upd: super::State = super::toggle_diff_reviewed(state.clone(), index); __rt_upd.diff_focused = true; __rt_upd },
                                             super::PanelKind::Diff,
                                         ),
                                         super::Action::Continue,
@@ -429,12 +310,12 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     },
                 Some(super::DiffMouseHit::Diff_menu_outside) =>
                     match kind {
-                        super::TermMouseKind::Press(_) => (super::State { diff_menu: None, ..state.clone() }, super::Action::Continue),
+                        super::TermMouseKind::Press(_) => ({ let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_menu = None; __rt_upd }, super::Action::Continue),
                         _ => (state.clone(), super::Action::Continue),
                     },
                 Some(super::DiffMouseHit::Diff_heading(index)) =>
                     (
-                        super::State { diff_menu: Some((index, x, y + 1)), diff_focused: true, ..state.clone() },
+                        { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_menu = Some((index, x, y + 1)); __rt_upd.diff_focused = true; __rt_upd },
                         super::Action::Continue,
                     ),
                 Some(super::DiffMouseHit::Diff_tree_file(index)) => {
@@ -451,14 +332,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     (
                         super::open_panel(
                             super::reveal_diff_tree(
-                            super::State {
-                            diff_focused: true,
-                            diff_selected: Some(index),
-                            diff_exhausted: None,
-                            diff_scroll: if state.diff_single { 0 } else { scroll },
-                            diff_hunk: None,
-                            ..state.clone()
-                        },
+                            { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_focused = true; __rt_upd.diff_selected = Some(index); __rt_upd.diff_exhausted = None; __rt_upd.diff_scroll = if state.diff_single { 0 } else { scroll }; __rt_upd.diff_hunk = None; __rt_upd },
                         ),
                             super::PanelKind::Diff,
                         ),
@@ -469,11 +343,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     let tree = crate::tui_feature::build_file_tree(state.screens.diff_files.clone());
                     (
                         super::open_panel(
-                            super::State {
-                            diff_focused: true,
-                            diff_expanded: crate::tui_feature::toggle_directory(/*tree=*/ tree, /*expanded=*/ state.diff_expanded.clone(), /*selected=*/ Some(id)),
-                            ..state.clone()
-                        },
+                            { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_focused = true; __rt_upd.diff_expanded = crate::tui_feature::toggle_directory(/*tree=*/ tree, /*expanded=*/ state.diff_expanded.clone(), /*selected=*/ Some(id)); __rt_upd },
                             super::PanelKind::Diff,
                         ),
                         super::Action::Continue,
@@ -489,17 +359,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             };
                             (
                                 super::open_panel(
-                                    super::State {
-                                    diff_image_return: true,
-                                    image_index: 0,
-                                    image_failed: false,
-                                    media_viewer: false,
-                                    screens: crate::tui_screens::Data {
-                                        images: vec![crate::tui_screens::ImageItem { uri: path, mention: Some(file.file.clone()) }],
-                                        ..state.screens.clone()
-                                    },
-                                    ..state.clone()
-                                },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_image_return = true; __rt_upd.image_index = 0; __rt_upd.image_failed = false; __rt_upd.media_viewer = false; __rt_upd.screens = { let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.images = vec![crate::tui_screens::ImageItem { uri: path, mention: Some(file.file.clone()) }]; __rt_upd }; __rt_upd },
                                     super::PanelKind::Image_preview,
                                 ),
                                 super::Action::Continue,
@@ -511,20 +371,20 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 Some(super::DiffMouseHit::Diff_header_help) =>
                     (
                         super::open_panel(
-                            super::State { diff_help: true, diff_help_scroll: 0, ..state.clone() },
+                            { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_help = true; __rt_upd.diff_help_scroll = 0; __rt_upd },
                             super::PanelKind::Diff,
                         ),
                         super::Action::Continue,
                     ),
                 Some(super::DiffMouseHit::Diff_footer_left) =>
                     if super::diff_docked_at(super::width(state.clone()), state.clone()) {
-                        (super::State { diff_focused: false, ..state.clone() }, super::Action::Continue)
+                        ({ let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_focused = false; __rt_upd }, super::Action::Continue)
                     } else {
                         (super::close_dialog(state.clone()), super::Action::Continue)
                     },
                 Some(super::DiffMouseHit::Diff_help_close) =>
                     (
-                        super::open_panel(super::State { diff_help: false, ..state.clone() }, super::PanelKind::Diff),
+                        super::open_panel({ let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_help = false; __rt_upd }, super::PanelKind::Diff),
                         super::Action::Continue,
                     ),
                 Some(super::DiffMouseHit::Diff_noop) => (state.clone(), super::Action::Continue),
@@ -542,11 +402,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             );
                             (
                                 super::open_panel(
-                                    super::State {
-                                    diff_focused: true,
-                                    diff_tree_scroll: (0i64).max(((0i64).max((rows.len() as i64) - visible)).min(state.diff_tree_scroll + delta)),
-                                    ..state.clone()
-                                },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_focused = true; __rt_upd.diff_tree_scroll = (0i64).max(((0i64).max((rows.len() as i64) - visible)).min(state.diff_tree_scroll + delta)); __rt_upd },
                                     super::PanelKind::Diff,
                                 ),
                                 super::Action::Continue,
@@ -560,7 +416,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let (state, delta) = super::scroll_step(/*now=*/ Some(now), /*state=*/ state.clone(), /*direction=*/ super::scroll_direction_name(direction));
                             (
                                 super::open_panel(
-                                    super::State { diff_help_scroll: (0i64).max(state.diff_help_scroll + delta), ..state.clone() },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_help_scroll = (0i64).max(state.diff_help_scroll + delta); __rt_upd },
                                     super::PanelKind::Diff,
                                 ),
                                 super::Action::Continue,
@@ -578,13 +434,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let max_scroll = (0i64).max((body.len() as i64) - view);
                             (
                                 super::open_panel(
-                                    super::State {
-                                    diff_focused: true,
-                                    diff_scroll: (0i64).max((max_scroll).min(state.diff_scroll + delta)),
-                                    diff_selected: if state.diff_single { state.diff_selected } else { None },
-                                    diff_hunk: None,
-                                    ..state.clone()
-                                },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_focused = true; __rt_upd.diff_scroll = (0i64).max((max_scroll).min(state.diff_scroll + delta)); __rt_upd.diff_selected = if state.diff_single { state.diff_selected } else { None }; __rt_upd.diff_hunk = None; __rt_upd },
                                     super::PanelKind::Diff,
                                 ),
                                 super::Action::Continue,
@@ -617,8 +467,8 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             let strip = if layout.tabs_horizontal { 1 } else { 0 };
             let was_focused = state.terminal_focused.clone();
             let state = match kind {
-                super::TermMouseKind::Press(_) if x >= pane_x => super::State { terminal_focused: true, mouse_press: Some((x, y)), ..state.clone() },
-                super::TermMouseKind::Release => super::State { mouse_press: None, ..state.clone() },
+                super::TermMouseKind::Press(_) if x >= pane_x => { let mut __rt_upd: super::State = state.clone(); __rt_upd.terminal_focused = true; __rt_upd.mouse_press = Some((x, y)); __rt_upd },
+                super::TermMouseKind::Release => { let mut __rt_upd: super::State = state.clone(); __rt_upd.mouse_press = None; __rt_upd },
                 _ => state,
             };
             match state.terminal_screen.clone() {
@@ -651,7 +501,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             } else {
                                 let mut screen = screen.clone();
                                 crate::tui_feature::vt_scroll_view(&mut screen, -delta);
-                                (super::State { terminal_screen: Some(screen), ..state.clone() }, super::Action::Continue)
+                                ({ let mut __rt_upd: super::State = state.clone(); __rt_upd.terminal_screen = Some(screen); __rt_upd }, super::Action::Continue)
                             }
                         }
                         super::TermMouseKind::Press(_) | super::TermMouseKind::Release | super::TermMouseKind::Drag => {
@@ -674,10 +524,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             //         backdrop/esc/footer hover+click, toast hover/activate).
             //         notty reports Press/Drag/Release; Drag is the hover-move.
             let app = state.live.app.clone();
-            let state = super::State {
-                live: crate::tui_live::State { app: crate::tui_notty::App { mouse: Some((x, y)), ..app.clone() }, ..state.live.clone() },
-                ..state.clone()
-            };
+            let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.mouse = Some((x, y)); __rt_upd }; __rt_upd };
             // hover-only affordances the Drag branches below do not
             //         own: the compact rail tooltip anchor, the add/search
             //         hover fills, and the home update notification box
@@ -716,20 +563,12 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 };
                 let location_hovered = state.dialog.is_none() && state.panel.is_none() && state.connect_view.is_none()
                     && super::location_hit(state.clone(), x, y);
-                super::State {
-                    location_hovered: location_hovered,
-                    sidebar: crate::tui_sidebar::Sidebar { directory_hovered: location_hovered, ..state.sidebar.clone() },
-                    tab_hover_y: if layout.tabs_width > 0 && layout.tabs_width < crate::tui_sidebar::TABS_COMPACT_BREAKPOINT
+                { let mut __rt_upd: super::State = state.clone(); __rt_upd.location_hovered = location_hovered; __rt_upd.sidebar = { let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.directory_hovered = location_hovered; __rt_upd }; __rt_upd.tab_hover_y = if layout.tabs_width > 0 && layout.tabs_width < crate::tui_sidebar::TABS_COMPACT_BREAKPOINT
                         && x < layout.tabs_width {
                         y
                     } else {
                         state.tab_hover_y
-                    },
-                    tab_add_hovered: add_hovered,
-                    tab_search_hovered: search_hovered,
-                    update_hovered: update_hovered,
-                    ..state.clone()
-                }
+                    }; __rt_upd.tab_add_hovered = add_hovered; __rt_upd.tab_search_hovered = search_hovered; __rt_upd.update_hovered = update_hovered; __rt_upd }
             };
             // frame: a click in the session pane takes input back
             //         from the right pane, a click in it focuses it
@@ -738,11 +577,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     && (state.terminal_active || super::diff_docked_at(super::width(state.clone()), state.clone())) => {
                     let layout = super::layout_of(super::width(state.clone()), state.clone());
                     let in_right = x >= layout.tabs_width + layout.content_width;
-                    super::State {
-                        terminal_focused: state.terminal_active && in_right,
-                        diff_focused: super::diff_docked_at(super::width(state.clone()), state.clone()) && in_right,
-                        ..state.clone()
-                    }
+                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.terminal_focused = state.terminal_active && in_right; __rt_upd.diff_focused = super::diff_docked_at(super::width(state.clone()), state.clone()) && in_right; __rt_upd }
                 }
                 _ => state,
             };

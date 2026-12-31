@@ -531,8 +531,8 @@ pub fn wakeup_schedule(
         let current = wakeups
             .lock()
             .iter()
-            .any(|(existing, gen, _)| {
-                existing == &id && *gen == generation
+            .any(|(existing, entry_generation, _)| {
+                existing == &id && *entry_generation == generation
             });
         if !current {
             break;
@@ -541,8 +541,8 @@ pub fn wakeup_schedule(
         if remaining_ms <= 0.0 {
             let still_current = {
                 let mut table = wakeups.lock();
-                let found = table.iter().any(|(existing, gen, _)| {
-                    existing == &id && *gen == generation
+                let found = table.iter().any(|(existing, entry_generation, _)| {
+                    existing == &id && *entry_generation == generation
                 });
                 if found {
                     table.retain(|(existing, _, _)| existing != &id);

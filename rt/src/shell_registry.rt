@@ -655,17 +655,17 @@ pub fn create(shell: Option<String>, env: Option<Vec<String>>,
     let cwd = match &input.cwd {
         Some(cwd) if cwd != "" => {
             let expanded = if cwd == "~" {
-                crate::platform::paths::os_home(sys::getenv_opt)
+                crate::platform::paths::os_home(&sys::getenv_opt)
             } else if string::length(cwd) >= 2 && string::sub(cwd, 0, 2) == "~/" {
                 crate::platform::paths::join(
-                    crate::platform::paths::os_home(sys::getenv_opt),
-                    string::sub(cwd, 2, string::length(cwd) - 2))
+                    &crate::platform::paths::os_home(&sys::getenv_opt),
+                    &string::sub(cwd, 2, string::length(cwd) - 2))
             } else { cwd.clone() };
-            crate::platform::paths::resolve_path(registry.directory.clone(), expanded)
+            crate::platform::paths::resolve_path(&registry.directory, &expanded)
         }
         _ => registry.directory.clone(),
     };
-    let shell = option::value(shell, crate::platform::shell::environment());
+    let shell = option::value(shell, crate::platform::shell::environment(None, None));
     // Spawn failure surfaces synchronously (shell.ts spawn): a
     // missing cwd is ENOENT, a file cwd is ENOTDIR. NUL in the
     // command or cwd fails with the Rust nul-byte wording; a lone

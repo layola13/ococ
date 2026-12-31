@@ -85,7 +85,7 @@ pub fn anthropic_auth(key: &str) -> Auth {
     api_key(Some("x-api-key".to_string()), None, key)
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct Request {
     pub url: String,
     pub body: String,

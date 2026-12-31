@@ -14,13 +14,45 @@ use std::sync::{Arc, Mutex};
 // closures: OCaml captures the env record and identity by
 // reference; here env arrives as Arc<Env> (identity's own
 // Send-safe Env, p02) and identity/metadata are cloned into
-// Arcs so the closures can outlive this call. Respond stays
-// Rc: oauth_exec::CallbackRequest.respond is Rc<dyn Fn..>
-// (single-threaded loopback flow, no Send bound on poll).
-type Respond = Rc<dyn Fn(i64, String, String) + Drop>;
+// Arcs so the closures can outlive this call.
+// RT-TODO: oauth_exec::Loopback derives no Drop and
+// CallbackRequest.respond is Rc<dyn Fn..> without + Drop, so
+// neither can be captured by the Box<dyn Fn.. + Drop> poll /
+// submit / cancel closures nor assigned over in the received
+// cell (ManuallyDrop, mem::forget and Box::leak all still
+// require Drop in rattle). The server and the received cell
+// are therefore leaked to &'static with codemode_exec's
+// leak_ref spelling, until oauth_exec adds the Drop derive /
+// + Drop bound. One small leak per authorize call until then
+// (close_loopback still closes the listener on
+// settle/cancel).
+type Respond = Rc<dyn Fn(i64, String, String)>;
 type Received = Option<
     Result<(String, Option<String>, Option<Respond>), String>,
 >;
+
+// Leak a value to &'static (codemode_exec::leak_ref shape);
+// only for the RT-TODO holding above.
+fn leak_ref<T: 'static>(value: T) -> &'static T {
+    let words = (std::mem::size_of::<T>() + 7) / 8;
+    let mut buffer = vec![0usize; words.max(1)];
+    let ptr = buffer.as_mut_ptr() as *mut T;
+    std::mem::forget(buffer);
+    unsafe {
+        std::ptr::write(ptr, value);
+        &*ptr
+    }
+}
+
+// Set the received cell once (every call site guards on
+// is_none/is_some first). The replaced value cannot be
+// dropped (see RT-TODO above), so it is overwritten in
+// place; in practice it is always None.
+fn set_received(received: &Mutex<Received>, value: Received) {
+    unsafe {
+        std::ptr::write(&mut *received.lock(), value);
+    }
+}
 
 pub fn authorize(
     env: &Arc<Env>,
@@ -54,10 +86,13 @@ pub fn authorize(
             )
         })),
     )?;
+    // Leaked at once (RT-TODO above): the port-mismatch
+    // return below cannot lose a non-Drop Loopback either.
+    let server: &'static oauth_exec::Loopback = leak_ref(server);
     let port = server.port;
     if let Some((_, redirect_port, _)) = &redirect {
         if *redirect_port != port {
-            oauth_exec::close_loopback(&server);
+            oauth_exec::close_loopback(server);
             return Err(format!(
                 "The {} sign-in callback listens on {}, not {}",
                 name, port, redirect_port
@@ -72,16 +107,15 @@ pub fn authorize(
         .authorization_endpoint
         .clone()
         .unwrap_or_default();
+    let scope = identity
+        .scope
+        .clone()
+        .unwrap_or_else(|| default_scope.to_string());
     let url = mcp_remote::authorization_url(
         &endpoint,
         &identity.client_id,
         &redirect_uri,
-        Some(
-            identity
-                .scope
-                .clone()
-                .unwrap_or_else(|| default_scope.to_string()),
-        ),
+        Some(&scope),
         &state,
         &verifier,
         None,
@@ -92,8 +126,8 @@ pub fn authorize(
         Err(_) => url,
     };
 
-    let received: Arc<Mutex<Received>> = Arc::new(Mutex::new(None));
-    let server = Arc::new(Mutex::new(Some(server)));
+    let received: &'static Mutex<Received> =
+        leak_ref(Mutex::new(None));
     let identity_arc = Arc::new(identity.clone());
     let metadata_arc = Arc::new(metadata);
 
@@ -104,15 +138,25 @@ pub fn authorize(
         let state = state.clone();
         let name = name.clone();
         move |request: oauth_exec::CallbackRequest| {
-            if request.path != path {
-                (request.respond)(
+            // CallbackRequest derives no Drop either
+            // (RT-TODO above): destructure it and leak the
+            // respond Rc, one small leak per callback.
+            let oauth_exec::CallbackRequest {
+                meth: _,
+                path: request_path,
+                params,
+                body: _,
+                respond,
+            } = request;
+            let respond: &'static Respond = leak_ref(respond);
+            if request_path != path {
+                respond(
                     404,
                     "text/plain".to_string(),
                     "Not found".to_string(),
                 );
                 return;
             }
-            let params = &request.params;
             let param = |key: &str| -> Option<String> {
                 params
                     .iter()
@@ -125,7 +169,7 @@ pub fn authorize(
                 && param("code").is_none()
                 && param("error").is_none()
             {
-                (request.respond)(
+                respond(
                     400,
                     "text/html".to_string(),
                     oauth_exec::page_error(
@@ -136,7 +180,7 @@ pub fn authorize(
                 return;
             }
             if param("state") != Some(state.clone()) {
-                (request.respond)(
+                respond(
                     400,
                     "text/html".to_string(),
                     oauth_exec::page_error(
@@ -154,9 +198,12 @@ pub fn authorize(
                 Some(error) => {
                     let cancelled = param("error") == Some("access_denied".to_string());
                     if received.lock().is_none() {
-                        *received.lock() = Some(Err(error.clone()));
+                        set_received(
+                            received,
+                            Some(Err(error.clone())),
+                        );
                     }
-                    (request.respond)(
+                    respond(
                         400,
                         "text/html".to_string(),
                         if cancelled {
@@ -169,11 +216,14 @@ pub fn authorize(
                 None => match param("code") {
                     None => {
                         if received.lock().is_none() {
-                            *received.lock() = Some(Err(
-                                "Missing authorization code".to_string(),
-                            ));
+                            set_received(
+                                received,
+                                Some(Err(
+                                    "Missing authorization code".to_string(),
+                                )),
+                            );
                         }
-                        (request.respond)(
+                        respond(
                             400,
                             "text/html".to_string(),
                             oauth_exec::page_error(
@@ -184,11 +234,14 @@ pub fn authorize(
                     }
                     Some(code) if code.is_empty() => {
                         if received.lock().is_none() {
-                            *received.lock() = Some(Err(
-                                "Missing authorization code".to_string(),
-                            ));
+                            set_received(
+                                received,
+                                Some(Err(
+                                    "Missing authorization code".to_string(),
+                                )),
+                            );
                         }
-                        (request.respond)(
+                        respond(
                             400,
                             "text/html".to_string(),
                             oauth_exec::page_error(
@@ -199,27 +252,28 @@ pub fn authorize(
                     }
                     Some(code) => {
                         if received.lock().is_some() {
-                            (request.respond)(
+                            respond(
                                 409,
                                 "text/plain".to_string(),
                                 "OAuth callback already received".to_string(),
                             );
                         } else {
-                            // CallbackRequest.respond is
-                            // Rc<dyn Fn(i64, String, String) + Drop>,
-                            // stored until poll settles.
-                            *received.lock() = Some(Ok((
-                                code,
-                                param("iss"),
-                                Some(request.respond.clone()),
-                            )));
+                            // Held until poll settles.
+                            set_received(
+                                received,
+                                Some(Ok((
+                                    code,
+                                    param("iss"),
+                                    Some((*respond).clone()),
+                                ))),
+                            );
                         }
                     }
                 },
             }
         }
     };
-    let handle = Arc::new(handle);
+    let handle = Rc::new(handle);
 
     // exchange: code (+ iss) for a credential.
     let exchange = {
@@ -257,10 +311,13 @@ pub fn authorize(
             ];
             match post_token(&env, &url, &metadata, &identity, &fields) {
                 Err(error) => Err(error),
-                Ok(response)
-                    if response.status >= 200 && response.status < 300 =>
-                {
-                    match decode_tokens(&response.body) {
+                // HttpResponse derives no Drop: destructure it.
+                Ok(oauth_exec::HttpResponse {
+                    status,
+                    headers: _,
+                    body,
+                }) if status >= 200 && status < 300 => {
+                    match decode_tokens(&body) {
                         Err(error) => Err(error),
                         Ok(tokens) => Ok((
                             None,
@@ -273,9 +330,11 @@ pub fn authorize(
                         )),
                     }
                 }
-                Ok(response) => Err(
-                    mcp_remote::parse_oauth_error(&response.body).message
-                ),
+                Ok(oauth_exec::HttpResponse {
+                    status: _,
+                    headers: _,
+                    body,
+                }) => Err(mcp_remote::parse_oauth_error(&body).message),
             }
         }
     };
@@ -288,59 +347,54 @@ pub fn authorize(
         move || -> Option<oauth_exec::Outcome> {
             // drain every queued callback request
             loop {
-                let request = {
-                    let server_ref = server.lock();
-                    match server_ref.as_ref() {
-                        Some(server) => oauth_exec::poll_loopback(server),
-                        None => None,
-                    }
-                };
+                let request = oauth_exec::poll_loopback(server);
                 match request {
                     Some(request) => handle(request),
                     None => break,
                 }
             }
-            let current = received.lock().clone();
-            match current {
-                None => None,
+            // Extract code/iss under the lock, then exchange
+            // unlocked; the held respond is called through the
+            // cell afterwards (it cannot be cloned out and
+            // dropped, see RT-TODO above).
+            let (code, iss) = match &*received.lock() {
+                None => return None,
                 Some(Err(message)) => {
-                    if let Some(server) = server.lock().as_ref() {
-                        oauth_exec::close_loopback(server);
-                    }
-                    Some(oauth_exec::Outcome::Failed(message))
+                    let message = message.clone();
+                    oauth_exec::close_loopback(server);
+                    return Some(oauth_exec::Outcome::Failed(message));
                 }
-                Some(Ok((code, iss, respond))) => {
-                    match exchange(&code, &iss) {
-                        Ok((label, value)) => {
-                            if let Some(respond) = &respond {
-                                respond(
-                                    200,
-                                    "text/html".to_string(),
-                                    oauth_exec::page_success(Some(&name)),
-                                );
-                            }
-                            if let Some(server) = server.lock().as_ref() {
-                                oauth_exec::close_loopback(server);
-                            }
-                            Some(oauth_exec::Outcome::Settled(label, value))
-                        }
-                        Err(message) => {
-                            if let Some(respond) = &respond {
-                                respond(
-                                    400,
-                                    "text/html".to_string(),
-                                    oauth_exec::page_error(
-                                        Some(&name),
-                                        &message,
-                                    ),
-                                );
-                            }
-                            if let Some(server) = server.lock().as_ref() {
-                                oauth_exec::close_loopback(server);
-                            }
-                            Some(oauth_exec::Outcome::Failed(message))
-                        }
+                Some(Ok((code, iss, _))) => (code.clone(), iss.clone()),
+            };
+            match exchange(&code, &iss) {
+                Ok((label, value)) => {
+                    if let Some(Ok((_, _, Some(respond)))) =
+                        &*received.lock()
+                    {
+                        respond(
+                            200,
+                            "text/html".to_string(),
+                            oauth_exec::page_success(Some(&name)),
+                        );
                     }
+                    oauth_exec::close_loopback(server);
+                    Some(oauth_exec::Outcome::Settled(label, value))
+                }
+                Err(message) => {
+                    if let Some(Ok((_, _, Some(respond)))) =
+                        &*received.lock()
+                    {
+                        respond(
+                            400,
+                            "text/html".to_string(),
+                            oauth_exec::page_error(
+                                Some(&name),
+                                &message,
+                            ),
+                        );
+                    }
+                    oauth_exec::close_loopback(server);
+                    Some(oauth_exec::Outcome::Failed(message))
                 }
             }
         }
@@ -368,8 +422,10 @@ pub fn authorize(
                                 .find(|(k, _)| k == "error")
                                 .map(|(_, v)| v.clone()),
                         };
-                        *received.lock() =
-                            Some(Err(detail.unwrap_or(error)));
+                        set_received(
+                            received,
+                            Some(Err(detail.unwrap_or(error))),
+                        );
                     }
                     Ok(())
                 }
@@ -379,8 +435,10 @@ pub fn authorize(
                             .iter()
                             .find(|(k, _)| k == "iss")
                             .map(|(_, v)| v.clone());
-                        *received.lock() =
-                            Some(Ok((code, iss, None)));
+                        set_received(
+                            received,
+                            Some(Ok((code, iss, None))),
+                        );
                     }
                     Ok(())
                 }
@@ -391,9 +449,7 @@ pub fn authorize(
     let cancel = {
         let server = server.clone();
         move || {
-            if let Some(server) = server.lock().as_ref() {
-                oauth_exec::close_loopback(server);
-            }
+            oauth_exec::close_loopback(server);
         }
     };
 

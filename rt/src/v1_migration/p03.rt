@@ -23,11 +23,11 @@ pub static RUNTIME_STATE: std::sync::Mutex<RuntimeState> =
     std::sync::Mutex::new(RuntimeState::Idle);
 
 pub fn runtime_state() -> RuntimeState {
-    RUNTIME_STATE.lock().unwrap().clone()
+    RUNTIME_STATE.lock().clone()
 }
 
 pub fn update_progress(progress: Progress) {
-    let mut state = RUNTIME_STATE.lock().unwrap();
+    let mut state = RUNTIME_STATE.lock();
     if matches!(*state, RuntimeState::Running(_)) {
         *state = RuntimeState::Running(progress);
     }

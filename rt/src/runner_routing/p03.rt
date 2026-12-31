@@ -63,12 +63,12 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
     let mut out = Vec::new();
     for message in crate::compaction::window_history(&request.history) {
         match message {
-            Message::User { .. } => match rp::user_parts(paths, message) {
+            Message::User { .. } => match rp::user_parts(paths.cloned(), &message) {
                 Some(parts) => {
-                    out.push(crate::provider_gemini::Message::User_content(parts))
+                    out.push(crate::provider_gemini::Message::UserContent(parts))
                 }
                 None => {
-                    let text = rp::user_text(message);
+                    let text = rp::user_text(&message);
                     if !text.is_empty() {
                         out.push(crate::provider_gemini::Message::User(text));
                     }
@@ -79,7 +79,7 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
             Message::LocationSwitched { .. }
             | Message::Skill { .. }
             | Message::Shell { .. } => {
-                if let Some(text) = crate::message::llm_user_text(message) {
+                if let Some(text) = crate::message::llm_user_text(&message) {
                     out.push(crate::provider_gemini::Message::User(text));
                 }
             }
@@ -87,7 +87,8 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                 out.push(crate::provider_gemini::Message::System(text.clone()))
             }
             Message::Assistant { content, model, .. } => {
-                rp::reject_compaction("Gemini", content)?;
+                rp::reject_compaction("Gemini", content.clone());
+                let local_names = local_tool_names(&content);
                 let (text, reasoning, signature, calls, results) = rp::assistant_parts(false, content);
                 // Foreign/unsigned reasoning does not replay as a
                 // thought signature after a model switch.
@@ -98,9 +99,8 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                         (reasoning, Some(signature))
                     }
                     _ => (None, None), };
-                let local_names = local_tool_names(content);
                 if !(text.is_empty() && reasoning.is_none() && calls.is_empty()) {
-                    out.push(crate::provider_gemini::Message::Assistant( crate::provider_gemini::AssistantMessage {
+                    out.push(crate::provider_gemini::Message::Assistant {
                             text, text_signature: None, reasoning, reasoning_signature: signature, tool_calls: calls
                                 .iter()
                                 .map(|call| {
@@ -108,16 +108,16 @@ pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                                         id: call.id.clone(), name: call.name.clone(), input: call.input.clone(),
                                         signature: None, }
                                 })
-                                .collect(), }, ));
+                                .collect(), });
                 }
                 for (id, content, _is_error, parts) in results {
                     let name = assoc(&id, &local_names)
                         .or_else(|| assoc(&id, &names))
                         .unwrap_or_else(|| id.clone());
                     match parts {
-                        Some(parts) => out.push( crate::provider_gemini::Message::Tool_result_content {
+                        Some(parts) => out.push( crate::provider_gemini::Message::ToolResultContent {
                                 id, name, content: parts, }, ), None => out.push(
-                            crate::provider_gemini::Message::Tool_result {
+                            crate::provider_gemini::Message::ToolResult {
                                 id, name, content, }, ), }
                 }
             }
@@ -135,12 +135,12 @@ pub fn bedrock_messages( paths: Option<&crate::media_lowering::AttachmentPaths>,
     let mut out = Vec::new();
     for message in crate::compaction::window_history(&request.history) {
         match message {
-            Message::User { .. } => match rp::user_parts(paths, message) {
+            Message::User { .. } => match rp::user_parts(paths.cloned(), &message) {
                 Some(parts) => {
                     out.push(crate::provider_bedrock::Message::User_content(parts))
                 }
                 None => {
-                    let text = rp::user_text(message);
+                    let text = rp::user_text(&message);
                     if !text.is_empty() {
                         out.push(crate::provider_bedrock::Message::User(text));
                     }
@@ -151,7 +151,7 @@ pub fn bedrock_messages( paths: Option<&crate::media_lowering::AttachmentPaths>,
             Message::LocationSwitched { .. }
             | Message::Skill { .. }
             | Message::Shell { .. } => {
-                if let Some(text) = crate::message::llm_user_text(message) {
+                if let Some(text) = crate::message::llm_user_text(&message) {
                     out.push(crate::provider_bedrock::Message::User(text));
                 }
             }
@@ -159,7 +159,7 @@ pub fn bedrock_messages( paths: Option<&crate::media_lowering::AttachmentPaths>,
                 out.push(crate::provider_bedrock::Message::System(text.clone()))
             }
             Message::Assistant { content, model, .. } => {
-                rp::reject_compaction("Bedrock Converse", content)?;
+                rp::reject_compaction("Bedrock Converse", content.clone());
                 let (text, reasoning, signature, calls, results) = rp::assistant_parts(false, content);
                 let (reasoning, signature) = match signature {
                     Some(signature)
@@ -216,22 +216,22 @@ pub fn google_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
     let mut out = Vec::new();
     for message in crate::compaction::window_history(&request.history) {
         match message {
-            Message::User { .. } => match rp::user_parts(paths, message) {
+            Message::User { .. } => match rp::user_parts(paths.cloned(), &message) {
                 Some(parts) => out.push(gi::user_of_canonical(parts)), None => {
-                    let text = rp::user_text(message);
+                    let text = rp::user_text(&message);
                     if !text.is_empty() {
                         out.push(gi::user_text(&text));
                     }
                 }
-            }, Message::Synthetic { text, .. } => out.push(gi::user_text(text)), Message::LocationSwitched { .. }
+            }, Message::Synthetic { text, .. } => out.push(gi::user_text(&text)), Message::LocationSwitched { .. }
             | Message::Skill { .. }
             | Message::Shell { .. } => {
-                if let Some(text) = crate::message::llm_user_text(message) {
+                if let Some(text) = crate::message::llm_user_text(&message) {
                     out.push(gi::user_text(&text));
                 }
             }
-            Message::System { text, .. } => out.push(gi::system_text(text)), Message::Assistant { content, .. } => {
-                rp::reject_compaction("Google Interactions", content)?;
+            Message::System { text, .. } => out.push(gi::system_text(&text)), Message::Assistant { content, .. } => {
+                rp::reject_compaction("Google Interactions", content.clone());
                 let parts: Vec<gi::Part> = content
                     .iter()
                     .filter_map(|part| match part {
@@ -251,15 +251,15 @@ pub fn google_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                             id, name, executed, native, state, ..
                         } if *executed != Some(true) => {
                             Some(gi::Part::ToolCallPart {
-                                id: id.clone(), name: name.clone(), input: rp::tool_input_of_state(state),
+                                id: id.clone(), name: name.clone(), input: rp::tool_input_of_state(state.clone()),
                                 signature: native_string( native, metadata_key, "interactionSignature", ), })
                         }
                         _ => None, })
                     .collect();
-                let local_names = local_tool_names(content);
+                let local_names = local_tool_names(&content);
                 let results: Vec<_> = content
                     .iter()
-                    .filter_map(|part| rp::tool_result_of_content(false, part))
+                    .filter_map(|part| rp::tool_result_of_content(false, part.clone()))
                     .collect();
                 if !parts.is_empty() {
                     out.push(gi::Message::Assistant(parts));
@@ -307,7 +307,7 @@ pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
     let mut out = Vec::new();
     let system_parts: Vec<&String> = request.system.iter().filter(|text| !text.is_empty()).collect();
     if !system_parts.is_empty() {
-        out.push(VeniceMessage::ChatMessage(ChatMessage::System( system_parts
+        out.push(VeniceMessage::Chat_message(ChatMessage::System( system_parts
                 .iter()
                 .map(|s| s.as_str())
                 .collect::<Vec<_>>()
@@ -315,25 +315,25 @@ pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
     }
     for message in crate::compaction::window_history(&request.history) {
         match message {
-            Message::User { .. } => match rp::user_parts(paths, message) {
-                Some(parts) => out.push(VeniceMessage::ChatMessage( ChatMessage::User_content(parts), )), None => {
-                    let text = rp::user_text(message);
+            Message::User { .. } => match rp::user_parts(paths.cloned(), &message) {
+                Some(parts) => out.push(VeniceMessage::Chat_message( ChatMessage::User_content(parts), )), None => {
+                    let text = rp::user_text(&message);
                     if !text.is_empty() {
-                        out.push(VeniceMessage::ChatMessage( ChatMessage::User(text), ));
+                        out.push(VeniceMessage::Chat_message( ChatMessage::User(text), ));
                     }
                 }
             }, Message::Synthetic { text, .. } => out.push(
-                VeniceMessage::ChatMessage(ChatMessage::User(text.clone())), ), Message::LocationSwitched { .. }
+                VeniceMessage::Chat_message(ChatMessage::User(text.clone())), ), Message::LocationSwitched { .. }
             | Message::Skill { .. }
             | Message::Shell { .. } => {
-                if let Some(text) = crate::message::llm_user_text(message) {
-                    out.push(VeniceMessage::ChatMessage(ChatMessage::User(text)));
+                if let Some(text) = crate::message::llm_user_text(&message) {
+                    out.push(VeniceMessage::Chat_message(ChatMessage::User(text)));
                 }
             }
-            Message::System { text, .. } => out.push( VeniceMessage::ChatMessage(ChatMessage::SystemUpdate(
+            Message::System { text, .. } => out.push( VeniceMessage::Chat_message(ChatMessage::System_update(
                     text.clone(), )), ), Message::Assistant { content, .. } => {
-                rp::reject_compaction("Venice Chat", content)?;
-                let (text, reasoning, _signature, calls, results) = rp::assistant_parts(false, content);
+                rp::reject_compaction("Venice Chat", content.clone());
+                let (text, reasoning, _signature, calls, results) = rp::assistant_parts(false, content.clone());
                 let first_native = |field: &str| {
                     content.iter().find_map(|part| match part {
                         AssistantContent::Text { native, .. }
@@ -354,7 +354,7 @@ pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                         AssistantContent::Tool { id, native, .. } => Some(( id.clone(),
                             native_string(native, "venice", "thoughtSignature"), )), _ => None, })
                     .collect();
-                out.push(VeniceMessage::Assistant( crate::provider_zai_venice::AssistantMessage {
+                out.push(VeniceMessage::Assistant {
                         text, reasoning, encrypted_reasoning: encrypted, reasoning_details: details,
                         message_signature, tool_calls: calls
                             .into_iter()
@@ -365,9 +365,9 @@ pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, 
                                     .and_then(|(_, sig)| sig.clone());
                                 (call, signature)
                             })
-                            .collect(), }, ));
+                            .collect(), });
                 for (id, text, _is_error, parts) in results {
-                    out.push(VeniceMessage::ChatMessage(match parts {
+                    out.push(VeniceMessage::Chat_message(match parts {
                         Some(parts) => ChatMessage::Tool_result_content {
                             id, content: parts, }, None => ChatMessage::Tool_result { id, content: text }, }));
                 }
@@ -490,7 +490,7 @@ pub fn set_field( name: &str, value: MessageJson, body: MessageJson, ) -> Messag
 }
 
 pub fn effort_of( resolved: &Resolved, settings: &Option<Json>, overlay: &Option<Json>, ) -> Option<String> {
-    match rp::generation_string( &["reasoningEffort", "reasoning_effort", "effort"], settings, overlay, ) {
+    match rp::generation_string(vec!["reasoningEffort".to_string(), "reasoning_effort".to_string(), "effort".to_string()], settings, overlay, ) {
         Some(value) => Some(value), None => match &resolved.variant {
             Some(variant)
                 if [
@@ -508,7 +508,7 @@ pub fn hosted_declarations( settings: &Option<Json>, overlay: &Option<Json>, ) -
         match rp::json_field("hostedTools", json) {
             Some(Json::Array(items)) => items
                 .iter()
-                .map(|item| rp::message_json_of_json(item))
+                .map(|item| rp::message_json_of_json(item.clone()))
                 .collect(), _ => match rp::json_field("tools", json) {
                 Some(Json::Array(items)) => items
                     .iter()
@@ -516,7 +516,7 @@ pub fn hosted_declarations( settings: &Option<Json>, overlay: &Option<Json>, ) -
                         rp::json_string_field("type", &Some((*item).clone()))
                             != Some("function".to_string())
                     })
-                    .map(|item| rp::message_json_of_json(item))
+                    .map(|item| rp::message_json_of_json(item.clone()))
                     .collect(), _ => Vec::new(), }, }
     };
     match from(overlay) {
@@ -548,7 +548,7 @@ pub fn strip_hosted_overlay(overlay: Option<Json>) -> Option<Json> {
 // plugin/verbosity.ts hook: known OpenAI Responses models default
 // textVerbosity low unless options/settings/variant set it.
 pub fn text_verbosity_of( resolved: &Resolved, settings: &Option<Json>, overlay: &Option<Json>, ) -> Option<String> {
-    match rp::generation_string(&["textVerbosity", "verbosity"], settings, overlay)
+    match rp::generation_string(vec!["textVerbosity".to_string(), "verbosity".to_string()], settings, overlay)
     {
         Some(value) => Some(value), None => crate::verbosity::default( &resolved.package, &resolved.model.model_id,
             overlay, settings, &resolved
@@ -560,7 +560,7 @@ pub fn text_verbosity_of( resolved: &Resolved, settings: &Option<Json>, overlay:
 pub fn venice_options_of( settings: &Option<Json>, overlay: &Option<Json>,
 ) -> crate::provider_zai_venice::VeniceOptions {
     use crate::provider_zai_venice as venice;
-    let native = rp::native_json( settings, overlay, &venice::venice_native_keys(), );
+    let native = rp::native_json( settings, overlay, venice::venice_native_keys.iter().map(|k| k.to_string()).collect(), );
     let field = |name: &str| crate::provider_openai::field(name, &native);
     let string = |name: &str| crate::provider_openai::string_field(name, &native);
     let bool_ = |name: &str| match field(name) {
@@ -645,18 +645,18 @@ pub fn google_options_of( config: &Config, resolved: &Resolved, settings: &Optio
             Some(value) => Some(value), None => from(settings), }
     };
     crate::provider_google_inter::GoogleOptions {
-        previous_interaction_id: rp::generation_string( &["previousInteractionId"], settings, overlay, ),
+        previous_interaction_id: rp::generation_string(vec!["previousInteractionId".to_string()], settings, overlay, ),
         store: rp::first_some(vec![
             rp::json_bool_field("store", overlay), rp::json_bool_field("store", settings), ]),
-        thinking_level: match rp::generation_string( &["thinkingLevel"], settings, overlay, ) {
+        thinking_level: match rp::generation_string(vec!["thinkingLevel".to_string()], settings, overlay, ) {
             Some(level) => Some(level), None => match effort_of(resolved, settings, overlay) {
                 Some(level)
                     if ["minimal", "low", "medium", "high"]
                         .contains(&level.as_str()) => {
                     Some(level)
                 }
-                _ => None, }, }, thinking_summaries: rp::generation_string( &["thinkingSummaries"], settings, overlay,
-        ), service_tier: rp::generation_string(&["serviceTier"], settings, overlay),
+                _ => None, }, }, thinking_summaries: rp::generation_string(vec!["thinkingSummaries".to_string()], settings, overlay,
+        ), service_tier: rp::generation_string(vec!["serviceTier".to_string()], settings, overlay),
         // Native safety injection (transcription) wins over any
         // configured safetySettings on interactions.
         safety_settings: match &config.native_safety {

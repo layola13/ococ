@@ -17,46 +17,110 @@
 // blocks, replacing the corresponding closers at the end of run.
 use super::*;
 
+pub fn notty_event_of_term(event: crate::tui_notty::TermEvent)
+        -> crate::tui_app::notty::Event {
+    match app_term_event(event) {
+        crate::tui_app::TermEvent::Key(key) =>
+            crate::tui_app::notty::Event::Key(key),
+        crate::tui_app::TermEvent::Mouse((kind, pos, mods)) =>
+            crate::tui_app::notty::Event::Mouse((
+                match kind {
+                    crate::tui_app::TermMouseKind::Press(_) =>
+                        crate::tui_app::notty::MouseKind::Press(
+                            crate::tui_app::notty::Direction::Left),
+                    crate::tui_app::TermMouseKind::Drag =>
+                        crate::tui_app::notty::MouseKind::Drag,
+                    crate::tui_app::TermMouseKind::Release =>
+                        crate::tui_app::notty::MouseKind::Release,
+                }, pos, mods)),
+        crate::tui_app::TermEvent::Paste(text) =>
+            crate::tui_app::notty::Event::Paste(text),
+        crate::tui_app::TermEvent::Resize(size) =>
+            crate::tui_app::notty::Event::Resize(size),
+        _ => crate::tui_app::notty::Event::Resize((0, 0)),
+    }
+}
+
+pub fn insert_paste(
+    request: &mut crate::tui_plugin_js::DialogRequest,
+    select_items: &dyn Fn(Vec<i64>) -> Vec<crate::tui_dialog::Item>,
+    mut dialog: crate::tui_dialog::State,
+    text: String,
+) -> crate::tui_dialog::State {
+    let text = if request.kind == "prompt" {
+        text.replace('\r', "")
+    } else {
+        text.chars().map(|c| match c {
+            '\n' | '\r' | '\t' => ' ',
+            c => c,
+        }).collect()
+    };
+    let cursor = dialog.filter_cursor.clamp(0, dialog.filter.len() as i64) as usize;
+    dialog.filter.insert_str(cursor, &text);
+    dialog.filter_cursor = cursor as i64 + text.len() as i64;
+    dialog.selected = 0;
+    if request.kind == "select" {
+        if let Some(search) = &mut request.search_fn {
+            if let Some(indices) = search(dialog.filter.clone()) {
+                dialog.options = select_items(indices);
+            }
+        }
+    }
+    dialog
+}
+
+pub fn trigger_action(
+    request: &mut crate::tui_plugin_js::DialogRequest,
+    selected_index: &dyn Fn(&crate::tui_dialog::State) -> Option<i64>,
+    dialog: &crate::tui_dialog::State,
+    index: i64,
+) {
+    let action = request.actions.get(index as usize).cloned();
+    if let (Some(action), Some(trigger)) = (action, &mut request.action_fn) {
+        if action.action_selection == "none" || selected_index(dialog).is_some() {
+            trigger(index, selected_index(dialog));
+        }
+    }
+}
+
 #[macro_export]
 macro_rules! tui_wiring_run_p08 {
     (
         $apply_data:ident, $async_command_mutex:ident, $async_commands:ident, $automations_actions:ident,
         $automations_fetches:ident, $automations_mutex:ident, $color_enabled:ident,
-        $diff_refresh_running:ident, $draw:ident, $exn:ident, $hooks:ident, $mcp_toggle_mutex:ident,
+        $diff_refresh_running:ident, $draw:ident, $exn:ident, $form_state_cell:ident, $hooks:ident, $mcp_toggle_mutex:ident,
         $mcp_toggles:ident, $models_refresh_running:ident, $plugin_dialog_answer:ident, $refresh:ident,
         $refresh_diff:ident, $refresh_lane:ident, $refresh_mutex:ident, $refresh_pending:ident,
         $refresh_queued:ident, $refresh_running:ident, $rename_mutex:ident, $rename_results:ident,
-        $show_plugin_toast:ident, $start_automations_fetch:ident, $state:ident,
-        $stats_refresh_queued:ident, $stats_refresh_running:ident,
-        {$($rest:tt)*}
+        $reader:ident, $show_plugin_toast:ident, $start_automations_fetch:ident, $state:ident,
+        $stats_refresh_queued:ident, $stats_refresh_running:ident, $term:ident,
+        $refresh_stats:ident, $refresh_busy:ident, $apply_pending_refresh:ident, $apply_async_commands:ident, $apply_mcp_toggles:ident, $apply_title_change:ident, $apply_rename_results:ident, $apply_automations:ident, $surface_of:ident, $prev_surface:ident, {$($rest:tt)*}
     ) => {
- { let mut refresh_stats = | (): () | {
-                                        $refresh_lane(Stats, "refresh.stats", $stats_refresh_running, $stats_refresh_queued,
-                                            ())
-                                        }; { let mut $refresh = | (): () | {
-                                        { (/* an open diff/stats panel stays current across a turn: the full build no longer carries their scans */ match ($state.panel).clone() /* deref */ {
+ { let mut $refresh_stats = || {
+                                        (*$refresh_lane)("Stats".to_string(), "refresh.stats".to_string(), $stats_refresh_running.clone(), $stats_refresh_queued.clone())
+                                        }; { let mut $refresh = || {
+                                        { (/* an open diff/stats panel stays current across a turn: the full build no longer carries their scans */ match &$state.panel {
                                             Some((crate::tui_app::PanelKind::Diff, _)) => {
-                                            $refresh_diff(())
+                                            $refresh_diff()
                                             }, Some((crate::tui_app::PanelKind::Stats, _)) => {
-                                            refresh_stats(())
+                                            $refresh_stats()
                                             }, _ => { ()
                                             }
-                                            }); $refresh_lane(Full, "refresh", $refresh_running, $refresh_queued,
-                                            ())
+                                            }); (*$refresh_lane)("Full".to_string(), "refresh".to_string(), $refresh_running.clone(), $refresh_queued.clone())
                                         }
-                                        }; { let mut refresh_busy = | (): () | {
-                                        { mutex_lock($refresh_mutex);
-                                        { let mut busy = ((((($refresh_running).clone() /* deref */ || ($models_refresh_running).clone() /* deref */) || ($diff_refresh_running).clone() /* deref */) || ($stats_refresh_running).clone() /* deref */) || (($refresh_pending).clone() /* deref */ != None));
-                                        { mutex_unlock($refresh_mutex);
+                                        }; { let mut $refresh_busy = || {
+                                        { mutex_lock(&*$refresh_mutex);
+                                        { let mut busy = *$refresh_running.lock() || *$models_refresh_running.lock() || *$diff_refresh_running.lock() || *$stats_refresh_running.lock() || $refresh_pending.lock().is_some();
+                                        { mutex_unlock(&*$refresh_mutex);
                                         busy
                                         }
                                         }
                                         }
-                                        }; { let mut apply_pending_refresh = | (): () | {
-                                        { mutex_lock($refresh_mutex);
-                                        { let mut data = ($refresh_pending).clone() /* deref */;
-                                        { $refresh_pending = None;
-                                        mutex_unlock($refresh_mutex);
+                                        }; { let mut $apply_pending_refresh = || {
+                                        { mutex_lock(&*$refresh_mutex);
+                                        { let mut data = $refresh_pending.lock().take();
+                                        {
+                                        mutex_unlock(&*$refresh_mutex);
                                         match data { Some(data) => {
                                         $apply_data(data)
                                         }, None => { ()
@@ -65,824 +129,761 @@ macro_rules! tui_wiring_run_p08 {
                                         }
                                         }
                                         }
-                                        }; { let mut apply_async_commands = | (): () | {
-                                        { mutex_lock($async_command_mutex);
-                                        { let mut pending = ($async_commands).clone() /* deref */;
-                                        { let mut (done_, waiting) = list_partition(((| (_, slot): String /* RT-TODO: param type */ | {
-                                            ((slot).clone() /* deref */ != None)
-                                            })), pending); {
+                                        }; { let mut $apply_async_commands = || {
+                                        mutex_lock(&$async_command_mutex);
+                                        let pending = $async_commands.clone();
+                                        let (done_, waiting) = list_partition(
+                                            |entry: &(String, std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>)|
+                                                entry.1.lock().is_some(), pending);
                                         $async_commands = waiting;
-                                        mutex_unlock($async_command_mutex);
-                                        list_iter(((| (success, slot): String /* RT-TODO: param type */ | {
-                                            match (slot).clone() /* deref */ {
-                                            Some(Ok(())) => {
-                                            { crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            success)))
-                                            }))); $refresh(())
+                                        mutex_unlock(&$async_command_mutex);
+                                        for (success, slot) in done_ {
+                                            match slot.lock().clone() {
+                                                Some(Ok(())) => {
+                                                    with_state_lock_once(|| {
+                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                            crate::tui_screens::toast_make(None, 5000, None, None, None, false,
+                                                                crate::tui_screens::ToastVariant::Toast_success, success.clone()))
+                                                    });
+                                                    $refresh();
+                                                }
+                                                Some(Err(message)) => {
+                                                    with_state_lock_once(|| {
+                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                            crate::tui_screens::toast_error(message.clone()))
+                                                    });
+                                                }
+                                                None => {}
                                             }
-                                            }, Some(Error(message)) => {
-                                            crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_error(message)))
-                                            })))
-                                            }, None => { ()
-                                            }
-                                            }
-                                            })), done_)
                                         }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut apply_mcp_toggles = | (): () | {
-                                        { /* dialogs/mcp.rs toggle finally: clear the loading mark, toast a failed call, and re-feed statuses */ mutex_lock($mcp_toggle_mutex);
-                                        { let mut pending = ($mcp_toggles).clone() /* deref */;
-                                        { let mut (done_, waiting) = list_partition(((| (_, slot): String /* RT-TODO: param type */ | {
-                                            ((slot).clone() /* deref */ != None)
-                                            })), pending); {
+                                        };
+                                        { let mut $apply_mcp_toggles = || {
+                                        /* dialogs/mcp.rs toggle finally: clear the loading mark, toast a failed call, and re-feed statuses */
+                                        mutex_lock(&$mcp_toggle_mutex);
+                                        let pending = $mcp_toggles.clone();
+                                        let (done_, waiting) = list_partition(
+                                            |entry: &(String, std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>)|
+                                                entry.1.lock().is_some(), pending);
                                         $mcp_toggles = waiting;
-                                        mutex_unlock($mcp_toggle_mutex);
-                                        list_iter(((| (name, slot): String /* RT-TODO: param type */ | {
-                                            match (slot).clone() /* deref */ {
-                                            Some(error) => {
-                                            { crate::tui_app::with_state_lock(((| (): () | {
-                                            { $state = crate::tui_app::mcp_settled(($state).clone() /* deref */,
-                                            name); match error {
-                                            Some(message) => {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_error(message)))
-                                            }, None => { ()
+                                        mutex_unlock(&$mcp_toggle_mutex);
+                                        for (name, slot) in done_ {
+                                            if let Some(error) = slot.lock().clone() {
+                                                with_state_lock_once(|| {
+                                                    $state = crate::tui_app::mcp_settled($state.clone(), name.clone());
+                                                    if let Some(message) = &error {
+                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                            crate::tui_screens::toast_error(message.clone()));
+                                                    }
+                                                });
+                                                $refresh();
                                             }
-                                            }
-                                            }
-                                            }))); $refresh(())
-                                            }
-                                            }, None => { ()
-                                            }
-                                            }
-                                            })), done_)
                                         }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut title_seen =
+                                        };
+                                        { let mut title_seen =
                                         /* bare /rename generation lands on the title thread with no TUI
                                            event; watch the current session title on idle ticks and
                                            refresh the snapshot (sidebar/list) when it changes */
-                                        ref_new(None); { let mut apply_title_change = | (): () | {
-                                        { let mut session = (crate::tui_app::tui(($state).clone() /* deref */)).session;
+                                        ref_new(None); { let mut $apply_title_change = || {
+                                        { let mut session = crate::tui_app::tui($state.clone()).session;
                                         { let mut current = (session.id, session.title);
-                                        match (title_seen).clone() /* deref */ {
+                                        match title_seen.clone() {
                                         Some(previous) if (previous == current) => {
                                         ()
-                                        }, Some((id, _)) if (id == fst_pair(current)) => {
+                                        }, Some((id, _)) if id == current.0 => {
                                         { title_seen = Some(current);
-                                        $refresh(())
+                                        $refresh()
                                         }
                                         }, _ => { title_seen = Some(current)
                                         }
                                         }
                                         }
-                                        }
-                                        }; { let mut apply_rename_results = | (): () | {
-                                        { mutex_lock($rename_mutex);
-                                        { let mut pending = ($rename_results).clone() /* deref */;
-                                        { let mut (done_, waiting) = list_partition(((| mut slot: String /* RT-TODO: param type */ | {
-                                            ((slot).clone() /* deref */ != None)
-                                            })), pending); {
+                                        };
+                                        { let mut $apply_rename_results = || {
+                                        mutex_lock(&$rename_mutex);
+                                        let pending = $rename_results.clone();
+                                        let (done_, waiting) = list_partition(
+                                            |slot: &std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>|
+                                                slot.lock().is_some(), pending);
                                         $rename_results = waiting;
-                                        mutex_unlock($rename_mutex);
-                                        list_iter(((| mut slot: String /* RT-TODO: param type */ | {
-                                            match (slot).clone() /* deref */ {
-                                            Some(Some(message)) => {
-                                            { crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            5000, (crate::tui_dialogs::rename_error(message)))))
-                                            }))); $refresh(())
+                                        mutex_unlock(&$rename_mutex);
+                                        for slot in done_ {
+                                            match slot.lock().clone() {
+                                                Some(Some(message)) => {
+                                                    with_state_lock_once(|| {
+                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                            crate::tui_screens::toast_make(None, 5000, None, None, None, false,
+                                                                crate::tui_screens::ToastVariant::Toast_error,
+                                                                crate::tui_dialogs::rename_error(message.as_str())))
+                                                    });
+                                                    $refresh();
+                                                }
+                                                Some(None) => { $refresh(); }
+                                                None => {}
                                             }
-                                            }, Some(None) => {
-                                            $refresh(())
-                                            }, None => { ()
-                                            }
-                                            }
-                                            })), done_)
                                         }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut apply_automations = | (): () | {
-                                        {
+                                        };
+                                        { let mut $apply_automations = || {
                                         /* automations/mod.rs arrived()/acted(): fetch lands in the list
                                            (order kept), an action settles its row then the list refetches */
-                                        mutex_lock($automations_mutex);
-                                        { let mut fetches = ($automations_fetches).clone() /* deref */;
-                                        { let mut (done_fetches, waiting_fetches) = list_partition(((| mut slot: String /* RT-TODO: param type */ | {
-                                            ((slot).clone() /* deref */ != None)
-                                            })), fetches); {
+                                        mutex_lock(&$automations_mutex);
+                                        let fetches = $automations_fetches.clone();
+                                        let (done_fetches, waiting_fetches) = list_partition(
+                                            |slot: &std::sync::Arc<std::sync::Mutex<
+                                                Option<(Result<Vec<crate::tui_automations::Row>, String>, bool)>>>|
+                                                slot.lock().is_some(), fetches);
                                         $automations_fetches = waiting_fetches;
-                                        { let mut actions = ($automations_actions).clone() /* deref */;
-                                        { let mut (done_actions, waiting_actions) = list_partition(((| (_,
-                                            slot): String /* RT-TODO: param type */ | {
-                                            ((slot).clone() /* deref */ != None)
-                                            })), actions); {
+                                        let actions = $automations_actions.clone();
+                                        let (done_actions, waiting_actions) = list_partition(
+                                            |entry: &(String, std::sync::Arc<std::sync::Mutex<
+                                                Option<(Option<crate::tui_automations::Row>, Option<String>)>>>)|
+                                                entry.1.lock().is_some(), actions);
                                         $automations_actions = waiting_actions;
-                                        mutex_unlock($automations_mutex);
-                                        list_iter(((| mut slot: String /* RT-TODO: param type */ | {
-                                            match (slot).clone() /* deref */ {
-                                            Some((result, creatable)) => {
-                                            crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::set_automations_result(($state).clone() /* deref */,
-                                            result, creatable)
-                                            })))
-                                            }, None => { ()
+                                        mutex_unlock(&$automations_mutex);
+                                        for slot in done_fetches {
+                                            if let Some((result, creatable)) = slot.lock().clone() {
+                                                with_state_lock_once(|| {
+                                                    $state = crate::tui_app::set_automations_result(
+                                                        $state.clone(), result.clone(), creatable)
+                                                });
                                             }
+                                        }
+                                        for (id, slot) in done_actions {
+                                            if let Some((info, error)) = slot.lock().clone() {
+                                                with_state_lock_once(|| {
+                                                    $state = crate::tui_app::set_automation_acted(
+                                                        $state.clone(), id.clone(), info.clone(), error.clone())
+                                                });
+                                                if let Some(view) = &$state.automations {
+                                                    $start_automations_fetch(view.av_directory.clone());
+                                                }
                                             }
-                                            })), done_fetches);
-                                        list_iter(((| (id, slot): String /* RT-TODO: param type */ | {
-                                            match (slot).clone() /* deref */ {
-                                            Some((info, error)) => {
-                                            { crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::set_automation_acted(($state).clone() /* deref */,
-                                            id, info, error)
-                                            }))); (match (($state).clone() /* deref */).automations {
-                                            Some(view) => {
-                                            $start_automations_fetch(view.av_directory)
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }
-                                            }, None => { ()
-                                            }
-                                            }
-                                            })), done_actions)
                                         }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut surface_of = | mut $state: String /* RT-TODO: param type */ | {
-                                        (option_map(fst_pair, $state.panel), option_map(fst_pair, $state.dialog))
-                                        }; { let mut prev_surface = (surface_of(($state).clone() /* deref */));
-                                        { let mut $show_plugin_toast = | mut toast: crate::tui_plugin_js::Toast | {
+                                        };
+                                        { let mut $surface_of = |state: &crate::tui_app::State| {
+                                        (state.panel.as_ref().map(|p| p.0.clone()),
+                                         state.dialog.as_ref().map(|d| d.0.clone()))
+                                        }; { let mut $prev_surface = $surface_of(&$state);
+                                        { let mut $form_state_cell: std::sync::Arc<std::sync::Mutex<crate::tui_app::State>> =
+        std::sync::Arc::new(std::sync::Mutex::new(($state).clone()));
+ { let mut $show_plugin_toast: std::sync::Arc<dyn Fn(crate::tui_plugin_js::Toast) + Send + Sync + Drop> = {
+        let state_cell = $form_state_cell.clone();
+        let hooks = $hooks.clone();
+        std::sync::Arc::new(move |toast: crate::tui_plugin_js::Toast| {
+        let mut state = state_cell.lock().clone();
                                         /* ui.toast.show (plugin/api.tsx toastApi + ui/toast.tsx): variant
                                            defaults to info, duration to 5000; with a sessionID whose
                                            family is not open, the title defaults to the session title and
                                            the toast offers Open. */
-                                        { let mut variant = match toast.variant {
-                                        Some("success") => {
-                                        crate::tui_screens::ToastVariant::Toast_success
-                                        }, Some("warning") => {
-                                        crate::tui_screens::ToastVariant::Toast_warning
-                                        }, Some("error") => {
-                                        crate::tui_screens::ToastVariant::Toast_error
-                                        }, _ => { crate::tui_screens::ToastVariant::Toast_info
-                                        }
-                                        }; { let mut root_of = | mut session_id: String /* RT-TODO: param type */ | {
-                                        { fn go(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */, mut hooks: String /* RT-TODO: param type */) {
-                                        if (list_mem(id, seen) || (list_length(seen) >= 64)) {
-                                        id
-                                        }  else { match {
-                                            hooks.on_session_lookup(id)
+                                        let variant = match toast.variant.as_deref() {
+                                            Some("success") => crate::tui_screens::ToastVariant::Toast_success,
+                                            Some("warning") => crate::tui_screens::ToastVariant::Toast_warning,
+                                            Some("error") => crate::tui_screens::ToastVariant::Toast_error,
+                                            _ => crate::tui_screens::ToastVariant::Toast_info,
+                                        };
+                                        fn root_of(hooks: &Hooks, session_id: String) -> String {
+                                            fn go(hooks: &Hooks, seen: Vec<String>, id: String) -> String {
+                                                if list_mem(id.clone(), seen.clone()) || seen.len() >= 64 {
+                                                    return id;
+                                                }
+                                                match (hooks.on_session_lookup)(id.clone()) {
+                                                    Some(entry) => match entry.parent_id {
+                                                        Some(parent) if !parent.is_empty() => {
+                                                            let mut seen = seen;
+                                                            seen.insert(0, id);
+                                                            go(hooks, seen, parent)
+                                                        }
+                                                        _ => id,
+                                                    },
+                                                    None => id,
+                                                }
                                             }
-                                        /* RT-TODO: try/with direct-call arm: _ -> None */ {
-                                        Some(entry) => { (match entry.parent_id {
-                                            Some(parent) if (parent != "") => {
-                                            go((cons(id, seen)), parent, hooks)
-                                            }, _ => { id
+                                            go(hooks, Vec::new(), session_id)
+                                        }
+                                        let (title, action_label, action_session) = match &toast.session_id {
+                                            None => (toast.title.clone(), None, None),
+                                            Some(session_id) => {
+                                                let current = crate::session::id(
+                                                    &crate::tui_app::tui(state.clone()).session);
+                                                if root_of(&hooks, current) == root_of(&hooks, session_id.clone()) {
+                                                    (toast.title.clone(), None, None)
+                                                } else {
+                                                    let title = match &toast.title {
+                                                        Some(_) => toast.title.clone(),
+                                                        None => match (hooks.on_session_lookup)(session_id.clone()) {
+                                                            Some(entry) if !entry.title.is_empty() =>
+                                                                Some(entry.title),
+                                                            _ => None,
+                                                        },
+                                                    };
+                                                    (title, Some("Open".to_string()),
+                                                     Some(session_id.clone()))
+                                                }
                                             }
-                                            })
-                                        }, None => { id
-                                        }
-                                        }
-                                        }
-                                        }
-                                        
-                                        go(Vec::new(), session_id, hooks)
-                                        }
-                                        }; { let mut (title, action_label, action_session) = match toast.session_id {
-                                        None => { (toast.title, None, None)
-                                        }, Some(session_id) => {
-                                        { let mut current = crate::session::id((crate::tui_app::tui(($state).clone() /* deref */)).session);
-                                        if (root_of(current) == root_of(session_id)) {
-                                        (toast.title, None, None)
-                                        }  else { { let mut title = match toast.title {
-                                        title @ Some(_) => {
-                                        title
-                                        }, None => { (match {
-                                            $hooks.on_session_lookup(session_id)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: _ -> None */ {
-                                            Some(entry) if (entry.title != "") => {
-                                            Some(entry.title)
-                                            }, _ => { None
-                                            }
-                                            })
-                                        }
-                                        }; (title, Some("Open"), Some(session_id))
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; $state = crate::tui_app::show_toast_plugin(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(title, Some(toast.duration_ms),
-                                            action_label, action_session, variant, toast.message)))
-                                        }
-                                        }
-                                        }
-                                        }; { let mut $plugin_dialog_answer = | mut request: crate::tui_plugin_js::DialogRequest | {
-                                        {
+                                        };
+                                        state = crate::tui_app::show_toast_plugin(None, state.clone(),
+                                            crate::tui_screens::toast_make(title,
+                                                toast.duration_ms.unwrap_or(5000),
+                                                action_label, None, action_session, false,
+                                                variant, toast.message.clone()));
+                                        *state_cell.lock() = state;
+                                        })
+                                        };
+                                        { let mut $plugin_dialog_answer: std::sync::Arc<dyn Fn(crate::tui_plugin_js::DialogRequest)
+                                            -> crate::json::Json + Send + Sync + Drop> = {
+        let state_cell = $form_state_cell.clone();
+        let reader = SendReader::new($reader.clone());
+        let term = SendTerm::new($term.clone());
+        std::sync::Arc::new(move |mut request: crate::tui_plugin_js::DialogRequest|
+                                            -> crate::json::Json {
                                         /* ui.dialog round-trip (plugin/api.tsx createDialogApi):
                                            alert/confirm/prompt/select presented with the original
-                                           DialogAlert/DialogConfirm/DialogPrompt/ DialogSelect semantics,
+                                           DialogAlert/DialogConfirm/DialogPrompt/DialogSelect semantics,
                                            blocking on keys until answered; show is queued by the host and
                                            presented here too */
-                                        crate::tui_app::begin_terminal_ask(());
+                                        crate::tui_app::begin_terminal_ask();
                                         /* Whole presenter under the ask: an exception while
                                            building/opening the dialog must not leak ask ownership (the
                                            drive poller would stay paused forever). */
-                                        fun_protect(crate::tui_app::end_terminal_ask, ((| (): () | {
-                                            { let mut theme = (($state).clone() /* deref */).live.app.tui.theme; {
-                                            let mut $color_enabled = (($state).clone() /* deref */).live.app.tui.color_enabled; {
-                                            let mut size = match request.size {
-                                            "large" => { crate::tui_dialog::Size::Large
-                                            }, "xlarge" => {
-                                            crate::tui_dialog::Size::Xlarge
-                                            }, _ => { crate::tui_dialog::Size::Medium
-                                            }
-                                            }; { let mut titlecase = /* util/locale.ts titlecase: every word-boundary letter */ crate::tui::titlecase; {
-                                            let mut new_designs = crate::tui_app::new_designs(($state).clone() /* deref */); {
-                                            let mut options_array =
+                                        fun_protect(crate::tui_app::end_terminal_ask, || {
+                                            let mut state = state_cell.lock().clone();
+                                            let theme = state.live.app.tui.theme.clone();
+                                            let color_enabled = state.live.app.tui.color_enabled;
+                                            let size_of = |name: &str| match name {
+                                                "large" => crate::tui_dialog::Size::Large,
+                                                "xlarge" => crate::tui_dialog::Size::Xlarge,
+                                                _ => crate::tui_dialog::Size::Medium,
+                                            };
+                                            let size = size_of(&request.size);
+                                            let new_designs = crate::tui_app::new_designs(state.clone());
                                             /* array once: List.nth_opt per index made building a large
                                                plugin select (13.5k git entries) O(n^2) on the host main
                                                thread, freezing the TUI with no panel and Esc queued
                                                behind it */
-                                            array_of_list(request.options); {
-                                            let mut select_items = | mut indices: String /* RT-TODO: param type */ | {
-                                            list_filter_map(((| mut i: String /* RT-TODO: param type */ | {
-                                            match if ((i >= 0) && (i<array_length(options_array))) {
-                                            Some(options_array[(i) as usize].clone())
-                                            }  else { None
-                                            }
-                                            { None => { None
-                                            }, Some(option) => {
-                                            Some((crate::tui_dialog::make_item((string_of_int(i)), option.option_title,
-                                            Some(option.option_description), Some(option.option_footer), Some(option.option_category),
-                                            option.option_disabled, ((request.current_index == Some(i))),
-                                            ())))
-                                            }
-                                            }
-                                            })), indices)
-                                            }; { let mut all_indices = list_init((list_length(request.options)),
-                                            ((| mut i: String /* RT-TODO: param type */ | {
-                                            i
-                                            }))); { let mut dialog = match request.kind {
-                                            "confirm" => { crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
-                                            selected: (if request.danger {
-                                            0
-                                            }  else { 1
-                                            }), .. (
-                                            /* DialogConfirm: buttons [cancel, confirm] titlecased,
-                                               message muted. Cancel is active by default (danger
-                                               confirm): Enter never destroys by reflex; only an explicit
-                                               danger=false makes Confirm active. */
-                                            (crate::tui_dialog::create(theme, $color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
-                                            "", Some(request.message), false, true, vec![titlecase((option_value(request.cancel_label,
-                                            "cancel"))), titlecase((option_value(request.confirm_label, "confirm")))],
-                                            Vec::new()))).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }, "prompt" => {
-                                            crate::tui_dialog::State {
-                                            filter: option_value(request.value, ""), filter_cursor: string_length((option_value(request.value,
-                                            ""))), .. (/* DialogPrompt: description, textarea placeholder "Enter text", Submit button */ (crate::tui_dialog::create(theme,
-                                            $color_enabled, size, new_designs, request.centered, crate::tui_dialog::Kind::Commands,
-                                            request.title, (option_value(request.placeholder, "Enter text")),
-                                            Some(request.description), true, request.secret, request.multiline,
-                                            vec![(crate::i18n::tr("Submit"))], Vec::new()))).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }, "select" => {
-                                            { let mut indices = match request.search_fn {
-                                            Some(search) => {
-                                            (match search("") {
-                                            Some(indices) => {
-                                            indices
-                                            }, None => { all_indices
-                                            }
-                                            })
-                                            }, None => { all_indices
-                                            }
-                                            }; { let mut footer_actions = list_map(((| mut action: crate::tui_plugin_js::DialogAction | {
-                                            (action.action_title, option_value(action.action_bind, ""))
-                                            })), request.actions); {
-                                            let mut dialog = crate::tui_dialog::create(theme, $color_enabled,
-                                            size, new_designs, request.centered, crate::tui_dialog::Kind::Commands,
-                                            request.title, (option_value(request.placeholder, (crate::i18n::tr("Search")))),
-                                            ((request.search_fn != None)), footer_actions, (option_map(string_of_int,
-                                            request.current_index)), (select_items(indices))); (
-                                            /* preset search text (toggle loops keep the filter):
-                                               selection follows the current option into the filtered list */
-                                            match request.filter {
-                                            None | Some("") => {
-                                            dialog
-                                            }, Some(filter) => {
-                                            { let mut dialog = crate::tui_dialog::State {
-                                            filter: filter, filter_cursor: string_length(filter), .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */; {
-                                            let mut visible = crate::tui_dialog::visible_options(dialog); {
-                                            let mut selected = match request.current_index {
-                                            None => { 0
-                                            }, Some(current) => {
-                                            { fn find(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut current: String /* RT-TODO: param type */) {
-                                            match __arg {
-                                            [] => { 0
-                                            }, /* RT-TODO: cons pattern */ [item, rest @ ..] => {
-                                            if (item.value == string_of_int(current)) {
-                                            index
-                                            }  else { find(((index + 1)), rest, current)
-                                            }
-                                            }
-                                            }
-                                            }
-                                             find(0, visible, current)
-                                            }
-                                            }
-                                            }; crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
-                                            selected: selected, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                            }, "alert" if new_designs => {
-                                            crate::tui_dialog::create(theme, $color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
-                                            "", Some(request.message), false, true, vec![("ok", "enter")],
-                                            Vec::new())
-                                            }, /* DialogAlert new designs: footer primary ok/enter */ "alert" =>
-                                            { crate::tui_dialog::create(theme, $color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
-                                            "", Some(request.message), false, true, vec!["  ok  "], Vec::new())
-                                            }, /* DialogAlert legacy: right-aligned ok, padding 3 */ _ =>
-                                            { crate::tui_dialog::create(theme, $color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
-                                            "", Some(request.message), false, true, vec!["ok"], Vec::new())
-                                            }
-                                            }; { /* dialog.show fallback: message muted, ok button */ crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::open_plugin_dialog(($state).clone() /* deref */,
-                                            dialog)
-                                            }))); { let mut selected_index = | mut dialog: String /* RT-TODO: param type */ | {
-                                            match crate::tui_dialog::selected_option(dialog) {
-                                            Some(item) => {
-                                            int_of_string_opt(item.value)
-                                            }, None => { None
-                                            }
-                                            }
-                                            }; { let mut pasting =
+                                            let options_array = request.options.clone();
+                                            let current_index = request.current_index;
+                                            let select_items = |indices: Vec<i64>| -> Vec<crate::tui_dialog::Item> {
+                                                indices.into_iter().filter_map(|i| {
+                                                    if i < 0 || i as usize >= options_array.len() {
+                                                        return None;
+                                                    }
+                                                    let option = &options_array[i as usize];
+                                                    Some(crate::tui_dialog::make_item(
+                                                        crate::tui_dialog::MakeItem {
+                                                            value: string_of_int(i),
+                                                            title: option.option_title.clone(),
+                                                            description: option.option_description.clone(),
+                                                            footer: option.option_footer.clone(),
+                                                            category: option.option_category.clone(),
+                                                            disabled: option.option_disabled,
+                                                            current: current_index == Some(i),
+                                                            ..Default::default()
+                                                        }))
+                                                }).collect()
+                                            };
+                                            let all_indices: Vec<i64> =
+                                                (0..request.options.len() as i64).collect();
+                                            let base = crate::tui_dialog::CreateDialog {
+                                                size: Some(size),
+                                                centered: request.centered,
+                                                new_designs: Some(new_designs),
+                                                theme: Some(theme),
+                                                color_enabled: Some(color_enabled),
+                                                kind: Some(crate::tui_dialog::Kind::Commands),
+                                                title: request.title.clone(),
+                                                ..Default::default()
+                                            };
+                                            let mut dialog = match request.kind.as_str() {
+                                                "confirm" => {
+                                                    /* DialogConfirm: buttons [cancel, confirm] titlecased,
+                                                       message muted. Cancel is active by default (danger
+                                                       confirm): Enter never destroys by reflex; only an explicit
+                                                       danger=false makes Confirm active. */
+                                                    let mut dialog = crate::tui_dialog::create(
+                                                        crate::tui_dialog::CreateDialog {
+                                                            title_placeholder: Some(String::new()),
+                                                            description: request.message.clone(),
+                                                            render_filter: Some(false),
+                                                            hide_list: true,
+                                                            buttons: vec![
+                                                                crate::tui::titlecase(
+                                                                    request.cancel_label.as_deref()
+                                                                        .unwrap_or("cancel")),
+                                                                crate::tui::titlecase(
+                                                                    request.confirm_label.as_deref()
+                                                                        .unwrap_or("confirm")),
+                                                            ],
+                                                            ..base.clone()
+                                                        });
+                                                    dialog.selected = if request.danger { 0 } else { 1 };
+                                                    dialog
+                                                }
+                                                "prompt" => {
+                                                    /* DialogPrompt: description, textarea placeholder
+                                                       "Enter text", Submit button */
+                                                    let mut dialog = crate::tui_dialog::create(
+                                                        crate::tui_dialog::CreateDialog {
+                                                            title_placeholder: Some(
+                                                                request.placeholder.clone()
+                                                                    .unwrap_or_else(|| "Enter text".to_string())),
+                                                            description: request.description.clone(),
+                                                            render_filter: Some(true),
+                                                            mask_filter: request.secret,
+                                                            multiline_filter: request.multiline,
+                                                            buttons: vec![crate::i18n::tr("Submit")],
+                                                            ..base.clone()
+                                                        });
+                                                    dialog.filter = request.value.clone().unwrap_or_default();
+                                                    dialog.filter_cursor = dialog.filter.len() as i64;
+                                                    dialog
+                                                }
+                                                "select" => {
+                                                    let indices = match &mut request.search_fn {
+                                                        Some(search) => search(String::new())
+                                                            .unwrap_or_else(|| all_indices.clone()),
+                                                        None => all_indices.clone(),
+                                                    };
+                                                    let footer_actions = request.actions.iter()
+                                                        .map(|action| (action.action_title.clone(),
+                                                            action.action_bind.clone().unwrap_or_default()))
+                                                        .collect();
+                                                    let mut dialog = crate::tui_dialog::create(
+                                                        crate::tui_dialog::CreateDialog {
+                                                            title_placeholder: Some(
+                                                                request.placeholder.clone()
+                                                                    .unwrap_or_else(|| crate::i18n::tr("Search"))),
+                                                            skip_filter: request.search_fn.is_some(),
+                                                            footer_actions,
+                                                            current: request.current_index.map(string_of_int),
+                                                            options: select_items(indices),
+                                                            ..base.clone()
+                                                        });
+                                                    /* preset search text (toggle loops keep the filter):
+                                                       selection follows the current option into the
+                                                       filtered list */
+                                                    if let Some(filter) = &request.filter {
+                                                        if !filter.is_empty() {
+                                                            dialog.filter = filter.clone();
+                                                            dialog.filter_cursor = filter.len() as i64;
+                                                            let visible =
+                                                                crate::tui_dialog::visible_options(dialog.clone());
+                                                            dialog.selected = match request.current_index {
+                                                                None => 0,
+                                                                Some(current) => visible.iter()
+                                                                    .position(|item|
+                                                                        item.value == string_of_int(current))
+                                                                    .map(|i| i as i64).unwrap_or(0),
+                                                            };
+                                                        }
+                                                    }
+                                                    dialog
+                                                }
+                                                "alert" if new_designs => {
+                                                    /* DialogAlert new designs: footer primary ok/enter */
+                                                    crate::tui_dialog::create(
+                                                        crate::tui_dialog::CreateDialog {
+                                                            title_placeholder: Some(String::new()),
+                                                            description: request.message.clone(),
+                                                            render_filter: Some(false),
+                                                            hide_list: true,
+                                                            footer_actions: vec![
+                                                                ("ok".to_string(), "enter".to_string())],
+                                                            ..base.clone()
+                                                        })
+                                                }
+                                                "alert" => {
+                                                    /* DialogAlert legacy: right-aligned ok, padding 3 */
+                                                    crate::tui_dialog::create(
+                                                        crate::tui_dialog::CreateDialog {
+                                                            title_placeholder: Some(String::new()),
+                                                            description: request.message.clone(),
+                                                            render_filter: Some(false),
+                                                            hide_list: true,
+                                                            buttons: vec!["  ok  ".to_string()],
+                                                            ..base.clone()
+                                                        })
+                                                }
+                                                _ => {
+                                                    /* dialog.show fallback: message muted, ok button */
+                                                    crate::tui_dialog::create(
+                                                        crate::tui_dialog::CreateDialog {
+                                                            title_placeholder: Some(String::new()),
+                                                            description: request.message.clone(),
+                                                            render_filter: Some(false),
+                                                            hide_list: true,
+                                                            buttons: vec!["ok".to_string()],
+                                                            ..base.clone()
+                                                        })
+                                                }
+                                            };
+                                            state = crate::tui_app::open_plugin_dialog(state.clone(), dialog.clone());
+                                            let selected_index = |dialog: &crate::tui_dialog::State|
+                                                    -> Option<i64> {
+                                                crate::tui_dialog::selected_option(dialog.clone())
+                                                    .and_then(|item| int_of_string_opt(item.value))
+                                            };
                                             /* bracketed paste: text between Paste Start/End is inserted
                                                literally at the filter cursor -- a pasted newline must not
                                                submit the prompt or select */
-                                            ref_new(false); {
-                                            let mut prompt_pristine = (((request.kind == "prompt") && (option_value(request.value,
-                                            "") != ""))); {
-                                            let mut paste_buffer = buffer_create(256); {
-                                            let mut insert_paste = | mut dialog: String /* RT-TODO: param type */,
-                                            mut text: String /* RT-TODO: param type */ | {
-                                            { let mut text = if (request.kind == "prompt") {
-                                            string_concat("", (string_split_on_char('\r', text)))
-                                            }  else { string_map(((| mut c: String /* RT-TODO: param type */ | {
-                                            if (((c == '\n') || (c == '\r')) || (c == '\t')) {
-                                            ' '
-                                            }  else { c
-                                            }
-                                            })), text)
-                                            }; { let mut cursor = max_generic(0, (min_generic((string_length(dialog.filter)),
-                                            dialog.filter_cursor))); {
-                                            let mut filter = string_cat(string_sub(dialog.filter, 0, cursor),
-                                            string_cat(text, string_sub(dialog.filter, cursor, ((string_length(dialog.filter) - cursor))))); {
-                                            let mut dialog = crate::tui_dialog::State {
-                                            filter: filter, filter_cursor: (cursor + string_length(text)),
-                                            selected: 0, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */; match (request.kind, request.search_fn) {
-                                            ("select", Some(search)) => {
-                                            (match search(filter) {
-                                            Some(indices) => {
-                                            crate::ai_freeform::Custom /* RT-TODO: record type inferred (ambiguous) */ {
-                                            options: select_items(indices), .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }, None => { dialog
-                                            }
-                                            })
-                                            }, _ => { dialog
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }; { let mut shown_dialog = None; {
-                                            let wait_slot: RecursiveSlot<dyn Fn(String) -> Json + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via wait_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let wait: RecursiveFn<dyn Fn(String) -> Json + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |mut dialog: String /* RT-TODO: param type */| {
-                                            { (
-                                            /* Rebuilding state every poll defeated draw's unchanged-state
-                                               skip: a full frame render every 100ms (and per hover event)
-                                               for the whole panel session. Only re-open/redraw on a real
-                                               change. */
-                                            match (shown_dialog).clone() /* deref */ {
-                                            Some(shown) if ((shown == dialog) && (match ((state).clone() /* deref */).dialog {
-                                            Some((crate::tui_app::DialogKind::Plugin_dialog, current)) => {
-                                            (current == dialog)
-                                            }, _ => { false
-                                            }
-                                            })) => { ()
-                                            }, _ => { { shown_dialog = Some(dialog);
-                                            /* also re-open after a nested dialog closed over this one:
-                                               shown still matches, but state no longer holds this dialog */
-                                            crate::tui_app::with_state_lock(((| (): () | {
-                                            state = crate::tui_app::open_plugin_dialog((state).clone() /* deref */,
-                                            dialog)
-                                            }))); draw(true, ())
-                                            }
-                                            }
-                                            }); match /* ui.dialog.clear/set are live while open (dialog.tsx): poll the host between terminal events */ request.clear_poll(()) {
-                                            Clear => { Json::Null
-                                            }, Set((size, centered)) => {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::tui_plugin_js::DialogRequest /* RT-TODO: record type inferred (ambiguous) */ {
-                                            size: (match size {
-                                            "large" => { crate::tui_dialog::Size::Large
-                                            }, "xlarge" => {
-                                            crate::tui_dialog::Size::Xlarge
-                                            }, _ => { crate::tui_dialog::Size::Medium
-                                            }
-                                            }), centered: centered, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }, None => { (match crate::tui_notty::reader_event(0.1, (reader).clone() /* deref */,
-                                            (term).clone() /* deref */) {
-                                            None => { { let mut frames =
-                                            /* running rows animate (user 2026-12-26: static panel rows
-                                               look stopped): cycle a spinner glyph on [running] option
-                                               titles */
-                                            vec!["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]; {
-                                            let mut glyph = frames[((int_of_float(((unix_gettimeofday() *8.0))) % array_length(frames))) as usize].clone(); {
-                                            let mut strip_spinner = | mut title: String /* RT-TODO: param type */ | {
-                                            { let mut go = (| __arg | match __arg {
-                                            [] => { title
-                                            }, /* RT-TODO: cons pattern */ [frame, rest @ ..] => {
-                                            { let mut prefix = string_cat(frame, " "); if string_starts_with(prefix,
-                                            title) { string_sub(title, (string_length(prefix)), ((string_length(title) - string_length(prefix))))
-                                            }  else { go(rest)
-                                            }
-                                            }
-                                            }
-                                            }); go((array_to_list(frames)))
-                                            }
-                                            }; { let mut animated = list_map(((| mut item: crate::tui_dialog::Item | {
-                                            { let mut base = strip_spinner(item.title); if {
-                                            let mut needle = "[running]"; {
-                                            fn contains(mut i: String /* RT-TODO: param type */, mut needle: String /* RT-TODO: param type */, mut base: String /* RT-TODO: param type */) {
-                                            (((i + string_length(needle)) <= string_length(base)) && (((string_sub(base,
-                                            i, (string_length(needle))) == needle) || contains(((i + 1)), needle, base))))
-                                            }
-                                             contains(0, needle, base)
-                                            }
-                                            }
-                                            { crate::plugin_sdk::DialogActionSpec /* RT-TODO: record type inferred (ambiguous) */ {
-                                            title: string_cat(glyph, string_cat(" ", base)), .. (item).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }  else { item
-                                            }
-                                            }
-                                            })), dialog.options); if (animated == dialog.options) {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }  else { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::ai_freeform::Custom /* RT-TODO: record type inferred (ambiguous) */ {
-                                            options: animated, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }, Some(event) => {
-                                            (match event { End => {
-                                            Json::Null
-                                            }, event @ ColorScheme(_) => {
-                                            { crate::tui_app::with_state_lock(((| (): () | {
-                                            { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); state = crate::tui_app::open_plugin_dialog(next, dialog)
-                                            }
-                                            }))); shown_dialog = None; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }, Paste(Start) => {
-                                            { pasting = true; buffer_clear(paste_buffer); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }, Paste(End) => {
-                                            { pasting = false; {
-                                            let mut text = buffer_contents(paste_buffer); {
-                                            buffer_clear(paste_buffer); if (text == "") {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }  else { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })((insert_paste(dialog, text)))
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }, event @ Resize(_) => {
-                                            { crate::tui_app::with_state_lock(((| (): () | {
-                                            { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); state = crate::tui_app::open_plugin_dialog(next, dialog)
-                                            }
-                                            }))); shown_dialog = None; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }, Hover((x, y)) => {
-                                            ({ let mut (dialog, action) = crate::tui_dialog::mouse_step((crate::tui_app::width((state).clone() /* deref */)),
-                                            (crate::tui_app::height((state).clone() /* deref */)), dialog,
-                                            crate::tui_dialog::MouseKind::Mouse_move, x, y); match action {
-                                            crate::tui_dialog::MouseAction::Mouse_continue => {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }, _ => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }
-                                            })
-                                            }, Mouse((Press(Scroll(direction)), _, _)) => {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })((crate::tui_dialog::wheel_step((crate::tui_app::width((state).clone() /* deref */)),
-                                            (crate::tui_app::height((state).clone() /* deref */)), dialog,
-                                            (match direction {
-                                            Down => { 3
-                                            }, Up => { (-3)
-                                            }
-                                            }))))
-                                            }, Mouse((kind, (x, y), _)) => {
-                                            ({ let mut mouse_kind = match kind {
-                                            Drag => { Some(crate::tui_dialog::MouseKind::Mouse_move)
-                                            }, Press(Left) => {
-                                            Some(crate::tui_dialog::MouseKind::Mouse_down)
-                                            }, Release => {
-                                            Some(crate::tui_dialog::MouseKind::Mouse_up)
-                                            }, _ => { None
-                                            }
-                                            }; match mouse_kind {
-                                            None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }, Some(mouse_kind) => {
-                                            ({ let mut (dialog, action) = crate::tui_dialog::mouse_step((crate::tui_app::width((state).clone() /* deref */)),
-                                            (crate::tui_app::height((state).clone() /* deref */)), dialog,
-                                            mouse_kind, x, y); match action {
-                                            crate::tui_dialog::MouseAction::Mouse_continue => {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }, crate::tui_dialog::MouseAction::Mouse_close => {
-                                            Json::Null
-                                            }, crate::tui_dialog::MouseAction::Mouse_footer(index) => {
-                                            if (request.kind == "alert") {
-                                            Json::Null
-                                            }  else { { { trigger_action(dialog, index); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }
-                                            }
-                                            }, crate::tui_dialog::MouseAction::Mouse_button(index) => {
-                                            (match /* DialogButtons onMouseUp runs the button */ request.kind {
-                                            "confirm" => { Json::Bool(((index == 1)))
-                                            }, "prompt" => {
-                                            Json::String(dialog.filter)
-                                            }, _ => { Json::Null
-                                            }
-                                            })
-                                            }, crate::tui_dialog::MouseAction::Mouse_select(value) => {
-                                            answer(dialog, value)
-                                            }
-                                            }
-                                            })
-                                            }
-                                            }
-                                            })
-                                            }, event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */ if (pasting).clone() /* deref */ =>
-                                            { ({ (match event {
-                                            Key((ASCII(c), _)) => {
-                                            buffer_add_char(paste_buffer, c)
-                                            }, Key((Uchar(u), _)) => {
-                                            { let mut buf = buffer_create(4); {
-                                            buffer_add_utf_8_uchar(buf, u); crate::buffer::add_buffer(paste_buffer,
-                                            buf)
-                                            }
-                                            }
-                                            }, Key((Enter, _)) => {
-                                            buffer_add_char(paste_buffer, '\n')
-                                            }, Key((Tab, _)) => {
-                                            buffer_add_char(paste_buffer, '\t')
-                                            }, _ => { ()
-                                            }
-                                            }); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            })
-                                            }, event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */ =>
-                                            { ({ let mut key = if
-                                            /* unbracketed paste sends LF per line: in a multiline textbox
-                                               that is a new line, not a swallowed key (lines would
-                                               concatenate) */
-                                            (request.multiline && crate::tui_notty::is_newline(event)) {
-                                            crate::tui_dialog::Key::Enter
-                                            }  else { crate::tui_notty::dialog_key_of_event(event)
-                                            }; { let mut action_index = /* DialogSelect actions: bound keys trigger without closing; selection-required needs a selection */ match crate::tui_app::event_key_string(event) {
-                                            None => { None
-                                            }, Some(key_string) => {
-                                            list_fold_left(((| mut acc: String /* RT-TODO: param type */,
-                                            (index, action): String /* RT-TODO: param type */ | {
-                                            match acc { Some(_) => {
-                                            acc
-                                            }, None => { { let mut action = action; (match action.action_bind {
-                                            Some(bind) if crate::tui_keybind::key_equal(bind, key_string) =>
-                                            { Some(index)
-                                            }, _ => { None
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                            })), None, (list_mapi(((| mut index: String /* RT-TODO: param type */,
-                                            mut action: String /* RT-TODO: param type */ | {
-                                            (index, action)
-                                            })), request.actions)))
-                                            }
-                                            }; match (request.kind, key, action_index) {
-                                            ("select", _, Some(index)) => {
-                                            { trigger_action(dialog, index); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }, ("confirm", crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Tab,
-                                            _) => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
-                                            selected: (if (dialog.selected == 1) {
-                                            0
-                                            }  else { 1
-                                            }), .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }, ("confirm", crate::tui_dialog::Key::Escape, _) => {
-                                            if
-                                            /* DialogConfirm binds escape to cancel only under new
-                                               designs; legacy escape is the generic dialog close,
-                                               settling undefined */
-                                            crate::tui_app::new_designs((state).clone() /* deref */) {
-                                            Json::Bool(false)
-                                            }  else { Json::Null
-                                            }
-                                            }, ("confirm", crate::tui_dialog::Key::Enter, _) => {
-                                            Json::Bool(((dialog.selected == 1)))
-                                            }, ("confirm", crate::tui_dialog::Key::Char("y" | "Y"),
-                                            _) => { Json::Bool(true)
-                                            }, ("confirm", crate::tui_dialog::Key::Char("n" | "N"),
-                                            _) => { Json::Bool(false)
-                                            }, ("prompt", crate::tui_dialog::Key::Ctrl_s, _) if request.multiline =>
-                                            { Json::String(dialog.filter)
-                                            }, ("prompt", crate::tui_dialog::Key::Enter, _) if request.multiline =>
-                                            { { let mut cursor = /* Enter adds a line in the multiline textbox; Ctrl+S (or clicking Submit) submits */ max_generic(0,
-                                            (min_generic((string_length(dialog.filter)), dialog.filter_cursor))); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::tui_dialog::State {
-                                            filter: string_cat(string_sub(dialog.filter, 0, cursor), string_cat("\n",
-                                            string_sub(dialog.filter, cursor, ((string_length(dialog.filter) - cursor))))),
-                                            filter_cursor: (cursor + 1), .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }
-                                            }, ("prompt", crate::tui_dialog::Key::Enter, _) => {
-                                            Json::String(dialog.filter)
-                                            }, ("alert" | "show", crate::tui_dialog::Key::Enter, _) =>
-                                            { Json::Null
-                                            }, (_, crate::tui_dialog::Key::Ctrl_c, _) if (dialog.filter != "") =>
-                                            { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::tui_dialog::State {
-                                            filter: "", filter_cursor: 0, selected: 0, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }, (_, crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c,
-                                            _) => { if ((request.kind == "select") && request.return_filter) {
-                                            Json::Object(vec![("index", Json::Null), ("filter", Json::String(dialog.filter))])
-                                            }  else { Json::Null
-                                            }
-                                            }, _ => { { let mut dialog = match key {
-                                            crate::tui_dialog::Key::Char(_) if (prompt_pristine).clone() /* deref */ =>
-                                            { { prompt_pristine = false; crate::tui_dialog::State {
-                                            filter: "", filter_cursor: 0, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }
-                                            }, _ => { { prompt_pristine = false; dialog
-                                            }
-                                            }
-                                            }; { let mut (dialog, action) = crate::tui_dialog::step_bound(((state).clone() /* deref */).screens.keybinds,
-                                            (crate::tui_app::event_key_string(event)), dialog, key); match action {
-                                            crate::tui_dialog::Action::Close => {
-                                            Json::Null
-                                            }, crate::tui_dialog::Action::Select(value) => {
-                                            answer(dialog, value)
-                                            }, crate::tui_dialog::Action::Continue => {
-                                            { let mut dialog = /* custom search re-runs on every filter change */ match (request.kind,
-                                            request.search_fn) {
-                                            ("select", Some(search)) => {
-                                            (match search(dialog.filter) {
-                                            Some(indices) => {
-                                            crate::tui_input::AutocompleteMode /* RT-TODO: record type inferred (ambiguous) */ {
-                                            options: select_items(indices), selected: 0, .. (dialog).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }, None => { dialog
-                                            }
-                                            })
-                                            }, _ => { dialog
-                                            }
-                                            }; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })
-                                            }
-                                            })
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
+                                            let mut pasting = false;
+                                            let mut prompt_pristine = request.kind == "prompt"
+                                                && !request.value.clone().unwrap_or_default().is_empty();
+                                            let mut paste_buffer = String::new();
+                                            let mut shown_dialog: Option<crate::tui_dialog::State> = None;
+                                            let answer = |dialog: &crate::tui_dialog::State,
+                                                    value: &str, request: &crate::tui_plugin_js::DialogRequest|
+                                                    -> crate::json::Json {
+                                                match request.kind.as_str() {
+                                                    "select" if request.return_filter =>
+                                                        crate::json::Json::Object(vec![
+                                                            ("index".to_string(), crate::json::Json::Number(
+                                                                string_of_int(option_value(
+                                                                    int_of_string_opt(value.to_string()), 0)))),
+                                                            ("filter".to_string(), crate::json::Json::String(
+                                                                dialog.filter.clone())),
+                                                        ]),
+                                                    "select" => crate::json::Json::Number(
+                                                        string_of_int(option_value(
+                                                            int_of_string_opt(value.to_string()), 0))),
+                                                    "prompt" => crate::json::Json::String(
+                                                        dialog.filter.clone()),
+                                                    _ => crate::json::Json::Null,
+                                                }
                                             };
-                                            let mut trigger_action = |mut dialog: String /* RT-TODO: param type */,
-                                            mut index: String /* RT-TODO: param type */| {
-                                            match (list_nth_opt(request.actions, index), request.action_fn) {
-                                            (Some(action), Some(trigger)) => {
-                                            if ((action.action_selection == "none") || (selected_index(dialog) != None)) {
-                                            trigger(index, (selected_index(dialog)));
-                                            }
-                                            }, _ => { ()
-                                            }
-                                            }
-                                            }) }; *wait_slot.lock() = Some(wait.clone());
-                                             let mut answer = |mut _dialog: String /* RT-TODO: param type */,
-                                            mut value: String /* RT-TODO: param type */| {
-                                            match request.kind {
-                                            "select" if request.return_filter => {
-                                            Json::Object(vec![("index", Json::Number((string_of_int((option_value(,
-                                            0, int_of_string_opt(value))))))), ("filter", Json::String(_dialog.filter))])
-                                            }, "select" => {
-                                            Json::Number((string_of_int((option_value(, 0, int_of_string_opt(value))))))
-                                            }, "prompt" => {
-                                            Json::String(_dialog.filter)
-                                            }, _ => { Json::Null
-                                            }
-                                            }
+                                            let result = loop {
+                                                /* Rebuilding state every poll defeated draw's
+                                                   unchanged-state skip: a full frame render every 100ms
+                                                   (and per hover event) for the whole panel session.
+                                                   Only re-open/redraw on a real change. */
+                                                let current_matches = match &state.dialog {
+                                                    Some((crate::tui_app::DialogKind::Plugin_dialog,
+                                                            current)) => *current == dialog,
+                                                    _ => false,
+                                                };
+                                                if shown_dialog.as_ref() != Some(&dialog)
+                                                        || !current_matches {
+                                                    shown_dialog = Some(dialog.clone());
+                                                    /* also re-open after a nested dialog closed over
+                                                       this one: shown still matches, but state no
+                                                       longer holds this dialog */
+                                                    state = crate::tui_app::open_plugin_dialog(state.clone(), dialog.clone());
+                                                    { let lines = crate::tui_app::render_lines(
+                                                    Some(crate::tui_app::tui(state.clone()).color_enabled),
+                                                    crate::tui_app::width(state.clone()),
+                                                    crate::tui_app::height(state.clone()), state.clone());
+                                                crate::tui_notty::write_stdout(
+                                                    format!("\x1b[H{}", lines.join("\r\n"))); }
+                                                }
+                                                /* ui.dialog.clear/set are live while open
+                                                   (dialog.tsx): poll the host between terminal events */
+                                                match (request.clear_poll)() {
+                                                    crate::tui_plugin_js::ClearPoll::PolyClear =>
+                                                        break crate::json::Json::Null,
+                                                    crate::tui_plugin_js::ClearPoll::PolySet(
+                                                            size_name, centered) => {
+                                                        dialog.size = size_of(&size_name);
+                                                        dialog.centered = centered;
+                                                        continue;
+                                                    }
+                                                    crate::tui_plugin_js::ClearPoll::PolyNone => {}
+                                                }
+                                                let event = match crate::tui_notty::reader_event(
+                                                        0.1, reader.get().clone(), term.get().clone()) {
+                                                    None => {
+                                                        /* running rows animate (user 2026-12-26:
+                                                           static panel rows look stopped): cycle a
+                                                           spinner glyph on [running] option titles */
+                                                        let frames = ["⠋", "⠙", "⠹", "⠸", "⠼",
+                                                            "⠴", "⠦", "⠧", "⠇", "⠏"];
+                                                        let glyph = frames[((unix_gettimeofday() * 8.0)
+                                                            as i64 % frames.len() as i64) as usize];
+                                                        let animated = dialog.options.iter()
+                                                            .map(|item| {
+                                                                let mut base = item.title.clone();
+                                                                for frame in frames {
+                                                                    let prefix = format!("{} ", frame);
+                                                                    if let Some(rest) =
+                                                                            base.strip_prefix(&prefix) {
+                                                                        base = rest.to_string();
+                                                                        break;
+                                                                    }
+                                                                }
+                                                                if base.contains("[running]") {
+                                                                    let mut item = item.clone();
+                                                                    item.title = format!("{} {}", glyph, base);
+                                                                    item
+                                                                } else {
+                                                                    item.clone()
+                                                                }
+                                                            }).collect::<Vec<_>>();
+                                                        if animated != dialog.options {
+                                                            dialog.options = animated;
+                                                        }
+                                                        continue;
+                                                    }
+                                                    Some(event) => event,
+                                                };
+                                                match event {
+                                                    crate::tui_notty::TermEvent::End =>
+                                                        break crate::json::Json::Null,
+                                                    crate::tui_notty::TermEvent::ColorScheme(_)
+                                                    | crate::tui_notty::TermEvent::Resize(_) => {
+                                                        let app_event = app_term_event(event);
+                                                        with_state_lock_once(|| {
+                                                            let (next, _) = crate::tui_app::step_term_event(
+                                                                unix_gettimeofday(), false,
+                                                                state.clone(), app_event.clone());
+                                                            state = crate::tui_app::open_plugin_dialog(
+                                                                next, dialog.clone());
+                                                        });
+                                                        shown_dialog = None;
+                                                    }
+                                                    crate::tui_notty::TermEvent::Paste(
+                                                            crate::tui_notty::PasteKind::Start) => {
+                                                        pasting = true;
+                                                        paste_buffer.clear();
+                                                    }
+                                                    crate::tui_notty::TermEvent::Paste(
+                                                            crate::tui_notty::PasteKind::End) => {
+                                                        pasting = false;
+                                                        let text = std::mem::take(&mut paste_buffer);
+                                                        if !text.is_empty() {
+                                                            dialog = insert_paste(&mut request,
+                                                                &select_items, dialog, text);
+                                                        }
+                                                    }
+                                                    crate::tui_notty::TermEvent::Hover((x, y)) => {
+                                                        let (next, _action) =
+                                                            crate::tui_dialog::mouse_step(
+                                                                crate::tui_app::width(state.clone()),
+                                                                crate::tui_app::height(state.clone()),
+                                                                dialog, crate::tui_dialog::MouseKind::Mouse_move,
+                                                                x, y);
+                                                        dialog = next;
+                                                    }
+                                                    crate::tui_notty::TermEvent::Mouse(
+                                                            crate::tui_notty::MouseKind::Press(
+                                                                crate::tui_notty::Direction::Up), _, _) => {
+                                                        dialog = crate::tui_dialog::wheel_step(
+                                                            crate::tui_app::width(state.clone()),
+                                                            crate::tui_app::height(state.clone()),
+                                                            dialog, -3);
+                                                    }
+                                                    crate::tui_notty::TermEvent::Mouse(
+                                                            crate::tui_notty::MouseKind::Press(
+                                                                crate::tui_notty::Direction::Down), _, _) => {
+                                                        dialog = crate::tui_dialog::wheel_step(
+                                                            crate::tui_app::width(state.clone()),
+                                                            crate::tui_app::height(state.clone()),
+                                                            dialog, 3);
+                                                    }
+                                                    crate::tui_notty::TermEvent::Mouse(kind, (x, y), _) => {
+                                                        let mouse_kind = match kind {
+                                                            crate::tui_notty::MouseKind::Drag =>
+                                                                Some(crate::tui_dialog::MouseKind::Mouse_move),
+                                                            crate::tui_notty::MouseKind::Press(
+                                                                    crate::tui_notty::Direction::Left) =>
+                                                                Some(crate::tui_dialog::MouseKind::Mouse_down),
+                                                            crate::tui_notty::MouseKind::Release =>
+                                                                Some(crate::tui_dialog::MouseKind::Mouse_up),
+                                                            _ => None,
+                                                        };
+                                                        if let Some(mouse_kind) = mouse_kind {
+                                                            let (next, action) =
+                                                                crate::tui_dialog::mouse_step(
+                                                                    crate::tui_app::width(state.clone()),
+                                                                    crate::tui_app::height(state.clone()),
+                                                                    dialog, mouse_kind, x, y);
+                                                            dialog = next;
+                                                            match action {
+                                                                crate::tui_dialog::MouseAction::Mouse_continue => {}
+                                                                crate::tui_dialog::MouseAction::Mouse_close =>
+                                                                    break crate::json::Json::Null,
+                                                                crate::tui_dialog::MouseAction::Mouse_footer(index) => {
+                                                                    if request.kind == "alert" {
+                                                                        break crate::json::Json::Null;
+                                                                    }
+                                                                    trigger_action(&mut request,
+                                                                        &selected_index, &dialog, index);
+                                                                }
+                                                                crate::tui_dialog::MouseAction::Mouse_button(index) => {
+                                                                    /* DialogButtons onMouseUp runs the button */
+                                                                    break match request.kind.as_str() {
+                                                                        "confirm" => crate::json::Json::Bool(index == 1),
+                                                                        "prompt" => crate::json::Json::String(
+                                                                            dialog.filter.clone()),
+                                                                        _ => crate::json::Json::Null,
+                                                                    };
+                                                                }
+                                                                crate::tui_dialog::MouseAction::Mouse_select(value) =>
+                                                                    break answer(&dialog, &value, &request),
+                                                            }
+                                                        }
+                                                    }
+                                                    event if pasting => {
+                                                        match event {
+                                                            crate::tui_notty::TermEvent::Key(
+                                                                    crate::tui_notty::Key::ASCII(c), _) =>
+                                                                paste_buffer.push(c as char),
+                                                            crate::tui_notty::TermEvent::Key(
+                                                                    crate::tui_notty::Key::Uchar(u), _) =>
+                                                                paste_buffer.push(u),
+                                                            crate::tui_notty::TermEvent::Key(
+                                                                    crate::tui_notty::Key::Enter, _) =>
+                                                                paste_buffer.push('\n'),
+                                                            crate::tui_notty::TermEvent::Key(
+                                                                    crate::tui_notty::Key::Tab, _) =>
+                                                                paste_buffer.push('\t'),
+                                                            _ => {}
+                                                        }
+                                                    }
+                                                    event => {
+                                                        /* unbracketed paste sends LF per line: in a
+                                                           multiline textbox that is a new line, not a
+                                                           swallowed key (lines would concatenate) */
+                                                        let key = if request.multiline
+                                                                && crate::tui_notty::is_newline(event.clone()) {
+                                                            crate::tui_dialog::Key::Enter
+                                                        } else {
+                                                            crate::tui_notty::dialog_key_of_event(event.clone())
+                                                        };
+                                                        let key_string = crate::tui_app::event_key_string(
+                                                            notty_event_of_term(event.clone()));
+                                                        /* DialogSelect actions: bound keys trigger
+                                                           without closing; selection-required needs
+                                                           a selection */
+                                                        let action_index = key_string.as_ref()
+                                                            .and_then(|key_string| {
+                                                                request.actions.iter().enumerate()
+                                                                    .find(|(_, action)| match &action.action_bind {
+                                                                        Some(bind) => crate::tui_keybind::key_equal(
+                                                                            bind.clone(), key_string.clone()),
+                                                                        None => false,
+                                                                    })
+                                                                    .map(|(index, _)| index as i64)
+                                                            });
+                                                        match (request.kind.as_str(), &key, action_index) {
+                                                            ("select", _, Some(index)) => {
+                                                                trigger_action(&mut request,
+                                                                    &selected_index, &dialog, index);
+                                                            }
+                                                            ("confirm",
+                                                                    crate::tui_dialog::Key::Left
+                                                                    | crate::tui_dialog::Key::Right
+                                                                    | crate::tui_dialog::Key::Tab, _) => {
+                                                                dialog.selected =
+                                                                    if dialog.selected == 1 { 0 } else { 1 };
+                                                            }
+                                                            ("confirm", crate::tui_dialog::Key::Escape, _) => {
+                                                                /* DialogConfirm binds escape to cancel
+                                                                   only under new designs; legacy escape
+                                                                   is the generic dialog close, settling
+                                                                   undefined */
+                                                                break if crate::tui_app::new_designs(state.clone()) {
+                                                                    crate::json::Json::Bool(false)
+                                                                } else {
+                                                                    crate::json::Json::Null
+                                                                };
+                                                            }
+                                                            ("confirm", crate::tui_dialog::Key::Enter, _) =>
+                                                                break crate::json::Json::Bool(dialog.selected == 1),
+                                                            ("confirm", crate::tui_dialog::Key::Char(c), _)
+                                                                    if c == "y" || c == "Y" =>
+                                                                break crate::json::Json::Bool(true),
+                                                            ("confirm", crate::tui_dialog::Key::Char(c), _)
+                                                                    if c == "n" || c == "N" =>
+                                                                break crate::json::Json::Bool(false),
+                                                            ("prompt", crate::tui_dialog::Key::Ctrl_s, _)
+                                                                    if request.multiline =>
+                                                                break crate::json::Json::String(dialog.filter.clone()),
+                                                            ("prompt", crate::tui_dialog::Key::Enter, _)
+                                                                    if request.multiline => {
+                                                                /* Enter adds a line in the multiline
+                                                                   textbox; Ctrl+S (or clicking Submit)
+                                                                   submits */
+                                                                let cursor = dialog.filter_cursor
+                                                                    .clamp(0, dialog.filter.len() as i64) as usize;
+                                                                dialog.filter.insert(cursor, '\n');
+                                                                dialog.filter_cursor = cursor as i64 + 1;
+                                                            }
+                                                            ("prompt", crate::tui_dialog::Key::Enter, _) =>
+                                                                break crate::json::Json::String(dialog.filter.clone()),
+                                                            ("alert" | "show", crate::tui_dialog::Key::Enter, _) =>
+                                                                break crate::json::Json::Null,
+                                                            (_, crate::tui_dialog::Key::Ctrl_c, _)
+                                                                    if !dialog.filter.is_empty() => {
+                                                                dialog.filter = String::new();
+                                                                dialog.filter_cursor = 0;
+                                                                dialog.selected = 0;
+                                                            }
+                                                            (_, crate::tui_dialog::Key::Escape
+                                                                    | crate::tui_dialog::Key::Ctrl_c, _) => {
+                                                                break if request.kind == "select"
+                                                                        && request.return_filter {
+                                                                    crate::json::Json::Object(vec![
+                                                                        ("index".to_string(),
+                                                                            crate::json::Json::Null),
+                                                                        ("filter".to_string(),
+                                                                            crate::json::Json::String(
+                                                                                dialog.filter.clone())),
+                                                                    ])
+                                                                } else {
+                                                                    crate::json::Json::Null
+                                                                };
+                                                            }
+                                                            _ => {
+                                                                if matches!(key, crate::tui_dialog::Key::Char(_))
+                                                                        && prompt_pristine {
+                                                                    dialog.filter = String::new();
+                                                                    dialog.filter_cursor = 0;
+                                                                }
+                                                                prompt_pristine = false;
+                                                                let (next, action) =
+                                                                    crate::tui_dialog::step_bound(
+                                                                        state.screens.keybinds.clone(),
+                                                                        key_string, dialog, key);
+                                                                dialog = next;
+                                                                match action {
+                                                                    crate::tui_dialog::Action::Close =>
+                                                                        break crate::json::Json::Null,
+                                                                    crate::tui_dialog::Action::Select(value) =>
+                                                                        break answer(&dialog, &value, &request),
+                                                                    crate::tui_dialog::Action::Continue => {
+                                                                        /* custom search re-runs on every
+                                                                           filter change */
+                                                                        if request.kind == "select" {
+                                                                            if let Some(search) =
+                                                                                    &mut request.search_fn {
+                                                                                if let Some(indices) =
+                                                                                        search(dialog.filter.clone()) {
+                                                                                    dialog.options =
+                                                                                        select_items(indices);
+                                                                                    dialog.selected = 0;
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             };
-                                             {
-                                            let mut close_shown = | (): () | {
-                                            crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::close_plugin_dialog_if(($state).clone() /* deref */,
-                                            (shown_dialog).clone() /* deref */)
-                                            })))
-                                            }; { let mut answer = {
-                                            wait(dialog)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: exn -> { close_shown(());
-                                               panic!("{:?}", exn) / * RT-TODO: exception->Result * / } */
-                                            ; { close_shown(());
-                                            /* Close before the ask is released (outer protect), so the
-                                               resumed poller never steps keys against a dialog whose
-                                               presenter has already gone. */
-                                            $draw(true, ()); answer
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })))
-                                        }
+                                            state = crate::tui_app::close_plugin_dialog_if(state.clone(), shown_dialog.clone());
+                                            /* Close before the ask is released (outer protect), so
+                                               the resumed poller never steps keys against a dialog
+                                               whose presenter has already gone. */
+                                            { let lines = crate::tui_app::render_lines(
+                                                    Some(crate::tui_app::tui(state.clone()).color_enabled),
+                                                    crate::tui_app::width(state.clone()),
+                                                    crate::tui_app::height(state.clone()), state.clone());
+                                                crate::tui_notty::write_stdout(
+                                                    format!("\x1b[H{}", lines.join("\r\n"))); }
+                                            *state_cell.lock() = state;
+                                            result
+                                        })
+                                        })
                                         };
         $($rest)*
-} } } } } } } } } } } } } }
+} } } } } } } }; } } } } } } } }
     };
 }

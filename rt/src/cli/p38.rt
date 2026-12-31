@@ -30,7 +30,7 @@ pub fn browser_write_permissions( ctx: &Context, session_id: &str, allow: bool, 
                                                     rule.effect, ) .to_string(), ), ), ]) }) .collect(), ));
                     // persist_session sibling is RtAny; write
                     // through the store + wired db directly.
-                    let _ = crate::session_store::put(&ctx.store, &session);
+                    let _ = crate::session_store::put(&ctx.store, session.clone());
                     if let Some(wired) = &ctx.wired { let _ = crate::store_wiring::put_session( wired, &session, ); }
                     true } } } } }
 pub fn configure_server_hooks( ctx: std::sync::Arc<Context>, directory: &str,
@@ -154,7 +154,7 @@ pub fn configure_server_hooks( ctx: std::sync::Arc<Context>, directory: &str,
                                appended for listing is not part of
                                this read. */
                             let configured = match &session.agent { Some(agent_id) => { match crate::agent::resolve(
-                                        &ctx.agents, Some(agent_id), ) { Some(agent) => agent.permissions,
+                                        &ctx.agents.lock().clone(), Some(agent_id), ) { Some(agent) => agent.permissions,
                                         None => vec![ crate::permission::Rule { action: "*".to_string(),
                                                 resource: "*".to_string(), effect: crate::permission::Effect::Deny, },
                                         ], } }
@@ -252,7 +252,7 @@ pub fn configure_server_hooks( ctx: std::sync::Arc<Context>, directory: &str,
                                         None, )), } }
                             None => Err(( "rpc.invalid_input".to_string(), "Invalid RPC input".to_string(), None, )),
                         }; }
-                    match ctx.plugin_wiring.as_ref().and_then(|wiring| {
+                    match ctx.plugin_wiring.lock().as_ref().and_then(|wiring| {
                         crate::plugin_wiring::host_for_rpc(wiring, &rpc_id) }) { Some(host) => {
                             match crate::plugin_js::rpc_call( None, &host, &rpc_id, &method, input
                                     .unwrap_or(crate::json::Json::Null), ) { Ok(crate::json::Json::Null) => Ok(None),
@@ -302,11 +302,11 @@ pub fn serve_skill_resolve( directory: &str, id: &str, ) -> Result<Option<crate:
             Ok(Some(resolved)) => Ok(crate::mcp_skill::skills(&registry) .into_iter()
                 .find(|skill| skill.id == resolved)), }, } }
 pub fn serve_prompt_hook( _session_id: &str, _message_id: &str, event: &crate::json::Json, ) -> crate::json::Json {
-    match serve_stashed_ctx() { Some(ctx) => match &ctx.plugin_wiring { None => event.clone(), Some(wiring) => {
+    match serve_stashed_ctx() { Some(ctx) => match &*ctx.plugin_wiring.lock() { None => event.clone(), Some(wiring) => {
                 match crate::plugin_wiring::trigger( wiring, "session", "prompt", event.clone(), ) {
                     Ok(edited) => edited, Err(_) => event.clone(), } } }, None => event.clone(), } }
 pub fn serve_persist_session(session: &crate::session::T) { if let Some(ctx) = serve_stashed_ctx() {
-        let _ = crate::session_store::put(&ctx.store, session);
+        let _ = crate::session_store::put(&ctx.store, session.clone());
         if let Some(wired) = &ctx.wired { let _ = crate::store_wiring::put_session(wired, session); } } }
 pub fn serve_remove_session(session_id: &str) -> Result<(), String> { let ctx = match serve_stashed_ctx() {
         Some(ctx) => ctx, None => return Err("Session not found".to_string()), };
@@ -337,13 +337,13 @@ pub fn serve_with_ctx( ctx: std::sync::Arc<Context>, options: crate::service::Se
        (deleted from the environment tools inherit), an invalid one
        warns and terminals start fresh. */
     let pty_handoff = match rt_sys_getenv_opt("OPENCODE_PTY_HANDOFF") { None => None, Some(inherited) => {
-            std::env::set_var("OPENCODE_PTY_HANDOFF", "");
+            rt_unix_putenv("OPENCODE_PTY_HANDOFF", "");
             match crate::cli_wire::pty_handoff_of_string(&inherited) { Some(handoff) => Some(handoff), None => {
                     eprintln!( "{}", crate::cli_wire::pty_handoff_warning );
                     None } } } };
     crate::server_gap::configure( None, None, None, Some(directory.clone()),
         Some(crate::project_id::resolve(&directory)), None, Some(crate::cli_wire::machine_relays_of_entries(
-            &ctx.config_entries, )), pty_handoff, (), );
+            &ctx.config_entries.lock().clone(), )), pty_handoff, (), );
     /* V1Migration.layer fork + goal plugin load (startup sweep)
        beside the server. RT-TODO: goal_of sibling is RtAny; the
        wired goal is read directly where needed. */
@@ -367,9 +367,9 @@ pub fn serve_with_ctx( ctx: std::sync::Arc<Context>, options: crate::service::Se
                 wake_session(ctx.clone(), None, session_id); })); }
     let mut server_ctx = crate::server_handlers::make_context( Some(directory.clone()),
         Some(crate::project_id::resolve(&directory)), Some(version()), None, Some(paths.tmp.clone()), None,
-        Some(models), default_model, Some(providers), Some(all_providers), Some( crate::agent::list(&ctx.agents)
+        Some(models), default_model, Some(providers), Some(all_providers), Some( crate::agent::list(&ctx.agents.lock().clone())
                 .into_iter() .map(server_agent_json) .collect(), ),
-        Some(crate::server_seed::entries_json(&ctx.config_entries)), Some(worktree), Some(ctx.deep.clone()),
+        Some(crate::server_seed::entries_json(&ctx.config_entries.lock().clone())), Some(worktree), Some(ctx.deep.clone()),
         Some(serve_compaction_wake), Some(serve_prompt_wake), Some(serve_on_inbox_enqueued),
         Some(serve_prompt_wake_inbox), Some(serve_on_inbox_cancelled), Some(serve_on_inbox_delivery_changed),
         Some(serve_on_skill_activated), Some(serve_skill_registry), Some(serve_skill_resolve),
@@ -389,7 +389,7 @@ pub fn serve_with_ctx( ctx: std::sync::Arc<Context>, options: crate::service::Se
        hands out the mutable handle. The reload logic itself is
        restored in p35. */
     let result = serve_with_events(&paths, options, server_ctx);
-    match result { Ok(()) => *serve_signal_exit_code.lock().lock(), Err(message) => { eprintln!("{}", message);
+    match result { Ok(()) => *serve_signal_exit_code.lock(), Err(message) => { eprintln!("{}", message);
             1 } } }
 pub fn serve_command(args: Vec<String>) -> i64 {
     *form_client_attached.lock() = true;
@@ -411,9 +411,8 @@ pub fn serve_command(args: Vec<String>) -> i64 {
         return 1; }
     if let Some(message) = rt_positional_error(0, &parsed) { return rt_error_exit(&serve_help(), &message); }
     flush_deps_gate(());
-    // RT-STUB: load_context sibling is still RtAny; serve_with_ctx
-    // above is the restored flow.
-    panic!("RT-STUB: serve_command load_context sibling") }
+    let ctx = load_context(false, false, true);
+    serve_with_ctx(ctx, options) }
 // RT-STUB-BODY: /* --- mcp --- */
 // RT-STUB-BODY: 
 // Local config for mcp list: the same discover+load load_context
@@ -534,23 +533,126 @@ pub fn mcp_add_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { p
                     1 } } } } }
 // RT-STUB-BODY: 
 // RT-STUB-BODY: /* --- mcp auth / logout (handlers/mcp/auth.ts, logout.ts) --- */
-pub fn interactive_terminal(_unit: ()) -> bool { rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout) }
+pub fn interactive_terminal(_unit: ()) -> bool { rt_unix_isatty(rt_unix_stdin()) && rt_unix_isatty(rt_unix_stdout()) }
 /* clack intro/outro/log rendering as the original prints it. */
 pub fn clack_intro(message: &str) { print!("┌  {}\n│\n", message) }
 pub fn clack_outro(message: &str) { print!("│\n└  {}\n\n", message) }
 pub fn clack_log(symbol: &str, message: &str) { print!("{}  {}\n", symbol, message) }
-pub fn mcp_registry( ctx: std::sync::Arc<Context>, ) -> crate::mcp_wiring::Registry { crate::mcp_wiring::of_config(
-        rt_sys_getcwd(), version(),
-        // RT-TODO: credentials clone, as in oauth_env; wired writes
-        // go through the shared store, unwired in-memory writes do
-        // not write back into ctx yet.
-        std::sync::Arc::new(std::sync::Mutex::new( ctx.credentials.clone(), )), std::sync::Arc::new(
-            |request: &crate::oauth_refresh::TokenRequest| { mcp_refresh_send(request.clone()) }, ), None, None,
-        Some(ctx.deep.clone()), ctx.wired .as_ref() .map(|wired| crate::store_wiring::db(wired)),
+pub fn mcp_registry(
+    ctx: std::sync::Arc<Context>,
+) -> crate::mcp_wiring::Registry {
+    let config = ctx.config.lock().clone();
+    let entries = ctx.config_entries.lock().clone();
+    crate::mcp_wiring::of_config(
+        rt_sys_getcwd(),
+        version(),
+        ctx.credentials.clone(),
+        std::sync::Arc::new(
+            |request: &crate::oauth_refresh::TokenRequest| {
+                mcp_refresh_send(request.clone())
+            },
+        ),
+        None,
+        None,
+        Some(ctx.deep.clone()),
+        ctx.wired
+            .as_ref()
+            .map(|wired| crate::store_wiring::db(wired)),
         None, /* local location: workspaceID undefined */
-        identity_service_of(ctx.clone()).map(std::sync::Arc::new), crate::identity_wire::configured(
-            crate::cli_wire::entries_configs(ctx.config_entries.clone()), ), flag_of(ctx.clone(), "mcp_apps"),
-        crate::managed_policy::statements_of_entries(&ctx.config_entries), &ctx.config.extra, ) }
+        identity_service_of(ctx.clone()),
+        crate::identity_wire::configured(
+            crate::cli_wire::entries_configs(entries.clone()),
+        ),
+        flag_of(ctx.clone(), "mcp_apps"),
+        crate::managed_policy::statements_of_entries(&entries),
+        &config.extra,
+    )
+}
+/* Mcp_wiring mutates the in-memory credential store; write the
+   difference through to sqlite so logout/re-auth persist. Any
+   failed write is returned: reporting a saved/removed credential
+   the database does not reflect is the failure being fixed. */
+pub fn sync_credentials(
+    ctx: &Context,
+    before: Vec<crate::credential::Entry>,
+) -> Result<(), String> {
+    match &ctx.wired {
+        None => Ok(()),
+        Some(wired) => {
+            let after = crate::credential::all(&ctx.credentials.lock());
+            let mut result: Result<(), String> = Ok(());
+            let after_ids: Vec<String> =
+                after.iter().map(|entry| entry.id.clone()).collect();
+            for entry in &before {
+                if result.is_ok() && !after_ids.contains(&entry.id) {
+                    result = crate::store_wiring::credential_remove(
+                        wired, &entry.id,
+                    )
+                    .map(|_| ())
+                    .map_err(|error| {
+                        crate::store_wiring::error_to_string(&error)
+                    });
+                }
+            }
+            for entry in &after {
+                if result.is_err() {
+                    break;
+                }
+                match before.iter().find(|old| old.id == entry.id) {
+                    None => {
+                        result = crate::store_wiring::credential_create(
+                            wired,
+                            Some(&entry.id),
+                            Some(&entry.label),
+                            Some(entry.active),
+                            &entry.integration_id,
+                            entry.value.clone(),
+                        )
+                        .map(|_| ())
+                        .map_err(|error| {
+                            crate::store_wiring::error_to_string(&error)
+                        });
+                    }
+                    Some(old) => {
+                        if old.label != entry.label
+                            || old.value != entry.value
+                        {
+                            result =
+                                crate::store_wiring::credential_update(
+                                    wired,
+                                    &entry.id,
+                                    Some(&entry.label),
+                                    Some(entry.value.clone()),
+                                )
+                                .map(|_| ())
+                                .map_err(|error| {
+                                    crate::store_wiring::error_to_string(
+                                        &error,
+                                    )
+                                });
+                        }
+                        if result.is_ok()
+                            && entry.active
+                            && !old.active
+                        {
+                            result =
+                                crate::store_wiring::credential_activate(
+                                    wired, &entry.id,
+                                )
+                                .map(|_| ())
+                                .map_err(|error| {
+                                    crate::store_wiring::error_to_string(
+                                        &error,
+                                    )
+                                });
+                        }
+                    }
+                }
+            }
+            result
+        }
+    }
+}
 // RT-STUB-BODY: 
 // RT-STUB-BODY: /* Mcp_wiring mutates the in-memory credential store; write the
 // RT-STUB-BODY:    difference through to sqlite so logout/re-auth persist. Any

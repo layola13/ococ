@@ -270,7 +270,7 @@ pub fn advance(view: View) -> (View, Option<Outcome>) {
 }
 
 pub fn drop_last(text: String) -> String {
-    let graphemes = crate::tui_util::graphemes(text.clone());
+    let graphemes = crate::tui_util::graphemes(&text);
     match graphemes.last() {
         None => text,
         Some(last) => {
@@ -390,7 +390,7 @@ pub fn rust_trim(text: String) -> String {
             || cp == 0x205f
             || cp == 0x3000
     }
-    let cps = crate::tui_util::codepoints(text);
+    let cps = crate::tui_util::codepoints(&text);
     let mut first = 0usize;
     while first < cps.len() && whitespace(cps[first].0) {
         first += 1;

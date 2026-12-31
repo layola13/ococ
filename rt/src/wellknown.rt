@@ -41,11 +41,13 @@ pub struct Entry {
 pub type entry = Entry; // OCaml type name alias
 
 // GET returning (status, body); Error is the transport failure.
+#[derive(Drop)]
 pub struct Http {
     pub get: Box<dyn Fn(String, Vec<(String, String)>) -> Result<(i64, String), String> + Send + Sync + Drop>,
 }
 pub type http = Http; // OCaml type name alias
 
+#[derive(Drop)]
 pub struct Kv {
     pub get: Box<dyn Fn(String) -> Option<Json> + Send + Sync + Drop>,
     pub set: Box<dyn Fn(String, Json) + Send + Sync + Drop>,
@@ -370,6 +372,7 @@ pub fn resolve(
 
 // ---------- service ----------
 
+#[derive(Drop)]
 pub struct Service {
     pub http: Http,
     pub kv: Kv,

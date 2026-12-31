@@ -18,19 +18,16 @@ pub fn is_websocket_upgrade(request: crate::http_server::Request) -> bool {
         haystack.to_ascii_lowercase().contains(needle)
     };
     request.method_ == "GET"
-        && match crate::http_server::header(request.clone(), "upgrade".to_string())
+        && match crate::http_server::header(&request, "upgrade")
         {
             Some(value) => contains_ci(&value, "websocket"),
             None => false,
         }
-        && match crate::http_server::header(
-            request.clone(),
-            "connection".to_string(),
-        ) {
+        && match crate::http_server::header(&request, "connection") {
             Some(value) => contains_ci(&value, "upgrade"),
             None => false,
         }
-        && crate::http_server::header(request, "sec-websocket-key".to_string())
+        && crate::http_server::header(&request, "sec-websocket-key")
             .is_some()
 }
 
@@ -256,10 +253,7 @@ pub fn ws_server_carrier(
     fd: i64,
     request: crate::http_server::Request,
 ) -> Option<Carrier> {
-    let key = crate::http_server::header(
-        request,
-        "sec-websocket-key".to_string(),
-    )?;
+    let key = crate::http_server::header(&request, "sec-websocket-key")?;
     let response = format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
         ws_accept_key(&key)

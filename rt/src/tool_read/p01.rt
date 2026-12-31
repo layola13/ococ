@@ -285,8 +285,9 @@ pub fn resolve_target(
     kind: Option<crate::file_access::Kind>,
     path: &str,
 ) -> crate::file_access::Target {
+    let context = access_context(cwd, project_directory, home);
     crate::file_access::resolve(
-        &access_context(cwd, project_directory, home),
+        &context,
         kind,
         None,
         path,

@@ -9,13 +9,13 @@ pub fn openrouter_top100(
     fetched_at: f64,
     body: &str,
 ) -> Result<(i64, Vec<OpenrouterEntry>), String> {
-    let json = match crate::json::parse(body.to_string()) {
+    let json = match crate::json::parse(body) {
         Err(error) => {
-            return Err(format!("OpenRouter response parse failed: {}", error));
+            return Err(format!("OpenRouter response parse failed: {}", crate::json::error_to_string(&error)));
         }
         Ok(json) => json,
     };
-    let models = match crate::json::find("data", json).and_then(crate::json::as_array) {
+    let models = match crate::json::find("data", &json).and_then(|v| crate::json::as_array(&v)) {
         None => return Err("OpenRouter response has no data array".to_string()),
         Some(models) => models,
     };
@@ -224,7 +224,7 @@ pub fn save_openrouter_cache(
     let tmp = format!("{}.tmp", path);
     if std::fs::write(
         &tmp,
-        format!("{}\n", crate::json::to_string_pretty(json)),
+        format!("{}\n", crate::json::to_string_pretty(&json)),
     )
     .is_ok()
     {
@@ -238,18 +238,18 @@ pub fn load_openrouter_cache(path: Option<&str>) -> Option<(f64, Vec<OpenrouterE
         .map(|path| path.to_string())
         .unwrap_or_else(openrouter_cache_path);
     let text = read_file(&path)?;
-    let json = crate::json::parse(text).ok()?;
-    let fetched_at = crate::json::find("fetchedAt", json.clone())
-        .and_then(crate::json::as_float)
+    let json = crate::json::parse(&text).ok()?;
+    let fetched_at = crate::json::find("fetchedAt", &json)
+        .and_then(|v| crate::json::as_float(&v))
         .unwrap_or(0.0);
-    let models = crate::json::find("models", json).and_then(crate::json::as_array)?;
+    let models = crate::json::find("models", &json).and_then(|v| crate::json::as_array(&v))?;
     let entries: Vec<OpenrouterEntry> = models
         .into_iter()
         .filter_map(|model| {
-            let id = crate::json::find("id", model.clone()).and_then(crate::json::as_string)?;
+            let id = crate::json::find("id", &model).and_then(|v| crate::json::as_string(&v))?;
             let price = price_of_json(model.clone())?;
-            let or_name = crate::json::find("name", model)
-                .and_then(crate::json::as_string)
+            let or_name = crate::json::find("name", &model)
+                .and_then(|v| crate::json::as_string(&v))
                 .unwrap_or_else(|| id.clone());
             Some(OpenrouterEntry {
                 or_id: id,
@@ -344,12 +344,12 @@ pub fn fetch_openrouter(
     let parsed: Option<(i64, String)> = match collected.head.clone() {
         Some(head) => {
             let split: Option<(i64, Vec<(String, String)>, String)> =
-                crate::http_engine::split_head(format!("{}\r\n\r\n", head));
+                crate::http_engine::split_head(&format!("{}\r\n\r\n", head));
             split.map(|(status, _, _)| (status, collected.raw.clone()))
         }
         None => {
             let split: Option<(i64, Vec<(String, String)>, String)> =
-                crate::http_engine::split_head(collected.raw.clone());
+                crate::http_engine::split_head(&collected.raw);
             split.map(|(status, _, body)| (status, body))
         }
     };
@@ -445,15 +445,15 @@ pub fn load_refresh_state(path: Option<&str>) -> RefreshState {
         .unwrap_or_else(openrouter_state_path);
     match read_file(&path) {
         None => empty_refresh_state(),
-        Some(text) => match crate::json::parse(text) {
+        Some(text) => match crate::json::parse(&text) {
             Err(_) => empty_refresh_state(),
             Ok(json) => RefreshState {
-                last_attempt: crate::json::find("lastAttempt", json.clone())
-                    .and_then(crate::json::as_float),
-                last_success: crate::json::find("lastSuccess", json.clone())
-                    .and_then(crate::json::as_float),
-                last_error: crate::json::find("lastError", json)
-                    .and_then(crate::json::as_string),
+                last_attempt: crate::json::find("lastAttempt", &json)
+                    .and_then(|v| crate::json::as_float(&v)),
+                last_success: crate::json::find("lastSuccess", &json)
+                    .and_then(|v| crate::json::as_float(&v)),
+                last_error: crate::json::find("lastError", &json)
+                    .and_then(|v| crate::json::as_string(&v)),
             },
         },
     }
@@ -489,7 +489,7 @@ pub fn save_refresh_state(path: Option<&str>, state: RefreshState) {
         &tmp,
         format!(
             "{}\n",
-            crate::json::to_string_pretty(crate::json::Json::Object(fields))
+            crate::json::to_string_pretty(&crate::json::Json::Object(fields))
         ),
     )
     .is_ok()

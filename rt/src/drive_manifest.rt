@@ -94,7 +94,7 @@ fn json_find(key: &str, value: &crate::json::Json) -> Option<crate::json::Json> 
 }
 
 pub fn decode(contents: String) -> Result<DriveManifest, String> {
-    let json = match crate::json::parse(contents) {
+    let json = match crate::json::parse(&contents) {
         Ok(json) => json,
         Err(e) => return Err(e.message),
     };

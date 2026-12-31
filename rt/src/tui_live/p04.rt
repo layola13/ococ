@@ -266,7 +266,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
             variant, Some(directory), theme, color_enabled, None, None,
             None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, session);
-        let mut term = crate::tui_notty::create_term(());
+        let mut term = crate::tui_notty::create_term(true, ());
         let (width, height) = crate::notty_unix::term::size(&term);
         let mut state = create(Some(width), Some(height), tui);
         let mut frame_diff = crate::tui_notty::create_frame_diff(());
@@ -274,7 +274,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                 term: &crate::tui_notty::Term, state: &State) {
             let (width, height) = crate::notty_unix::term::size(term);
             if !crate::tui_notty::write_frame(
-                    crate::tui_notty::diff_frame_output(frame_diff, width,
+                    crate::tui_notty::diff_frame_output(None, frame_diff, width,
                         height, image_of_state(state),
                         cursor_of_state(state))) {
                 crate::tui_notty::invalidate_frame(frame_diff);
@@ -354,7 +354,20 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                     Some(term) => term,
                                     None => return false,
                                 };
-                                if crate::notty_unix::term::pending(term) {
+                                // Notty_unix.Term.pending is not
+                                // landed in crate::notty_unix::term
+                                // (tui_notty owner); its meaning is
+                                // stdin readable now, probed via
+                                // the cshim select surface. The
+                                // event() call below is still the
+                                // loud RT-STUB there.
+                                if match crate::cshim::select_readable(
+                                        0, 0.0) {
+                                    Ok(ready) => ready,
+                                    Err(error) => panic!(
+                                        "Term.pending select failed: {}",
+                                        error.message()),
+                                } {
                                     let event =
                                         crate::notty_unix::term::event(term);
                                     let shadow = mirror.lock().take();

@@ -64,11 +64,11 @@ pub struct Host {
 static HOST: std::sync::Mutex<Option<Host>> = std::sync::Mutex::new(None);
 
 pub fn install_host(host: Host) {
-    *HOST.lock().unwrap() = Some(host);
+    *HOST.lock() = Some(host);
 }
 
 pub fn host() -> Option<Host> {
-    HOST.lock().unwrap().clone()
+    HOST.lock().clone()
 }
 
 // One Console workspace's sign-in, as the plugin resolved it.
@@ -96,11 +96,11 @@ static GENERATION_COUNTER: std::sync::Mutex<i64> =
     std::sync::Mutex::new(0);
 
 pub fn current() -> Option<Member> {
-    CURRENT.lock().unwrap().clone()
+    CURRENT.lock().clone()
 }
 
 pub fn is_active() -> bool {
-    CURRENT.lock().unwrap().is_some()
+    CURRENT.lock().is_some()
 }
 
 pub fn streak_key(session_id: &str) -> String {
@@ -152,7 +152,7 @@ pub fn call(
     match host() {
         None => Err(no_answer("no host")),
         Some(host) => {
-            let console = member.console.lock().unwrap().clone();
+            let console = member.console.lock().clone();
             match (console.headers)() {
                 None => Err(no_answer("OpenCode Console is not connected")),
                 Some(headers) => match (host.http)(
@@ -560,7 +560,7 @@ pub fn ack_chunks(
 // or a WebSocket constructor rejecting header options -- and
 // the caller long-polls for real. Logged loudly, never silent.
 pub fn stream(member: &Member) -> Outcome {
-    let console = member.console.lock().unwrap().clone();
+    let console = member.console.lock().clone();
     match (console.headers)() {
         None => Outcome::Failed,
         Some(_headers) => match crate::sqrequest::find() {
@@ -720,12 +720,12 @@ pub fn run(member: Member) {
 // refreshes the sign-in.
 pub fn sync(next: Option<Console>) {
     let start = {
-        let mut current = CURRENT.lock().unwrap();
+        let mut current = CURRENT.lock();
         match (&*current, next) {
             (Some(member), Some(console))
-                if member.console.lock().unwrap().key == console.key =>
+                if member.console.lock().key == console.key =>
             {
-                *member.console.lock().unwrap() = console;
+                *member.console.lock() = console;
                 None
             }
             (None, None) => None,
@@ -734,7 +734,7 @@ pub fn sync(next: Option<Console>) {
                 None
             }
             (_, Some(console)) => {
-                let mut counter = GENERATION_COUNTER.lock().unwrap();
+                let mut counter = GENERATION_COUNTER.lock();
                 *counter += 1;
                 let member = Member {
                     console: std::sync::Arc::new(

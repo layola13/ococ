@@ -112,10 +112,10 @@ pub fn observe<E, S, R, Sel>(
     select: Option<Sel>,
 ) -> std::sync::Arc<std::sync::Mutex<Loaded>>
 where
-    E: Fn() -> Vec<Entry> + Drop + 'static,
-    S: Fn(Box<dyn Fn() + Drop>) + Drop,
-    R: Fn() + Drop + 'static,
-    Sel: Fn(&[Entry]) -> Json + Drop + 'static,
+    E: Fn() -> Vec<Entry> + Send + Sync + Drop + 'static,
+    S: Fn(Box<dyn Fn() + Send + Sync + Drop>) + Drop,
+    R: Fn() + Send + Sync + Drop + 'static,
+    Sel: Fn(&[Entry]) -> Json + Send + Sync + Drop + 'static,
 {
     let loaded = std::sync::Arc::new(std::sync::Mutex::new(Loaded {
         entries: entries(),
@@ -165,7 +165,7 @@ pub fn is_directory_source(entries: &[Entry], file: &str, names: &[String]) -> b
 pub struct Sources {
     pub loaded_documents: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     pub pending: bool,
-    pub reload_sources: Box<dyn Fn() + Drop>,
+    pub reload_sources: Box<dyn Fn() + Send + Sync + Drop>,
 }
 pub type sources = Sources; // OCaml type name alias
 
@@ -178,11 +178,11 @@ pub fn observe_sources<E, L, R, SU, SC>(
     subscribe_changes: SC,
 ) -> std::sync::Arc<std::sync::Mutex<Sources>>
 where
-    E: Fn() -> Vec<Entry> + Drop + 'static,
-    L: Fn() -> Vec<String> + Drop + 'static,
-    R: Fn() + Drop + 'static,
-    SU: Fn(Box<dyn Fn() + Drop>) + Drop,
-    SC: Fn(Box<dyn Fn(String) + Drop>) + Drop,
+    E: Fn() -> Vec<Entry> + Send + Sync + Drop + 'static,
+    L: Fn() -> Vec<String> + Send + Sync + Drop + 'static,
+    R: Fn() + Send + Sync + Drop + 'static,
+    SU: Fn(Box<dyn Fn() + Send + Sync + Drop>) + Drop,
+    SC: Fn(Box<dyn Fn(String) + Send + Sync + Drop>) + Drop,
 {
     let loaded_documents = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let load = std::sync::Arc::new(load);
@@ -202,7 +202,7 @@ where
         },
     }));
     let notify_state = state.clone();
-    let notify: std::sync::Arc<dyn Fn() + Drop> = std::sync::Arc::new(move || {
+    let notify: std::sync::Arc<dyn Fn() + Send + Sync + Drop> = std::sync::Arc::new(move || {
         notify_state.lock().pending = true;
     });
     {
@@ -327,13 +327,13 @@ pub type websearch_selection = WebsearchSelection; // OCaml type name alias
 pub struct Websearch {
     pub providers: Vec<(String, String)>,
     pub selection: Option<WebsearchSelection>,
-    pub transforms: Vec<Box<dyn Fn(&mut Websearch) + Drop>>,
-    pub stored: Box<dyn Fn() -> Option<WebsearchSelection> + Drop>,
+    pub transforms: Vec<Box<dyn Fn(&mut Websearch) + Send + Sync + Drop>>,
+    pub stored: Box<dyn Fn() -> Option<WebsearchSelection> + Send + Sync + Drop>,
 }
 pub type websearch = Websearch; // OCaml type name alias
 
 pub fn websearch_create(
-    stored: Option<Box<dyn Fn() -> Option<WebsearchSelection> + Drop>>,
+    stored: Option<Box<dyn Fn() -> Option<WebsearchSelection> + Send + Sync + Drop>>,
 ) -> Websearch {
     Websearch {
         providers: Vec::new(),
@@ -354,7 +354,7 @@ pub fn websearch_reload(ws: &mut Websearch) {
     ws.providers = providers;
 }
 
-pub fn websearch_transform(ws: &mut Websearch, editor: Box<dyn Fn(&mut Websearch) + Drop>) {
+pub fn websearch_transform(ws: &mut Websearch, editor: Box<dyn Fn(&mut Websearch) + Send + Sync + Drop>) {
     ws.transforms.push(editor);
     websearch_reload(ws);
 }

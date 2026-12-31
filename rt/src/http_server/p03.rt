@@ -572,12 +572,12 @@ pub fn gzip_body(body: &str) -> Option<String> {
         let _ = crate::cshim::wait_pid(child.pid, 0);
         return None;
     }
+    // Rattle join returns the value directly (no catch_unwind):
+    // a writer panic propagates loudly instead of being logged.
     match writer.join() {
-        Ok(None) => {}
-        Ok(Some(message)) => crate::debug_log::log(&format!(
+        None => {}
+        Some(message) => crate::debug_log::log(&format!(
             "gzip_body: writing body to gzip stdin failed: {}", message)),
-        Err(_) => crate::debug_log::log(
-            "gzip_body: writer thread panicked"),
     }
     match crate::cshim::wait_pid(child.pid, 0) {
         Ok(Some(crate::cshim::ExitStatus::Exited(0))) => {

@@ -28,9 +28,21 @@ pub struct StrategyDefinition {
 }
 
 pub fn strategy_of_definition(definition: StrategyDefinition) -> Option<crate::worktree::Strategy> {
-    match crate::worktree::strategy_id_of_string(definition.id.clone()) {
+    match crate::worktree::strategy_id_of_string(&definition.id) {
         None => None,
-        Some(id) => Some(crate::worktree::Strategy { id, create: definition.create, remove: definition.remove, list: definition.list }),
+        Some(id) => {
+            // Plugin definitions carry owned-String callbacks; the
+            // worktree core strategy shape takes &str (round7 align).
+            let create = definition.create.clone();
+            let remove = definition.remove.clone();
+            let list = definition.list.clone();
+            Some(crate::worktree::Strategy {
+                id,
+                create: std::sync::Arc::new(move |source_directory: &str, directory: &str, branch: Option<&str>| create(source_directory.to_string(), directory.to_string(), branch.map(|value| value.to_string()))) as std::sync::Arc<dyn Fn(&str, &str, Option<&str>) -> Result<crate::worktree::Info, crate::worktree::Error> + Send + Sync + Drop>,
+                remove: std::sync::Arc::new(move |directory: &str, force: bool| remove(directory.to_string(), force)) as std::sync::Arc<dyn Fn(&str, bool) -> Result<(), crate::worktree::Error> + Send + Sync + Drop>,
+                list: std::sync::Arc::new(move |directory: &str| list(directory.to_string())) as std::sync::Arc<dyn Fn(&str) -> Result<Vec<crate::worktree::ListEntry>, crate::worktree::Error> + Send + Sync + Drop>,
+            })
+        },
     }
 }
 
@@ -40,7 +52,7 @@ pub fn strategy_of_definition(definition: StrategyDefinition) -> Option<crate::w
 pub fn apply_plugin_strategies(settings: crate::worktree::Settings, definitions: Vec<StrategyDefinition>) -> crate::worktree::Settings {
     definitions.into_iter().fold(settings, |settings, definition| match strategy_of_definition(definition) {
         None => settings,
-        Some(strategy) => crate::worktree::settings_add(settings, strategy),
+        Some(strategy) => crate::worktree::settings_add(&settings, strategy),
     })
 }
 
@@ -52,11 +64,11 @@ pub fn apply_plugin_strategies(settings: crate::worktree::Settings, definitions:
 pub fn load_settings(data_dir: String, project_id: String, primary_checkout: String, _unit: (), config: Option<crate::json::Json>, plugins: Option<Vec<StrategyDefinition>>) -> crate::worktree::Settings {
     let plugins = plugins.unwrap_or_default();
     {
-        let settings = crate::worktree::default_settings(data_dir, project_id);
+        let settings = crate::worktree::default_settings(&data_dir, &project_id);
         {
             let settings = match config {
-                Some(json) => match { let directory: Option<String> = crate::worktree::config_directory(primary_checkout, json); directory } {
-                    Some(directory) => crate::worktree::settings_configure(settings, directory),
+                Some(json) => match { let directory: Option<String> = crate::worktree::config_directory(&primary_checkout, &json); directory } {
+                    Some(directory) => crate::worktree::settings_configure(&settings, &directory),
                     None => settings,
                 },
                 None => settings,
@@ -82,23 +94,29 @@ pub struct Wiring {
    before seed_root/create write rows (worktree.project_id cascades
    from project); without [~store], make keeps the in-memory rows.  */
 pub fn sqlite_store(db: crate::sqlite_store::SqliteStore) -> crate::worktree::Store {
-    crate::worktree::store_create_sqlite(db)
+    // worktree::store_create_sqlite takes no db handle yet; its
+    // sqlite backend ops are loud RT-STUB panics in worktree/p01.
+    let _db = db;
+    crate::worktree::store_create_sqlite()
 }
 
 pub fn make(data_dir: String, resolve_project: std::sync::Arc<dyn Fn(String) -> Option<crate::worktree::Project> + Send + Sync + Drop>, _unit: (), config: Option<crate::json::Json>, plugins: Option<Vec<StrategyDefinition>>, local: Option<bool>, on_updated: Option<std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>>, store: Option<crate::worktree::Store>) -> Wiring {
     let local = local.unwrap_or(true);
-    let on_updated = on_updated.unwrap_or_else(|| std::sync::Arc::new(|project_id: String| {
-        /* Event.Updated {projectID} on create/remove/refresh
-           inventory change, no envelope location.  */
-        crate::server_gap::record_event(&mut *crate::server_gap::default_state.lock(), "worktree.updated", crate::json::Json::Object(vec![("projectID".to_string(), crate::json::Json::String(project_id))]))
-    }) as std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>);
+    let on_updated: std::sync::Arc<dyn Fn(&str) + Send + Sync + Drop> = match on_updated {
+        Some(on_updated) => std::sync::Arc::new(move |project_id: &str| on_updated(project_id.to_string())) as std::sync::Arc<dyn Fn(&str) + Send + Sync + Drop>,
+        None => std::sync::Arc::new(|project_id: &str| {
+            /* Event.Updated {projectID} on create/remove/refresh
+               inventory change, no envelope location.  */
+            crate::server_gap::record_event(&mut *crate::server_gap::default_state.lock(), "worktree.updated".to_string(), crate::json::Json::Object(vec![("projectID".to_string(), crate::json::Json::String(project_id.to_string()))]))
+        }) as std::sync::Arc<dyn Fn(&str) + Send + Sync + Drop>,
+    };
     let store = store.unwrap_or_else(|| crate::worktree::store_create());
-    let service = crate::worktree::Service { store, local, load_settings: std::sync::Arc::new(move |primary_checkout: String| {
+    let service = crate::worktree::Service { store, local, load_settings: std::sync::Arc::new(move |primary_checkout: &str| {
         /* project id is recovered from the checkout the same way
              the CLI derives it; settings are per-location  */
-        let project_id = crate::project_id::resolve(primary_checkout.clone());
-        Ok(load_settings(data_dir.clone(), project_id, primary_checkout, (), config.clone(), plugins.clone()))
-    }) as std::sync::Arc<dyn Fn(String) -> Result<crate::worktree::Settings, crate::worktree::Error> + Send + Sync + Drop>, on_updated };
+        let project_id = crate::project_id::resolve(primary_checkout);
+        Ok(load_settings(data_dir.clone(), project_id, primary_checkout.to_string(), (), config.clone(), plugins.clone()))
+    }) as std::sync::Arc<dyn Fn(&str) -> Result<crate::worktree::Settings, crate::worktree::Error> + Send + Sync + Drop>, on_updated };
     Wiring { service, resolve_project }
 }
 
@@ -114,14 +132,14 @@ pub fn make_sqlite(db: crate::sqlite_store::SqliteStore, data_dir: String, resol
    a root row: a plain project lists [] and create fails
    source-not-found, as in the original.  */
 pub fn seed_root(wiring: &Wiring, project: &crate::worktree::Project) {
-    let rows: Vec<crate::worktree::DirectoryEntry> = crate::worktree::store_list(wiring.service.store.clone(), project.id.clone());
+    let rows: Vec<crate::worktree::DirectoryEntry> = crate::worktree::store_list(&wiring.service.store, &project.id);
     if rows.is_empty() {
-        match { let discovered: Option<(String, String)> = crate::worktree::git_discover(project.worktree.clone()); discovered } {
+        match { let discovered: Option<(String, String)> = crate::worktree::git_discover(&project.worktree); discovered } {
             /* Only an empty inventory is seeded: after project.update
      moves canonical elsewhere, the stored rows still name the
      old checkout and no new root appears (list keeps the old
      root, create fails source-not-found on the new canonical).  */
-            Some((top, _)) if top == project.worktree => { let _: () = crate::worktree::store_create_row(&wiring.service.store, &project.id, &project.worktree, None, false); },
+            Some((top, _)) if top == project.worktree => { let _ = crate::worktree::store_create_row(&wiring.service.store, &project.id, &project.worktree, None, false); },
             _ => (),
         };
     }
@@ -129,13 +147,13 @@ pub fn seed_root(wiring: &Wiring, project: &crate::worktree::Project) {
 
 // ---------- server handlers (handlers/worktree.ts) ----------
 pub fn project_not_found(project_id: String) -> crate::http_server::Response {
-    crate::http_server::json_response(Some(404), crate::json::Json::Object(vec![("_tag".to_string(), crate::json::Json::String("ProjectNotFoundError".to_string())), ("projectID".to_string(), crate::json::Json::String(project_id.clone())), ("message".to_string(), crate::json::Json::String(format!("Project not found: {}", project_id)))]))
+    crate::http_server::json_response(Some(404), &crate::json::Json::Object(vec![("_tag".to_string(), crate::json::Json::String("ProjectNotFoundError".to_string())), ("projectID".to_string(), crate::json::Json::String(project_id.clone())), ("message".to_string(), crate::json::Json::String(format!("Project not found: {}", project_id)))]))
 }
 
 pub fn worktree_error(error: crate::worktree::Error) -> crate::http_server::Response {
     match error {
-        crate::worktree::Error::Project_not_found(project_id) => project_not_found(project_id),
-        error => crate::http_server::json_response(Some(400), crate::worktree::error_to_json(error)),
+        crate::worktree::Error::ProjectNotFound(project_id) => project_not_found(project_id),
+        error => crate::http_server::json_response(Some(400), &crate::worktree::error_to_json(&error)),
     }
 }
 
@@ -158,7 +176,7 @@ pub fn with_project<F: FnOnce(crate::worktree::Project) -> crate::http_server::R
          source). A plain project gets no root row: list is []
          and create fails source-not-found, as in the original.  */
 pub fn parse_body(request: &crate::http_server::Request) -> Option<crate::json::Json> {
-    match { let parsed: Result<crate::json::Json, String> = crate::json::parse_strict(&request.body); parsed } {
+    match { let parsed: Result<crate::json::Json, crate::json::Error> = crate::json::parse_strict(&request.body); parsed } {
         Ok(json) => Some(json),
         Err(_) => None,
     }
@@ -168,17 +186,17 @@ pub fn parse_body(request: &crate::http_server::Request) -> Option<crate::json::
 pub fn handle_list(wiring: &Wiring, request: crate::http_server::Request) -> crate::http_server::Response {
     match request.query.iter().find(|(k, _)| k.as_str() == "projectID").map(|(_, v)| v.clone()) {
         None => project_not_found("".to_string()),
-        Some(project_id) => with_project(wiring, project_id, |project| { let entries: Vec<crate::worktree::DirectoryEntry> = crate::worktree::list(&wiring.service, project); let json: crate::json::Json = crate::worktree::list_to_json(entries); crate::http_server::json_response(None, json) }),
+        Some(project_id) => with_project(wiring, project_id, |project| { let entries: Vec<crate::worktree::DirectoryEntry> = crate::worktree::list(&wiring.service, &project); let json: crate::json::Json = crate::worktree::list_to_json(entries.as_slice()); crate::http_server::json_response(None, &json) }),
     }
 }
 
 pub fn handle_create(wiring: &Wiring, request: crate::http_server::Request) -> crate::http_server::Response {
     match parse_body(&request) {
         None => worktree_error(crate::worktree::Error::Operation { message: "Invalid worktree create payload".to_string(), force_required: None }),
-        Some(json) => match { let input: Result<crate::worktree::CreateInput, String> = crate::worktree::create_input_of_json(json); input } {
+        Some(json) => match { let input: Result<crate::worktree::CreateInput, String> = crate::worktree::create_input_of_json(&json); input } {
             Err(message) => worktree_error(crate::worktree::Error::Operation { message, force_required: None }),
-            Ok(input) => { let project_id = input.project_id.clone(); with_project(wiring, project_id, |project| match { let created: Result<crate::worktree::Info, crate::worktree::Error> = crate::worktree::create(&wiring.service, project, input); created } {
-                Ok(info) => crate::http_server::json_response(None, crate::worktree::info_to_json(info)),
+            Ok(input) => { let project_id = input.project_id.clone(); with_project(wiring, project_id, |project| match { let created: Result<crate::worktree::Info, crate::worktree::Error> = crate::worktree::create(&wiring.service, &project, &input); created } {
+                Ok(info) => crate::http_server::json_response(None, &crate::worktree::info_to_json(&info)),
                 Err(error) => worktree_error(error),
             }) },
         },
@@ -188,9 +206,9 @@ pub fn handle_create(wiring: &Wiring, request: crate::http_server::Request) -> c
 pub fn handle_remove(wiring: &Wiring, request: crate::http_server::Request) -> crate::http_server::Response {
     match parse_body(&request) {
         None => worktree_error(crate::worktree::Error::Operation { message: "Invalid worktree remove payload".to_string(), force_required: None }),
-        Some(json) => match { let input: Result<crate::worktree::RemoveInput, String> = crate::worktree::remove_input_of_json(json); input } {
+        Some(json) => match { let input: Result<crate::worktree::RemoveInput, String> = crate::worktree::remove_input_of_json(&json); input } {
             Err(message) => worktree_error(crate::worktree::Error::Operation { message, force_required: None }),
-            Ok(input) => { let project_id = input.project_id.clone(); with_project(wiring, project_id, |project| match { let removed: Result<(), crate::worktree::Error> = crate::worktree::remove(&wiring.service, project, input); removed } {
+            Ok(input) => { let project_id = input.project_id.clone(); with_project(wiring, project_id, |project| match { let removed: Result<(), crate::worktree::Error> = crate::worktree::remove(&wiring.service, &project, &input); removed } {
                 Ok(()) => no_content(),
                 Err(error) => worktree_error(error),
             }) },
@@ -202,7 +220,7 @@ pub fn handle_refresh(wiring: &Wiring, request: crate::http_server::Request) -> 
     match parse_body(&request) {
         None => project_not_found("".to_string()),
         Some(json) => match crate::json::find("projectID", &json) {
-            Some(crate::json::Json::String(project_id)) => with_project(wiring, project_id, |project| match { let refreshed: Result<(), crate::worktree::Error> = crate::worktree::refresh(&wiring.service, project); refreshed } {
+            Some(crate::json::Json::String(project_id)) => with_project(wiring, project_id, |project| match { let refreshed: Result<(), crate::worktree::Error> = crate::worktree::refresh(&wiring.service, &project); refreshed } {
                 Ok(()) => no_content(),
                 Err(error) => worktree_error(error),
             }),
@@ -233,20 +251,20 @@ pub struct Location {
    the caller's subfolder when the worktree has it, else the root.  */
 pub fn create_location(wiring: &Wiring, project: crate::worktree::Project, directory: String, _unit: (), name: Option<String>) -> Result<Location, crate::worktree::Error> {
     let input = crate::worktree::CreateInput { project_id: project.id.clone(), from: Some(project.worktree.clone()), branch: None, directory: None, name };
-    match { let created: Result<crate::worktree::Info, crate::worktree::Error> = crate::worktree::create(&wiring.service, project.clone(), input); created } {
+    match { let created: Result<crate::worktree::Info, crate::worktree::Error> = crate::worktree::create(&wiring.service, &project, &input); created } {
         Err(error) => Err(error),
         Ok(created) => {
             let root = created.directory;
             let subfolder = if directory == project.worktree {
                 "".to_string()
             } else {
-                crate::worktree::relative_subpath(project.worktree.clone(), directory.clone())
+                crate::worktree::relative_subpath(&project.worktree, &directory)
             };
             if subfolder.is_empty() || subfolder == directory || subfolder.starts_with("..") {
                 Ok(Location { root: root.clone(), directory: root })
             } else {
                 let candidate = format!("{}/{}", root, subfolder);
-                if crate::worktree::is_dir(candidate.clone()) {
+                if crate::worktree::is_dir(&candidate) {
                     Ok(Location { root, directory: candidate })
                 } else {
                     Ok(Location { root: root.clone(), directory: root })
@@ -274,7 +292,7 @@ pub struct DialogState {
 }
 
 pub fn dialog_open(roots: Vec<crate::worktree::DirectoryEntry>, current_directory: String, sessions: Vec<crate::worktree::SessionBinding>, project_id: String, home: String) -> DialogState {
-    DialogState { options: crate::worktree::dialog_options(roots, current_directory, sessions, project_id, home, Option::<String>::None, Option::<String>::None, "ctrl+d"), selected: 0, to_delete: None, removing: None, loading: false, error: false, query: "".to_string() }
+    DialogState { options: crate::worktree::dialog_options(roots.as_slice(), Some(&current_directory), sessions.as_slice(), &project_id, &home, None, None, "ctrl+d"), selected: 0, to_delete: None, removing: None, loading: false, error: false, query: "".to_string() }
 }
 
 pub fn dialog_loading() -> DialogState {
@@ -339,9 +357,9 @@ pub fn dialog_key(roots: &Vec<crate::worktree::DirectoryEntry>, state: DialogSta
         "ctrl+r" => (DialogState { loading: true, ..state }, DialogAction::Dialog_refresh),
         "ctrl+d" => match selected_option(&state) {
             None => (state, DialogAction::Dialog_continue),
-            Some(option) => match crate::worktree::dialog_remove_step(roots.clone(), state.to_delete.clone(), state.removing.clone(), option.value) {
-                crate::worktree::RemoveStep::Arm_confirmation(directory) => (DialogState { to_delete: Some(directory), ..state }, DialogAction::Dialog_continue),
-                crate::worktree::RemoveStep::Remove_now { directory, force } => (DialogState { removing: Some(directory.clone()), to_delete: None, ..state }, DialogAction::Dialog_remove { directory, force }),
+            Some(option) => match crate::worktree::dialog_remove_step(roots.as_slice(), state.to_delete.as_deref(), state.removing.as_deref(), &option.value) {
+                crate::worktree::RemoveStep::ArmConfirmation(directory) => (DialogState { to_delete: Some(directory), ..state }, DialogAction::Dialog_continue),
+                crate::worktree::RemoveStep::RemoveNow { directory, force } => (DialogState { removing: Some(directory.clone()), to_delete: None, ..state }, DialogAction::Dialog_remove { directory, force }),
                 crate::worktree::RemoveStep::Ignore => (state, DialogAction::Dialog_continue),
             },
         },
@@ -387,7 +405,7 @@ pub fn dialog_render(in_session: bool, state: &DialogState) -> Vec<String> {
             }
         }
     }
-    let actions: Vec<(String, String, String)> = crate::worktree::dialog_actions(in_session);
+    let actions: Vec<(&str, &str, &str)> = crate::worktree::dialog_actions(in_session);
     let footer = actions.iter().map(|(_, label, shortcut)| {
         format!("{} {}", shortcut, label)
     }).collect::<Vec<_>>().join("  ");
@@ -403,7 +421,7 @@ pub struct NameState {
 }
 
 pub fn name_submit(state: &NameState) -> String {
-    crate::worktree::worktree_name_of_input(state.input.clone())
+    crate::worktree::worktree_name_of_input(&state.input)
 }
 
 pub fn name_generate(_state: &NameState) -> NameState {
@@ -415,5 +433,5 @@ pub fn name_render(new_designs: bool, state: &NameState) -> Vec<String> {
         crate::worktree::name_dialog_placeholder.to_string()
     } else {
         state.input.clone()
-    }, crate::worktree::name_dialog_generate_title(new_designs)]
+    }, crate::worktree::name_dialog_generate_title(new_designs).to_string()]
 }

@@ -170,7 +170,7 @@ pub fn http_stats(dispatch: &Dispatch, path: &str,
                 },
                 query_str("status")))),
         "/api/gateway/tokens/summary" => (200, data(
-            crate::cxu_web::gateway_tokens_summary())),
+            crate::cxu_web::gateway_tokens_summary(()))),
         "/api/gateway/tokens/daily" => (200, data(Json::Array(
             crate::cxu_web::gateway_tokens_daily(
                 query_int("days", 30))))),
@@ -220,11 +220,11 @@ pub fn http_stats(dispatch: &Dispatch, path: &str,
             };
             let now_ms = now_s() * 1000.0;
             let end_ms = match query_str("endDate") {
-                Some(_) as text => parse_day(text, true),
+                text @ Some(_) => parse_day(text, true),
                 None => now_ms,
             };
             let start_ms = match query_str("startDate") {
-                Some(_) as text => parse_day(text, false),
+                text @ Some(_) => parse_day(text, false),
                 None => now_ms - 29.0 * 86_400_000.0,
             };
             (200, data(crate::cxu_web::gateway_analytics(
@@ -702,7 +702,7 @@ pub fn handle_ws_message(dispatch: &Dispatch, state: &mut ConnState,
                 ]));
             };
             let synced = |reply: Json| {
-                match crate::cxu_web::sync_relays() {
+                match crate::cxu_web::sync_relays(()) {
                     Ok(()) => send(reply),
                     Err(message) => fail(&message),
                 }

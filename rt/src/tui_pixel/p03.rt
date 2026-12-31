@@ -144,7 +144,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
                 rows.push(("Zoom".to_string(), if zoom > 1.0 { format!("{}%", (zoom * 100.0) as i64) } else { "fit".to_string() }));
                 let media_path: Option<String> = crate::tui_screens::media_path(item.clone());
                 if let Some(path) = media_path {
-                    let trunc: String = crate::tui_util::truncate_middle(path, 40);
+                    let trunc: String = crate::tui_util::truncate_middle(&path, 40);
                     rows.push(("Path".to_string(), trunc));
                 }
                 let inner0 = rows.iter().fold(0, |acc, (_, v)| std::cmp::max(acc, 12 + crate::tui::text_width(&v)));
@@ -157,7 +157,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
                         fill(1, 1, raised.clone()),
                         exact(Some(raised.clone()), 12, 1, text(Some(theme.text_muted.clone()), Some(raised.clone()), None, 12, k)),
                         exact(Some(raised.clone()), std::cmp::max(0, inner - 12), 1,
-                            text(Some(theme.text_base.clone()), Some(raised.clone()), None, std::cmp::max(0, inner - 12), crate::tui::truncate(std::cmp::max(0, inner - 12), v))),
+                            text(Some(theme.text_base.clone()), Some(raised.clone()), None, std::cmp::max(0, inner - 12), crate::tui::truncate(std::cmp::max(0, inner - 12), &v))),
                         fill(1, 1, raised.clone()),
                         text(Some(theme.border_base.clone()), Some(raised.clone()), None, 1, "\u{2502}".to_string()),
                     ])
@@ -222,7 +222,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
                 ])
             };
             let entry_name: String = crate::tui_screens::media_name(entry);
-            let trunc_name: String = crate::tui_util::truncate_middle(entry_name, card_w);
+            let trunc_name: String = crate::tui_util::truncate_middle(&entry_name, card_w);
             notty_image::vcat(vec![
                 text(Some(border.clone()), Some(bg.clone()), None, card_w, format!("{}{}{}", tl, repeat_str(hz.to_string(), inner_w), tr)),
                 side(exact(Some(bg.clone()), inner_w, 1, notty_image::vsnap(Top, 1, thumb.clone()))),
@@ -266,7 +266,7 @@ pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_t
     let raised = theme.background_raised_base.clone();
     let groups_raw: Vec<(String, Vec<(String, String)>)> = crate::tui_screens::media_keys_groups();
     let groups: Vec<(i64, notty_image::Image)> = groups_raw.into_iter().map(|(title, entries)| {
-        let w = entries.iter().fold(crate::tui::text_width(title.clone()), |acc, (_, v)| std::cmp::max(acc, 7 + crate::tui::text_width(&v)));
+        let w = entries.iter().fold(crate::tui::text_width(&title), |acc, (_, v)| std::cmp::max(acc, 7 + crate::tui::text_width(&v)));
         let mut rows = vec![text(Some(theme.text_base.clone()), Some(raised.clone()), Some(true), w, title)];
         rows.extend(entries.into_iter().map(|(k, v)| {
             notty_image::hcat(vec![
@@ -504,7 +504,7 @@ pub fn help_image(mut base: Option<notty_image::Image>, mut new_designs: Option<
     let bg = theme.dialog_background_base.clone();
     let bw = box_width(width, crate::tui_dialog::Size::Medium);
     let inner = std::cmp::max(0, bw - 2 * inset);
-    let help: String = crate::tui_dialogs::help_text(palette_shortcut);
+    let help: String = crate::tui_dialogs::help_text(&palette_shortcut);
     let body = paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, help);
     let footer = footer_band_image(theme.clone(), bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
     let legacy_footer_image = row(Some(bg.clone()), inner, notty_image::hcat(vec![

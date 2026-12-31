@@ -10,7 +10,7 @@ use super::*;
 // browser opening are injected callbacks, so the whole flow is a
 // mockable state machine; no real login happens here.
 // --- Integration methods (Integration.Method) ---
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FormField {
   pub key: String,
   pub field_type: String, // string|number|integer|boolean|multiselect|external

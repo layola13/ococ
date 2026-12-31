@@ -42,7 +42,7 @@ pub fn runner_config( session: Option<crate::session::Session>, tools: Option<Ve
     let persist_credential: Option< Box<dyn Fn(String, crate::credential::Value) -> Result<(), String> + Drop>,
     > = Some(Box::new(move |id: String, value: crate::credential::Value| { match &wired { Some(wired) => crate::store_wiring::credential_update( wired, &id, None,
                 Some(value), ) .map(|_| ()) .map_err(|error| crate::store_wiring::error_to_string(&error)), None => Ok(()), } }));
-    let directory = match &session { Some(session) => session_directory(session.clone()), None => rt_sys_getcwd(), };
+    let directory = match &session { Some(session) => session_directory(session), None => rt_sys_getcwd(), };
     let parent_session_id = session.as_ref().and_then(|session| { session.parentID.as_ref().map(|parent| { save_limit_upstream_id(ctx.clone(), parent)
                 .unwrap_or_else(|| parent.clone()) }) });
     let upstream_session_id = session .as_ref() .and_then(|session| save_limit_upstream_id(ctx.clone(), &session.id));
@@ -55,27 +55,30 @@ pub fn runner_config( session: Option<crate::session::Session>, tools: Option<Ve
             Some(Box::new( move |values: Vec<(String, crate::json::Json)>| { crate::sqlite_store::instruction_values_save( db.clone(), session_id.clone(), values, ); },
             )) }
         _ => None, };
-    crate::runner_provider::create( ctx.catalog.clone(), ctx.credentials.clone(), std::sync::Arc::new(|name: String| rt_sys_getenv_opt(&name)),
-        match &ctx.config.model { Some(configured) => Some(configured.clone()), None => ctx.plugin_default_model.clone(), }, recent,
+    crate::runner_provider::create( ctx.catalog.lock().clone(), ctx.credentials.lock().clone(), std::sync::Arc::new(|name: String| rt_sys_getenv_opt(&name)),
+        match ctx.config.lock().model.clone() { Some(configured) => Some(configured), None => ctx.plugin_default_model.lock().clone(), }, recent,
         tools.unwrap_or_else(crate::runner_provider::default_tools), prompt_tool_names, None, "curl".to_string(), app_name(), version(), app_channel(),
-        project_id_of(&directory), parent_session_id, fork_session_id, upstream_session_id, std::sync::Arc::new(|_event: crate::turn::Event| ()), oauth_env_hook .lock()
+        Some(project_id_of(&directory)), parent_session_id, fork_session_id, upstream_session_id, std::sync::Arc::new(|_event: crate::turn::Event| ()), oauth_env_hook .lock()
             .clone() .map(|build| build(ctx.clone())), Some(state_dir), persist_credential, identity_service_of(ctx.clone()),
         // RT-TODO boundary: runner_provider::create declares
         // config_entries as Vec<(String, Json)> but OCaml passes
         // Config_load.entry list (ctx.config_entries: Vec<Entry>,
         // as resolve_flags consumes inside create itself).
-        Some(ctx.config_entries.clone()), None, catalog_gates.unwrap_or(crate::tool_namespace::Gates { machines: false, automations: true, artifacts: false,
+        Some(ctx.config_entries.lock().clone()), None, catalog_gates.unwrap_or(crate::tool_namespace::Gates { machines: false, automations: true, artifacts: false,
             session_search: false, browser: false, console_watch: false, }), catalog_mode.unwrap_or_else(crate::codemode::plain_mode), catalog_image.unwrap_or(true),
-        catalog_video.unwrap_or(true), catalog_artifact_description, catalog_state, on_catalog_state, catalog_state_for(ctx.clone(), session.clone()).1,
+        catalog_video.unwrap_or(true), catalog_artifact_description, catalog_state, on_catalog_state, catalog_state_for(ctx.clone(), session.clone()).1.map(|persist| Box::new(
+            move |delta: Vec<(String, Option<crate::json::Json>)>, hash_delta: Vec<(String, Option<String>)>, text: String, initial: bool| {
+                persist(delta, hash_delta, text, initial)
+            }) as Box<dyn Fn(Vec<(String, Option<crate::json::Json>)>, Vec<(String, Option<String>)>, String, bool) + Drop>),
         kind.unwrap_or_else(|| "primary".to_string()), output_cap, verbatim_system.unwrap_or(false), native_safety, Some(directory), None, ) }
 
-pub fn agent_info( ctx: std::sync::Arc<Context>, agent_id: &str, ) -> crate::agent::Info { match crate::agent::resolve(&ctx.agents, Some(agent_id)) {
-        Some(agent) => agent, None => match crate::agent::selected_default(&ctx.agents) { Some(agent) => agent, None => crate::agent::default_info(agent_id), }, } }
+pub fn agent_info( ctx: std::sync::Arc<Context>, agent_id: &str, ) -> crate::agent::Info { match crate::agent::resolve(&ctx.agents.lock(), Some(agent_id)) {
+        Some(agent) => agent, None => match crate::agent::selected_default(&ctx.agents.lock()) { Some(agent) => agent, None => crate::agent::default_info(agent_id), }, } }
 
 /* permission.ts configured: agent rules ++ session rules. */
 /* Agent.select(undefined): configured default_agent, else build,
    else first selectable. */
-pub fn default_agent_id(ctx: std::sync::Arc<Context>) -> String { crate::agent::select(&ctx.agents, None).id }
+pub fn default_agent_id(ctx: std::sync::Arc<Context>) -> String { crate::agent::select(&ctx.agents.lock(), None).id }
 
 /* plugin-browser agent transform: ACCESS deny appended after every
    agent's configured rules, so the browser tools and their skill
@@ -103,7 +106,7 @@ pub fn gated_tools_of( ctx: std::sync::Arc<Context>, ) -> crate::flag_service::G
     // server_seed::FlagState and flag_service::FlagState are
     // duplicate shapes (flag_service mirrors server_seed); convert.
     let flags: Vec<(String, crate::flag_service::FlagState)> = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(),
-            &ctx.config_entries, ) .into_iter() .map(|(name, state)| { ( name, crate::flag_service::FlagState { enabled: state.enabled, source: state.source, }, ) })
+            &ctx.config_entries.lock(), ) .into_iter() .map(|(name, state)| { ( name, crate::flag_service::FlagState { enabled: state.enabled, source: state.source, }, ) })
         .collect();
     let registry = { let mut registries = gated_registries.lock();
         match registries .iter() .find(|(cached, _)| std::sync::Arc::ptr_eq(cached, &ctx))
@@ -144,7 +147,7 @@ pub fn register_reference_config( directory: Option<String>, ctx: std::sync::Arc
         .map(|(_, _, unregister)| unregister.clone());
     if let Some(unregister) = previous { unregister(()); }
     let paths = crate::platform::paths::current();
-    let infos = crate::server_seed::references( &directory, &paths.home, &paths.repos, &ctx.config_entries, );
+    let infos = crate::server_seed::references( &directory, &paths.home, &paths.repos, &ctx.config_entries.lock(), );
     let unregister = crate::reference::transform_scoped( service, std::sync::Arc::new(move |editor: &crate::reference::Editor| { for item in &infos {
                 let name = crate::json::find("name", item) .and_then(|value| crate::json::as_string(&value));
                 let source = crate::json::find("source", item);
@@ -194,7 +197,7 @@ pub fn activate_home_memory( ctx: std::sync::Arc<Context>, service: &crate::refe
     fn info_of( session: &crate::session::Session, ) -> crate::home_memory::SessionInfo { crate::home_memory::SessionInfo { id: session.id.clone(),
             title: session.title.clone(), directory: session.location.directory.clone(), updated_ms: session.time_updated, metadata: session.metadata.clone(),
             archived: session.time_archived.is_some(), } }
-    let make_deps = move || crate::home_memory::Deps { storage_get: Box::new({ let db = db.clone();
+    let make_deps = { let ctx = ctx.clone(); let db = db.clone(); move || crate::home_memory::Deps { storage_get: Box::new({ let db = db.clone();
             move |key: String| { db.clone().and_then(|db| { crate::kv::get(db, &crate::home_memory::storage_key(&key)) }) } }), storage_set: Box::new({
             let db = db.clone();
             move |key: String, value: crate::json::Json| { if let Some(db) = db.clone() { crate::kv::set( db, &crate::home_memory::storage_key(&key), value, ); } } }),
@@ -208,15 +211,15 @@ pub fn activate_home_memory( ctx: std::sync::Arc<Context>, service: &crate::refe
             move |title: String, home: String, metadata: Vec<(String, crate::json::Json)>| { match crate::session_store::create( &ctx.store, None, None, None, None,
                     None, Some(title), Some(crate::session::Location { directory: home, workspaceID: None, }), None, Some(metadata), None, ) { Ok(session) => {
                         let id = session.id.clone();
-                        persist_session(ctx.clone(), session);
+                        persist_session(ctx.clone(), &session);
                         id }
                     Err(_) => panic!("home-memory: session create failed"), } } }), archive_session: Box::new({ let ctx = ctx.clone();
             move |session_id: String| { if let Ok(session) = crate::session_store::update( &ctx.store, &session_id, None, Some(true), ) {
-                    persist_session(ctx.clone(), session); } } }), prompt: Box::new({ let ctx = ctx.clone();
+                    persist_session(ctx.clone(), &session); } } }), prompt: Box::new({ let ctx = ctx.clone();
             move |session_id: String, text: String| { rt_ignore(crate::session_deep::admit( None, &ctx.deep, session_id.clone(), format!( "msg_{}",
                         crate::message::identifier::ascending() ), "user".to_string(), crate::json::Json::Object(vec![( "text".to_string(),
                         crate::json::Json::String(text), )]), "queue".to_string(), 0, ));
-                if let Some(wake) = home_memory_wake_hook.lock().clone() { wake(ctx.clone(), session_id); } } }), };
+                if let Some(wake) = home_memory_wake_hook.lock().clone() { wake(ctx.clone(), session_id); } } }), } };
     rt_ignore(std::thread::spawn(move || loop {
         // OCaml try/with warned on maintenance failure;
         // run_maintenance returns () in Rattle shape (no Result
@@ -344,7 +347,7 @@ pub fn builtin_skills( ctx: std::sync::Arc<Context>, ) -> Vec<crate::instruction
                 i += 1; } };
         match (find("## [API]"), find("## [Client]")) { (Some(start), Some(stop)) if stop > start => format!( "{}{}\n{}", &content[..start as usize],
                 crate::skill_builtins::opencode_api_md, &content[stop as usize..] ), _ => content.to_string(), } };
-    let mut plugins: Vec<String> = ctx .config .plugins .clone() .unwrap_or_default() .into_iter() .filter_map(|item| match item {
+    let mut plugins: Vec<String> = ctx.config.lock().plugins.clone() .unwrap_or_default() .into_iter() .filter_map(|item| match item {
             crate::json::Json::String(name) => Some(name), crate::json::Json::Object(fields) => { match fields .iter() .find(|(key, _)| key == "package")
                     .map(|(_, value)| value)
                 { Some(crate::json::Json::String(name)) => { Some(name.clone()) }
@@ -398,7 +401,7 @@ pub fn skills_of( directory: Option<String>, ctx: std::sync::Arc<Context>, ) -> 
        and sibling-project locations (par182 dual-serve). */
     let configured = { let cwd = rt_sys_getcwd();
         let absolute = crate::platform::paths::resolve_path(&cwd, &directory);
-        if absolute == crate::platform::paths::resolve_path(&cwd, &cwd) { ctx.config.skills.clone().unwrap_or_default() } else {
+        if absolute == crate::platform::paths::resolve_path(&cwd, &cwd) { ctx.config.lock().skills.clone().unwrap_or_default() } else {
             // OCaml try/with fell back to ctx.config.skills;
             // config_load::load returns Loaded in Rattle shape
             // (no Result channel), so call it directly.
@@ -416,8 +419,18 @@ pub fn skills_of( directory: Option<String>, ctx: std::sync::Arc<Context>, ) -> 
        registered over the seeded registry, so they override by id
        keeping the first position and append when new; MCP skills
        still never override an existing id. */
-    let plugin_skills: Vec<crate::instructions::Skill> = match &ctx.plugin_wiring { None => Vec::new(), Some(wiring) => crate::plugin_transform::registry_skills(
-                &wiring.registry, ) .into_iter() .map(|(id, item)| { let string_field = |name: &str| { match crate::json::find(name, &item) {
+    let plugin_skills: Vec<crate::instructions::Skill> = match &*ctx.plugin_wiring.lock() { None => Vec::new(), Some(wiring) => {
+                // plugin_wiring carries the transform registry as
+                // seed + applied snapshots (Send); replay them over
+                // a fresh DomainRegistry to read the skill state.
+                let domain = crate::plugin_transform::create_registry(wiring.registry.seed.clone(), None);
+                for (_plugin_id, snapshot) in wiring.registry.snapshots.lock().iter() {
+                    rt_ignore(crate::plugin_transform::apply_snapshot(&domain,
+                        std::rc::Rc::new(|state: String, cause: String| {
+                            crate::logging::warn(format!("plugin transform replay failed ({}): {}", state, cause));
+                        }), snapshot));
+                }
+                crate::plugin_transform::registry_skills(&domain) } .into_iter() .map(|(id, item)| { let string_field = |name: &str| { match crate::json::find(name, &item) {
                         Some(crate::json::Json::String(value)) => { Some(value) }
                         _ => None, } };
                 crate::instructions::Skill { name: string_field("name") .unwrap_or_else(|| id.clone()), description: string_field("description"),
@@ -432,7 +445,7 @@ pub fn skills_of( directory: Option<String>, ctx: std::sync::Arc<Context>, ) -> 
                                 _ => None, }) .collect(), Some(crate::json::Json::Object(fields)) => fields .into_iter() .map(|(name, value)| match value {
                                 crate::json::Json::String(content) => { (name, content) }
                                 _ => (name, String::new()), }) .collect(), _ => Vec::new(), }, origin_server: None, id, } }) .collect(), };
-    let statements = crate::managed_policy::statements_of_entries(&ctx.config_entries);
+    let statements = crate::managed_policy::statements_of_entries(&ctx.config_entries.lock());
     let local: Vec<crate::instructions::Skill> = crate::instructions::merge_skills(vec![ builtin_skills(ctx.clone()), compat, crate::instructions::load_skills(
                 &crate::skill_discovery::pull_memoized, &sources, ), plugin_skills, ]) .into_iter() .filter(|skill| { !crate::managed_policy::denied( &statements,
                 "skill.use", &skill.id, ) }) .collect();

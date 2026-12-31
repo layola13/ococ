@@ -56,7 +56,7 @@ pub fn tcp_connectable(host: &str, port: i64) -> bool {
     // RT-STUB: gethostbyname/socket/connect/select are C-shim
     // territory (rt/C-SHIM.md); loud panic, never fake success.
     let addr = rt_unix_inet_addr_of_string(host);
-    let sock = rt_unix_socket_fd(crate::unix::p_f__i_n_e_t,
+    let sock = rt_unix_socket_fd(rt_unix_p_f__i_n_e_t,
                                  rt_unix_s_o_c_k__s_t_r_e_a_m, 0);
     rt_unix_set_nonblock(sock);
     let result = match rt_unix_connect_fd(sock, &addr, port) {
@@ -160,7 +160,7 @@ pub fn prompt_node(skip_label: &str) -> Option<String> {
     // (OCaml: { term with Unix.c_echo = false }), so POSIX
     // input still echoes until that lands.
     let term_mode = crate::platform::terminal::create(
-        crate::unix::stdin,
+        0,
         crate::platform::terminal::WindowsMode::Echo_off,
         |term: &[u8]| term.to_vec()).ok();
     if let Some(mode) = &term_mode {

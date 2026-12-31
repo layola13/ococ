@@ -206,13 +206,13 @@ pub enum Route {
 
 pub fn route_to_string(route: &Route) -> String {
   match route {
-    Route::Claude_agent => crate::claude_agent::package(),
-    Route::Openai_chat => crate::provider_openai::adapter(),
-    Route::Anthropic_messages => crate::provider_anthropic::adapter(),
+    Route::Claude_agent => crate::claude_agent::package.to_string(),
+    Route::Openai_chat => crate::provider_openai::adapter.to_string(),
+    Route::Anthropic_messages => crate::provider_anthropic::adapter.to_string(),
     Route::Mistral_chat => crate::provider_mistral::adapter(),
-    Route::Cohere_chat => crate::provider_cohere::adapter(),
-    Route::Alibaba_chat => crate::provider_alibaba::chat_adapter(),
-    Route::Alibaba_messages => crate::provider_alibaba::messages_adapter(),
+    Route::Cohere_chat => crate::provider_cohere::adapter.to_string(),
+    Route::Alibaba_chat => crate::provider_alibaba::chat_adapter.to_string(),
+    Route::Alibaba_messages => crate::provider_alibaba::messages_adapter.to_string(),
   }
 }
 
@@ -260,7 +260,7 @@ pub struct Resolved {
 pub struct Config {
     pub catalog: crate::models_catalog::Catalog,
     pub credentials: crate::credential::Store,
-    pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>,
+    pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Unconditional + Drop>,
     pub configured_model: Option<crate::model_ref::ModelRef>,
     pub recent_model: Option<crate::model_ref::ModelRef>,
     pub tools: Vec<crate::provider_openai::Tool>,
@@ -276,11 +276,11 @@ pub struct Config {
     pub parent_session_id: Option<String>,
     pub fork_session_id: Option<String>,
     pub upstream_session_id: Option<String>,
-    pub on_event: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+    pub on_event: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop>,
     pub oauth_env: Option<crate::oauth_exec::Env>,
     pub credential_lock_dir: Option<String>,
     pub persist_credential: Option<Box<dyn Fn(String, crate::credential::Value) -> Result<(), String> + Drop>>,
-    pub identity_service: Option<crate::identity::Service>,
+    pub identity_service: Option<std::sync::Arc<crate::identity::Service>>,
     pub attachment_paths: Box<dyn Fn(Vec<crate::message::Message>) -> Option<crate::media_lowering::AttachmentPaths> + Drop>,
     pub catalog_gates: crate::tool_namespace::Gates,
     pub catalog_mode: crate::codemode::Mode,
@@ -679,7 +679,7 @@ pub fn shell_input_schema(
     ));
     fields.push((
       "background".to_string(),
-      boolean_schema(&crate::tool_bash::background_parameter(wait, ())),
+      boolean_schema(crate::tool_bash::background_parameter(wait)),
     ));
   }
   if persistent {

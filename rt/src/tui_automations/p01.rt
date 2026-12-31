@@ -152,7 +152,7 @@ pub fn at_opt(zone: Zone, ms: f64) -> Option<Datetime> {
         else if ms >= 9223372036854775808.0 { i64::MAX }
         else if ms <= -9223372036854775809.0 { i64::MIN }
         else { rt_int64_of_float(ms) };
-    if crate::tui_dialog::ms_in_chrono_range(rt_int64_to_float(ms)) {
+    if crate::tui_dialog::ms_in_chrono_range(ms) {
         Some(at(zone, rt_int64_to_float(ms)))
     } else { None }
 }
@@ -334,17 +334,17 @@ pub struct Row {
 }
 
 pub fn string_field(json: &crate::json::Json, name: &str) -> Option<String> {
-    crate::json::find(name.to_string(), json.clone())
+    crate::json::find(name, json).as_ref()
         .and_then(crate::json::as_string)
 }
 
 pub fn float_field(json: &crate::json::Json, name: &str) -> Option<f64> {
-    crate::json::find(name.to_string(), json.clone())
+    crate::json::find(name, json).as_ref()
         .and_then(crate::json::as_float)
 }
 
 pub fn row_of_json(json: &crate::json::Json) -> Row {
-    let trigger = match crate::json::find("trigger".to_string(), json.clone()) {
+    let trigger = match crate::json::find("trigger", json) {
         Some(trigger) => match string_field(&trigger, "type").as_deref() {
             Some("at") => Trigger::At(
                 string_field(&trigger, "at").unwrap_or_default()),
@@ -361,11 +361,10 @@ pub fn row_of_json(json: &crate::json::Json) -> Row {
         },
         None => Trigger::Unknown_trigger(String::new()),
     };
-    let action = match crate::json::find("action".to_string(), json.clone()) {
+    let action = match crate::json::find("action", json) {
         Some(action) => match string_field(&action, "type").as_deref() {
             Some("prompt") => {
-                let target = match crate::json::find("to".to_string(),
-                        action.clone()) {
+                let target = match crate::json::find("to", &action) {
                     Some(target) => match string_field(&target, "session") {
                         Some(session) => Target::Session_target(session),
                         None => match string_field(&target, "subagent") {
@@ -384,7 +383,7 @@ pub fn row_of_json(json: &crate::json::Json) -> Row {
             }
             Some("code") => Action::Code {
                 code: string_field(&action, "code").unwrap_or_default(),
-                args: crate::json::find("args".to_string(), action.clone()),
+                args: crate::json::find("args", &action),
             },
             Some("shell") => Action::Shell(
                 string_field(&action, "command").unwrap_or_default()),
@@ -406,7 +405,7 @@ pub fn row_of_json(json: &crate::json::Json) -> Row {
             _ => Status::Unknown_status,
         },
         next_due_at: float_field(json, "nextDueAt"),
-        run_count: crate::json::find("runCount".to_string(), json.clone())
+        run_count: crate::json::find("runCount", json).as_ref()
             .and_then(crate::json::as_int).unwrap_or(0),
         last_run_at: float_field(json, "lastRunAt"),
         last_outcome: string_field(json, "lastOutcome").map(|outcome| {
@@ -422,7 +421,7 @@ pub fn row_of_json(json: &crate::json::Json) -> Row {
         }),
         last_output: string_field(json, "lastOutput"),
         expires: float_field(json, "expires"),
-        running: crate::json::find("running".to_string(), json.clone())
+        running: crate::json::find("running", json)
             == Some(crate::json::Json::Bool(true)),
     }
 }

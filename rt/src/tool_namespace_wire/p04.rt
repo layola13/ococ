@@ -305,8 +305,6 @@ pub fn handler(mut env: Env, mut path: String, mut input: String) -> Outcome {
         Ok(value) => message_of_json(value),
         Err(_) => crate::message::Json::Object(Vec::new()),
     };
-    // tool_namespace::Definition has no Drop derive; destructure
-    // it so its fields drop normally instead of leaking.
     let blocked = match crate::tool_namespace::find_path(&path) {
         Some(definition) => {
             let message = if crate::tool_namespace::enabled(Some(fst_pair(local_environment().lock().clone())),
@@ -315,8 +313,6 @@ pub fn handler(mut env: Env, mut path: String, mut input: String) -> Outcome {
             } else {
                 Some(crate::tool_namespace::unavailable(&definition))
             };
-            let crate::tool_namespace::Definition { namespace, name, id, description, permission_action, idempotent, pinned, async_, native } = definition;
-            let _ = (namespace, name, id, description, permission_action, idempotent, pinned, async_, native);
             message
         },
         None => None,

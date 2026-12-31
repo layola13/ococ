@@ -67,23 +67,23 @@ pub fn epilogue_text(session: Option<(String, String)>, updated_version: Option<
     Some(lines.join("\n"))
 }
 pub fn logo_segment(color: Option<bool>, state: &super::State, fg: crate::tui_theme::Color, bold: bool, segment: &str) -> String {
-    let shadow = crate::tui_theme::tint(state.theme.background_base, fg, 0.25);
+    let shadow = crate::tui_theme::tint(&state.theme.background_base, &fg, 0.25);
     let mut buf = String::with_capacity(segment.len() * 2);
     let bytes = segment.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
         let c = bytes[i];
         if c == b'_' {
-            buf.push_str(&super::styled(color, state, Some(fg), Some(shadow), Some(bold), None, None, " "));
+            buf.push_str(&super::styled(color, state, Some(fg.clone()), Some(shadow.clone()), Some(bold), None, None, " "));
             i += 1;
         } else if c == b'^' {
-            buf.push_str(&super::styled(color, state, Some(fg), Some(shadow), Some(bold), None, None, "\u{2580}"));
+            buf.push_str(&super::styled(color, state, Some(fg.clone()), Some(shadow.clone()), Some(bold), None, None, "\u{2580}"));
             i += 1;
         } else if c == b'~' {
-            buf.push_str(&super::styled(color, state, Some(shadow), None, Some(bold), None, None, "\u{2580}"));
+            buf.push_str(&super::styled(color, state, Some(shadow.clone()), None, Some(bold), None, None, "\u{2580}"));
             i += 1;
         } else if c == b',' {
-            buf.push_str(&super::styled(color, state, Some(shadow), None, Some(bold), None, None, "\u{2584}"));
+            buf.push_str(&super::styled(color, state, Some(shadow.clone()), None, Some(bold), None, None, "\u{2584}"));
             i += 1;
         } else {
             let step = if c < 0x80 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 };
@@ -92,7 +92,7 @@ pub fn logo_segment(color: Option<bool>, state: &super::State, fg: crate::tui_th
             if step == 4 && ["𝓯", "𝓪", "𝓼", "𝓽"].contains(&glyph) {
                 buf.push_str(&super::styled(color, state, Some(fast_badge_red()), None, Some(true), None, Some(true), glyph));
             } else {
-                buf.push_str(&super::styled(color, state, Some(fg), None, Some(bold), None, None, glyph));
+                buf.push_str(&super::styled(color, state, Some(fg.clone()), None, Some(bold), None, None, glyph));
             }
             i += step;
         }
@@ -110,8 +110,8 @@ pub fn logo_line(color: Option<bool>, width: i64, state: &super::State, index: i
     let left_pad = std::cmp::max(0, (width - visible + 1) / 2);
     let rendered = format!("{}{} {}",
         " ".repeat(left_pad as usize),
-        logo_segment(color, state, state.theme.text_muted, false, left),
-        logo_segment(color, state, state.theme.text_base, true, &right));
+        logo_segment(color, state, state.theme.text_muted.clone(), false, left),
+        logo_segment(color, state, state.theme.text_base.clone(), true, &right));
     format!("{}{}", rendered, " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
 }
 /* component/logo.tsx responsive forms: height < 12 no logo;
@@ -166,28 +166,28 @@ pub fn logo_custom_block(color: Option<bool>, width: i64, term_w: i64, state: &s
         }
     };
     if term_w >= total + 2 {
-        let mut lines = vec![center_line(total, logo_segment(color, state, state.theme.text_base, true, &badge_row(total)))];
+        let mut lines = vec![center_line(total, logo_segment(color, state, state.theme.text_base.clone(), true, &badge_row(total)))];
         lines.extend(left_rows.iter().zip(right_rows.iter()).map(|(l, r)| {
             center_line(total, format!("{} {}",
-                logo_segment(color, state, state.theme.text_muted, false, l),
-                logo_segment(color, state, state.theme.text_base, true, r)))
+                logo_segment(color, state, state.theme.text_muted.clone(), false, l),
+                logo_segment(color, state, state.theme.text_base.clone(), true, r)))
         }));
         lines
     } else if term_w >= half + 2 {
         let mut lines: Vec<String> = left_rows.iter().map(|segment| {
-            center_line(half, logo_segment(color, state, state.theme.text_muted, false, segment))
+            center_line(half, logo_segment(color, state, state.theme.text_muted.clone(), false, segment))
         }).collect();
         if !right_text.is_empty() {
-            lines.push(center_line(half, logo_segment(color, state, state.theme.text_base, true, &badge_row(half))));
+            lines.push(center_line(half, logo_segment(color, state, state.theme.text_base.clone(), true, &badge_row(half))));
             lines.extend(right_rows.iter().map(|segment| {
-                center_line(half, logo_segment(color, state, state.theme.text_base, true, segment))
+                center_line(half, logo_segment(color, state, state.theme.text_base.clone(), true, segment))
             }));
         }
         lines
     } else {
         let glyph = super::logo_glyph(text.as_bytes()[text.len() - 1]);
         glyph.iter().map(|segment| {
-            center_line(4, logo_segment(color, state, state.theme.text_base, true, segment))
+            center_line(4, logo_segment(color, state, state.theme.text_base.clone(), true, segment))
         }).collect()
     }
 }
@@ -203,7 +203,7 @@ pub fn logo_block(color: Option<bool>, terminal_width: Option<i64>, terminal_hei
             let visible = super::text_width(segment);
             let left_pad = std::cmp::max(0, (width - visible + 1) / 2);
             format!("{}{}{}", " ".repeat(left_pad as usize),
-                logo_segment(color, state, state.theme.text_base, true, segment),
+                logo_segment(color, state, state.theme.text_base.clone(), true, segment),
                 " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
         }).collect()
     } else if term_w < 44 {
@@ -215,7 +215,7 @@ pub fn logo_block(color: Option<bool>, terminal_width: Option<i64>, terminal_hei
                 " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
         };
         let mut lines: Vec<String> = super::logo_left()[1..].iter().map(|segment| {
-            stacked(segment, state.theme.text_muted, false)
+            stacked(segment, state.theme.text_muted.clone(), false)
         }).collect();
         lines.extend(super::logo_right_current().iter().enumerate().map(|(index, segment)| {
             let segment = if index == 0 {
@@ -223,7 +223,7 @@ pub fn logo_block(color: Option<bool>, terminal_width: Option<i64>, terminal_hei
             } else {
                 segment.to_string()
             };
-            stacked(&segment, state.theme.text_base, true)
+            stacked(&segment, state.theme.text_base.clone(), true)
         }));
         lines
     } else {
@@ -236,39 +236,39 @@ pub fn metadata_segments_layout(color: Option<bool>, muted: Option<bool>, state:
     let muted = muted.unwrap_or(false);
     let theme = &state.theme;
     match state.mode {
-        super::Mode::Shell => super::styled(color, state, Some(if muted { theme.border_base } else { super::shell_color(state) }), None, None, None, None, "Shell"),
+        super::Mode::Shell => super::styled(color, state, Some(if muted { theme.border_base.clone() } else { super::shell_color(state) }), None, None, None, None, "Shell"),
         super::Mode::Normal => {
             let agent = format!("{}{}",
                 if layout.m_agent.is_empty() { "".to_string() } else {
-                    super::styled(color, state, Some(if muted { theme.border_base } else { super::agent_color(state) }), None, None, None, None, &layout.m_agent)
+                    super::styled(color, state, Some(if muted { theme.border_base.clone() } else { super::agent_color(state) }), None, None, None, None, &layout.m_agent)
                 },
                 if layout.m_auto {
                     format!("{}{}", if layout.m_agent.is_empty() { "" } else { " " },
-                        super::styled(color, state, Some(theme.text_muted), None, None, None, None, "auto"))
+                        super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, "auto"))
                 } else { "".to_string() });
             let model_part = if layout.m_model.is_empty() {
                 "".to_string()
             } else {
                 format!("{}{}{}",
                     if layout.m_agent.is_empty() { "".to_string() } else {
-                        super::styled(color, state, Some(theme.text_muted), None, None, None, None, " \u{00b7} ")
+                        super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, " \u{00b7} ")
                     },
-                    super::styled(color, state, Some(if muted { theme.text_muted } else { theme.text_base }), None, None, None, None, &layout.m_model),
+                    super::styled(color, state, Some(if muted { theme.text_muted.clone() } else { theme.text_base.clone() }), None, None, None, None, &layout.m_model),
                     if layout.m_provider.is_empty() { "".to_string() } else {
-                        format!(" {}", super::styled(color, state, Some(theme.text_muted), None, None, None, None, &layout.m_provider))
+                        format!(" {}", super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, &layout.m_provider))
                     })
             };
             let variant_part = match &layout.m_variant {
                 Some(variant) if !layout.m_model.is_empty() && !variant.is_empty() => {
                     format!("{}{}",
-                        super::styled(color, state, Some(theme.text_muted), None, None, None, None, " \u{00b7} "),
-                        super::styled(color, state, Some(theme.text_feedback_warning.base), None, Some(true), None, None, variant))
+                        super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, " \u{00b7} "),
+                        super::styled(color, state, Some(theme.text_feedback_warning.base.clone()), None, Some(true), None, None, variant))
                 },
                 _ => "".to_string(),
             };
             let limit_part = match &layout.m_limit {
                 Some((text, danger)) if !layout.m_model.is_empty() && !text.is_empty() => {
-                    format!("  {}", super::styled(color, state, Some(if *danger { theme.text_feedback_error.base } else { theme.text_muted }), None, None, None, None, text))
+                    format!("  {}", super::styled(color, state, Some(if *danger { theme.text_feedback_error.base.clone() } else { theme.text_muted.clone() }), None, None, None, None, text))
                 },
                 _ => "".to_string(),
             };
@@ -291,31 +291,31 @@ pub fn prompt_lines(color: Option<bool>, terminal_width: Option<i64>, muted: Opt
        mode under new designs, else border.base. With no agent
        resolved yet promptDisplay().agentColor is undefined, so the
        highlight (and the border) stays border.base. */
-    let bg = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
+    let bg = crate::tui_theme::decrease(theme, &theme.background_raised_base, 1);
     let border_color = if muted {
-        theme.border_base
+        theme.border_base.clone()
     } else {
         match state.mode {
             super::Mode::Shell => super::shell_color(state),
-            super::Mode::Normal if state.agent.is_empty() => theme.border_base,
+            super::Mode::Normal if state.agent.is_empty() => theme.border_base.clone(),
             super::Mode::Normal => super::agent_color(state),
         }
     };
     let line = |visible: &str, rendered: &str| {
         format!("{}{}",
-            super::styled(color, state, Some(border_color), Some(bg), None, None, None, "┃"),
-            super::styled(color, state, None, Some(bg), None, None, None,
+            super::styled(color, state, Some(border_color.clone()), Some(bg.clone()), None, None, None, "┃"),
+            super::styled(color, state, None, Some(bg.clone()), None, None, None,
                 &format!("{}{}{}", " ".repeat(padding as usize), rendered,
                     " ".repeat((std::cmp::max(0, inner - super::text_width(visible)) + padding) as usize))))
     };
     let text_lines = if state.input.is_empty() {
         let shown_visible = super::truncate(inner, &super::placeholder_visible(terminal_width, state));
-        vec![line(&shown_visible, &super::styled(color, state, Some(theme.text_muted), Some(bg), None, None, None, &shown_visible))]
+        vec![line(&shown_visible, &super::styled(color, state, Some(theme.text_muted.clone()), Some(bg.clone()), None, None, None, &shown_visible))]
     } else {
         /* textarea soft wrap: long input wraps, never truncates */
         crate::tui_util::wrap_rows(std::cmp::max(1, inner), &state.input).iter().map(|(a, b)| {
             let visible = &state.input[*a as usize..*b as usize];
-            line(visible, &super::styled(color, state, Some(if muted { theme.text_muted } else { theme.text_base }), Some(bg), None, None, None, visible))
+            line(visible, &super::styled(color, state, Some(if muted { theme.text_muted.clone() } else { theme.text_base.clone() }), Some(bg.clone()), None, None, None, visible))
         }).collect::<Vec<_>>()
     };
     let layout = super::metadata_layout(inner, terminal_width, state);
@@ -326,9 +326,9 @@ pub fn prompt_lines(color: Option<bool>, terminal_width: Option<i64>, muted: Opt
     lines.push(line(&metadata_visible, &if metadata_visible == super::metadata_layout_text(&layout) {
         metadata_segments_layout(color, Some(muted), state, &layout)
     } else {
-        super::styled(color, state, Some(theme.text_muted), Some(bg), None, None, None, &metadata_visible)
+        super::styled(color, state, Some(theme.text_muted.clone()), Some(bg.clone()), None, None, None, &metadata_visible)
     }));
-    lines.push(super::styled(color, state, Some(bg), None, None, None, None,
+    lines.push(super::styled(color, state, Some(bg.clone()), None, None, None, None,
         &format!("╹{}", "\u{2580}".repeat(std::cmp::max(0, width - 1) as usize))));
     lines
 }
@@ -407,7 +407,7 @@ pub fn footer_location_label(directory: &str) -> String {
     } else {
         /* prompt/index.tsx locationLabel abbreviates against
            paths.home (Global.Path.home), not $HOME alone */
-        let shown = crate::tui_util::abbreviate_home(crate::platform::paths::current().home, directory.to_string());
+        let shown = crate::tui_util::abbreviate_home(&crate::platform::paths::current().home, directory);
         match git_branch(directory) {
             Some(branch) => format!("{}:{}", shown, branch),
             None => shown,
@@ -427,7 +427,7 @@ pub fn footer_usage(color: Option<bool>, cost: Option<(f64, f64)>, show_cost: Op
             let history = { let mut session = state.session.clone(); crate::session::history(&mut session) };
             let usage = crate::context_usage::of_messages(
                 state.session.revert.as_ref().map(|r| r.messageID.clone()),
-                state.cache_support_models.clone(), history.clone());
+                state.cache_support_models.clone(), &history);
             let (total_cost, subagent_cost) = match cost {
                 Some(pair) => pair,
                 None => {
@@ -435,7 +435,7 @@ pub fn footer_usage(color: Option<bool>, cost: Option<(f64, f64)>, show_cost: Op
                     for message in &history {
                         match message {
                             crate::message::Message::Assistant { cost, .. } => { total += cost.unwrap_or(0.0); },
-                            crate::message::Message::Compaction { status } => {
+                            crate::message::Message::Compaction { status, .. } => {
                                 match status {
                                     crate::message::CompactionStatus::Compaction_completed { cost, .. } => { total += cost.unwrap_or(0.0); },
                                     crate::message::CompactionStatus::Compaction_failed { cost, .. } => { total += cost.unwrap_or(0.0); },
@@ -460,19 +460,19 @@ pub fn footer_usage(color: Option<bool>, cost: Option<(f64, f64)>, show_cost: Op
                     (Some(usage.tokens), percent, usage.cached_percent.clone(), usage.cold_start)
                 },
             };
-            let segments = crate::tui_util::footer_indicator(tokens, percent, cache_percent, cold_start,
-                total_cost, subagent_cost, show_cost, sidebar_open, terminal_width, std::cmp::max(0, usage_room));
+            let segments = crate::tui_util::footer_indicator(tokens, percent, cache_percent, Some(cold_start),
+                Some(total_cost), Some(subagent_cost), Some(show_cost), Some(sidebar_open), terminal_width, std::cmp::max(0, usage_room));
             if segments.is_empty() {
                 None
             } else {
                 let visible = segments.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("");
                 let styled = segments.iter().map(|(text, role)| {
                     let fg = match role {
-                        crate::tui_util::FooterRole::Footer_muted => theme.text_muted,
-                        crate::tui_util::FooterRole::Footer_warning => theme.text_feedback_warning.base,
-                        crate::tui_util::FooterRole::Footer_error => theme.text_feedback_error.base,
+                        crate::tui_util::FooterRole::Footer_muted => theme.text_muted.clone(),
+                        crate::tui_util::FooterRole::Footer_warning => theme.text_feedback_warning.base.clone(),
+                        crate::tui_util::FooterRole::Footer_error => theme.text_feedback_error.base.clone(),
                     };
-                    super::styled(color, state, Some(fg), None, None, None, None, text)
+                    super::styled(color, state, Some(fg.clone()), None, None, None, None, text)
                 }).collect::<Vec<_>>().join("");
                 Some((visible, styled))
             }
@@ -672,33 +672,33 @@ pub fn footer_line(color: Option<bool>, prefix: Option<Vec<(String, String)>>, l
     let hint_styled = |key: &str, label: &str| {
         if interactive {
             format!("{}{}",
-                super::styled(color, state, Some(theme.text_base), None, None, None, None, &format!("{} ", key)),
-                super::styled(color, state, Some(theme.text_muted), None, None, None, None, &crate::i18n::tr(label)))
+                super::styled(color, state, Some(theme.text_base.clone()), None, None, None, None, &format!("{} ", key)),
+                super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, &crate::i18n::tr(label)))
         } else {
-            super::styled(color, state, Some(theme.text_action_primary.disabled), None, None, Some(true), None, &hint_text(key, label))
+            super::styled(color, state, Some(theme.text_action_primary.disabled.clone()), None, None, Some(true), None, &hint_text(key, label))
         }
     };
     let exit_shell = crate::i18n::tr("exit shell mode");
     let hints = match state.mode {
         super::Mode::Shell => format!("{} {}",
-            super::styled(color, state, Some(theme.text_base), None, None, None, None, "esc"),
-            super::styled(color, state, Some(theme.text_muted), None, None, None, None,
+            super::styled(color, state, Some(theme.text_base.clone()), None, None, None, None, "esc"),
+            super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None,
                 if terminal_width < 44 { "shell" } else { &exit_shell })),
         super::Mode::Normal => {
             let memory_styled: Vec<String> = if memory_visible.is_empty() {
                 Vec::new()
             } else if memory_visible == "🧠" {
-                vec![super::styled(color, state, Some(theme.text_feedback_success.base), None, None, None, None, &memory_visible)]
+                vec![super::styled(color, state, Some(theme.text_feedback_success.base.clone()), None, None, None, None, &memory_visible)]
             } else {
                 vec![format!("{}{}",
-                    super::styled(color, state, Some(theme.text_feedback_success.base), None, None, None, None, "🧠"),
-                    super::styled(color, state, Some(theme.text_muted), None, None, None, None, " memory"))]
+                    super::styled(color, state, Some(theme.text_feedback_success.base.clone()), None, None, None, None, "🧠"),
+                    super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, " memory"))]
             };
             let indicator_styled = |text: &String| {
                 if text.contains('\u{1b}') {
                     text.clone()
                 } else {
-                    super::styled(color, state, Some(theme.text_muted), None, None, Some(true), None, text)
+                    super::styled(color, state, Some(theme.text_muted.clone()), None, None, Some(true), None, text)
                 }
             };
             let mut status_all = memory_styled;
@@ -720,7 +720,7 @@ pub fn footer_line(color: Option<bool>, prefix: Option<Vec<(String, String)>>, l
                 status_styled
             } else {
                 format!("{} {} {}", status_styled,
-                    super::styled(color, state, Some(theme.text_muted), None, None, None, None, "│"),
+                    super::styled(color, state, Some(theme.text_muted.clone()), None, None, None, None, "│"),
                     main_styled)
             }
         },
@@ -737,7 +737,7 @@ pub fn footer_line(color: Option<bool>, prefix: Option<Vec<(String, String)>>, l
             let directory = location_directory.unwrap_or_else(|| state.directory.clone());
             let location = footer_location_label(&directory);
             let styled_location = super::styled(color, state,
-                Some(if location_hovered { theme.text_base } else { theme.text_muted }), None, None, None, None, &location);
+                Some(if location_hovered { theme.text_base.clone() } else { theme.text_muted.clone() }), None, None, None, None, &location);
             (location, styled_location)
         },
     };
@@ -759,8 +759,8 @@ pub fn footer_line(color: Option<bool>, prefix: Option<Vec<(String, String)>>, l
                    (directory[:branch]) instead of cutting the head */
                 format!("{}  {}",
                     super::styled(color, state,
-                        Some(if location_hovered { theme.text_base } else { theme.text_muted }), None, None, None, None,
-                        &crate::tui_util::truncate_file_path(location.clone(), room)),
+                        Some(if location_hovered { theme.text_base.clone() } else { theme.text_muted.clone() }), None, None, None, None,
+                        &crate::tui_util::truncate_file_path(&location, room)),
                     hints)
             }
         } else {
@@ -773,14 +773,14 @@ pub fn message_lines(color: Option<bool>, width: i64, state: &super::State) -> V
     for message in { let mut session = state.session.clone(); crate::session::history(&mut session) } {
         let is_user = crate::message::type_name(&message) == "user";
         let prefix = if is_user {
-            format!("{} ", super::styled(color, state, Some(state.theme.border_base), None, None, None, None, "┃"))
+            format!("{} ", super::styled(color, state, Some(state.theme.border_base.clone()), None, None, None, None, "┃"))
         } else {
             "  ".to_string()
         };
         for line in crate::message::text_of(&message).split('\n') {
             let visible = super::truncate(width - 2, line);
             lines.push(format!("{}{}{}", prefix,
-                super::styled(color, state, Some(state.theme.text_base), None, None, None, None, &visible),
+                super::styled(color, state, Some(state.theme.text_base.clone()), None, None, None, None, &visible),
                 " ".repeat(std::cmp::max(0, width - 2 - super::text_width(&visible)) as usize)));
         }
     }
@@ -965,7 +965,8 @@ pub fn run(agent: Option<String>, model: Option<String>, provider: Option<String
             |_original: &[u8]| -> Vec<u8> {
                 panic!("RT-STUB: termios raw transform, C shim not landed (rt/C-SHIM.md)")
             });
-        crate::platform::terminal::apply(&term_mode);
+        let term_mode = match term_mode { Ok(t) => t, Err(m) => panic!("terminal::create: {}", m) };
+        if let Err(m) = crate::platform::terminal::apply(&term_mode) { panic!("terminal::apply: {}", m); }
         print!("\u{1b}[?1049h");
         let exit_code = 0;
         loop {
@@ -984,7 +985,7 @@ pub fn run(agent: Option<String>, model: Option<String>, provider: Option<String
                 Action::Continue | Action::Submit(_) => {},
             }
         }
-        crate::platform::terminal::restore(&term_mode);
+        if let Err(m) = crate::platform::terminal::restore(&term_mode) { panic!("terminal::restore: {}", m); }
         print!("\u{1b}[?1049l\u{1b}[?25h");
         let _ = std::io::stdout().flush();
         exit_code

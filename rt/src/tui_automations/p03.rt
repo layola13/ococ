@@ -134,7 +134,7 @@ pub fn detail(spinner: Option<String>, theme: &crate::tui_theme::T,
             let source = rt_string_split_on_char(b'\n', code);
             let args_text = match args {
                 Some(args) if lines_budget > 1 =>
-                    Some(crate::json::to_string(args.clone())),
+                    Some(crate::json::to_string(&args)),
                 _ => None,
             };
             let shown = min(if args_text.is_some() {
@@ -187,7 +187,7 @@ pub fn detail(spinner: Option<String>, theme: &crate::tui_theme::T,
                         stop -= 1;
                     }
                     rt_string_sub(code, 0, stop) + "\n\n// args: "
-                        + &crate::json::to_string(args.clone())
+                        + &crate::json::to_string(&args)
                 }
                 None => code.clone(),
             };

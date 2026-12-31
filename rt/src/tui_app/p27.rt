@@ -587,7 +587,7 @@ pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y:
                     };
                 let apply = {
                     let state = state.clone();
-                    move |view: crate::form_present::View, outcome: Option<crate::form_present::Outcome>| (super::State { form_prompt: Some(view.clone()), ..state.clone() }, outcome.clone(), None)
+                    move |view: crate::form_present::View, outcome: Option<crate::form_present::Outcome>| (({ let __rt_f0 = Some(view); let mut __rt_upd: super::State = state.clone(); __rt_upd.form_prompt = __rt_f0; __rt_upd }), outcome, None)
                 };
                 match kind.clone() {
                     super::Poly::Drag | super::Poly::Press(super::PolyPress::Direction(crate::tui_app::notty::Direction::Left)) =>
@@ -602,10 +602,7 @@ pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y:
                             apply(
                                 super::clamp_form_review_scroll(
                                 state.clone(),
-                                crate::form_present::View {
-                                review_scroll: super::rt_max(0, view.review_scroll + delta),
-                                ..view.clone()
-                            },
+                                ({ let __rt_f0 = super::rt_max(0, view.review_scroll + delta); let mut __rt_upd: crate::form_present::View = view.clone(); __rt_upd.review_scroll = __rt_f0; __rt_upd }),
                             ),
                                 None,
                             )
@@ -618,14 +615,14 @@ pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y:
                                 if crate::form_present::confirm(view.clone()) || crate::form_present::external_field(view.clone()) != None {
                                     let (view, outcome) =
                                         crate::form_present::step_view(view.clone(), crate::form_present::ViewKey::Enter_key);
-                                    apply(view.clone(), outcome.clone())
+                                    apply(view, outcome)
                                 } else {
                                     (state, None, None)
                                 },
                             Some(name) if name == "copy".to_string() => {
                                 let (view, outcome) =
                                     crate::form_present::step_view(view.clone(), crate::form_present::ViewKey::Char_key("c".to_string()));
-                                apply(view.clone(), outcome.clone())
+                                apply(view, outcome)
                             }
                             Some(name) if name == "esc".to_string() => (state.clone(), Some(crate::form_present::Outcome::Cancelled), None),
                             Some(name) if name == "view".to_string() =>
@@ -641,13 +638,9 @@ pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y:
                                 } {
                                     Some(field) =>
                                         apply(
-                                            crate::form_present::View {
-                                            error: "".to_string(),
-                                            effect: Some(
+                                            ({ let __rt_f0 = "".to_string(); let __rt_f1 = Some(
                                                 crate::form_present::Effect::Open_external(field.url.clone().unwrap_or("".to_string())),
-                                            ),
-                                            ..view.clone()
-                                        },
+                                            ); let mut __rt_upd: crate::form_present::View = view.clone(); __rt_upd.error = __rt_f0; __rt_upd.effect = __rt_f1; __rt_upd }),
                                             None,
                                         ),
                                     None =>
@@ -657,8 +650,8 @@ pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y:
                                                 match option_at() {
                                                     Some(index) => {
                                                         let view = crate::form_present::select_option(view.clone(), index);
-                                                        let (view, outcome) = crate::form_present::confirm_option(view.clone());
-                                                        apply(view.clone(), outcome.clone())
+                                                        let (view, outcome) = crate::form_present::confirm_option(view);
+                                                        apply(view, outcome)
                                                     }
                                                     None => (state.clone(), None, None),
                                                 },
@@ -859,15 +852,7 @@ pub fn steer_pending_lines(color: Option<bool>, width: i64, state: super::State)
         super::rt_cons(crate::tui::pad(width, ""), entries.clone()
         .into_iter().flat_map(|(_, entry)| {
                 let tui = super::tui(state.clone());
-                let params = crate::tui_message::CtxParams {
-                    color: color.clone().unwrap_or(tui.color_enabled),
-                    theme: Some(tui.theme.clone()),
-                    agent_colors: tui.agent_colors.clone(),
-                    session_agent: tui.session.agent.clone().unwrap_or("build".to_string()),
-                    new_designs: tui.new_designs,
-                    pending: true,
-                    ..crate::tui_message::ctx_params(width)
-                };
+                let params = ({ let __rt_f0 = color.clone().unwrap_or(tui.color_enabled); let __rt_f1 = Some(tui.theme.clone()); let __rt_f2 = tui.agent_colors.clone(); let __rt_f3 = tui.session.agent.clone().unwrap_or("build".to_string()); let __rt_f4 = tui.new_designs; let __rt_f5 = true; let mut __rt_upd: crate::tui_message::CtxParams = crate::tui_message::ctx_params(width); __rt_upd.color = __rt_f0; __rt_upd.theme = __rt_f1; __rt_upd.agent_colors = __rt_f2; __rt_upd.session_agent = __rt_f3; __rt_upd.new_designs = __rt_f4; __rt_upd.pending = __rt_f5; __rt_upd });
                 let message = crate::message::user(
                     Some(entry.pending_id.clone()),
                     None,

@@ -294,13 +294,13 @@ pub fn maybe_compact(
             });
             CompactOutcome::Skipped
         }
-        crate::compaction::Plan::Proceed { split: None, .. } => {
+        crate::compaction::Plan::Proceed { budget: _budget, split: None, prompt: _prompt, update: _update } => {
             (t.on_event)(&Event::CompactionSkipped {
                 session_id: session_id.to_string(),
             });
             CompactOutcome::Skipped
         }
-        crate::compaction::Plan::Proceed { prompt, .. } => {
+        crate::compaction::Plan::Proceed { budget: _budget, split: _split, prompt, update: _update } => {
             (t.on_event)(&Event::CompactionStarted {
                 session_id: session_id.to_string(),
                 reason: match reason {

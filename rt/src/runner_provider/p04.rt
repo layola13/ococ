@@ -242,7 +242,11 @@ pub fn model_tools(
         ),
         async_: definition.async_,
         native: definition.native.clone(),
-        freeform: definition.freeform.clone(),
+        freeform: definition.freeform.map(|format| match format {
+          crate::tool_loop::FreeformFormat::Lark { grammar, field } => {
+            crate::ai_freeform::Format::Lark { grammar, field }
+          }
+        }),
       },
       plugin_direct,
     ),
@@ -379,7 +383,7 @@ pub fn agent_shape_tools() -> Vec<crate::provider_openai::Tool> {
 pub fn create(
   catalog: crate::models_catalog::Catalog,
   credentials: crate::credential::Store,
-  getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>,
+  getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Unconditional + Drop>,
   configured_model: Option<crate::model_ref::ModelRef>,
   recent_model: Option<crate::model_ref::ModelRef>,
   tools: Vec<crate::provider_openai::Tool>,
@@ -393,14 +397,14 @@ pub fn create(
   parent_session_id: Option<String>,
   fork_session_id: Option<String>,
   upstream_session_id: Option<String>,
-  on_event: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+  on_event: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop>,
   oauth_env: Option<crate::oauth_exec::Env>,
   credential_lock_dir: Option<String>,
   persist_credential: Option<
     Box<dyn Fn(String, crate::credential::Value) -> Result<(), String> + Drop>,
   >,
-  identity_service: Option<crate::identity::Service>,
-  config_entries: Option<Vec<(String, crate::json::Json)>>,
+  identity_service: Option<std::sync::Arc<crate::identity::Service>>,
+  config_entries: Option<Vec<crate::config_load::Entry>>,
   attachment_paths: Option<
     Box<
       dyn Fn(Vec<crate::message::Message>)
@@ -442,10 +446,14 @@ pub fn create(
   let attachment_paths = match attachment_paths {
     Some(resolver) => resolver,
     None => Box::new(move |history: Vec<crate::message::Message>| {
+      let entries: &[crate::config_load::Entry] = match &config_entries {
+        Some(entries) => entries.as_slice(),
+        None => &[],
+      };
       let flags = crate::server_seed::resolve_flags(
-        &|name: String| (getenv_for_resolver)(name),
+        &|name: &str| (getenv_for_resolver)(name.to_string()),
         &app_channel_for_resolver,
-        rt_option_value(config_entries.clone(), Vec::new()),
+        entries,
       );
       let enabled = match rt_list_assoc_opt(
         &"media_blob".to_string(),
@@ -460,7 +468,7 @@ pub fn create(
         let blobs = format!(
           "{}/blobs",
           crate::platform::paths::of_env(
-            &|name: String| (getenv_for_resolver)(name),
+            &|name: &str| (getenv_for_resolver)(name.to_string()),
           )
           .data
         );
@@ -794,7 +802,7 @@ pub fn session_error_of(
     )
   } else if problem == "auth"
     && status == Some(403)
-    && match crate::schema_contracts::go_refusal_decode(body) {
+    && match crate::schema_contracts::go_refusal_decode(body.as_deref()) {
       Some(refusal) => {
         refusal.reason.is_some() && refusal.workspace.is_some()
       }

@@ -26,10 +26,7 @@ if false {
      match text {
          Some(text) => {
              (
-                 State {
-                     paste_buffer: { let mut __v = vec![text]; __v.extend(state.paste_buffer.clone()); __v },
-                     ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.paste_buffer = { let mut __v = vec![text]; __v.extend(state.paste_buffer.clone()); __v }; __rt_upd },
                  Continue,
              )
          }
@@ -76,13 +73,7 @@ select/pane.focus) */
          (arm_leader(/*now=*/ now, /*state=*/ state.clone()), Continue)
      } else if leader_pending(state.clone()) {
          let app = state.live.app.clone();
-         let state = State {
-             live: crate::tui_live::State {
-                 app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
-                 ..state.live.clone()
-             },
-             ..state.clone()
-         };
+         let state = { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = crate::tui_dialog::LeaderState::Idle; __rt_upd }; __rt_upd };
          let key = match crate::tui_notty::text_of_event(super::local_event_to_tui_notty(event.clone())) {
              text @ Some(_) => text,
              None => event_key_string(event.clone()),
@@ -115,7 +106,7 @@ select/pane.focus) */
              let state = match state.terminal_screen.clone() {
                  Some(mut screen) => {
                      crate::tui_feature::vt_scroll_to_bottom(&mut screen);
-                     State { terminal_screen: Some(screen), ..state.clone() }
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.terminal_screen = Some(screen); __rt_upd }
                  }
                  None => state.clone(),
              };
@@ -196,10 +187,10 @@ asking layer, not while typing a reason. */
          (state.clone(), Continue)
      } else {
          let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), enrich_permission(state.clone()), super::local_event_to_tui_notty(event.clone()));
-         let state = State { live, ..state.clone() };
+         let state = { let mut __rt_upd: State = state.clone(); __rt_upd.live = live; __rt_upd };
          match action {
              crate::tui_live::Action::Permission_reply(reply) => {
-                 (State { permission_owner: None, ..state.clone() }, Permission_reply(reply))
+                 ({ let mut __rt_upd: State = state.clone(); __rt_upd.permission_owner = None; __rt_upd }, Permission_reply(reply))
              }
              crate::tui_live::Action::Permission_view(session_id) => {
                  (state.clone(), Activate_session(session_id))
@@ -235,10 +226,11 @@ asking layer, not while typing a reason. */
          None => (state.clone(), Continue),
      }
  } else {
-     match state.panel.clone() {
+     match &state.panel {
          Some((kind, _)) if 
-             !((kind == Diff && diff_docked_at(/*width=*/ width(state.clone()), /*state=*/ state.clone()) && !(state.diff_focused.clone())))
+             !((*kind == Diff && diff_docked_at(/*width=*/ width(state.clone()), /*state=*/ state.clone()) && !(state.diff_focused.clone())))
           => {
+             let kind = *kind;
              let key = crate::tui_notty::dialog_key_of_event(super::local_event_to_tui_notty(event.clone()));
              match kind {
                  Help => {
@@ -261,7 +253,7 @@ asking layer, not while typing a reason. */
                      match key {
                      crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (
-                     close_dialog(State { file_preview: None, ..state.clone() }),
+                     close_dialog({ let mut __rt_upd: State = state.clone(); __rt_upd.file_preview = None; __rt_upd }),
                      Continue,
                      )
                      }
@@ -321,10 +313,7 @@ asking layer, not while typing a reason. */
                      __k if __k == crate::tui_dialog::Key::Down || __k == crate::tui_dialog::Key::Char("j".to_string()) => {
                      (
                      open_panel(
-                     State {
-                     screen_scroll: std::cmp::min(std::cmp::max(0, (count - 1)), (state.screen_scroll + 1)),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = std::cmp::min(std::cmp::max(0, (count - 1)), (state.screen_scroll + 1)); __rt_upd },
                      File_list,
                      ),
                      Continue,
@@ -333,10 +322,7 @@ asking layer, not while typing a reason. */
                      __k if __k == crate::tui_dialog::Key::Up || __k == crate::tui_dialog::Key::Char("k".to_string()) => {
                      (
                      open_panel(
-                     State {
-                     screen_scroll: std::cmp::max(0, (state.screen_scroll - 1)),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = std::cmp::max(0, (state.screen_scroll - 1)); __rt_upd },
                      File_list,
                      ),
                      Continue,
@@ -356,13 +342,13 @@ asking layer, not while typing a reason. */
                      crate::tui_dialogs::DebugStep::Close => (close_dialog(state.clone()), Continue),
                      crate::tui_dialogs::DebugStep::Copy(_) => {
                      let state = show_toast(/*now=*/ None, 
-                     State { debug_copied: true, ..state.clone() },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.debug_copied = true; __rt_upd },
                      crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::tui_dialogs::debug_copied_toast.to_string()),
                      );
                      (
                      open_panel(state.clone(), Debug),
                      Debug_copy(
-                     crate::tui_dialogs::debug_copy_text(state.debug_entries.clone()),
+                     crate::tui_dialogs::debug_copy_text(&state.debug_entries),
                      ),
                      )
                      }
@@ -375,11 +361,7 @@ asking layer, not while typing a reason. */
 /* ui/dialog.tsx: ctrl+c clears editor text first */
                      (
                      open_panel(
-                     State {
-                     rename_text: "".to_string(),
-                     rename_cursor: 0,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd },
                      panel_kind,
                      ),
                      Continue,
@@ -390,45 +372,32 @@ asking layer, not while typing a reason. */
 /* cancelCreation: back to the worktrees view,
               restoring the ctrl+n filter/selection */
                      let snapshot = state.open_creation_snapshot.clone();
-                     let state = State {
-                     rename_text: "".to_string(),
-                     rename_cursor: 0,
-                     open_creation_snapshot: None,
-                     ..state.clone()
-                     };
+                     let state = { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd.open_creation_snapshot = None; __rt_upd };
                      let rebuilt = open_picker_dialog(/*state=*/ state.clone(), /*filter=*/ match snapshot.clone() {
                      Some((filter, _)) => filter,
                      None => "".to_string(),
                      });
                      let rebuilt = match snapshot.clone() {
                      Some((filter, selected)) => {
-                     let rebuilt = crate::tui_dialog::State { filter, ..rebuilt.clone() };
+                     let rebuilt = { let mut __rt_upd: crate::tui_dialog::State = rebuilt.clone(); __rt_upd.filter = filter; __rt_upd };
                      let options = crate::tui_dialog::visible_options(rebuilt.clone());
                      // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
                      let mut found = rebuilt.selected.clone();
                      for (i, o) in options.iter().enumerate() {
                          if Some(o.value.clone()) == selected { found = i as i64; break; }
                      }
-                     crate::tui_dialog::State {
-                     selected: found,
-                     navigated: true,
-                     ..rebuilt.clone()
-                     }
+                     { let mut __rt_upd: crate::tui_dialog::State = rebuilt.clone(); __rt_upd.selected = found; __rt_upd.navigated = true; __rt_upd }
                      }
                      None => rebuilt,
                      };
                      (
-                     State {
-                     dialog: Some((Open, rebuilt)),
-                     panel: None,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.dialog = Some((Open, rebuilt)); __rt_upd.panel = None; __rt_upd },
                      Continue,
                      )
                      } else {
                      (
                      close_dialog(
-                     State { rename_text: "".to_string(), ..state.clone() },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd },
                      ),
                      Continue,
                      )
@@ -438,14 +407,7 @@ asking layer, not while typing a reason. */
                      if panel_kind == super::PanelKind::Open_new_worktree {
                      (
                      close_dialog(
-                     State {
-                     rename_text: "".to_string(),
-                     rename_cursor: 0,
-                     open_view_project: None,
-                     open_snapshot: None,
-                     open_creation_snapshot: None,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd.open_view_project = None; __rt_upd.open_snapshot = None; __rt_upd.open_creation_snapshot = None; __rt_upd },
                      ),
                      super::Action::Open_new_worktree(
                      (state.open_view_project.clone()).unwrap_or("".to_string()),
@@ -471,29 +433,18 @@ asking layer, not while typing a reason. */
                      },
                      );
                      let state = close_dialog(
-                     State {
-                     rename_text: "".to_string(),
-                     rename_cursor: 0,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd },
                      );
                      if is_home(state.clone()) {
                      (
-                     State {
-                     move_destination: Some(selection),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.move_destination = Some(selection); __rt_upd },
                      Continue,
                      )
                      } else {
                      (
-                     State {
-                     move_progress: Some(crate::worktree::move_progress_creating_worktree.to_string()),
-                     move_progress_since: Some(
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.move_progress = Some(crate::worktree::move_progress_creating_worktree.to_string()); __rt_upd.move_progress_since = Some(
                      std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64(),
-                     ),
-                     ..state.clone()
-                     },
+                     ); __rt_upd },
                      Workspace_selected(selection),
                      )
                      }
@@ -506,21 +457,13 @@ asking layer, not while typing a reason. */
                      if question == "".to_string() {
                      (
                      close_dialog(
-                     State {
-                     rename_text: "".to_string(),
-                     rename_cursor: 0,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd },
                      ),
                      Continue,
                      )
                      } else {
                      (
-                     start_btw(/*state=*/ State {
-                     rename_text: "".to_string(),
-                     rename_cursor: 0,
-                     ..state.clone()
-                     }, /*question=*/ question.clone()),
+                     start_btw(/*state=*/ { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd }, /*question=*/ question.clone()),
                      Command((format!("{}{}", "btw:".to_string(), question.clone()))),
                      )
                      }
@@ -530,7 +473,7 @@ asking layer, not while typing a reason. */
                      } else {
                      (
                      close_dialog(
-                     State { rename_text: "".to_string(), ..state.clone() },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd },
                      ),
                      Secret_submit(state.secret_name.clone(), state.rename_text.clone()),
                      )
@@ -542,11 +485,7 @@ asking layer, not while typing a reason. */
                      let session_id = (state.rename_target.clone()).unwrap_or(crate::session::id(&tui(state.clone()).session));
                      (
                      close_dialog(
-                     State {
-                     rename_target: None,
-                     rename_text: "".to_string(),
-                     ..rename_optimistic(state.clone(), session_id.clone(), title.clone()).clone()
-                     },
+                     { let mut __rt_upd: State = rename_optimistic(state.clone(), session_id.clone(), title.clone()).clone(); __rt_upd.rename_target = None; __rt_upd.rename_text = "".to_string(); __rt_upd },
                      ),
                      Rename_submit(session_id.clone(), title.clone()),
                      )
@@ -560,11 +499,7 @@ asking layer, not while typing a reason. */
                      let slug = crate::worktree::slug_create();
                      (
                      open_panel(
-                     State {
-                     rename_text: slug.clone(),
-                     rename_cursor: (slug.clone()).len() as i64,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = slug.clone(); __rt_upd.rename_cursor = (slug.clone()).len() as i64; __rt_upd },
                      panel_kind,
                      ),
                      Continue,
@@ -581,11 +516,7 @@ asking layer, not while typing a reason. */
                      );
                      (
                      open_panel(
-                     State {
-                     rename_text: text,
-                     rename_cursor: (before).len() as i64,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = text; __rt_upd.rename_cursor = (before).len() as i64; __rt_upd },
                      panel_kind,
                      ),
                      Continue,
@@ -596,7 +527,7 @@ asking layer, not while typing a reason. */
                      (state.rename_text.clone())[((0) as usize)..(((0) + (std::cmp::max(0, std::cmp::min(state.rename_cursor.clone(), (state.rename_text.clone()).len() as i64)))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                      );
                      (
-                     State { rename_cursor: (before).len() as i64, ..state.clone() },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_cursor = (before).len() as i64; __rt_upd },
                      Continue,
                      )
                      }
@@ -609,17 +540,14 @@ asking layer, not while typing a reason. */
                      let head = crate::tui::truncate(1, rest.as_str());
                      if head == "".to_string() { 1 } else { (head).len() as i64 }
                      };
-                     (State { rename_cursor: cursor + step, ..state.clone() }, Continue)
+                     ({ let mut __rt_upd: State = state.clone(); __rt_upd.rename_cursor = cursor + step; __rt_upd }, Continue)
                      }
                      crate::tui_dialog::Key::Home => {
-                     (State { rename_cursor: 0, ..state.clone() }, Continue)
+                     ({ let mut __rt_upd: State = state.clone(); __rt_upd.rename_cursor = 0; __rt_upd }, Continue)
                      }
                      crate::tui_dialog::Key::End => {
                      (
-                     State {
-                     rename_cursor: (state.rename_text.clone()).len() as i64,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_cursor = (state.rename_text.clone()).len() as i64; __rt_upd },
                      Continue,
                      )
                      }
@@ -634,11 +562,7 @@ asking layer, not while typing a reason. */
                      );
                      (
                      open_panel(
-                     State {
-                     rename_text: text_prime,
-                     rename_cursor: cursor + (text).len() as i64,
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = text_prime; __rt_upd.rename_cursor = cursor + (text).len() as i64; __rt_upd },
                      panel_kind,
                      ),
                      Continue,
@@ -658,10 +582,7 @@ asking layer, not while typing a reason. */
                      crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Up => {
                      (
                      open_panel(
-                     State {
-                     go_selected: go_upsell_step_selected(state.go_selected.clone(), -(1)),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.go_selected = go_upsell_step_selected(state.go_selected.clone(), -(1)); __rt_upd },
                      Go_upsell,
                      ),
                      Continue,
@@ -670,10 +591,7 @@ asking layer, not while typing a reason. */
                      crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Down => {
                      (
                      open_panel(
-                     State {
-                     go_selected: go_upsell_step_selected(state.go_selected.clone(), 1),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.go_selected = go_upsell_step_selected(state.go_selected.clone(), 1); __rt_upd },
                      Go_upsell,
                      ),
                      Continue,
@@ -683,10 +601,7 @@ asking layer, not while typing a reason. */
                      let by = if crate::tui_notty::is_shift_tab(super::local_event_to_tui_notty(event.clone())) { -(1) } else { 1 };
                      (
                      open_panel(
-                     State {
-                     go_selected: go_upsell_step_selected(state.go_selected.clone(), by),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.go_selected = go_upsell_step_selected(state.go_selected.clone(), by); __rt_upd },
                      Go_upsell,
                      ),
                      Continue,
@@ -719,7 +634,7 @@ asking layer, not while typing a reason. */
                      }
                      crate::tui_dialog::Key::Char(__c) if __c == "c".to_string() => {
                      (
-                     open_panel(State { btw_copied: true, ..state.clone() }, Btw),
+                     open_panel({ let mut __rt_upd: State = state.clone(); __rt_upd.btw_copied = true; __rt_upd }, Btw),
                      Btw_copy(state.btw_answer.clone()),
                      )
                      }
@@ -797,10 +712,7 @@ asking layer, not while typing a reason. */
                      };
                      (
                      open_execute(
-                     State {
-                     execute_given: Some((row.name, label)),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.execute_given = Some((row.name, label)); __rt_upd },
                      view_execute,
                      ),
                      Continue,
@@ -836,10 +748,7 @@ asking layer, not while typing a reason. */
                      let max_scroll = std::cmp::max(0, ((detail.lines).len() as i64 - most));
                      let scroll = std::cmp::max(0, std::cmp::min(max_scroll, (view.av_scroll + by)));
                      (
-                     State {
-                     automations: Some(super::AutomationsView { av_scroll: scroll, ..view.clone() }),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.automations = Some({ let mut __rt_upd: super::AutomationsView = view.clone(); __rt_upd.av_scroll = scroll; __rt_upd }); __rt_upd },
                      Continue,
                      )
                      }
@@ -855,7 +764,7 @@ asking layer, not while typing a reason. */
             automation detail */
                      (
                      open_panel(
-                     State { execute_given: None, ..state.clone() },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.execute_given = None; __rt_upd },
                      Automation_detail,
                      ),
                      Continue,
@@ -863,7 +772,7 @@ asking layer, not while typing a reason. */
                      }
                      crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (
-                     close_dialog(State { execute_given: None, ..state.clone() }),
+                     close_dialog({ let mut __rt_upd: State = state.clone(); __rt_upd.execute_given = None; __rt_upd }),
                      Continue,
                      )
                      }
@@ -883,10 +792,7 @@ asking layer, not while typing a reason. */
                      Some(value) if value != "".to_string() => {
                      (
                      open_panel(
-                     State {
-                     execute_copied: Some(kind.clone()),
-                     ..state.clone()
-                     },
+                     { let mut __rt_upd: State = state.clone(); __rt_upd.execute_copied = Some(kind.clone()); __rt_upd },
                      Execute_panel,
                      ),
                      Execute_copy(kind.clone(), value),

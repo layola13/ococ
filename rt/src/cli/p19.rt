@@ -38,11 +38,11 @@ pub fn compaction_executor(ctx: std::sync::Arc<Context>) -> std::sync::Arc<crate
 
 fn cli_p19_override_of(ctx: &Context, session_id: &str) -> Option<crate::message::ModelRef> {
     let _guard = ctx.compaction_model_override_mutex.lock();
-    ctx.compaction_model_override.get(session_id).cloned()
+    ctx.compaction_model_override.lock().get(session_id).cloned()
 }
 
 fn cli_p19_agent_model(ctx: &Context) -> Option<crate::message::ModelRef> {
-    match crate::agent::resolve(&ctx.agents, Some("compaction")) {
+    match crate::agent::resolve(&ctx.agents.lock(), Some("compaction")) {
         Some(agent) => agent.model.map(|model| crate::message::ModelRef {
             id: model.model_id,
             providerID: model.provider_id,
@@ -56,11 +56,11 @@ fn cli_p19_override_error_of(ctx: &Context, session_id: &str) -> Option<crate::m
     let model = cli_p19_override_of(ctx, session_id)?;
     /* Available = catalog knows the model, or config still
        carries the provider entry the route resolves through. */
-    let in_catalog = ctx.catalog.iter().any(|snapshot| {
+    let in_catalog = ctx.catalog.lock().iter().any(|snapshot| {
         snapshot.provider.id == model.providerID
             || snapshot.models.iter().any(|info| info.provider_id == model.providerID)
     });
-    let in_config = match &ctx.config.providers {
+    let in_config = match &ctx.config.lock().providers {
         Some(providers) => providers.iter().any(|(id, _)| *id == model.providerID),
         None => false,
     };
@@ -92,14 +92,14 @@ fn cli_p19_model_of(ctx: &std::sync::Arc<Context>, agent_model: &Option<crate::m
 
 fn cli_p19_limit_of(ctx: &std::sync::Arc<Context>, model: &crate::message::ModelRef) -> crate::compaction::Limit {
     let info = if !model.providerID.is_empty() && !model.id.is_empty() {
-        crate::models_catalog::find_model(&ctx.catalog, &model.providerID, &model.id)
+        crate::models_catalog::find_model(&ctx.catalog.lock(), &model.providerID, &model.id)
     } else {
         None
     };
     let info = match info {
         Some(info) => Some(info),
         None => default_model_ref(ctx.clone()).and_then(|default| {
-            crate::models_catalog::find_model(&ctx.catalog, &default.providerID, &default.id)
+            crate::models_catalog::find_model(&ctx.catalog.lock(), &default.providerID, &default.id)
         }),
     };
     match info {
@@ -113,7 +113,7 @@ fn cli_p19_limit_of(ctx: &std::sync::Arc<Context>, model: &crate::message::Model
 }
 
 fn cli_p19_settings_of(ctx: &Context, model: &crate::message::ModelRef) -> Option<crate::json::Json> {
-    let snapshot = ctx.catalog.iter().find(|snapshot| snapshot.provider.id == model.providerID)?;
+    let snapshot = ctx.catalog.lock().iter().find(|snapshot| snapshot.provider.id == model.providerID).cloned()?;
     match snapshot.models.iter().find(|info| info.id == model.id) {
         None => snapshot.provider.settings.clone(),
         Some(info) => {
@@ -168,7 +168,7 @@ fn cli_p19_clone_usage(usage: &crate::turn::Usage) -> crate::turn::Usage {
 
 fn cli_p19_recorded(ctx: &Context, model: &crate::message::ModelRef, usage: &Option<crate::turn::Usage>) -> Option<crate::session_usage::Recorded> {
     usage.as_ref().map(|usage| {
-        let costs: Vec<crate::session_usage::Cost> = match crate::models_catalog::find_model(&ctx.catalog, &model.providerID, &model.id) {
+        let costs: Vec<crate::session_usage::Cost> = match crate::models_catalog::find_model(&ctx.catalog.lock(), &model.providerID, &model.id) {
             Some(info) => info.cost.iter().map(|cost| crate::session_usage::Cost {
                 tier_context_size: cost.tier_size.map(|size| size as f64),
                 input: cost.input,
@@ -209,7 +209,7 @@ fn cli_p19_summarize(
         .unwrap_or_else(|| default_agent_id(ctx.clone()));
     let forced = {
         let _guard = ctx.save_limits_mutex.lock();
-        ctx.save_limit_forced_model.get(&session_id).cloned()
+        ctx.save_limit_forced_model.lock().get(&session_id).cloned()
     };
     let model = match forced {
         Some(model) => model,
@@ -220,7 +220,7 @@ fn cli_p19_summarize(
     };
     /* cxu save call limit: a summary call counts against the
        summary model. */
-    save_limit_count_call(ctx.clone(), &session_id, model.clone());
+    save_limit_count_call(ctx.clone(), &session_id, &model);
     let text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let usage: std::sync::Arc<std::sync::Mutex<Option<crate::turn::Usage>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -228,7 +228,7 @@ fn cli_p19_summarize(
     let request = crate::session_runner::Request {
         session_id: session_id.clone(),
         system: system_parts_for(
-            session.clone().map(session_directory),
+            session.clone().map(|session| session_directory(&session)),
             session.clone(),
             ctx.clone(),
             &agent,
@@ -301,7 +301,7 @@ fn cli_p19_native_compact(
     let request = crate::session_runner::Request {
         session_id: session_id.clone(),
         system: system_parts_for(
-            session.clone().map(session_directory),
+            session.clone().map(|session| session_directory(&session)),
             session.clone(),
             ctx.clone(),
             &agent,
@@ -313,7 +313,7 @@ fn cli_p19_native_compact(
         last_step: false,
         history: messages.clone(),
     };
-    save_limit_count_call(ctx.clone(), &session_id, model);
+    save_limit_count_call(ctx.clone(), &session_id, &model);
     let entries: Vec<crate::compaction::Entry> = messages.iter().map(crate::compaction::entry_of_message).collect();
     let retained = crate::compaction::retained_window_json(&entries, keep);
     let config = runner_config(session, None, None, Some("compaction".to_string()), None, None, None, ctx);
@@ -403,9 +403,9 @@ fn cli_p19_build_compaction_executor(ctx: std::sync::Arc<Context>) -> crate::com
         }
     });
     let persist_ctx = ctx.clone();
-    ops.persist = Box::new(move |session| persist_session(persist_ctx.clone(), session));
+    ops.persist = Box::new(move |session| persist_session(persist_ctx.clone(), &session));
     ops.clear_media = Box::new(|session_id| crate::media_limit_wire::clear_session(session_id));
-    ops.settings = crate::compaction::settings_of_config(&ctx.config);
+    ops.settings = crate::compaction::settings_of_config(&ctx.config.lock());
     let model_ctx = ctx.clone();
     let model_agent_model = agent_model.clone();
     ops.model_of = Box::new(move |session_id| cli_p19_model_of(&model_ctx, &model_agent_model, &session_id));
@@ -452,7 +452,7 @@ fn cli_p19_build_compaction_executor(ctx: std::sync::Arc<Context>) -> crate::com
         let agent_id = session.as_ref().and_then(|session| session.agent.clone())
             .unwrap_or_else(|| default_agent_id(system_ctx.clone()));
         let agent = agent_info(system_ctx.clone(), &agent_id);
-        system_parts_for(session.clone().map(session_directory), session, system_ctx.clone(), &agent)
+        system_parts_for(session.clone().map(|session| session_directory(&session)), session, system_ctx.clone(), &agent)
     });
     let tools_ctx = ctx.clone();
     ops.tools_of = Box::new(move |_session_id| {
@@ -669,10 +669,10 @@ pub fn save_limit_turn_boundary(ctx: std::sync::Arc<Context>, session: &mut crat
     let (due, limit, rotate, count) = {
         let _guard = ctx.save_limits_mutex.lock();
         (
-            crate::save_limit::due(&state, &key),
-            state.limit,
-            state.rotate,
-            crate::save_limit::count_of(&state, &key),
+            crate::save_limit::due(&state.lock(), &key),
+            state.lock().limit,
+            state.lock().rotate,
+            crate::save_limit::count_of(&state.lock(), &key),
         )
     };
     if !due {
@@ -693,7 +693,7 @@ pub fn save_limit_turn_boundary(ctx: std::sync::Arc<Context>, session: &mut crat
             Some(text.clone()),
             text,
         )));
-        persist_session(ctx.clone(), session.clone());
+        persist_session(ctx.clone(), session);
     };
     /* RT-TODO boundary: forced-model insert into
        ctx.save_limit_forced_model cannot land (see above). */
@@ -752,7 +752,7 @@ pub fn compact_session_now(ctx: std::sync::Arc<Context>, session_id: &str) {
     rt_ignore(crate::cli_wire::compact_admission(&ctx.deep, &ctx.store, session_id));
     compaction_executor(ctx.clone()).wake(session_id, crate::session_runner::PromotableKind::PromotableInput);
     if let Some(session) = crate::session_store::get(&ctx.store, session_id) {
-        persist_session(ctx, session);
+        persist_session(ctx, &session);
     }
 }
 

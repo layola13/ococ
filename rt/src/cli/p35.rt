@@ -140,12 +140,12 @@ pub fn stats_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { pri
             stats } };
     let width = match rt_sys_getenv_opt("COLUMNS") { Some(text) => rt_int_of_string_opt(&text).unwrap_or(80),
         None => 80, };
-    let color = rt_unix_isatty(rt_unix_stdout) && rt_sys_getenv_opt("NO_COLOR").is_none();
+    let color = rt_unix_isatty(rt_unix_stdout()) && rt_sys_getenv_opt("NO_COLOR").is_none();
     print_endline(&crate::stats_debug::stats_output( &stats, &options, &range.label, color, width,
         rt_sys_getenv_opt("COLORFGBG"), ));
     0 }
 /* --- service / serve --- */
-pub fn service_command_line(_unit: ()) -> Vec<String> { vec![ self_executable(()), "serve".to_string(),
+pub fn service_command_line(_unit: ()) -> Vec<String> { vec![ self_executable(), "serve".to_string(),
         "--service".to_string(), ] }
 pub fn service_simple_command( name: &str, description: &str, action: fn() -> i64, args: Vec<String>, ) -> i64 {
     if has_help(args.clone()) { print_string(&service_simple_help( description.to_string(), name, ));
@@ -277,20 +277,15 @@ pub fn reload_config_now( ctx: AuthCtx, paths: &crate::platform::paths::Paths, d
         let entries = loaded.entries;
         let base = crate::models_catalog::prepare(load_catalog(None, paths));
         let (overlaid, _) = crate::models_catalog::apply_config(base, &config);
-        let mut guard = ctx.lock();
         /* Assign config/entries before finalizing: the finalize
            closure reads live entries for the policy filter. */
-        let previous_config = guard.config.clone();
-        let previous_entries = guard.config_entries.clone();
-        let previous_catalog = guard.catalog.clone();
-        let previous_agents = guard.agents.clone();
-        guard.config = config;
-        guard.config_entries = entries.clone();
-        let finalize = guard.finalize_reloaded_catalog.lock().clone();
+        *ctx.config.lock() = config;
+        *ctx.config_entries.lock() = entries.clone();
+        let finalize = ctx.finalize_reloaded_catalog.lock().clone();
         let catalog = match finalize { Some(finalize) => finalize(overlaid), None => { let mut catalog = overlaid;
                 for rule in
                     crate::provider_plugins::attribution::rules()
-                { let configured = if rule.configured_only { Some(guard.connected_ids.clone()) } else { None };
+                { let configured = if rule.configured_only { Some(ctx.connected_ids.lock().clone()) } else { None };
                     let providers: Vec<
                         crate::models_catalog::ProviderInfo, > = catalog .iter()
                         .map(|snapshot| snapshot.provider.clone()) .collect();
@@ -298,26 +293,26 @@ pub fn reload_config_now( ctx: AuthCtx, paths: &crate::platform::paths::Paths, d
                             &providers, );
                     catalog = catalog .into_iter() .zip(providers) .map(|(snapshot, provider)| {
                             crate::models_catalog::Snapshot { provider, ..snapshot } }) .collect(); }
-                crate::free_models::prepare( &|name: &str| rt_sys_getenv_opt(name), guard.connected, catalog, ) } };
+                crate::free_models::prepare( &|name: &str| rt_sys_getenv_opt(name), *ctx.connected.lock(), catalog, ) } };
         let full_codemode = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(),
             &entries, ) .into_iter() .find(|(name, _)| name == "full_codemode") .map(|(_, state)| state.enabled)
         .unwrap_or(false);
         let agents = crate::agent::apply_documents( &paths.home, &crate::agent::registry_of(crate::agent::builtins(
                 &paths.home, full_codemode, )), &agent_documents(&entries), );
-        guard.catalog = catalog;
-        guard.agents = agents;
-        crate::config_wire::reload( &mut guard.config_wire, guard.config_entries.clone(), );
-        let _ = ( previous_config, previous_entries, previous_catalog, previous_agents, );
-        drop(guard);
-        // RT-TODO: reference_services are keyed by Arc<Context>
-        // identity; the AuthCtx handle has no matching entry yet.
+        *ctx.catalog.lock() = catalog;
+        *ctx.agents.lock() = agents;
+        /* config_wire reload takes &mut Cli; the watcher thread is
+           the only reloader (AuthCtx single-thread claim), so
+           reborrow through the pointer like RtPtr. */
+        let wire = &ctx.config_wire as *const crate::config_wire::T
+            as *mut crate::config_wire::T;
+        crate::config_wire::reload(unsafe { &mut *wire }, entries.clone());
         if let Some(producer) = goal_event_producer.lock().clone() { for type_ in
                 ["config.updated", "provider.updated", "model.updated"]
             { crate::server_events::publish( &producer, type_, crate::json::Json::Object(Vec::new()), ); } }
-        if let Some(sync) = config_reloaded_hook.lock().lock().clone() { sync(); }
-        let guard = ctx.lock();
-        crate::debug_log::log(&format!( "config reload: providers={} configured={}", guard.catalog.len(), guard
-                .config .providers .clone() .unwrap_or_default() .iter() .map(|(id, _)| id.clone())
+        if let Some(sync) = config_reloaded_hook.lock().clone() { sync(); }
+        crate::debug_log::log(&format!( "config reload: providers={} configured={}", ctx.catalog.lock().len(), ctx
+                .config.lock() .providers .clone() .unwrap_or_default() .iter() .map(|(id, _)| id.clone())
                 .collect::<Vec<String>>() .join(",") ));
         Ok(()) })();
     if let Err(message) = &result { crate::debug_log::log(&format!( "config reload failed: {}", message )); }
@@ -346,3 +341,326 @@ pub fn start_config_watcher( ctx: AuthCtx, paths: crate::platform::paths::Paths,
 /* Set when serve stops via SIGINT/SIGTERM: the original turns
    signals into interruption, cleans up (registration file, connections) and exits 130/143. */
 pub static serve_signal_exit_code: std::sync::LazyLock<RtRef<i64>> = std::sync::LazyLock::new(|| rt_ref(0));
+
+/* --- acp translator/ask (split from p34) --- */
+/* acp/translate.ts sessionEvent fold, one translator per
+   session: root updates emit directly, child updates route
+   through emit_child_live (child.ts project). */
+pub fn acp_make_translator(
+    cwd: String,
+    sink: crate::acp::Emit,
+) -> (RtRef<Vec<crate::turn::Event>>, TurnEmit) {
+    let assistant_id = crate::message::create_id();
+    let events: RtRef<Vec<crate::turn::Event>> = rt_ref(Vec::new());
+    let tools: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<
+                String,
+                (
+                    String,
+                    Option<crate::message::Json>,
+                    Option<Vec<(String, crate::message::Json)>>,
+                ),
+            >,
+        >,
+    > = std::sync::Arc::new(std::sync::Mutex::new(
+        std::collections::HashMap::new(),
+    ));
+    let emit_events = events.clone();
+    let emit: TurnEmit = std::sync::Arc::new(move |event| {
+        emit_events.lock().push(event.clone());
+        let field = |result: &crate::message::Json, key: &str| {
+            match result {
+                crate::message::Json::Object(fields) => fields
+                    .iter()
+                    .find(|(name, _)| name == key)
+                    .map(|(_, value)| value.clone()),
+                _ => None,
+            }
+        };
+        match event {
+            crate::turn::Event::Text_delta { text, .. } => {
+                sink(crate::acp::agent_message_chunk(
+                    assistant_id.clone(),
+                    text,
+                ));
+            }
+            crate::turn::Event::Reasoning_delta { text, .. } => {
+                sink(crate::acp::agent_thought_chunk(
+                    assistant_id.clone(),
+                    0,
+                    text,
+                ));
+            }
+            crate::turn::Event::Tool_input_start { id, name, .. } => {
+                tools.lock().entry(id.clone()).or_insert((
+                    name.clone(),
+                    Some(crate::message::Json::Object(Vec::new())),
+                    None,
+                ));
+                sink(crate::acp::pending_tool_call(
+                    cwd.clone(),
+                    id,
+                    name,
+                    Some(crate::message::Json::Object(Vec::new())),
+                ));
+            }
+            crate::turn::Event::Tool_call {
+                id, name, input, ..
+            } => {
+                {
+                    let mut tools = tools.lock();
+                    let tool = tools.entry(id.clone()).or_insert((
+                        name.clone(),
+                        None,
+                        None,
+                    ));
+                    tool.0 = name.clone();
+                    tool.1 = Some(input.clone());
+                }
+                sink(crate::acp::running_tool_update(
+                    cwd.clone(),
+                    id,
+                    name,
+                    Some(input),
+                ));
+            }
+            crate::turn::Event::Tool_progress { id, metadata } => {
+                let found = {
+                    let mut tools = tools.lock();
+                    match tools.get_mut(&id) {
+                        None => None,
+                        Some(tool) => {
+                            tool.2 = Some(metadata);
+                            Some((tool.0.clone(), tool.1.clone()))
+                        }
+                    }
+                };
+                if let Some((name, input)) = found {
+                    sink(crate::acp::running_tool_update(
+                        cwd.clone(),
+                        id,
+                        name,
+                        input,
+                    ));
+                }
+            }
+            crate::turn::Event::Tool_result {
+                id,
+                name,
+                result,
+                metadata,
+                ..
+            } => {
+                let (tool_name, input, saved_metadata) = {
+                    let mut tools = tools.lock();
+                    let tool = tools.remove(&id).unwrap_or((
+                        name.clone(),
+                        Some(crate::message::Json::Object(Vec::new())),
+                        None,
+                    ));
+                    (tool.0, tool.1, tool.2)
+                };
+                let metadata = match metadata {
+                    Some(_) => metadata,
+                    None => saved_metadata,
+                };
+                if field(&result, "type")
+                    == Some(crate::message::Json::String(
+                        "error".to_string(),
+                    ))
+                {
+                    let error = match field(&result, "value") {
+                        Some(crate::message::Json::String(message)) => {
+                            message
+                        }
+                        Some(crate::message::Json::Object(fields)) => {
+                            match fields
+                                .iter()
+                                .find(|(name, _)| name == "error")
+                                .map(|(_, value)| value.clone())
+                            {
+                                Some(crate::message::Json::Object(
+                                    error,
+                                )) => match error
+                                    .iter()
+                                    .find(|(name, _)| name == "message")
+                                    .map(|(_, value)| value.clone())
+                                {
+                                    Some(
+                                        crate::message::Json::String(
+                                            message,
+                                        ),
+                                    ) => message,
+                                    _ => String::new(),
+                                },
+                                _ => String::new(),
+                            }
+                        }
+                        _ => String::new(),
+                    };
+                    sink(crate::acp::error_tool_update(
+                        cwd.clone(),
+                        id,
+                        tool_name,
+                        input,
+                        metadata,
+                        Vec::new(),
+                        error,
+                    ));
+                } else {
+                    let content = match (
+                        field(&result, "type"),
+                        field(&result, "value"),
+                    ) {
+                        (
+                            Some(crate::message::Json::String(kind)),
+                            Some(crate::message::Json::String(text)),
+                        ) if kind == "text" => {
+                            vec![crate::message::ToolContent::ToolText {
+                                text,
+                            }]
+                        }
+                        (
+                            Some(crate::message::Json::String(kind)),
+                            Some(crate::message::Json::Array(items)),
+                        ) if kind == "content" => items
+                            .iter()
+                            .filter_map(|item| match item {
+                                crate::message::Json::Object(_) => {
+                                    match (
+                                        field(item, "type"),
+                                        field(item, "text"),
+                                        field(item, "uri"),
+                                        field(item, "mime"),
+                                    ) {
+                                        (
+                                            Some(
+                                                crate::message::Json::String(
+                                                    kind,
+                                                ),
+                                            ),
+                                            Some(
+                                                crate::message::Json::String(
+                                                    text,
+                                                ),
+                                            ),
+                                            _,
+                                            _,
+                                        ) if kind == "text" => Some(
+                                            crate::message::ToolContent::ToolText {
+                                                text,
+                                            },
+                                        ),
+                                        (
+                                            Some(
+                                                crate::message::Json::String(
+                                                    kind,
+                                                ),
+                                            ),
+                                            _,
+                                            Some(
+                                                crate::message::Json::String(
+                                                    uri,
+                                                ),
+                                            ),
+                                            Some(
+                                                crate::message::Json::String(
+                                                    mime,
+                                                ),
+                                            ),
+                                        ) if kind == "file" => Some(
+                                            crate::message::ToolContent::ToolFile {
+                                                uri,
+                                                mime,
+                                                name: None,
+                                            },
+                                        ),
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            })
+                            .collect(),
+                        (_, Some(value)) => {
+                            vec![crate::message::ToolContent::ToolText {
+                                text: crate::json::to_string(
+                                    &crate::acp::json_of_message(&value),
+                                ),
+                            }]
+                        }
+                        _ => Vec::new(),
+                    };
+                    sink(crate::acp::with_completed_diffs(
+                        cwd.clone(),
+                        crate::acp::DiffSource {
+                            tool_name: tool_name.clone(),
+                            input: input.clone(),
+                            metadata: metadata.clone(),
+                        },
+                        crate::acp::completed_tool_update(
+                            cwd.clone(),
+                            id,
+                            tool_name,
+                            input,
+                            metadata,
+                            content,
+                        ),
+                    ));
+                }
+            }
+            _ => {}
+        }
+    });
+    (events, emit)
+}
+
+/* acp/permission.ts: ask the client via
+   session/request_permission; no channel or a failed round trip
+   rejects. Shared by the prompt turn and background/woken
+   turns. */
+pub fn acp_ask(
+    ctx: &AuthCtx,
+    server_slot: &std::sync::Arc<
+        std::sync::Mutex<Option<crate::acp::Server>>,
+    >,
+    request: &crate::permission::Request,
+) -> (crate::permission::Reply, Option<String>) {
+    let reject = || {
+        (
+            crate::permission::Reply::Reject,
+            Some(
+                crate::permission::permission_rejected_feedback()
+                    .to_string(),
+            ),
+        )
+    };
+    let server = server_slot.lock().clone();
+    match server {
+        None => reject(),
+        Some(server) => {
+            let session = crate::session_store::get(
+                &ctx.store,
+                &request.session_id,
+            );
+            let cwd = match &session {
+                Some(session) => session.location.directory.clone(),
+                None => rt_sys_getcwd(),
+            };
+            let child = match &session {
+                Some(child_session) => {
+                    acp_child_of(ctx.0.clone(), child_session)
+                        .map(|(_, child)| child)
+                }
+                None => None,
+            };
+            match crate::acp::request_permission(
+                &server, child, cwd, request,
+            ) {
+                Ok(reply) => (reply, None),
+                Err(_) => reject(),
+            }
+        }
+    }
+}
+

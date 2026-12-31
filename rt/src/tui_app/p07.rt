@@ -100,7 +100,7 @@ pub fn ask_origin(state: State, asker: String) -> Option<String> {
 
 pub fn enrich_permission(state: State) -> crate::tui_live::State {
     match state.live.permission.clone() {
-        None => state.live.clone(),
+        None => clone_live(&state.live),
         Some(mut pending) => {
             let requester = pending.request.session_id.clone();
             let current = crate::session::id(&tui(state.clone()).session);
@@ -126,13 +126,13 @@ pub fn enrich_permission(state: State) -> crate::tui_live::State {
                 && pending.origin == origin
                 && footer == pending.footer
             {
-                state.live.clone()
+                clone_live(&state.live)
             } else {
                 pending.footer = footer;
                 pending.child = child;
                 pending.show_view = show_view;
                 pending.origin = origin;
-                let mut live = state.live.clone();
+                let mut live = clone_live(&state.live);
                 live.permission = Some(pending);
                 live
             }

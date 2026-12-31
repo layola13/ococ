@@ -650,18 +650,26 @@ pub fn auth_integrations_of(
     rows
 }
 
-pub fn auth_integrations(ctx: &mut Context) -> Vec<crate::auth_login::Integration> {
-    refresh_connected(ctx);
+pub fn auth_integrations(
+    ctx: &AuthCtx,
+) -> Vec<crate::auth_login::Integration> {
+    (ctx.refresh_connected)();
+    let config = ctx.config.lock();
+    let catalog = ctx.catalog.lock();
+    let credentials = ctx.credentials.lock();
     let rows = auth_integrations_of(
-        *integrations_activated().lock(),
-        &ctx.config,
-        ctx.config_entries.clone(),
-        &ctx.catalog,
-        &ctx.credentials,
+        *integrations_activated.lock(),
+        &config,
+        ctx.config_entries.lock().clone(),
+        &catalog,
+        &credentials,
     );
+    drop(credentials);
+    drop(catalog);
+    drop(config);
     /* wellknown/plugin.ts rows join the Vec<integration>. */
     let known: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
-    let extra: Vec<crate::auth_login::Integration> = wellknown_integration_rows(ctx)
+    let extra: Vec<crate::auth_login::Integration> = wellknown_integration_rows(ctx.0.clone())
         .into_iter()
         .filter(|row| !known.contains(&row.id))
         .collect();
@@ -685,12 +693,23 @@ pub fn auth_credential_create(
     let label = match label {
         Some(label) => label,
         None => {
-            let base = auth_integrations(ctx)
-                .into_iter()
+            let base = {
+                let config = ctx.config.lock();
+                let catalog = ctx.catalog.lock();
+                let credentials = ctx.credentials.lock();
+                auth_integrations_of(
+                    *integrations_activated.lock(),
+                    &config,
+                    ctx.config_entries.lock().clone(),
+                    &catalog,
+                    &credentials,
+                )
+            }
+            .into_iter()
                 .find(|integration| integration.id == integration_id)
                 .map(|integration| integration.name)
                 .unwrap_or_else(|| integration_id.to_string());
-            crate::credential::unique_label(&ctx.credentials, integration_id, &base)
+            crate::credential::unique_label(&ctx.credentials.lock(), integration_id, &base)
         }
     };
     match &ctx.wired {
@@ -706,7 +725,7 @@ pub fn auth_credential_create(
         .map_err(|error| crate::store_wiring::error_to_string(&error)),
         None => {
             rt_ignore(crate::credential::create(
-                &mut ctx.credentials,
+                &mut ctx.credentials.lock(),
                 None,
                 Some(label),
                 Some(activate),
@@ -722,14 +741,15 @@ pub fn auth_credential_create(
    (best-effort), then remove the local credential; the wired
    store persists the removal to SQLite. Defined before
    oauth_env below, so it reaches it through oauth_env_hook. */
-pub fn auth_credential_remove(ctx: &mut Context, id: &str) -> Result<(), String> {
+pub fn auth_credential_remove(ctx: &AuthCtx, id: &str) -> Result<(), String> {
     /* Revoke remotely first (best-effort, as the original), then
        delete from SQLite, and only then from the in-memory store:
        a failed database delete must !leave the credential gone
        in memory but present (and resurrecting) on disk. */
-    if let Some(entry) = crate::credential::get(&ctx.credentials, id) {
+    if let Some(entry) = crate::credential::get(&ctx.credentials.lock(), id) {
         if let crate::credential::Value::OAuth { .. } = &entry.value {
-            let env = oauth_env(ctx);
+            let env = crate::server_gap::RtShared::new(auth_oauth_env(ctx));
+            let env = env.get();
             rt_ignore(crate::oauth_exec::revoke_impl(
                 &env,
                 &entry.integration_id,
@@ -740,25 +760,25 @@ pub fn auth_credential_remove(ctx: &mut Context, id: &str) -> Result<(), String>
     match &ctx.wired {
         Some(wired) => match crate::store_wiring::credential_remove(wired, id) {
             Ok(_) => {
-                rt_ignore(crate::credential::remove(&mut ctx.credentials, id));
+                rt_ignore(crate::credential::remove(&mut ctx.credentials.lock(), id));
                 Ok(())
             }
             Err(error) => Err(crate::store_wiring::error_to_string(&error)),
         },
         None => {
-            rt_ignore(crate::credential::remove(&mut ctx.credentials, id));
+            rt_ignore(crate::credential::remove(&mut ctx.credentials.lock(), id));
             Ok(())
         }
     }
 }
 
-pub fn auth_credential_activate(ctx: &mut Context, id: &str) -> Result<(), String> {
+pub fn auth_credential_activate(ctx: &AuthCtx, id: &str) -> Result<(), String> {
     match &ctx.wired {
         Some(wired) => crate::store_wiring::credential_activate(wired, id)
             .map(|_| ())
             .map_err(|error| crate::store_wiring::error_to_string(&error)),
         None => {
-            rt_ignore(crate::credential::activate(&mut ctx.credentials, id));
+            rt_ignore(crate::credential::activate(&mut ctx.credentials.lock(), id));
             Ok(())
         }
     }
@@ -892,7 +912,7 @@ pub fn auth_http_json(
     let mut all_headers = vec![
         ("accept".to_string(), "application/json".to_string()),
         ("content-type".to_string(), "application/json".to_string()),
-        ("user-agent".to_string(), user_agent(())),
+        ("user-agent".to_string(), user_agent()),
     ];
     all_headers.extend(headers);
     let headers = all_headers;
@@ -924,7 +944,7 @@ pub fn auth_http_get_json(
 ) -> Result<crate::json::Json, String> {
     let mut all_headers = vec![
         ("accept".to_string(), "application/json".to_string()),
-        ("user-agent".to_string(), user_agent(())),
+        ("user-agent".to_string(), user_agent()),
     ];
     all_headers.extend(headers);
     let headers = all_headers;

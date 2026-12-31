@@ -31,9 +31,9 @@ pub fn turn_summary_entry(
             Some(started) => format_duration(if now > started { now - started } else { 0.0 }),
             None => format_duration(0.0),
         };
-        let mut parts = vec![crate::mini::display_label(state.mini.agent.clone())];
+        let mut parts = vec![crate::mini::display_label(&state.mini.agent)];
         if state.mini.model != "" {
-            parts.push(crate::mini::display_label(state.mini.model.clone()));
+            parts.push(crate::mini::display_label(&state.mini.model));
         }
         parts.push(duration);
         match tokens {
@@ -448,7 +448,7 @@ pub fn submit_text(
                 Vec::new()
             } else {
                 crate::mini::sync_attachments(
-                    text.clone(),
+                    &text,
                     state.mini.attachments.clone(),
                 )
             }
@@ -470,8 +470,8 @@ pub fn submit_text(
         ..state
     };
     if !shell
-        && (crate::mini::is_settings_command(text.clone())
-            || crate::mini::is_editor_command(text.clone()))
+        && (crate::mini::is_settings_command(&text)
+            || crate::mini::is_editor_command(&text))
     {
         let mini = crate::mini::State {
             input: text.clone(),
@@ -485,7 +485,7 @@ pub fn submit_text(
             mini: mini,
             ..state
         };
-        if crate::mini::is_settings_command(text) {
+        if crate::mini::is_settings_command(&text) {
             (open_settings_panel()(state), Action::Settings)
         } else {
             (state, Action::Editor)
@@ -524,11 +524,11 @@ pub fn submit_text(
                 Action::Status("loading commands".to_string()),
             )
         } else if shell
-            || crate::mini::is_new_command(text.clone())
-            || crate::mini::is_compact_command(text.clone())
-            || crate::mini::is_exit_command(text.clone())
-            || crate::mini::memory_command_args(text.clone()).is_some()
-            || crate::mini::fps_command_args(text.clone()).is_some()
+            || crate::mini::is_new_command(&text)
+            || crate::mini::is_compact_command(&text)
+            || crate::mini::is_exit_command(&text)
+            || crate::mini::memory_command_args(&text).is_some()
+            || crate::mini::fps_command_args(&text).is_some()
         {
             SubmitExpansion::Text(state.clone(), text.clone())
         } else {
@@ -724,11 +724,11 @@ pub fn submit_text(
                                 ),
                                 None => {
                                     if crate::mini::is_new_command(
-                                        text.clone(),
+                                        &text,
                                     ) {
                                         (state, Action::New_session)
                                     } else if crate::mini::is_compact_command(
-                                        text,
+                                        &text,
                                     ) {
                                         (state, Action::Compact)
                                     } else {

@@ -119,7 +119,7 @@ pub fn run_capture(_cwd: &str, argv: &[String]) -> (i64, String, String) {
     let stderr_fd = child.stderr;
     let err_thread = std::thread::spawn(move || read_all(stderr_fd));
     let stdout = read_all(child.stdout);
-    let stderr = err_thread.join().unwrap_or_default();
+    let stderr = err_thread.join();
     let exit_code = match child.wait() {
         Ok(crate::cshim::ExitStatus::Exited(code)) => code as i64,
         Ok(_) => 1,

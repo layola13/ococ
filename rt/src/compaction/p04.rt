@@ -79,7 +79,7 @@ pub fn window_history_raw(history: &[crate::message::T]) -> Vec<crate::message::
                 let before: Vec<&Entry> = entries
                     .iter()
                     .enumerate()
-                    .filter(|(i, _)| *i as i64 < latest)
+                    .filter(|(i, _)| (*i as i64) < latest)
                     .map(|(_, e)| e)
                     .collect();
                 match before.iter().position(|e| entry_id(e) == keep) {

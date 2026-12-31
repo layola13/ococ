@@ -257,7 +257,7 @@ pub fn error_of_frame(state: &mut ErrorState, frame: crate::json::Json)
             None => "Claude Code could not finish its reply".to_string(), } };
     Some(super::FailureRecord {
         message, limited, retry_after_ms,
-        body: crate::provider_plugins::claude_agent::quota_body(limited, state.rejected.clone()),
+        body: crate::provider_plugins::claude_agent::quota_body(limited, state.rejected.as_ref()),
         status,
     }) }
 /* ---------- stream conversion (convert-claude-stream.ts) ---------- */
@@ -275,7 +275,7 @@ pub metadata: crate::turn::Native,
 pub rate_limit: Option<crate::json::Json>, }
 pub fn make_convert(tools: Vec<String>) -> ConvertState {
     ConvertState {
-        aliases: crate::provider_plugins::claude_agent::tool_aliases(tools.clone()),
+        aliases: crate::provider_plugins::claude_agent::tool_aliases(&tools),
         tools,
         usage: make_usage(),
         errors: make_error_state(),
@@ -407,11 +407,11 @@ pub fn convert_frame(state: &mut ConvertState, frame: crate::json::Json)
                                spelling, so a bare name is rewritten to its
                                MCP name before mapping back. */
                             let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
-                                state.aliases.clone(),
-                                string_field("name", &block).unwrap_or_default());
+                                state.aliases.as_deref(),
+                                &string_field("name", &block).unwrap_or_default());
                             if let Some(original) =
                                 crate::provider_plugins::claude_agent::original_tool_name(
-                                    name, state.tools.clone()) {
+                                    &name, &state.tools) {
                                 state.called_tools = true;
                                 events.push(Event::Tool_call {
                                     id: string_field("id", &block).unwrap_or_default(),

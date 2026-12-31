@@ -3,752 +3,692 @@
 use super::*;
 pub type RtAny = String;
 
-// RT-TODO: continuation of mini_live_terminal (scope fixed in compile loop)
-pub fn mini_live_terminal_cont2() -> i64 {
-    panic!("RT-STUB: mini_live_terminal_cont2 body stitch (continuation locals)")
-}
-// RT-STUB-BODY: pub fn mini_live_terminal_cont2() -> RtAny {
-// RT-STUB-BODY:                    output_string oc
-// RT-STUB-BODY:                      ( rt_cat(crate::json::to_string_pretty((crate::json::Json::Object(document))), "\n"));
-// RT-STUB-BODY:                    close_out oc
-// RT-STUB-BODY:                  with Sys_error _ ->
-// RT-STUB-BODY:                    crate::mini_live::engine_update(engine, (|state|
-// RT-STUB-BODY:                        {
-// RT-STUB-BODY:                          state with
-// RT-STUB-BODY:                          crate::mini_live::mini =
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                              state.mini with
-// RT-STUB-BODY:                              crate::mini::notice = "failed to save settings";
-// RT-STUB-BODY:                            };
-// RT-STUB-BODY:                        })))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               /* Live state snapshot for plugin command/tool/header
-// RT-STUB-BODY:                  decisions: core data only, no frontend logic. */
-// RT-STUB-BODY:               let frontend_state_json() =
-// RT-STUB-BODY:                 let mini = frontend_mini() ;
-// RT-STUB-BODY:                 let goal_fields =
-// RT-STUB-BODY:                   match goal_of(ctx) {
-// RT-STUB-BODY:                    None => ( [ ("goalEnabled", crate::json::Json::Bool false) ]
-// RT-STUB-BODY:                   ),  Some(goal) => ( (
-// RT-STUB-BODY:                       match
-// RT-STUB-BODY:                         crate::goal_wire::rpc_get(goal, mini.session.id)
-// RT-STUB-BODY:                       {
-// RT-STUB-BODY:                        Some(state) => (
-// RT-STUB-BODY:                           vec![
-// RT-STUB-BODY:                             ("goalEnabled", crate::json::Json::Bool true),
-// RT-STUB-BODY:                             ("goalText", crate::json::Json::String(( crate::goal::describe(state)))),
-// RT-STUB-BODY:                             ( "goalRounds",
-// RT-STUB-BODY:                               crate::json::Json::Number((rt_string_of_int(state.rounds))) ),
-// RT-STUB-BODY:                             ( "goalMaxRounds",
-// RT-STUB-BODY:                               crate::json::Json::Number((rt_string_of_int(state.max_rounds))) )
-// RT-STUB-BODY:                           ]
-// RT-STUB-BODY:                       ),  None => ( [ ("goalEnabled", crate::json::Json::Bool true) ]) } )
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 crate::json::Json::Object((rt_append(vec![
-// RT-STUB-BODY:                      ("provider", crate::json::Json::String(mini.provider)),
-// RT-STUB-BODY:                      ("model", crate::json::Json::String(mini.model)),
-// RT-STUB-BODY:                      ( "variant",
-// RT-STUB-BODY:                        match mini.variant {
-// RT-STUB-BODY:                         Some(variant) => ( crate::json::Json::String(variant)
-// RT-STUB-BODY:                        ),  None => ( crate::json::Json::Null ) } ),
-// RT-STUB-BODY:                      ("agent", crate::json::Json::String(mini.agent)),
-// RT-STUB-BODY:                      ("directory", crate::json::Json::String((rt_sys_getcwd()))),
-// RT-STUB-BODY:                      ("sessionID", crate::json::Json::String(mini.session.id)),
-// RT-STUB-BODY:                      ( "messages",
-// RT-STUB-BODY:                        crate::json::Json::Number((rt_string_of_int(( crate::session::count(mini.session))))) ),
-// RT-STUB-BODY:                      ( "running",
-// RT-STUB-BODY:                        crate::json::Json::Bool(( crate::mini_live::is_running(( crate::mini_live::engine_state(engine))))) ),
-// RT-STUB-BODY:                      ( "thinking",
-// RT-STUB-BODY:                        crate::json::Json::Bool(mini.options.thinking_show) ),
-// RT-STUB-BODY:                      ( "toolsDisplay",
-// RT-STUB-BODY:                        crate::json::Json::Bool(mini.options.tools_show) ),
-// RT-STUB-BODY:                      ( "models",
-// RT-STUB-BODY:                        crate::json::Json::Array((rt_list_map((|m: crate::models_catalog::model_info|
-// RT-STUB-BODY:                               crate::json::Json::Object(vec![
-// RT-STUB-BODY:                                   ("provider", crate::json::Json::String(m.provider_id)),
-// RT-STUB-BODY:                                   ("id", crate::json::Json::String(m.id)),
-// RT-STUB-BODY:                                   ("name", crate::json::Json::String(m.name)),
-// RT-STUB-BODY:                                   ( "variants",
-// RT-STUB-BODY:                                     crate::json::Json::Array((rt_list_map((|v: crate::models_catalog::variant|
-// RT-STUB-BODY:                                            crate::json::Json::String(v.id)), m.variants))) )
-// RT-STUB-BODY:                                 ])), (live_models())))) ),
-// RT-STUB-BODY:                      ( "agents",
-// RT-STUB-BODY:                        crate::json::Json::Array((rt_list_map((|agent: crate::agent::info|
-// RT-STUB-BODY:                               crate::json::Json::String(agent.id)), (live_agents())))) ),
-// RT-STUB-BODY:                      ( "themes",
-// RT-STUB-BODY:                        crate::json::Json::Array((rt_list_map((|name| crate::json::Json::String(name)), ( crate::tui_themes::all_names(crate::tui_themes::empty_registry))))) ),
-// RT-STUB-BODY:                      ( "connected",
-// RT-STUB-BODY:                        crate::json::Json::Array((rt_list_map((|id| crate::json::Json::String(id)), ctx.connected_ids))) )
-// RT-STUB-BODY:                    ], goal_fields)))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let action_str = |fields, name|
-// RT-STUB-BODY:                 match rt_list_assoc_opt(name, fields) {
-// RT-STUB-BODY:                  Some(crate::json::Json::String(value)) => ( value
-// RT-STUB-BODY:                 ),  _ => ( ""
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               let action_opt = |fields, name|
-// RT-STUB-BODY:                 match rt_list_assoc_opt(name, fields) {
-// RT-STUB-BODY:                  Some(crate::json::Json::String(value)) => ( Some(value)
-// RT-STUB-BODY:                 ),  _ => ( None
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               let action_bool = |fields, name|
-// RT-STUB-BODY:                 rt_list_assoc_opt(name, fields) = Some(crate::json::Json::Bool true)
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               /* Generic core mutations shared by command and tool
-// RT-STUB-BODY:                  actions. [entry] adds the system entry command
-// RT-STUB-BODY:                  actions show; tool actions stay silent (receipt). */
-// RT-STUB-BODY:               let apply_switch_model = |entry, fields|
-// RT-STUB-BODY:                 let provider = action_str fields "provider" ;
-// RT-STUB-BODY:                 let model = action_str fields "model" ;
-// RT-STUB-BODY:                 let name = action_str fields "name" ;
-// RT-STUB-BODY:                 crate::mini_live::engine_update(engine, (|state|
-// RT-STUB-BODY:                     let mini = state.mini ;
-// RT-STUB-BODY:                     if
-// RT-STUB-BODY:                       crate::session::switch_model(mini.session, {
-// RT-STUB-BODY:                           crate::message::id = model;
-// RT-STUB-BODY:                           providerID = provider;
-// RT-STUB-BODY:                           variant = None;
-// RT-STUB-BODY:                         })
-// RT-STUB-BODY:                     { persist_session(ctx, mini.session) } ;
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       state with
-// RT-STUB-BODY:                       crate::mini_live::mini =
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                           mini with
-// RT-STUB-BODY:                           crate::mini::model;
-// RT-STUB-BODY:                           provider;
-// RT-STUB-BODY:                           variant = None;
-// RT-STUB-BODY:                           input = (if entry { "" } else { mini.input } );
-// RT-STUB-BODY:                           cursor = (if entry { 0 } else { mini.cursor } );
-// RT-STUB-BODY:                           entries =
-// RT-STUB-BODY:                             (if entry {
-// RT-STUB-BODY:                                rt_append(mini.entries, vec![
-// RT-STUB-BODY:                                    {
-// RT-STUB-BODY:                                      crate::mini::kind = crate::mini::EntryKind::System;
-// RT-STUB-BODY:                                      text =
-// RT-STUB-BODY:                                        format!
-// RT-STUB-BODY:                                          "已切换到模型 %s/%s（%s）" provider
-// RT-STUB-BODY:                                          model name;
-// RT-STUB-BODY:                                      detail = "";
-// RT-STUB-BODY:                                    }
-// RT-STUB-BODY:                                  ])
-// RT-STUB-BODY:                              } else { mini.entries } );
-// RT-STUB-BODY:                         };
-// RT-STUB-BODY:                     }))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let apply_switch_agent = |entry, name|
-// RT-STUB-BODY:                 crate::mini_live::engine_update(engine, (|state|
-// RT-STUB-BODY:                     let mini = state.mini ;
-// RT-STUB-BODY:                     if crate::session::switch_agent(mini.session, name) {
-// RT-STUB-BODY:                       persist_session(ctx, mini.session) } ;
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       state with
-// RT-STUB-BODY:                       crate::mini_live::mini =
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                           mini with
-// RT-STUB-BODY:                           crate::mini::agent = name;
-// RT-STUB-BODY:                           input = (if entry { "" } else { mini.input } );
-// RT-STUB-BODY:                           cursor = (if entry { 0 } else { mini.cursor } );
-// RT-STUB-BODY:                           entries =
-// RT-STUB-BODY:                             (if entry {
-// RT-STUB-BODY:                                rt_append(mini.entries, vec![
-// RT-STUB-BODY:                                    {
-// RT-STUB-BODY:                                      crate::mini::kind = crate::mini::EntryKind::System;
-// RT-STUB-BODY:                                      text = rt_cat("已切换到 agent ", name);
-// RT-STUB-BODY:                                      detail = "";
-// RT-STUB-BODY:                                    }
-// RT-STUB-BODY:                                  ])
-// RT-STUB-BODY:                              } else { mini.entries } );
-// RT-STUB-BODY:                         };
-// RT-STUB-BODY:                     }))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let apply_switch_variant = |entry, variant|
-// RT-STUB-BODY:                 crate::mini_live::engine_update(engine, (|state|
-// RT-STUB-BODY:                     let mini = state.mini ;
-// RT-STUB-BODY:                     if
-// RT-STUB-BODY:                       crate::session::switch_model(mini.session, {
-// RT-STUB-BODY:                           crate::message::id = mini.model;
-// RT-STUB-BODY:                           providerID = mini.provider;
-// RT-STUB-BODY:                           variant;
-// RT-STUB-BODY:                         })
-// RT-STUB-BODY:                     { persist_session(ctx, mini.session) } ;
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       state with
-// RT-STUB-BODY:                       crate::mini_live::mini =
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                           mini with
-// RT-STUB-BODY:                           crate::mini::variant;
-// RT-STUB-BODY:                           input = (if entry { "" } else { mini.input } );
-// RT-STUB-BODY:                           cursor = (if entry { 0 } else { mini.cursor } );
-// RT-STUB-BODY:                           entries =
-// RT-STUB-BODY:                             (if entry {
-// RT-STUB-BODY:                                rt_append(mini.entries, vec![
-// RT-STUB-BODY:                                    {
-// RT-STUB-BODY:                                      crate::mini::kind = crate::mini::EntryKind::System;
-// RT-STUB-BODY:                                      text =
-// RT-STUB-BODY:                                        rt_cat("思考强度已切换到 ", rt_option_value(variant, "default"));
-// RT-STUB-BODY:                                      detail = "";
-// RT-STUB-BODY:                                    }
-// RT-STUB-BODY:                                  ])
-// RT-STUB-BODY:                              } else { mini.entries } );
-// RT-STUB-BODY:                         };
-// RT-STUB-BODY:                     }))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let apply_switch_dir = |entry, dir|
-// RT-STUB-BODY:                 try
-// RT-STUB-BODY:                   rt_unix_chdir(dir);
-// RT-STUB-BODY:                   let cwd = rt_sys_getcwd() ;
-// RT-STUB-BODY:                   crate::mini_live::engine_update(engine, (|state|
-// RT-STUB-BODY:                       let mini = state.mini ;
-// RT-STUB-BODY:                       mini.session.location <-
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                           mini.session.location with
-// RT-STUB-BODY:                           crate::session::directory = cwd;
-// RT-STUB-BODY:                         };
-// RT-STUB-BODY:                       {
-// RT-STUB-BODY:                         state with
-// RT-STUB-BODY:                         crate::mini_live::mini =
-// RT-STUB-BODY:                           {
-// RT-STUB-BODY:                             mini with
-// RT-STUB-BODY:                             crate::mini::input =
-// RT-STUB-BODY:                               (if entry { "" } else { mini.input } );
-// RT-STUB-BODY:                             cursor =
-// RT-STUB-BODY:                               (if entry { 0 } else { mini.cursor } );
-// RT-STUB-BODY:                             options =
-// RT-STUB-BODY:                               { mini.options with
-// RT-STUB-BODY:                                 crate::mini::directory = cwd };
-// RT-STUB-BODY:                             entries =
-// RT-STUB-BODY:                               (if entry {
-// RT-STUB-BODY:                                  rt_append(mini.entries, vec![
-// RT-STUB-BODY:                                      {
-// RT-STUB-BODY:                                        crate::mini::kind = crate::mini::EntryKind::System;
-// RT-STUB-BODY:                                        text = rt_cat("工作目录已切换到 ", cwd);
-// RT-STUB-BODY:                                        detail = "";
-// RT-STUB-BODY:                                      }
-// RT-STUB-BODY:                                    ])
-// RT-STUB-BODY:                                } else { mini.entries } );
-// RT-STUB-BODY:                           };
-// RT-STUB-BODY:                       }));
-// RT-STUB-BODY:                   persist_session(ctx, (frontend_mini())).session;
-// RT-STUB-BODY:                   Ok(cwd)
-// RT-STUB-BODY:                 with Unix_error((err, _, _)) ->
-// RT-STUB-BODY:                   Err((format!("chdir {}: {}", dir)
-// RT-STUB-BODY:                        (rt_unix_error_message(err))))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let apply_display = |entry, thinking, on|
-// RT-STUB-BODY:                 crate::mini_live::engine_update(engine, (|state|
-// RT-STUB-BODY:                     let mini = state.mini ;
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       state with
-// RT-STUB-BODY:                       crate::mini_live::mini =
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                           mini with
-// RT-STUB-BODY:                           crate::mini::options =
-// RT-STUB-BODY:                             (if thinking {
-// RT-STUB-BODY:                                {
-// RT-STUB-BODY:                                  mini.options with
-// RT-STUB-BODY:                                  crate::mini::thinking_show = on;
-// RT-STUB-BODY:                                }
-// RT-STUB-BODY:                              } else {
-// RT-STUB-BODY:                                {
-// RT-STUB-BODY:                                  mini.options with
-// RT-STUB-BODY:                                  crate::mini::tools_show = on;
-// RT-STUB-BODY:                                } } );
-// RT-STUB-BODY:                           input = (if entry { "" } else { mini.input } );
-// RT-STUB-BODY:                           cursor = (if entry { 0 } else { mini.cursor } );
-// RT-STUB-BODY:                           entries =
-// RT-STUB-BODY:                             (if entry {
-// RT-STUB-BODY:                                rt_append(mini.entries, vec![
-// RT-STUB-BODY:                                    {
-// RT-STUB-BODY:                                      crate::mini::kind = crate::mini::EntryKind::System;
-// RT-STUB-BODY:                                      text =
-// RT-STUB-BODY:                                        (if thinking {
-// RT-STUB-BODY:                                           if on { "思考内容已显示"
-// RT-STUB-BODY:                                           } else { "思考内容已隐藏"
-// RT-STUB-BODY:                                         } else { if on { "工具行已显示"
-// RT-STUB-BODY:                                         } else { "工具行已隐藏" }  }  } );
-// RT-STUB-BODY:                                      detail = "";
-// RT-STUB-BODY:                                    }
-// RT-STUB-BODY:                                  ])
-// RT-STUB-BODY:                              } else { mini.entries } );
-// RT-STUB-BODY:                         };
-// RT-STUB-BODY:                     }))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let contains_text = |hay, needle|
-// RT-STUB-BODY:                 let n = rt_string_length(needle) and h = rt_string_length(hay) ;
-// RT-STUB-BODY:                 let go = |i|
-// RT-STUB-BODY:                   i + n <= h
-// RT-STUB-BODY:                   && (rt_string_sub(hay, i, n) = needle || go (i + 1))
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 n = 0 || go 0
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               /* Execute one generic host action from a plugin
-// RT-STUB-BODY:                  command decision. Returns true when consumed. */
-// RT-STUB-BODY:               let execute_command_action = |fields|
-// RT-STUB-BODY:                 match action_str fields "op" {
-// RT-STUB-BODY:                  "reset" => (
-// RT-STUB-BODY:                     if crate::mini_live::is_running(( crate::mini_live::engine_state(engine)))
-// RT-STUB-BODY:                     { {
-// RT-STUB-BODY:                       frontend_pending_reset = true;
-// RT-STUB-BODY:                       frontend_pending_reset_notice =
-// RT-STUB-BODY:                         action_str fields "notice";
-// RT-STUB-BODY:                       frontend_notice (action_str fields "runningNotice")
-// RT-STUB-BODY:                     }
-// RT-STUB-BODY:                     } else { frontend_reset (action_str fields "notice") } ;
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "compact" => (
-// RT-STUB-BODY:                     compact_session_now(ctx, (frontend_mini())).session.id;
-// RT-STUB-BODY:                     frontend_notice "已压缩上下文";
-// RT-STUB-BODY:                     paint_current();
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "switch_model" => (
-// RT-STUB-BODY:                     apply_switch_model entry: true fields;
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "switch_agent" => (
-// RT-STUB-BODY:                     apply_switch_agent entry: true (action_str fields "name");
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "switch_variant" => (
-// RT-STUB-BODY:                     apply_switch_variant entry: true
-// RT-STUB-BODY:                       (action_opt fields "variant");
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "switch_dir" => ( (
-// RT-STUB-BODY:                     match
-// RT-STUB-BODY:                       apply_switch_dir entry: true (action_str fields "path")
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                      Ok(_) => ( true
-// RT-STUB-BODY:                     ),  Err(message) => (
-// RT-STUB-BODY:                         frontend_error_notice message;
-// RT-STUB-BODY:                         true) } )
-// RT-STUB-BODY:                 ),  "set_thinking" => (
-// RT-STUB-BODY:                     apply_display entry: true thinking: true
-// RT-STUB-BODY:                       (action_bool fields "enabled");
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "set_tools" => (
-// RT-STUB-BODY:                     apply_display entry: true thinking: false
-// RT-STUB-BODY:                       (action_bool fields "enabled");
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "goal_submit" => (
-// RT-STUB-BODY:                     ignore
-// RT-STUB-BODY:                       ( crate::mini_live::engine_submit(engine, (action_str fields "text")));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "rename" => (
-// RT-STUB-BODY:                     let title = action_str fields "title" ;
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     mini.session.title <- Some(title);
-// RT-STUB-BODY:                     persist_session(ctx, mini.session);
-// RT-STUB-BODY:                     frontend_notice (rt_cat("会话已重命名为 ", title));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "undo" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let session_id = mini.session.id ;
-// RT-STUB-BODY:                     let last_user =
-// RT-STUB-BODY:                       rt_list_find_opt((|__rt_match| match __rt_match {  crate::message::T::User(_) => ( true
-// RT-STUB-BODY:                            ),  _ => ( false) } ), rt_list_rev(crate::session::history(mini.session)))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     (match last_user {
-// RT-STUB-BODY:                       None => (
-// RT-STUB-BODY:                          frontend_error_notice
-// RT-STUB-BODY:                            "undo failed: 没有可撤销的消息"
-// RT-STUB-BODY:                      ),  Some(message) => ( (
-// RT-STUB-BODY:                          match
-// RT-STUB-BODY:                            crate::session_deep::stage_revert(ctx.deep, ctx.store, session_id, ( crate::message::id(message)), ())
-// RT-STUB-BODY:                          {
-// RT-STUB-BODY:                           Ok(_) => (
-// RT-STUB-BODY:                              frontend_notice
-// RT-STUB-BODY:                                "已撤销上一条（revert 已暂存，说「重做」可恢复）"
-// RT-STUB-BODY:                          ),  Err(_) => (
-// RT-STUB-BODY:                              frontend_error_notice
-// RT-STUB-BODY:                                "undo failed: revert 暂存失败") } )) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "redo" => ( (
-// RT-STUB-BODY:                     let session_id =
-// RT-STUB-BODY:                       (frontend_mini()).session.id
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     match
-// RT-STUB-BODY:                       crate::session_deep::clear_revert(ctx.deep, ctx.store, session_id)
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                      Ok() => ( frontend_notice "已重做（revert 已清除）"
-// RT-STUB-BODY:                     ),  Err(_) => (
-// RT-STUB-BODY:                         frontend_error_notice
-// RT-STUB-BODY:                           "redo failed: 没有可重做的撤销") } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "copy_last" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let last =
-// RT-STUB-BODY:                       rt_list_find_map((|__rt_match| match __rt_match {  crate::message::T::Assistant { content; _ } => (
-// RT-STUB-BODY:                                let text =
-// RT-STUB-BODY:                                  rt_string_concat("\n", rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::AssistantContent::Text { text; _ } => ( Some(text)
-// RT-STUB-BODY:                                       ),  _ => ( None) } ), content))
-// RT-STUB-BODY:                                ) } ;
-// RT-STUB-BODY:                                if rt_string_trim(text) == "" { None
-// RT-STUB-BODY:                                } else { Some(text)
-// RT-STUB-BODY:                             } | _ -> None), rt_list_rev(crate::session::history(mini.session)))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (match last {
-// RT-STUB-BODY:                         Some(text) => ( rt_cat("上一条回答：\n", text)
-// RT-STUB-BODY:                        ),  None => ( "还没有回答可复制") } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "export" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let path =
-// RT-STUB-BODY:                       rt_filename_concat((rt_sys_getcwd()), (rt_cat(rt_cat("opencode-session-", mini.session.id), ".md")))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     (try
-// RT-STUB-BODY:                        ignore
-// RT-STUB-BODY:                          ( crate::session_store::put(ctx.store, mini.session));
-// RT-STUB-BODY:                        (match
-// RT-STUB-BODY:                           crate::session_cmd::export_by_id(ctx.store, mini.session.projectID, (rt_sys_getcwd()), mini.session.id)
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                          Ok(text) => (
-// RT-STUB-BODY:                             let oc = open_out path ;
-// RT-STUB-BODY:                             output_string oc text;
-// RT-STUB-BODY:                             close_out oc;
-// RT-STUB-BODY:                             frontend_notice (rt_cat("会话已导出到 ", path))
-// RT-STUB-BODY:                         ),  Err(message) => ( frontend_error_notice message) } )
-// RT-STUB-BODY:                      with e ->
-// RT-STUB-BODY:                        frontend_error_notice
-// RT-STUB-BODY:                          (rt_cat("export failed: ", crate::printexc::to_string(e))));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "timeline" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let lines =
-// RT-STUB-BODY:                       rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::T::User { text; _ } => (
-// RT-STUB-BODY:                                Some(rt_cat("› ", crate::mini::truncate(70, text)))
-// RT-STUB-BODY:                            ),  crate::message::T::Assistant(_) => ( Some("  (assistant)")
-// RT-STUB-BODY:                            )  crate::message::T::Shell { command; _ } => (
-// RT-STUB-BODY:                                Some(rt_cat("$ ", crate::mini::truncate(70, command)))
-// RT-STUB-BODY:                            ),  crate::message::T::Compaction(_) => ( Some("  (compaction)")
-// RT-STUB-BODY:                            ),  _ => ( None) } ), crate::session::history(mini.session))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       ("时间线：\n"
-// RT-STUB-BODY:                       + if lines == vec![] { "(空会话)"
-// RT-STUB-BODY:                         } else { rt_string_concat("\n", lines) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "find" => (
-// RT-STUB-BODY:                     let query = action_str fields "query" ;
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let hits =
-// RT-STUB-BODY:                       rt_list_filter_map((|message|
-// RT-STUB-BODY:                              let text =
-// RT-STUB-BODY:                                match message {
-// RT-STUB-BODY:                                 crate::message::T::User { text; _ } => ( text
-// RT-STUB-BODY:                                )  crate::message::T::Assistant { content; _ } => (
-// RT-STUB-BODY:                                    rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::AssistantContent::Text { text; _ } => ( Some(text)
-// RT-STUB-BODY:                                         ),  _ => ( None) } ), content),
-// RT-STUB-BODY:                                    |> rt_string_concat("\n")
-// RT-STUB-BODY:                                ),  _ => ( ""
-// RT-STUB-BODY:                              ) } ;
-// RT-STUB-BODY:                              if text != "" && contains_text text query {
-// RT-STUB-BODY:                                Some( crate::mini::truncate(100, text))
-// RT-STUB-BODY:                              } else { None } ), crate::session::history(mini.session))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (format!("找到 {} 条含「{}」的消息{}")
-// RT-STUB-BODY:                          (rt_list_length(hits)) query
-// RT-STUB-BODY:                          (if hits == vec![] { ""
-// RT-STUB-BODY:                           } else { rt_cat("：\n", rt_string_concat("\n", hits)) } ));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "usage" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let (totals, cost ) =
-// RT-STUB-BODY:                       rt_list_fold_left((|((acc : crate::message::tokens), cost), message|
-// RT-STUB-BODY:                              match message {
-// RT-STUB-BODY:                               crate::message::T::Assistant
-// RT-STUB-BODY:                                  { tokens = Some(t); cost = c; _ } => (
-// RT-STUB-BODY:                                  ( {
-// RT-STUB-BODY:                                      crate::message::input = acc.input + t.input;
-// RT-STUB-BODY:                                      output = acc.output + t.output;
-// RT-STUB-BODY:                                      reasoning =
-// RT-STUB-BODY:                                        acc.reasoning + t.reasoning;
-// RT-STUB-BODY:                                      cache_read =
-// RT-STUB-BODY:                                        acc.cache_read + t.cache_read;
-// RT-STUB-BODY:                                      cache_write =
-// RT-STUB-BODY:                                        acc.cache_write + t.cache_write;
-// RT-STUB-BODY:                                    },
-// RT-STUB-BODY:                                    cost + rt_option_value(c, 0). )
-// RT-STUB-BODY:                              ),  _ => ( (acc, cost)) } ), ( {
-// RT-STUB-BODY:                                crate::message::input = 0.;
-// RT-STUB-BODY:                                output = 0.;
-// RT-STUB-BODY:                                reasoning = 0.;
-// RT-STUB-BODY:                                cache_read = 0.;
-// RT-STUB-BODY:                                cache_write = 0.;
-// RT-STUB-BODY:                              },
-// RT-STUB-BODY:                              0. ), crate::session::history(mini.session))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (format!("用量 {} · 费用 ${:.4}")
-// RT-STUB-BODY:                          ( crate::mini_live::format_tokens(totals)) cost);
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "list_mcps" => (
-// RT-STUB-BODY:                     let names =
-// RT-STUB-BODY:                       match rt_list_assoc_opt("mcp", ctx.config.extra) {
-// RT-STUB-BODY:                       ),  Some(crate::json::Json::Object(fields)) => ( (
-// RT-STUB-BODY:                           match rt_list_assoc_opt("servers", fields) {
-// RT-STUB-BODY:                            Some(crate::json::Json::Object(servers)) => (
-// RT-STUB-BODY:                               rt_list_map(fst, servers)
-// RT-STUB-BODY:                           ),  _ => ( rt_list_map(fst, fields)) } )
-// RT-STUB-BODY:                       ) ),  _ => ( vec![]
-// RT-STUB-BODY:                     ) } ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (if names == vec![] {
-// RT-STUB-BODY:                          "没有配置 MCP server（config 的 mcp.servers 为空）"
-// RT-STUB-BODY:                        } else {
-// RT-STUB-BODY:                          rt_cat("MCP server（懒连接，工具调用时拉起）：", rt_string_concat(", ", names)) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "list_plugins" => (
-// RT-STUB-BODY:                     let names =
-// RT-STUB-BODY:                       rt_list_map((|__rt_match| match __rt_match {  crate::json::Json::String(s) => ( s
-// RT-STUB-BODY:                            )  crate::json::Json::Array((crate::json::Json::String(s), :: _)) => ( s
-// RT-STUB-BODY:                            ),  other => ( crate::json::to_string(other)) } ), rt_option_value(ctx.config.plugins, vec![]))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (rt_cat((if names == vec![] { "没有配置插件"
-// RT-STUB-BODY:                         } else { rt_cat("插件：", rt_string_concat(", ", names)) } ), "\n内置：goal（/goal）、question/permission 表单"));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "list_skills" => (
-// RT-STUB-BODY:                     let skills = skills_of(ctx) ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (if skills == vec![] { "没有可用技能"
-// RT-STUB-BODY:                        } else {
-// RT-STUB-BODY:                          rt_cat("技能：\n", rt_string_concat("\n", (rt_list_map((|s: crate::instructions::skill|
-// RT-STUB-BODY:                                   rt_cat("· ", s.name)
-// RT-STUB-BODY:                                   +
-// RT-STUB-BODY:                                   match s.description {
-// RT-STUB-BODY:                                    Some(d) => ( rt_cat(" — ", crate::mini::truncate(60, d))
-// RT-STUB-BODY:                                   ),  None => ( "") } ), skills)))) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "diff" => (
-// RT-STUB-BODY:                     let stat = shell_text "git diff --stat" ;
-// RT-STUB-BODY:                     let status = shell_text "git status --short" ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (rt_cat("工作区改动：\n", (if status == "" { "(干净)" } else { status } ))
-// RT-STUB-BODY:                       + if stat == "" { "" } else { rt_cat("\n", stat) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "todo" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let latest =
-// RT-STUB-BODY:                       rt_list_find_map((|__rt_match| match __rt_match {  crate::message::T::Assistant { content; _ } => (
-// RT-STUB-BODY:                                rt_list_find_map((|__rt_match| match __rt_match {  crate::message::AssistantContent::Tool
-// RT-STUB-BODY:                                         {
-// RT-STUB-BODY:                                           name = "todowrite";
-// RT-STUB-BODY:                                           state =
-// RT-STUB-BODY:                                             crate::message::ToolState::Completed { content; _ };
-// RT-STUB-BODY:                                           _;
-// RT-STUB-BODY:                                         } => (
-// RT-STUB-BODY:                                         let text =
-// RT-STUB-BODY:                                           rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::ToolContent::ToolText { text } => (
-// RT-STUB-BODY:                                                    Some(text)
-// RT-STUB-BODY:                                                ),  _ => ( None) } ), content)
-// RT-STUB-BODY:                                           |> rt_string_concat("\n")
-// RT-STUB-BODY:                                         ) } ;
-// RT-STUB-BODY:                                         if text == "" { None } else { Some(text)
-// RT-STUB-BODY:                                      } | _ -> None), rt_list_rev(content))
-// RT-STUB-BODY:                            ),  _ => ( None) } ), rt_list_rev(crate::session::history(mini.session)))
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (match latest {
-// RT-STUB-BODY:                         Some(text) => ( rt_cat("待办：\n", text)
-// RT-STUB-BODY:                        ),  None => (
-// RT-STUB-BODY:                            "当前会话还没有 todo（模型用 todowrite 后显示）") } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "jobs" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let jobs =
-// RT-STUB-BODY:                       crate::background_jobs::list(mini.session.id)
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (if jobs == vec![] { "没有后台任务"
-// RT-STUB-BODY:                        } else {
-// RT-STUB-BODY:                          rt_cat("后台任务：\n", rt_string_concat("\n", (rt_list_map((|j: crate::background_jobs::job|
-// RT-STUB-BODY:                                   rt_cat("· ", j.id) + rt_cat(" ", rt_option_value(j.command, (rt_option_value(j.path, ""))))), jobs)))) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "subagents" => (
-// RT-STUB-BODY:                     let mini = frontend_mini() ;
-// RT-STUB-BODY:                     let children =
-// RT-STUB-BODY:                       crate::session_store::children(ctx.store, mini.session.id)
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       (if children == vec![] { "没有子会话/subagent"
-// RT-STUB-BODY:                        } else {
-// RT-STUB-BODY:                          rt_cat("子会话：\n", rt_string_concat("\n", (rt_list_map((|s|
-// RT-STUB-BODY:                                   rt_cat("· ", rt_option_value(s.title, s.id))
-// RT-STUB-BODY:                                   + rt_cat(rt_cat("（", s.id), "）")), children)))) } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "worktrees" => (
-// RT-STUB-BODY:                     let out = shell_text "git Vec<worktree>" ;
-// RT-STUB-BODY:                     frontend_notice
-// RT-STUB-BODY:                       ("worktree：\n" + if out == "" { "(无)" } else { out } );
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "settings" => (
-// RT-STUB-BODY:                     rt_ignore( crate::mini_live::engine_submit(engine, "/settings"));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "editor" => (
-// RT-STUB-BODY:                     open_editor();
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "clear_screen" => (
-// RT-STUB-BODY:                     clear_and_repaint();
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  "btw" => (
-// RT-STUB-BODY:                     ignore
-// RT-STUB-BODY:                       ( crate::mini_live::engine_submit(engine, (action_str fields "question")));
-// RT-STUB-BODY:                     true
-// RT-STUB-BODY:                 ),  _ => ( false
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               /* Execute one generic host action delegated by a
-// RT-STUB-BODY:                  plugin dialogue tool; the pluginRtAny receipt becomes
-// RT-STUB-BODY:                  the tool result. */
-// RT-STUB-BODY:               let execute_tool_action = |fields|
-// RT-STUB-BODY:                 let receipt = action_str fields "receipt" ;
-// RT-STUB-BODY:                 match action_str fields "op" {
-// RT-STUB-BODY:                  "switch_model" => (
-// RT-STUB-BODY:                     apply_switch_model entry: false fields;
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "switch_agent" => (
-// RT-STUB-BODY:                     apply_switch_agent entry: false
-// RT-STUB-BODY:                       (action_str fields "name");
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "set_variant" => (
-// RT-STUB-BODY:                     apply_switch_variant entry: false
-// RT-STUB-BODY:                       (action_opt fields "variant");
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "change_directory" => ( (
-// RT-STUB-BODY:                     match
-// RT-STUB-BODY:                       apply_switch_dir entry: false
-// RT-STUB-BODY:                         (action_str fields "path")
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                      Ok(_) => ( Ok(receipt)
-// RT-STUB-BODY:                     ),  Err(message) => (
-// RT-STUB-BODY:                         Err((format!("Cannot change directory to {}")
-// RT-STUB-BODY:                              message))) } )
-// RT-STUB-BODY:                 ),  "new_session" => (
-// RT-STUB-BODY:                     frontend_pending_reset = true;
-// RT-STUB-BODY:                     frontend_pending_reset_notice =
-// RT-STUB-BODY:                       action_str fields "notice";
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "compact" => (
-// RT-STUB-BODY:                     rt_ignore( crate::mini_live::engine_submit(engine, "/compact"));
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "set_thinking" => (
-// RT-STUB-BODY:                     apply_display entry: false thinking: true
-// RT-STUB-BODY:                       (action_bool fields "enabled");
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "set_tools" => (
-// RT-STUB-BODY:                     apply_display entry: false thinking: false
-// RT-STUB-BODY:                       (action_bool fields "enabled");
-// RT-STUB-BODY:                     Ok(receipt)
-// RT-STUB-BODY:                 ),  "goal" => ( (
-// RT-STUB-BODY:                     match goal_of(ctx) {
-// RT-STUB-BODY:                      None => ( Err("Goal is not enabled in this config.")
-// RT-STUB-BODY:                     ),  Some(goal) => ( (
-// RT-STUB-BODY:                         match
-// RT-STUB-BODY:                           crate::goal_wire::execute_outcome(goal, (frontend_mini())).session.id
-// RT-STUB-BODY:                             {
-// RT-STUB-BODY:                               crate::goal_wire::text = action_str fields "text";
-// RT-STUB-BODY:                               files = vec![];
-// RT-STUB-BODY:                               agents = vec![];
-// RT-STUB-BODY:                               skills = vec![];
-// RT-STUB-BODY:                               delivery = crate::session_runner::Delivery::Steer;
-// RT-STUB-BODY:                             }
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                          Err(message) => ( Err(message)
-// RT-STUB-BODY:                         ),  Ok(_) => ( Ok(receipt)) } )) } )
-// RT-STUB-BODY:                 ),  other => ( Err(rt_cat("Unknown frontend action: ", other))
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               let message_json_of_json = |json|
-// RT-STUB-BODY:                 let go = |__rt_match| match __rt_match {  [crate, json, Null @ ..] => ( crate::message::Json::Null
-// RT-STUB-BODY:                   ),  crate::json::Json::Bool(value) => ( crate::message::Json::Bool(value)
-// RT-STUB-BODY:                   ),  crate::json::Json::Number(n) => ( (
-// RT-STUB-BODY:                       match rt_int_of_string_opt(n, {
-// RT-STUB-BODY:                        Some(value) => ( crate::message::Json::Int(value)
-// RT-STUB-BODY:                       ),  None => (
-// RT-STUB-BODY:                           crate::message::Json::Float((rt_option_value((rt_float_of_string_opt(n)), 0).))) }) )
-// RT-STUB-BODY:                   ),  crate::json::Json::String(value) => ( crate::message::Json::String(value)
-// RT-STUB-BODY:                   ),  crate::json::Json::Array(items) => ( crate::message::Json::Array((rt_list_map(go, items)))
-// RT-STUB-BODY:                   ),  crate::json::Json::Object(fields) => (
-// RT-STUB-BODY:                       crate::message::Json::Object((rt_list_map((|(key, value)| (key, go value)), fields)))
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 go json
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let json_of_message_json = |json|
-// RT-STUB-BODY:                 let go = |__rt_match| match __rt_match {  [crate, message, Null @ ..] => ( crate::json::Json::Null
-// RT-STUB-BODY:                   ),  crate::message::Json::Bool(value) => ( crate::json::Json::Bool(value)
-// RT-STUB-BODY:                   ),  crate::message::Json::Int(value) => ( crate::json::Json::Number((rt_string_of_int(value)))
-// RT-STUB-BODY:                   ),  crate::message::Json::Float(value) => (
-// RT-STUB-BODY:                       crate::json::Json::Number((format!("{}", value)))
-// RT-STUB-BODY:                   ),  crate::message::Json::String(value) => ( crate::json::Json::String(value)
-// RT-STUB-BODY:                   ),  crate::message::Json::Array(items) => ( crate::json::Json::Array((rt_list_map(go, items)))
-// RT-STUB-BODY:                   ),  crate::message::Json::Object(fields) => (
-// RT-STUB-BODY:                       crate::json::Json::Object((rt_list_map((|(key, value)| (key, go value)), fields)))
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 go json
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               /* Dialogue tool call: the plugin decides (validate /
-// RT-STUB-BODY:                  answer / delegate a generic core action). */
-// RT-STUB-BODY:               let frontend_tool_handler = |renderer, name, input|
-// RT-STUB-BODY:                 match
-// RT-STUB-BODY:                   crate::frontend_plugin::capability(renderer, "tool", vec![
-// RT-STUB-BODY:                       ("name", crate::json::Json::String(name)),
-// RT-STUB-BODY:                       ("input", json_of_message_json input),
-// RT-STUB-BODY:                       ("state", frontend_state_json())
-// RT-STUB-BODY:                     ])
-// RT-STUB-BODY:                 {
-// RT-STUB-BODY:                  Some(fields) => ( (
-// RT-STUB-BODY:                     match rt_list_assoc_opt("action", fields) {
-// RT-STUB-BODY:                      Some(crate::json::Json::Object(action_fields)) => (
-// RT-STUB-BODY:                         execute_tool_action action_fields
-// RT-STUB-BODY:                     ),  _ => ( (
-// RT-STUB-BODY:                         match rt_list_assoc_opt("result", fields) {
-// RT-STUB-BODY:                          Some(crate::json::Json::String(text)) => ( Ok(text)
-// RT-STUB-BODY:                         ),  _ => ( (
-// RT-STUB-BODY:                             match rt_list_assoc_opt("error", fields) {
-// RT-STUB-BODY:                              Some(crate::json::Json::String(text)) => ( Err(text)
-// RT-STUB-BODY:                             ),  _ => ( Err(rt_cat("Unknown settings tool: ", name))) } )) } )) } )
-// RT-STUB-BODY:                 ),  None => ( Err(rt_cat("Unknown settings tool: ", name))
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               let frontend_submit = |text|
-// RT-STUB-BODY:                 /* Plugin frontend exit slashes leave back to the
-// RT-STUB-BODY:                    original opencode frontend, same session. */
-// RT-STUB-BODY:                 let layout_exit =
-// RT-STUB-BODY:                   let trimmed = rt_string_trim(text) ;
-// RT-STUB-BODY:                   (match layout {
-// RT-STUB-BODY:                     Some(layout) => (
-// RT-STUB-BODY:                        rt_list_exists((|slash| trimmed = rt_cat("/", slash)), layout.exit_slashes)
-// RT-STUB-BODY:                    ),  None => ( false) } )
-// RT-STUB-BODY:                   ||
-// RT-STUB-BODY:                   match renderer {
-// RT-STUB-BODY:                    Some(renderer) => (
-// RT-STUB-BODY:                       rt_list_exists((|slash| trimmed = rt_cat("/", slash)), renderer.exit_slashes)
-// RT-STUB-BODY:                   ),  None => ( false
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 if layout_exit { {
-// RT-STUB-BODY:                   pending_frontend =
-// RT-STUB-BODY:                     Some(( "opencode",
-// RT-STUB-BODY:                         (frontend_mini()).session.id,
-// RT-STUB-BODY:                         None ));
-// RT-STUB-BODY:                   exit_now = true;
-// RT-STUB-BODY:                   true
-// RT-STUB-BODY:                 }
-// RT-STUB-BODY:                 } else {
-// RT-STUB-BODY:                   match renderer {
-// RT-STUB-BODY:                    None => ( false
-// RT-STUB-BODY:                   ),  Some(renderer) => ( (
-// RT-STUB-BODY:                       match
-// RT-STUB-BODY:                         crate::frontend_plugin::capability(renderer, "command", vec![
-// RT-STUB-BODY:                             ("text", crate::json::Json::String(text)),
-// RT-STUB-BODY:                             ("state", frontend_state_json())
-// RT-STUB-BODY:                           ])
-// RT-STUB-BODY:                       {
-// RT-STUB-BODY:                        Some(fields) => ( (
-// RT-STUB-BODY:                           match rt_list_assoc_opt("action", fields) {
-// RT-STUB-BODY:                            Some(crate::json::Json::Object(action_fields)) => ( (
-// RT-STUB-BODY:                               match action_str action_fields "kind" {
-// RT-STUB-BODY:                                "prompt" => ( false
-// RT-STUB-BODY:                               ),  "exit" => (
-// RT-STUB-BODY:                                   exit_now = true;
-// RT-STUB-BODY:                                   true
-// RT-STUB-BODY:                               ),  "mode" => (
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: ) } ) } ) } }
+
+/* Execute one generic host action from a plugin command
+   decision. Returns true when consumed. */
+pub fn mt_execute_command_action(
+    mt: &Mt, fields: &[(String, crate::json::Json)],
+) -> bool {
+    let ctx = mt_ctx(mt);
+    match mt_action_str(fields, "op").as_str() {
+        "reset" => {
+            if crate::mini_live::is_running(
+                crate::mini_live::engine_state(mt_engine(mt)),
+            ) {
+                {
+                    let mut term = mt.lock();
+                    term.frontend_pending_reset = true;
+                    term.frontend_pending_reset_notice =
+                        mt_action_str(fields, "notice");}
+                mt_frontend_notice(
+                    mt, &mt_action_str(fields, "runningNotice"), false,);
+            } else {
+                mt_frontend_reset(mt, &mt_action_str(fields, "notice"));}
+            true}
+        "compact" => {
+            compact_session_now(
+                ctx, &mt_frontend_mini(mt).session.id,);
+            mt_frontend_notice(mt, "已压缩上下文", false);
+            mt_paint_current(mt);
+            true}
+        "switch_model" => {
+            mt_apply_switch_model(mt, true, fields);
+            true}
+        "switch_agent" => {
+            mt_apply_switch_agent(
+                mt, true, &mt_action_str(fields, "name"),);
+            true}
+        "switch_variant" => {
+            mt_apply_switch_variant(
+                mt, true, mt_action_opt(fields, "variant"),);
+            true}
+        "switch_dir" => {
+            match mt_apply_switch_dir(
+                mt, true, &mt_action_str(fields, "path"),
+            ) {
+                Ok(_) => true, Err(message) => {
+                    mt_frontend_notice(mt, &message, true);
+                    true}}}
+        "set_thinking" => {
+            mt_apply_display(
+                mt, true, true, mt_action_bool(fields, "enabled"),);
+            true}
+        "set_tools" => {
+            mt_apply_display(
+                mt, true, false, mt_action_bool(fields, "enabled"),);
+            true}
+        "goal_submit" => {
+            crate::mini_live::engine_submit(
+                mt_engine(mt), None, false, mt_action_str(fields, "text"),);
+            true}
+        "rename" => {
+            let title = mt_action_str(fields, "title");
+            let mut mini = mt_frontend_mini(mt);
+            mini.session.title = Some(title.clone());
+            persist_session(ctx, &mini.session);
+            mt_frontend_notice(
+                mt, &format!("会话已重命名为 {}", title), false,);
+            true}
+        "undo" => {
+            let mini = mt_frontend_mini(mt);
+            let session_id = mini.session.id.clone();
+            let last_user = mt_history(&mini.session)
+                .into_iter()
+                .rev()
+                .find(|message| {
+                    matches!(message, crate::message::T::User { .. })});
+            match last_user {
+                None => mt_frontend_notice(
+                    mt, "undo failed: 没有可撤销的消息", true,
+                ), Some(message) => {
+                    match crate::session_deep::stage_revert(
+                        &ctx.deep, &ctx.store, &session_id, &crate::message::id(&message), None,
+                    ) {
+                        Ok(_) => mt_frontend_notice(
+                            mt, "已撤销上一条（revert 已暂存，说「重做」可恢复）", false,
+                        ), Err(_) => mt_frontend_notice(
+                            mt, "undo failed: revert 暂存失败", true,
+                        ),}}}
+            true}
+        "redo" => {
+            let session_id = mt_frontend_mini(mt).session.id;
+            match crate::session_deep::clear_revert(
+                &ctx.deep, &ctx.store, &session_id,
+            ) {
+                Ok(()) => {
+                    mt_frontend_notice(mt, "已重做（revert 已清除）", false)}
+                Err(_) => mt_frontend_notice(
+                    mt, "redo failed: 没有可重做的撤销", true,
+                ),}
+            true}
+        "copy_last" => {
+            let mini = mt_frontend_mini(mt);
+            let last = mt_history(&mini.session)
+                .into_iter()
+                .rev()
+                .find_map(|message| match message {
+                    crate::message::T::Assistant { content, .. } => {
+                        let text = content
+                            .iter()
+                            .filter_map(|part| match part {
+                                crate::message::AssistantContent::Text {
+                                    text, ..
+                                } => Some(text.clone()), _ => None,
+                            })
+                            .collect::<Vec<String>>()
+                            .join("\n");
+                        if text.trim().is_empty() {
+                            None
+                        } else {
+                            Some(text)}}
+                    _ => None,});
+            mt_frontend_notice(
+                mt, &match last {
+                    Some(text) => format!("上一条回答：\n{}", text), None => "还没有回答可复制".to_string(),
+                }, false,);
+            true}
+        "export" => {
+            let mini = mt_frontend_mini(mt);
+            let path = format!(
+                "{}/opencode-session-{}.md", rt_sys_getcwd(), mini.session.id);
+            crate::session_store::put(&ctx.store, mini.session.clone());
+            match crate::session_cmd::export_by_id(
+                &ctx.store, mini.session.projectID.clone(), rt_sys_getcwd(), false, mini.session.id.clone(),
+            ) {
+                Ok(text) => match std::fs::write(&path, text) {
+                    Ok(()) => mt_frontend_notice(
+                        mt, &format!("会话已导出到 {}", path), false,
+                    ), Err(error) => mt_frontend_notice(
+                        mt, &format!("export failed: {}", error), true,
+                    ),
+                }, Err(message) => {
+                    mt_frontend_notice(mt, &message, true)}}
+            true}
+        "timeline" => {
+            let mini = mt_frontend_mini(mt);
+            let lines: Vec<String> = mt_history(&mini.session)
+                .iter()
+                .filter_map(|message| match message {
+                    crate::message::T::User { text, .. } => Some(
+                        format!("› {}", crate::mini::truncate(70, text)),
+                    ), crate::message::T::Assistant { .. } => {
+                        Some("  (assistant)".to_string())}
+                    crate::message::T::Shell { command, .. } => Some(
+                        format!(
+                            "$ {}", crate::mini::truncate(70, command)
+                        ),
+                    ), crate::message::T::Compaction { .. } => {
+                        Some("  (compaction)".to_string())}
+                    _ => None,
+                })
+                .collect();
+            mt_frontend_notice(
+                mt, &format!(
+                    "时间线：\n{}", if lines.is_empty() {
+                        "(空会话)".to_string()
+                    } else {
+                        lines.join("\n")}
+                ), false,);
+            true}
+        "find" => {
+            let query = mt_action_str(fields, "query");
+            let mini = mt_frontend_mini(mt);
+            let hits: Vec<String> = mt_history(&mini.session)
+                .iter()
+                .filter_map(|message| {
+                    let text = match message {
+                        crate::message::T::User { text, .. } => {
+                            text.clone()}
+                        crate::message::T::Assistant {
+                            content, ..
+                        } => content
+                            .iter()
+                            .filter_map(|part| match part {
+                                crate::message::AssistantContent::Text {
+                                    text, ..
+                                } => Some(text.clone()), _ => None,
+                            })
+                            .collect::<Vec<String>>()
+                            .join("\n"), _ => String::new(),};
+                    if !text.is_empty() && text.contains(&query) {
+                        Some(crate::mini::truncate(100, &text))
+                    } else {
+                        None}
+                })
+                .collect();
+            mt_frontend_notice(
+                mt, &format!(
+                    "找到 {} 条含「{}」的消息{}", hits.len(), query, if hits.is_empty() {
+                        String::new()
+                    } else {
+                        format!("：\n{}", hits.join("\n"))}
+                ), false,);
+            true}
+        "usage" => {
+            let mini = mt_frontend_mini(mt);
+            let (totals, cost) = mt_totals(&mini.session);
+            mt_frontend_notice(
+                mt, &format!(
+                    "用量 {} · 费用 ${:.4}", crate::mini_live::format_tokens(totals), cost
+                ), false,);
+            true}
+        "list_mcps" => {
+            let config = ctx.config.lock();
+            let names: Vec<String> = match config
+                .extra
+                .iter()
+                .find(|(key, _)| key == "mcp")
+            {
+                Some((_, crate::json::Json::Object(fields))) => {
+                    match fields
+                        .iter()
+                        .find(|(key, _)| key == "servers")
+                    {
+                        Some((
+                            _, crate::json::Json::Object(servers),
+                        )) => servers
+                            .iter()
+                            .map(|(name, _)| name.clone())
+                            .collect(), _ => fields
+                            .iter()
+                            .map(|(name, _)| name.clone())
+                            .collect(),}}
+                _ => Vec::new(),};
+            mt_frontend_notice(
+                mt, &if names.is_empty() {
+                    "没有配置 MCP server（config 的 mcp.servers 为空）"
+                        .to_string()
+                } else {
+                    format!(
+                        "MCP server（懒连接，工具调用时拉起）：{}", names.join(", "))
+                }, false,);
+            true}
+        "list_plugins" => {
+            let names: Vec<String> = ctx
+                .config
+                .lock()
+                .plugins
+                .clone()
+                .unwrap_or_default()
+                .iter()
+                .map(|plugin| match plugin {
+                    crate::json::Json::String(name) => name.clone(),
+                    crate::json::Json::Array(items) => match items.first()
+                    {
+                        Some(crate::json::Json::String(name)) => {
+                            name.clone()}
+                        _ => crate::json::to_string(plugin),
+                    }, other => crate::json::to_string(other),
+                })
+                .collect();
+            mt_frontend_notice(
+                mt, &format!(
+                    "{}\n内置：goal（/goal）、question/permission 表单", if names.is_empty() {
+                        "没有配置插件".to_string()
+                    } else {
+                        format!("插件：{}", names.join(", "))}
+                ), false,);
+            true}
+        "list_skills" => {
+            let skills = skills_of(None, ctx);
+            mt_frontend_notice(
+                mt, &if skills.is_empty() {
+                    "没有可用技能".to_string()
+                } else {
+                    format!(
+                        "技能：\n{}", skills
+                            .iter()
+                            .map(|skill| {
+                                format!(
+                                    "· {}{}", skill.name, match &skill.description {
+                                        Some(description) => format!(
+                                            " — {}", crate::mini::truncate(
+                                                60, description)
+                                        ), None => String::new(),})
+                            })
+                            .collect::<Vec<String>>()
+                            .join("\n"))
+                }, false,);
+            true}
+        "diff" => {
+            let stat = mt_shell_text("git diff --stat");
+            let status = mt_shell_text("git status --short");
+            mt_frontend_notice(
+                mt, &format!(
+                    "工作区改动：\n{}{}", if status.is_empty() {
+                        "(干净)".to_string()
+                    } else {
+                        status
+                    }, if stat.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\n{}", stat)}
+                ), false,);
+            true}
+        "todo" => {
+            let mini = mt_frontend_mini(mt);
+            let latest = mt_history(&mini.session)
+                .into_iter()
+                .rev()
+                .find_map(|message| match message {
+                    crate::message::T::Assistant { content, .. } => {
+                        content.into_iter().rev().find_map(|part| {
+                            match part {
+                                crate::message::AssistantContent::Tool {
+                                    name, state:
+                                        crate::message::ToolState::Completed {
+                                            content, ..
+                                        }, ..
+                                } if name == "todowrite" => {
+                                    let text = content
+                                        .iter()
+                                        .filter_map(|item| match item {
+                                            crate::message::ToolContent::ToolText {
+                                                text,
+                                            } => Some(text.clone()), _ => None,
+                                        })
+                                        .collect::<Vec<String>>()
+                                        .join("\n");
+                                    if text.is_empty() {
+                                        None
+                                    } else {
+                                        Some(text)}}
+                                _ => None,}
+                        })}
+                    _ => None,});
+            mt_frontend_notice(
+                mt, &match latest {
+                    Some(text) => format!("待办：\n{}", text), None => {
+                        "当前会话还没有 todo（模型用 todowrite 后显示）"
+                            .to_string()}
+                }, false,);
+            true}
+        "jobs" => {
+            let mini = mt_frontend_mini(mt);
+            let jobs = crate::background_jobs::list(&mini.session.id);
+            mt_frontend_notice(
+                mt, &if jobs.is_empty() {
+                    "没有后台任务".to_string()
+                } else {
+                    format!(
+                        "后台任务：\n{}", jobs.iter()
+                            .map(|job| {
+                                format!(
+                                    "· {} {}", job.id, job.command
+                                        .clone()
+                                        .unwrap_or_else(|| {
+                                            job.path
+                                                .clone()
+                                                .unwrap_or_default()
+                                        }))
+                            })
+                            .collect::<Vec<String>>()
+                            .join("\n"))
+                }, false,);
+            true}
+        "subagents" => {
+            let mini = mt_frontend_mini(mt);
+            let children = crate::session_store::children(
+                &ctx.store, &mini.session.id,);
+            mt_frontend_notice(
+                mt, &if children.is_empty() {
+                    "没有子会话/subagent".to_string()
+                } else {
+                    format!(
+                        "子会话：\n{}", children
+                            .iter()
+                            .map(|child| {
+                                format!(
+                                    "· {}（{}）", child
+                                        .title
+                                        .clone()
+                                        .unwrap_or_else(|| {
+                                            child.id.clone()
+                                        }), child.id)
+                            })
+                            .collect::<Vec<String>>()
+                            .join("\n"))
+                }, false,);
+            true}
+        "worktrees" => {
+            let out = mt_shell_text("git worktree list");
+            mt_frontend_notice(
+                mt, &format!(
+                    "worktree：\n{}", if out.is_empty() {
+                        "(无)".to_string()
+                    } else {
+                        out}
+                ), false,);
+            true}
+        "settings" => {
+            crate::mini_live::engine_submit(
+                mt_engine(mt), None, false, "/settings".to_string(),);
+            true}
+        "editor" => {
+            mt_open_editor(mt);
+            true}
+        "clear_screen" => {
+            mt_clear_and_repaint(mt);
+            true}
+        "btw" => {
+            crate::mini_live::engine_submit(
+                mt_engine(mt), None, false, mt_action_str(fields, "question"),);
+            true}
+        _ => false,}}
+/* Execute one generic host action delegated by a plugin
+   dialogue tool; the plugin's receipt becomes the tool
+   result. */
+pub fn mt_execute_tool_action(
+    mt: &Mt, fields: &[(String, crate::json::Json)],
+) -> Result<String, String> {
+    let receipt = mt_action_str(fields, "receipt");
+    match mt_action_str(fields, "op").as_str() {
+        "switch_model" => {
+            mt_apply_switch_model(mt, false, fields);
+            Ok(receipt)}
+        "switch_agent" => {
+            mt_apply_switch_agent(
+                mt, false, &mt_action_str(fields, "name"),);
+            Ok(receipt)}
+        "set_variant" => {
+            mt_apply_switch_variant(
+                mt, false, mt_action_opt(fields, "variant"),);
+            Ok(receipt)}
+        "change_directory" => {
+            match mt_apply_switch_dir(
+                mt, false, &mt_action_str(fields, "path"),
+            ) {
+                Ok(_) => Ok(receipt), Err(message) => Err(format!(
+                    "Cannot change directory to {}", message
+                )),}}
+        "new_session" => {
+            let mut term = mt.lock();
+            term.frontend_pending_reset = true;
+            term.frontend_pending_reset_notice =
+                mt_action_str(fields, "notice");
+            Ok(receipt)}
+        "compact" => {
+            crate::mini_live::engine_submit(
+                mt_engine(mt), None, false, "/compact".to_string(),);
+            Ok(receipt)}
+        "set_thinking" => {
+            mt_apply_display(
+                mt, false, true, mt_action_bool(fields, "enabled"),);
+            Ok(receipt)}
+        "set_tools" => {
+            mt_apply_display(
+                mt, false, false, mt_action_bool(fields, "enabled"),);
+            Ok(receipt)}
+        "goal" => match goal_of(mt_ctx(mt)) {
+            None => {
+                Err("Goal is not enabled in this config.".to_string())}
+            Some(goal) => {
+                match crate::goal_wire::execute_outcome(
+                    &goal, &mt_frontend_mini(mt).session.id, crate::goal_wire::PromptInput {
+                        text: mt_action_str(fields, "text"), files: Vec::new(), agents: Vec::new(),
+                        skills: Vec::new(), delivery:
+                            crate::session_runner::Delivery::Steer,
+                    },
+                ) {
+                    Err(message) => Err(message), Ok(_) => Ok(receipt),}}
+        }, other => Err(format!("Unknown frontend action: {}", other)),}}
+
+/* Dialogue tool call: the plugin decides (validate / answer /
+   delegate a generic core action). */
+pub fn mt_frontend_tool_handler(
+    mt: &Mt, name: &str, input: crate::message::Json,
+) -> Result<String, String> {
+    let renderer = mt.lock().renderer.clone();
+    let fields = renderer.and_then(|renderer| {
+        crate::frontend_plugin::capability(
+            &mut renderer.lock(), "tool", vec![
+                ("name".to_string(), mt_js(name)), (
+                    "input".to_string(), mt_json_of_message_json(&input),
+                ), ("state".to_string(), mt_frontend_state_json(mt)),],)});
+    match fields {
+        Some(fields) => {
+            match fields.iter().find(|(key, _)| key == "action") {
+                Some((_, crate::json::Json::Object(action_fields))) => {
+                    mt_execute_tool_action(mt, action_fields)}
+                _ => match fields
+                    .iter()
+                    .find(|(key, _)| key == "result")
+                {
+                    Some((_, crate::json::Json::String(text))) => {
+                        Ok(text.clone())}
+                    _ => match fields
+                        .iter()
+                        .find(|(key, _)| key == "error")
+                    {
+                        Some((_, crate::json::Json::String(text))) => {
+                            Err(text.clone())}
+                        _ => Err(format!(
+                            "Unknown settings tool: {}", name
+                        )),
+                    },
+                },}}
+        None => Err(format!("Unknown settings tool: {}", name)),}}
+
+pub fn mt_frontend_submit(mt: &Mt, text: &str) -> bool {
+    /* Plugin frontend exit slashes leave back to the original
+       opencode frontend, same session. */
+    let trimmed = text.trim();
+    let (layout_exit_slashes, renderer_exit_slashes, renderer) = {
+        let term = mt.lock();
+        (
+            term.layout
+                .as_ref()
+                .map(|layout| layout.exit_slashes.clone())
+                .unwrap_or_default(), term.renderer
+                .as_ref()
+                .map(|renderer| {
+                    renderer.lock().exit_slashes.clone()
+                })
+                .unwrap_or_default(), term.renderer.clone(),)};
+    let layout_exit = layout_exit_slashes
+        .iter()
+        .chain(renderer_exit_slashes.iter())
+        .any(|slash| trimmed == format!("/{}", slash));
+    if layout_exit {
+        *pending_frontend.lock() = Some((
+            "opencode".to_string(), mt_frontend_mini(mt).session.id, None,
+        ));
+        mt.lock().exit_now = true;
+        return true;}
+    let renderer = match renderer {
+        None => return false, Some(renderer) => renderer,};
+    let fields = crate::frontend_plugin::capability(
+        &mut renderer.lock(), "command", vec![
+            ("text".to_string(), mt_js(text)), ("state".to_string(), mt_frontend_state_json(mt)),],);
+    let fields = match fields {
+        Some(fields) => fields, None => return false,};
+    let action_fields =
+        match fields.iter().find(|(key, _)| key == "action") {
+            Some((_, crate::json::Json::Object(action_fields))) => {
+                action_fields.clone()}
+            _ => return false,};
+    match mt_action_str(&action_fields, "kind").as_str() {
+        "prompt" => false, "exit" => {
+            mt.lock().exit_now = true;
+            true}
+        "mode" => {
+            *pending_frontend.lock() = Some((
+                mt_action_str(&action_fields, "mode"), mt_frontend_mini(mt).session.id, None,
+            ));
+            mt.lock().exit_now = true;
+            true}
+        "notice" => {
+            mt_frontend_notice(
+                mt, &mt_action_str(&action_fields, "text"), false,);
+            true}
+        "host" => mt_execute_command_action(mt, &action_fields), _ => false,}}
+
+/* Register the generic frontend context hook: per turn, the
+   renderer injects its dialogue tools for this session only. */
+pub fn mt_register_context_hook(mt: &Mt) {
+    let (plugin_frontend, renderer) = {
+        let term = mt.lock();
+        (term.plugin_frontend, term.renderer.clone())};
+    if !plugin_frontend {
+        return;}
+    let renderer = match renderer {
+        Some(renderer) => renderer, None => return,};
+    let hook_mt = mt.clone();
+    *frontend_context_host.lock() = Some(std::sync::Arc::new(
+        move |session_id: String| {
+            if session_id != mt_frontend_mini(&hook_mt).session.id {
+                return None;}
+            let fields = crate::frontend_plugin::capability(
+                &mut renderer.lock(), "context", vec![("sessionID".to_string(), mt_js(&session_id))],
+            )?;
+            let definitions = match fields
+                .iter()
+                .find(|(key, _)| key == "tools")
+            {
+                Some((_, crate::json::Json::Array(items))) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        crate::json::Json::Object(tool_fields) => {
+                            let name =
+                                mt_action_str(tool_fields, "name");
+                            if name.is_empty() {
+                                None
+                            } else {
+                                Some(crate::provider_openai::Tool {
+                                    name, description: mt_action_str(
+                                        tool_fields, "description",
+                                    ), input_schema:
+                                        mt_message_json_of_json(
+                                            &tool_fields
+                                                .iter()
+                                                .find(|(key, _)| {
+                                                    key == "inputSchema"
+                                                })
+                                                .map(|(_, value)| {
+                                                    value.clone()
+                                                })
+                                                .unwrap_or(
+                                                    crate::json::Json::Object(
+                                                        Vec::new(),
+                                                    ),
+                                                ),
+                                        ), async_: None, native: None, freeform: None,
+                                })}}
+                        _ => None,
+                    })
+                    .collect(), _ => Vec::new(),};
+            let instruction = match fields
+                .iter()
+                .find(|(key, _)| key == "instruction")
+            {
+                Some((_, crate::json::Json::String(text)))
+                    if !text.is_empty() =>
+                {
+                    Some(text.clone())}
+                _ => None,};
+            let handler_mt = hook_mt.clone();
+            Some(FrontendContext {
+                definitions, instruction, handler: std::sync::Arc::new(move |name, input| {
+                    mt_frontend_tool_handler(&handler_mt, &name, input)
+                }),
+            })
+        },
+    ));}
+
+pub fn mt_handle_action(mt: &Mt, action: crate::mini_live::Action) {
+    use crate::mini_live::Action;
+    match action {
+        Action::Exit => mt.lock().exit_now = true, Action::Clear_screen => mt_clear_and_repaint(mt),
+        Action::Agent_cycle => mt_cycle_agent(mt), Action::Settings => mt_paint_current(mt),
+        Action::Agent_select(name) => {
+            mt_apply_switch_agent(mt, false, &name);
+            mt_paint_current(mt);}
+        Action::Model_select(provider, model) => {
+            mt_apply_switch_model(
+                mt, false, &[
+                    ("provider".to_string(), mt_js(&provider)), ("model".to_string(), mt_js(&model)),
+                    ("name".to_string(), mt_js(&model)),],);
+            mt_paint_current(mt);}
+        Action::Variant_select(variant) => {
+            mt_apply_switch_variant(mt, false, variant);
+            mt_paint_current(mt);}
+        Action::Setting_changed(_) => {
+            mt_persist_mini_settings(mt);
+            mt_paint_current(mt);}
+        Action::Editor => mt_open_editor(mt), Action::New_session => {
+            /* scrollback is append-only (runtime.ts): /new
+               appends its system row below the old conversation, never clears the terminal */
+            mt_paint_current(mt)}
+        Action::Memory(args) => {
+            let message = match apply_memory_command(mt_ctx(mt), &args)
+            {
+                Ok(message) => message, Err(message) => message,};
+            crate::mini_live::engine_update(
+                mt_engine(mt), move |mut state| {
+                    state.mini.entries.push(crate::mini::Entry {
+                        kind: crate::mini::EntryKind::System, text: message.clone(), detail: String::new(),});
+                    state
+                },);
+            mt_paint_current(mt);}
+        Action::Fps(args) => {
+            let message = match apply_fps_command(&args) {
+                Ok(message) => message, Err(message) => message,};
+            crate::mini_live::engine_update(
+                mt_engine(mt), move |mut state| {
+                    state.mini.entries.push(crate::mini::Entry {
+                        kind: crate::mini::EntryKind::System, text: message.clone(), detail: String::new(),});
+                    state
+                },);
+            mt_paint_current(mt);}
+        Action::Compact => {
+            compact_session_now(
+                mt_ctx(mt), &crate::mini_live::engine_state(mt_engine(mt))
+                    .mini
+                    .session
+                    .id,);
+            mt_paint_current(mt);}
+        _ => {}}}
+pub fn mini_live_terminal_cont2(mt: &Mt, initial: Option<String>) -> i64 {
+    mt_register_context_hook(mt);
+    mini_live_terminal_cont3(mt, initial)}
 

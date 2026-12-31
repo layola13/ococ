@@ -155,12 +155,12 @@ pub variant: Option<String>,
 /* session.shared.ts resolveCurrentSession + sessionHistory (limit
    200) and the mini replay rule: newest replay-limit messages into
    scrollback, prompt history ring always built from user messages. */
-pub fn replay_data(options: crate::mini::Options, session: crate::session::T) -> ReplayData {
+pub fn replay_data(options: crate::mini::Options, mut session: crate::session::T) -> ReplayData {
 
 { let model = match session.model.clone() { Some(ref_) => { Some((crate::model_ref::make(/*provider_id=*/ref_.providerID,
                             /*model_id=*/ref_.id, /*variant=*/ref_.variant))) }, None => { None } };
-        ReplayData { first: (crate::session::count(&session) == 0), entries: crate::mini::replay_entries(options,
-                session.clone()), history: crate::mini::prompt_history_of_session(session), model: model.clone(), variant: (match model { Some(ref_) => { ref_.variant },
+        ReplayData { first: (crate::session::count(&session) == 0), entries: crate::mini::replay_entries(&options,
+                &mut session), history: crate::mini::prompt_history_of_session(&mut session), model: model.clone(), variant: (match model { Some(ref_) => { ref_.variant },
                     None => { None } }) } }
 }
 
@@ -226,7 +226,7 @@ Enqueue,
 /* local FIFO */
 pub fn is_local_command(text: String) -> bool {
 
-(/* closed, or empty without a file part */ /* exit command */ /* durable server queue while a turn runs */ crate::mini::is_new_command(text.clone()) || crate::mini::is_compact_command(text))
+(/* closed, or empty without a file part */ /* exit command */ /* durable server queue while a turn runs */ crate::mini::is_new_command(&text) || crate::mini::is_compact_command(&text))
 }
 
 /* runtime.queue.ts submit(): Enter admits with delivery=steer by
@@ -236,7 +236,7 @@ pub fn is_local_command(text: String) -> bool {
    queued ahead of them. */
 pub fn submit_decision(state: QueueState, prompt: Prompt) -> SubmitDecision {
 
-if (state.closed || (((crate::fuzzy::trim_rust(prompt.text.clone()) == "") && ((prompt.shell || (!prompt.has_file)))))) { SubmitDecision::Ignore } else { if (((!prompt.shell)) && crate::mini::is_exit_command(prompt.text.clone())) { SubmitDecision::Close } else { match state.active.clone() { Some(active) if ((((((!active.shell)) && (!prompt.shell)) && (!prompt.skill_command)) && (!(is_local_command(prompt.text.clone())))) && (!(state.queued.iter().cloned().any((|item| {  (((!item.shell)) && is_local_command(item.text.clone())) }))))) => { SubmitDecision::Admit((prompt.delivery.unwrap_or(Delivery::Steer))) },
+if (state.closed || (((crate::fuzzy::trim_rust(prompt.text.clone()) == "") && ((prompt.shell || (!prompt.has_file)))))) { SubmitDecision::Ignore } else { if (((!prompt.shell)) && crate::mini::is_exit_command(&prompt.text)) { SubmitDecision::Close } else { match state.active.clone() { Some(active) if ((((((!active.shell)) && (!prompt.shell)) && (!prompt.skill_command)) && (!(is_local_command(prompt.text.clone())))) && (!(state.queued.iter().cloned().any((|item| {  (((!item.shell)) && is_local_command(item.text.clone())) }))))) => { SubmitDecision::Admit((prompt.delivery.unwrap_or(Delivery::Steer))) },
                 _ => { SubmitDecision::Enqueue } } } }
 }
 
@@ -251,7 +251,7 @@ match submit_decision(state.clone(), prompt.clone()) { SubmitDecision::Enqueue =
    turn (footer status wording from docs/MINI.md). */
 pub fn can_queue(prompt: Prompt) -> bool {
 
-(((((!prompt.shell)) && (!(is_local_command(prompt.text.clone())))) && (!(crate::mini::is_exit_command(prompt.text.clone())))) && (!(crate::mini::is_settings_command(prompt.text))))
+(((((!prompt.shell)) && (!(is_local_command(prompt.text.clone())))) && (!(crate::mini::is_exit_command(&prompt.text)))) && (!(crate::mini::is_settings_command(&prompt.text))))
 }
 
 pub const cannot_queue_status: &str = "this prompt cannot be queued";
@@ -259,7 +259,7 @@ pub const cannot_queue_status: &str = "this prompt cannot be queued";
 /* drain(): status emitted while a queued prompt starts. */
 pub fn drain_status(prompt: Prompt) -> &'static str {
 
-if (((!prompt.shell)) && crate::mini::is_new_command(prompt.text.clone())) { "starting new session" } else { if (((!prompt.shell)) && crate::mini::is_compact_command(prompt.text.clone())) { "compacting session" } else { "sending prompt" } }
+if (((!prompt.shell)) && crate::mini::is_new_command(&prompt.text)) { "starting new session" } else { if (((!prompt.shell)) && crate::mini::is_compact_command(&prompt.text)) { "compacting session" } else { "sending prompt" } }
 }
 
 pub fn drain_next(state: QueueState) -> (QueueState, Option<(Prompt, &'static str)>) {
@@ -385,12 +385,24 @@ let options = permission_options_of_state(state.clone()); if options.is_empty() 
                             PermissionState { selected: next, ..state.clone() } }
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct PermissionReply {
 pub session_id: String,
 pub request_id: String,
 pub decision: crate::permission::Reply,
 pub message: Option<String>,
+}
+/* permission::Reply has no Debug derive; hand-roll it so
+   PermissionReply keeps the Debug its consumers derive on. */
+impl std::fmt::Debug for PermissionReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PermissionReply")
+            .field("session_id", &self.session_id)
+            .field("request_id", &self.request_id)
+            .field("decision", &crate::permission::reply_to_string(self.decision))
+            .field("message", &self.message)
+            .finish()
+    }
 }
 
 pub fn make_reply(state: PermissionState, decision: crate::permission::Reply, message: Option<String>) -> PermissionReply {

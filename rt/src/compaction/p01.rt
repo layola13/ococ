@@ -14,13 +14,13 @@ use crate::message::Json as MessageJson;
 
 // ---------- settings (SessionCompaction.Settings / Config.Compaction) ----------
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum Buffer {
     Percent(f64),
     Tokens(i64),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct Settings {
     pub auto: bool,
     pub buffer: Option<Buffer>,
@@ -229,7 +229,7 @@ pub fn estimate_media(mime: &str, base64_length: i64) -> i64 {
 // ---------- model limits and ceiling ----------
 
 // Model.Info limit; 0 means unknown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub struct Limit {
     pub context: i64,
     pub input: i64,
@@ -299,7 +299,7 @@ pub fn output_token_max() -> i64 { 256_000 }
 pub fn output_token_min() -> i64 { 1_024 }
 pub fn estimate_error() -> f64 { 0.15 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub struct Estimate {
     pub measured: i64,
     pub estimated: i64,
@@ -356,7 +356,7 @@ pub fn fit_output(current: i64, limit: &Limit, size: Option<&Estimate>) -> i64 {
 
 // ---------- compaction message (Session.Message.Compaction) ----------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Reason {
     Auto,
     Manual,
@@ -369,14 +369,14 @@ pub fn reason_to_string(reason: Reason) -> &'static str {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct CompactionMessage {
     pub base: crate::message::Base,
     pub reason: Reason,
     pub status: Status,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Status {
     Running {
         summary: String,
@@ -409,7 +409,7 @@ pub fn status_to_string(status: &Status) -> &'static str {
 // History entries: projected messages plus compaction checkpoints.
 // Message.t gains its compaction variant when the runner wires this
 // in; until then history carries both shapes explicitly.
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Entry {
     Message(crate::message::T),
     Compaction(CompactionMessage),

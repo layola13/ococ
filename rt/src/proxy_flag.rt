@@ -115,8 +115,12 @@ pub const rt_unix_o__a_p_p_e_n_d: i64 = 1024;
 pub const rt_unix_x__o_k: i64 = 1;
 pub const rt_unix_w_n_o_h_a_n_g: i64 = 1;
 pub const rt_unix_s_o_c_k__s_t_r_e_a_m: i64 = 1;
+pub const rt_unix_p_f__i_n_e_t: i64 = 2;
 pub fn rt_unix_putenv<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(_k: A, _v: B) {
     panic!("RT-STUB: Unix.putenv, rattle std has no env::set_var; C shim not landed");
+}
+pub fn rt_unix_unsetenv<A: AsRef<str> + Drop>(_k: A) {
+    panic!("RT-STUB: Unix.unsetenv, rattle std has no env::remove_var; C shim not landed");
 }
 pub fn rt_unix_access<S: AsRef<str> + Drop>(p: S, _modes: Vec<i64>) {
     if !std::path::Path::new(p.as_ref()).exists() { panic!("Unix_error: ENOENT {}", p.as_ref()); }

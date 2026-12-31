@@ -7,26 +7,26 @@ let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.'); format!("{}
 let decimals = (5 - exponent).max(0) as usize; let text = format!("{:.*}", decimals, value); text.trim_end_matches('0').trim_end_matches('.').to_string() } }
 pub fn register_plugin_host_hooks(ctx: std::sync::Arc<Context>) { /* RT-TODO: plugin_host_hooks_register and plugin_permission_auto are garbled declarations in p03;
 assumed Mutex<Option<Arc<dyn Fn(Arc<Context>)>>> and Mutex<bool>. Handler closures capture Arc<Context>, which is not Send/Sync yet. */ let spawn_ctx = ctx.clone();
-let spawn: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| { let directory = json_string_field("directory", &params).unwrap_or_default(); let prompt =
-json_string_field("prompt", &params).unwrap_or_default(); if directory.is_empty() || prompt.is_empty() { return Err( "session.spawn needs directory and prompt".to_string() ); }
-if !std::path::Path::new(&directory).is_dir() { return Err(format!( "session.spawn directory does not exist: {}", directory )); } let parent = json_string_field("parentSessionID", &params)
-.and_then(|id| { crate::session_store::get(&spawn_ctx.store, &id) }); let mut roots: Vec<String> = match &parent { Some(session) => { vec![session_directory(session.clone())] }
+let spawn: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| { let directory = super::p17::json_string_field("directory", &params).unwrap_or_default(); let prompt =
+super::p17::json_string_field("prompt", &params).unwrap_or_default(); if directory.is_empty() || prompt.is_empty() { return Err( "session.spawn needs directory and prompt".to_string() ); }
+if !std::path::Path::new(&directory).is_dir() { return Err(format!( "session.spawn directory does not exist: {}", directory )); } let parent = super::p17::json_string_field("parentSessionID", &params)
+.and_then(|id| { crate::session_store::get(&spawn_ctx.store, &id) }); let mut roots: Vec<String> = match &parent { Some(session) => { vec![session_directory(session)] }
 None => Vec::new(), }; roots.push(rt_sys_getcwd()); let sibling_worktree = roots.iter().any(|root| { let parent_dir = rt_filename_dirname(root); path_within(&parent_dir, &directory)
 && rt_filename_basename(&rt_filename_dirname(&directory)) .starts_with(&format!( "{}-swarm", rt_filename_basename(root) )) }); if !roots.iter().any(|root| path_within(root, &directory))
-&& !sibling_worktree { return Err(format!( "session.spawn directory is outside the workspace/worktree roots: {}", directory )); } let agent_id = json_string_field("agent", &params)
+&& !sibling_worktree { return Err(format!( "session.spawn directory is outside the workspace/worktree roots: {}", directory )); } let agent_id = super::p17::json_string_field("agent", &params)
 .unwrap_or_else(|| match &parent { Some(session) => session .agent .clone() .unwrap_or_else(|| { default_agent_id(spawn_ctx.clone()) }), None => default_agent_id(spawn_ctx.clone()), });
-let model = match json_string_field("model", &params) { Some(raw) => match raw.find('/') { Some(slash) if slash > 0 => { crate::message::ModelRef { providerID: raw[..slash].to_string(),
+let model = match super::p17::json_string_field("model", &params) { Some(raw) => match raw.find('/') { Some(slash) if slash > 0 => { crate::message::ModelRef { providerID: raw[..slash].to_string(),
 id: raw[slash + 1..].to_string(), variant: None, } } _ => default_model_ref(spawn_ctx.clone()) .unwrap_or_else(empty_model_ref), }, None => match &parent { Some(session) => session .model
 .clone() .unwrap_or_else(|| { default_model_ref(spawn_ctx.clone()) .unwrap_or_else(empty_model_ref) }), None => default_model_ref(spawn_ctx.clone()) .unwrap_or_else(empty_model_ref), }, };
 let mut child = crate::session::create_new( parent.as_ref().map(|session| session.id.clone()), None, None, Some(agent_id.clone()), Some(model.clone()), None, None, None,
-json_string_field("title", &params), Some(crate::session::Location { directory: directory.clone(), workspaceID: None, }), None, None, parent .as_ref()
+super::p17::json_string_field("title", &params), Some(crate::session::Location { directory: directory.clone(), workspaceID: None, }), None, None, parent .as_ref()
 .and_then(|session| session.permissions.clone()), None, ); crate::session::add_message( &mut child, crate::message::user( None, None, None, None, None, None, prompt, ), );
-crate::session_store::put(&spawn_ctx.store, child.clone()); persist_session(spawn_ctx.clone(), child.clone()); with_swarm_jobs(|| { swarm_child_jobs() .lock()
+crate::session_store::put(&spawn_ctx.store, child.clone()); persist_session(spawn_ctx.clone(), &child); with_swarm_jobs(|| { swarm_child_jobs() .lock()
 .insert(child.id.clone(), "running".to_string()); }); let child_id = child.id.clone(); let background = json_bool_field("background", &params); let run_ctx = spawn_ctx.clone();
 let run_parent = parent.clone(); let run = move || { let mut child = child; let ask: TurnAsk = std::sync::Arc::new( |request: &crate::permission::Request| {
 crate::permission::noninteractive_reply( *plugin_permission_auto.lock(), request, ) }, ); let outcome = stream_turn( Some(ask),
 None, true, run_ctx.clone(), &mut child, &agent_id, model.clone(), std::sync::Arc::new(|_| {}), ); let state = match &outcome { Ok(()) => "done", Err(_) => "error", }; with_swarm_jobs(|| { swarm_child_jobs() .lock()
-.insert(child.id.clone(), state.to_string()); }); persist_session(run_ctx.clone(), child.clone()); if let Some(parent) = &run_parent { let body = match &outcome {
+.insert(child.id.clone(), state.to_string()); }); persist_session(run_ctx.clone(), &child); if let Some(parent) = &run_parent { let body = match &outcome {
 Ok(()) => last_assistant_text(&mut child.clone()) .unwrap_or_else(|| { "Worker completed without a text response." .to_string() }), Err(message) => message.clone(), }; let text = format!(
 "<background-result kind=\"swarm-worker\" sessionID=\"{}\" state=\"{}\">\n{}\n</background-result>", child.id, state, body ); crate::session_deep::admit( None, &run_ctx.deep,
 parent.id.clone(), format!( "msg_{}", crate::message::identifier::ascending() ), "synthetic".to_string(), crate::json::Json::Object(vec![ ( "text".to_string(),
@@ -39,17 +39,17 @@ Ok(crate::json::Json::Object(vec![ ( "sessionID".to_string(), crate::json::Json:
 let (outcome, mut child) = run(); match outcome { Ok(()) => Ok(crate::json::Json::Object(vec![ ( "sessionID".to_string(), crate::json::Json::String(child_id), ), ( "state".to_string(),
 crate::json::Json::String("done".to_string()), ), ( "output".to_string(), crate::json::Json::String( last_assistant_text(&mut child) .unwrap_or_default(), ), ), ])),
 Err(message) => Err(message), } } }, ); let status_ctx = ctx.clone(); let status: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| {
-let id = match json_string_field("sessionID", &params) { None => { return Err("session.status needs sessionID".to_string()) } Some(id) => id, };
+let id = match super::p17::json_string_field("sessionID", &params) { None => { return Err("session.status needs sessionID".to_string()) } Some(id) => id, };
 let mut session = match crate::session_store::get( &status_ctx.store, &id, ) { None => { return Err(format!( "session.status: unknown session {}", id )) } Some(session) => session, };
 let state = with_swarm_jobs(|| { swarm_child_jobs().lock().get(&id).cloned() }) .unwrap_or_else(|| { if session.time_busy.is_some() && session.time_idle.is_none() { "running".to_string()
 } else { "idle".to_string() } }); Ok(crate::json::Json::Object(vec![ ( "sessionID".to_string(), crate::json::Json::String(id), ), ("state".to_string(), crate::json::Json::String(state)), (
 "title".to_string(), cli_p18_json_string(session.title.clone()), ), ( "output".to_string(), crate::json::Json::String( last_assistant_text(&mut session) .unwrap_or_default(), ), ), (
 "updated".to_string(), crate::json::Json::Number( session.time_updated.to_string(), ), ), ])) }, ); let abort_ctx = ctx.clone();
-let abort: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| { let id = match json_string_field("sessionID", &params) { None => {
+let abort: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| { let id = match super::p17::json_string_field("sessionID", &params) { None => {
 return Err("session.abort needs sessionID".to_string()) } Some(id) => id, }; if crate::session_store::get(&abort_ctx.store, &id).is_none() { return Err(format!(
 "session.abort: unknown session {}", id )); } crate::session_execution::interrupt(&id); with_swarm_jobs(|| { swarm_child_jobs() .lock() .insert(id.clone(), "error".to_string()); });
 Ok(crate::json::Json::Object(vec![ ( "sessionID".to_string(), crate::json::Json::String(id), ), ( "state".to_string(), crate::json::Json::String("error".to_string()), ), ])) }, );
-let list_ctx = ctx.clone(); let list: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| { let directory = json_string_field("directory", &params);
+let list_ctx = ctx.clone(); let list: crate::plugin_wiring::HandlerFn = std::sync::Arc::new( move |params: crate::json::Json| { let directory = super::p17::json_string_field("directory", &params);
 let sessions = crate::session_store::list( &list_ctx.store, crate::session_store::ParentFilter::All, false, 200, ) .into_iter() .filter(|session| match &directory { Some(directory) => {
 &session.location.directory == directory } None => true, }) .collect::<Vec<_>>(); Ok(crate::json::Json::Array( sessions .into_iter() .map(|session| { let state = with_swarm_jobs(|| {
 swarm_child_jobs() .lock() .get(&session.id) .cloned() }) .unwrap_or_else(|| "idle".to_string()); crate::json::Json::Object(vec![ ( "sessionID".to_string(), crate::json::Json::String(
@@ -60,10 +60,10 @@ move |provider_id: Option<String>| { let config_dir = crate::platform::paths::cu
 crate::json::parse(&text).ok() }) }; let float_field = |name: &str, json: &crate::json::Json| { match crate::json::find(name, json) { Some(crate::json::Json::Number(raw)) => {
 raw.parse::<f64>().ok() } _ => None, } }; let cxu_entries: Vec<( String, Option<f64>, Option<f64>, )> = match read_json(&rt_filename_concat( &config_dir, "cxu.json", )) { None => Vec::new(),
 Some(json) => match crate::json::find("providers", &json) { Some(crate::json::Json::Array(providers)) => providers .iter() .filter_map(|provider| {
-json_string_field("id", provider).map(|id| { ( id, float_field("usedQuotaUsd", provider), float_field("quotaUsd", provider), ) }) }) .collect(), _ => Vec::new(), }, };
+super::p17::json_string_field("id", provider).map(|id| { ( id, float_field("usedQuotaUsd", provider), float_field("quotaUsd", provider), ) }) }) .collect(), _ => Vec::new(), }, };
 let stats_path = match rt_sys_getenv_opt("CXU_STATS") { Some(path) if !path.is_empty() => path, _ => rt_filename_concat(&config_dir, "cxu-requests.jsonl"), };
 let mut stats: std::collections::HashMap< String, (i64, f64, f64), > = std::collections::HashMap::new(); if let Ok(text) = std::fs::read_to_string(&stats_path) { for line in text.lines() {
-if let Ok(json) = crate::json::parse(line) { let provider = json_string_field("provider", &json) .unwrap_or_else(|| "?".to_string()); let entry =
+if let Ok(json) = crate::json::parse(line) { let provider = super::p17::json_string_field("provider", &json) .unwrap_or_else(|| "?".to_string()); let entry =
 stats.entry(provider).or_insert((0, 0.0, 0.0)); entry.0 += 1; entry.1 += float_field("inputTokens", &json) .unwrap_or(0.0) + float_field("outputTokens", &json) .unwrap_or(0.0); entry.2 +=
 float_field("costUsd", &json).unwrap_or(0.0); } } } let mut session_usage: std::collections::HashMap< String, (f64, f64), > = std::collections::HashMap::new();
 for session in crate::session_store::list( &quota_ctx.store, crate::session_store::ParentFilter::All, false, 1000, ) { if let Some(model) = &session.model { let entry = session_usage
@@ -79,12 +79,12 @@ let num = |value: f64| { crate::json::Json::Number( cli_p18_format_g(value), ) }
 "used".to_string(), used.map(num).unwrap_or( crate::json::Json::Null, ), ), ( "limit".to_string(), limit.map(num).unwrap_or( crate::json::Json::Null, ), ), ( "resetsAt".to_string(),
 crate::json::Json::Null, ), ( "source".to_string(), crate::json::Json::String( source.to_string(), ), ), ( "requests".to_string(), crate::json::Json::Number( requests.to_string(), ), ), (
 "tokens".to_string(), num(stat_tokens + sess_tokens), ), ( "costUsd".to_string(), num(stat_cost + sess_cost), ), ]) }) .collect(), )) }, ); let provider_ctx = ctx.clone();
-crate::plugin_wiring::set_provider_exists_handler( move |provider_id: String| { let in_catalog = provider_ctx.catalog.iter().any(|snapshot| { snapshot.provider.id == provider_id || snapshot
-.models .iter() .any(|model| model.provider_id == provider_id) }); let in_config = match &provider_ctx.config.providers { Some(providers) => {
+crate::plugin_wiring::set_provider_exists_handler( move |provider_id: String| { let in_catalog = provider_ctx.catalog.lock().iter().any(|snapshot| { snapshot.provider.id == provider_id || snapshot
+.models .iter() .any(|model| model.provider_id == provider_id) }); let in_config = match &provider_ctx.config.lock().providers { Some(providers) => {
 providers.iter().any(|(id, _)| id == &provider_id) } None => false, }; Ok(crate::json::Json::Object(vec![ ( "exists".to_string(), crate::json::Json::Bool(in_catalog || in_config), ), (
 "source".to_string(), crate::json::Json::String( if in_catalog { "catalog" } else if in_config { "config" } else { "none" } .to_string(), ), ), ])) }, ); let model_list_ctx = ctx.clone();
 crate::plugin_wiring::set_model_list_handler(move || { let available = crate::models_catalog::available_catalog( std::sync::Arc::new(|name: String| rt_sys_getenv_opt(&name)),
-model_list_ctx.connected_ids.clone(), model_list_ctx.catalog.clone(), ); let mut paired: Vec<( crate::models_catalog::ProviderInfo, crate::models_catalog::ModelInfo, )> = available .iter()
+model_list_ctx.connected_ids.lock().clone(), model_list_ctx.catalog.lock().clone(), ); let mut paired: Vec<( crate::models_catalog::ProviderInfo, crate::models_catalog::ModelInfo, )> = available .iter()
 .flat_map(|snapshot| { snapshot .models .iter() .filter(|model| { model.enabled && crate::models_catalog::is_chat_model(model) && crate::models_catalog::speed_offered( &available, model, )
 }) .map(|model| { (snapshot.provider.clone(), model.clone()) }) .collect::<Vec<_>>() }) .collect(); paired.sort_by(|(provider_a, model_a), (provider_b, model_b)| {
 match provider_a.name.cmp(&provider_b.name) { std::cmp::Ordering::Equal => model_b .released .partial_cmp(&model_a.released) .unwrap_or(std::cmp::Ordering::Equal), order => order, } });
@@ -95,7 +95,7 @@ let probe_ctx = ctx.clone(); crate::plugin_wiring::set_model_probe_handler( move
 let started = std::time::Instant::now(); let latency_ms = || started.elapsed().as_millis() as i64; let session = session_id.as_ref().and_then(|id| {
 crate::session_store::get(&probe_ctx.store, id) }); let agent_id = session .as_ref() .and_then(|session| session.agent.clone()) .unwrap_or_else(|| default_agent_id(probe_ctx.clone()));
 let request = crate::session_runner::Request { session_id: session_id.clone().unwrap_or_default(), agent: agent_info(probe_ctx.clone(), &agent_id), model: crate::message::ModelRef {
-id: model_id, providerID: provider_id, variant: None, }, step: 1, attempt: 1, last_step: false, system: system_parts_for( session .clone() .map(|session| session_directory(session)),
+id: model_id, providerID: provider_id, variant: None, }, step: 1, attempt: 1, last_step: false, system: system_parts_for( session .clone() .map(|session| session_directory(&session)),
 session.clone(), probe_ctx.clone(), &agent_info(probe_ctx.clone(), &agent_id), ), history: vec![crate::message::user( None, None, None, None, None, None, "hi".to_string(), )], };
 let outcome: std::sync::Arc< std::sync::Mutex< Option< Result< Vec<crate::turn::Event>, crate::session_runner::ProviderError, >, >, >, > = std::sync::Arc::new(std::sync::Mutex::new(None));
 let outcome_for_thread = outcome.clone(); let thread_ctx = probe_ctx.clone(); rt_thread_create(move || { let config = runner_config( session.clone(),
@@ -111,8 +111,8 @@ crate::json::Json::Number( latency_ms().to_string(), ), ), ( "error".to_string()
 Ok(crate::json::Json::Object(fields)) }, ); let save_ctx = ctx.clone(); crate::plugin_wiring::set_save_status_handler( move |session_id: String| { let session =
 crate::session_store::get(&save_ctx.store, &session_id); let model = session .as_ref() .and_then(|session| session.model.clone()); /* RT-TODO: save_limit_peek is RtAny in p07; assumed
 Option<save_limit::State>. */ let (count, limit, rotate) = match save_limit_peek(save_ctx.clone(), &session_id) { None => (0, None, false), Some(state) => {
-let _guard = save_ctx.save_limits_mutex.lock(); ( match &model { Some(model) => { crate::save_limit::count_of( &state, &crate::save_limit::model_key( &model.providerID, &model.id, ), ) }
-None => 0, }, state.limit, state.rotate, ) } }; let save_model = { let _guard = save_ctx.compaction_model_override_mutex.lock(); save_ctx .compaction_model_override .get(&session_id)
+let _guard = save_ctx.save_limits_mutex.lock(); ( match &model { Some(model) => { crate::save_limit::count_of( &state.lock(), &crate::save_limit::model_key( &model.providerID, &model.id, ), ) }
+None => 0, }, state.lock().limit, state.lock().rotate, ) } }; let save_model = { let _guard = save_ctx.compaction_model_override_mutex.lock(); save_ctx .compaction_model_override .lock() .get(&session_id)
 .cloned() }; Ok(crate::json::Json::Object(vec![ ( "count".to_string(), crate::json::Json::Number(count.to_string()), ), ( "limit".to_string(), match limit {
 Some(limit) => crate::json::Json::Number( limit.to_string(), ), None => crate::json::Json::Null, }, ), ("rotate".to_string(), crate::json::Json::Bool(rotate)), ( "saveModel".to_string(),
 cli_p18_json_string(save_model.map(|model| { format!("{}/{}", model.providerID, model.id) })), ), ( "model".to_string(), cli_p18_json_string(model.map(|model| {

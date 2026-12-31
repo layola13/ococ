@@ -686,7 +686,7 @@ pub fn prepare_inner(
   );
   let transport_request = crate::provider_transport::make_request(
     &resolved.url,
-    &crate::provider_openai::json_to_string(body),
+    &crate::provider_openai::json_to_string(&body),
     headers,
     auth,
     resolved.timeouts.clone(),
@@ -717,7 +717,7 @@ pub fn prepare(
 }
 pub fn stream(
   on_event: Option<
-    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop>,
   >,
   include_raw: bool, // OCaml ?(include_raw = false)
   prepared: Option<(Resolved, crate::provider_transport::Request)>,
@@ -739,7 +739,7 @@ pub fn stream(
 }
 fn stream_attempt(
   on_event: &Option<
-    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop>,
   >,
   include_raw: bool,
   prepared: Option<(Resolved, crate::provider_transport::Request)>,
@@ -752,7 +752,7 @@ fn stream_attempt(
   {
     Ok(prepared.unwrap())
   } else {
-    prepare(config, request.clone())
+    prepare(config, crate::session_runner::clone_request(request))
   };
   let (resolved, transport_request) = match prepared_result {
     Err(error) => return Err(error),
@@ -814,7 +814,7 @@ fn stream_attempt(
     ),
     Route::Cohere_chat => stream_parser(
       false,
-      crate::provider_cohere::create_parser(include_raw),
+      crate::provider_cohere::create_parser(Some(include_raw)),
       |parser, payload| crate::provider_cohere::step(parser, payload),
       |parser| crate::provider_cohere::finish_events(parser),
       &transport_request,

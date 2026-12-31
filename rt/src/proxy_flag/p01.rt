@@ -129,7 +129,7 @@ pub fn unset_env(name: &str) {
     // RT-TODO: OCaml swallowed an unsetenv failure here; Rattle
     // panic is abort and unsetenv has no Result form, so a
     // failure now aborts loudly instead of being swallowed.
-    crate::pty::unsetenv(name);
+    rt_unix_unsetenv(name);
 }
 
 pub fn set_proxy_env(url: &str) {
@@ -741,7 +741,7 @@ pub fn free_port() -> i64 {
         // RT-STUB: Unix.socket/bind/getsockname are C-shim
         // territory (rt/C-SHIM.md); loud panic, never fake
         // success.
-        let sock = rt_unix_socket_fd(crate::unix::p_f__i_n_e_t,
+        let sock = rt_unix_socket_fd(rt_unix_p_f__i_n_e_t,
                                      rt_unix_s_o_c_k__s_t_r_e_a_m, 0);
         let port = {
             rt_unix_bind_fd(sock, &rt_unix_inet_addr_loopback(), 0);
@@ -762,7 +762,7 @@ pub fn port_listening(port: i64) -> bool {
     // RT-STUB: Unix.socket/connect/select/getsockopt_error are
     // C-shim territory (rt/C-SHIM.md); loud panic, never fake
     // success.
-    let sock = rt_unix_socket_fd(crate::unix::p_f__i_n_e_t,
+    let sock = rt_unix_socket_fd(rt_unix_p_f__i_n_e_t,
                                  rt_unix_s_o_c_k__s_t_r_e_a_m, 0);
     rt_unix_set_nonblock(sock);
     let result = match rt_unix_connect_fd(

@@ -789,7 +789,7 @@ pub fn serve_connection(heartbeat: Option<f64>,
 // the event stream (already served on fd).
 pub fn dispatch(password: Option<&str>, heartbeat: Option<f64>,
                 should_stop: Option<&dyn Fn() -> bool>, bus: &Bus,
-                ctx: &std::sync::Arc<crate::server_handlers::Context>, fd: i32,
+                ctx: &std::sync::Arc<std::sync::Mutex<crate::server_handlers::Context>>, fd: i32,
                 request: &crate::http_server::Request) -> bool {
     match crate::protocol::match_route(&request.method_, &request.path) {
         Some((route, _))
@@ -803,7 +803,7 @@ pub fn dispatch(password: Option<&str>, heartbeat: Option<f64>,
             let ctx = ctx.clone();
             let ctx_handler: crate::http_server::Handler =
                 std::sync::Arc::new(move |req, route, params| {
-                    crate::server_handlers::handler(&ctx, &req, &route, &params)
+                    crate::server_handlers::handler(&mut *ctx.lock(), &req, &route, &params)
                 });
             let response = crate::http_server::handle(password, &ctx_handler, request);
             crate::http_server::write_all(fd, &crate::http_server::render_response(
@@ -821,7 +821,7 @@ pub fn dispatch(password: Option<&str>, heartbeat: Option<f64>,
 // externally), like the rest of this codebase's stores.
 pub fn serve_fd(password: Option<&str>, heartbeat: Option<f64>,
                 should_stop: Option<&dyn Fn() -> bool>, bus: &Bus,
-                ctx: &std::sync::Arc<crate::server_handlers::Context>, fd: i32) {
+                ctx: &std::sync::Arc<std::sync::Mutex<crate::server_handlers::Context>>, fd: i32) {
     let heartbeat = heartbeat.unwrap_or_else(heartbeat_interval);
     let stopped = || match should_stop {
         Some(f) => f(),
@@ -948,7 +948,7 @@ pub fn serve_fd(password: Option<&str>, heartbeat: Option<f64>,
 }
 pub fn serve(password: Option<&str>, heartbeat: Option<f64>,
              should_stop: Option<&dyn Fn() -> bool>, bus: &Bus,
-             ctx: &std::sync::Arc<crate::server_handlers::Context>, host: Option<&str>,
+             ctx: &std::sync::Arc<std::sync::Mutex<crate::server_handlers::Context>>, host: Option<&str>,
              port: i64) {
     let fd = crate::http_server::listen(host, port);
     serve_fd(password, heartbeat, should_stop, bus, ctx, fd)

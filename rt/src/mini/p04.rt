@@ -533,11 +533,9 @@ pub fn submit(message_id: Option<String>,
         history_key(
             shell,
             &files.map(|files| files.into_iter()
-                .map(|f| message_json_of_json(f)).collect()),
-            &Some(crate::prompt_attach::agents_json(&draft_mentions)
-                .into_iter().map(message_json_of_json).collect()),
-            &Some(crate::prompt_attach::skills_json(&draft_mentions)
-                .into_iter().map(message_json_of_json).collect()))
+                .collect()),
+            &Some(crate::prompt_attach::agents_json(&draft_mentions)),
+            &Some(crate::prompt_attach::skills_json(&draft_mentions)))
     };
     let draft_has_file =
         !sync_attachments(&text, state.attachments.clone()).is_empty()
@@ -677,12 +675,12 @@ pub fn submit(message_id: Option<String>,
         crate::message::user(
             message_id, None,
             files_json.clone().map(|files| files.into_iter()
-                .map(message_json_of_json).collect()),
+                .collect()),
             if agents_json.is_empty() {
                 None
             } else {
                 Some(agents_json.into_iter()
-                    .map(message_json_of_json).collect())
+                    .collect())
             },
             None, admitted_at, text.clone()));
     let key = draft_key(false, &state);
@@ -696,7 +694,7 @@ pub fn submit(message_id: Option<String>,
     state.entries.extend(user_image_entries(
         crate::prompt_attach::files_json(&files)
             .map(|files| files.into_iter()
-                .map(message_json_of_json).collect())));
+                .collect())));
     let state = push_history(
         Some(draft_has_file), Some(key), Some(parts), state,
         text.clone());

@@ -26,17 +26,14 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  }
                  _ if bound(state.clone(), "diff.first".to_string(), event.clone()) => {
                  (
-                 reopen(State { diff_help_scroll: 0, ..state.clone() }),
+                 reopen({ let mut __rt_upd: State = state.clone(); __rt_upd.diff_help_scroll = 0; __rt_upd }),
                  Continue,
                  )
                  }
                  _ if bound(state.clone(), "diff.last".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_help_scroll: max_help_scroll,
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_help_scroll = max_help_scroll; __rt_upd },
                  ),
                  Continue,
                  )
@@ -49,13 +46,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  }
                  _ if leader_pending(state.clone()) => {
                  let app = state.live.app.clone();
-                 let state = State {
-                 live: crate::tui_live::State {
-                 app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
-                 ..state.live.clone()
-                 },
-                 ..state.clone()
-                 };
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = crate::tui_dialog::LeaderState::Idle; __rt_upd }; __rt_upd };
                  let key_name = match crate::tui_notty::text_of_event(super::local_event_to_tui_notty(event.clone())) {
                  text @ Some(_) => text,
                  None => event_key_string(event.clone()),
@@ -80,11 +71,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.help".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_help: true,
-                 diff_help_scroll: 0,
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_help = true; __rt_upd.diff_help_scroll = 0; __rt_upd },
                  ),
                  Continue,
                  )
@@ -119,11 +106,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.down".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: clamp_scroll((state.diff_scroll + 1)),
-                 diff_g_pending: false,
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = clamp_scroll((state.diff_scroll + 1)); __rt_upd.diff_g_pending = false; __rt_upd },
                  ),
                  Continue,
                  )
@@ -131,11 +114,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.up".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: clamp_scroll((state.diff_scroll - 1)),
-                 diff_g_pending: false,
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = clamp_scroll((state.diff_scroll - 1)); __rt_upd.diff_g_pending = false; __rt_upd },
                  ),
                  Continue,
                  )
@@ -143,10 +122,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.page.down".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: clamp_scroll((state.diff_scroll + view)),
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = clamp_scroll((state.diff_scroll + view)); __rt_upd },
                  ),
                  Continue,
                  )
@@ -154,10 +130,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.page.up".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: clamp_scroll((state.diff_scroll - view)),
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = clamp_scroll((state.diff_scroll - view)); __rt_upd },
                  ),
                  Continue,
                  )
@@ -165,12 +138,9 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.half_page.down".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: clamp_scroll(
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = clamp_scroll(
                  (state.diff_scroll + std::cmp::max(1, (view / 2))),
-                 ),
-                 ..clear_selection(state.clone())
-                 },
+                 ); __rt_upd },
                  ),
                  Continue,
                  )
@@ -178,12 +148,9 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.half_page.up".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: clamp_scroll(
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = clamp_scroll(
                  (state.diff_scroll - std::cmp::max(1, (view / 2))),
-                 ),
-                 ..clear_selection(state.clone())
-                 },
+                 ); __rt_upd },
                  ),
                  Continue,
                  )
@@ -191,10 +158,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.first".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: 0,
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = 0; __rt_upd },
                  ),
                  Continue,
                  )
@@ -202,10 +166,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "diff.last".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 diff_scroll: max_scroll,
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = max_scroll; __rt_upd },
                  ),
                  Continue,
                  )
@@ -216,17 +177,13 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  if state.diff_g_pending {
                  (
                  reopen(
-                 State {
-                 diff_scroll: 0,
-                 diff_g_pending: false,
-                 ..clear_selection(state.clone())
-                 },
+                 { let mut __rt_upd: State = clear_selection(state.clone()); __rt_upd.diff_scroll = 0; __rt_upd.diff_g_pending = false; __rt_upd },
                  ),
                  Continue,
                  )
                  } else {
                  (
-                 reopen(State { diff_g_pending: true, ..state.clone() }),
+                 reopen({ let mut __rt_upd: State = state.clone(); __rt_upd.diff_g_pending = true; __rt_upd }),
                  Continue,
                  )
                  }
@@ -249,14 +206,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  (
                  reopen(
                  reveal_diff_tree(
-                 State {
-                 diff_selected: Some(file_index),
-                 diff_exhausted: None,
-                 diff_scroll: scroll,
-                 diff_hunk: Some((file_index, hunk_index, scroll)),
-                 diff_expanded: { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), file_index)].concat())).clone(); __v.sort(); __v.dedup(); __v },
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_selected = Some(file_index); __rt_upd.diff_exhausted = None; __rt_upd.diff_scroll = scroll; __rt_upd.diff_hunk = Some((file_index, hunk_index, scroll)); __rt_upd.diff_expanded = { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), file_index)].concat())).clone(); __v.sort(); __v.dedup(); __v }; __rt_upd },
                  ),
                  ),
                  Continue,
@@ -310,7 +260,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  } else {
                  (
                  reopen(
-                 State { diff_tree: !(state.diff_tree.clone()), ..state.clone() },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_tree = !(state.diff_tree.clone()); __rt_upd },
                  ),
                  Continue,
                  )
@@ -321,7 +271,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
 /* leaving single-patch scrolls the all-files
           list to the file that was shown */
                  let file_index = diff_visible_files(state.clone()).into_iter().next().map(Some).unwrap_or(current_file);
-                 let all_state = State { diff_single: false, diff_hunk: None, ..state.clone() };
+                 let all_state = { let mut __rt_upd: State = state.clone(); __rt_upd.diff_single = false; __rt_upd.diff_hunk = None; __rt_upd };
                  let (all_body, all_anchors, _) = diff_body(/*width=*/ diff_view_width(state.clone()), /*state=*/ all_state.clone());
                  let all_max = std::cmp::max(0, ((all_body).len() as i64 - view));
                  let scroll = match
@@ -335,18 +285,12 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  (
                  reopen(
                  reveal_diff_tree(
-                 State {
-                 diff_selected: file_index.clone(),
-                 diff_exhausted: None,
-                 diff_scroll: scroll,
-                 diff_expanded: match file_index {
+                 { let mut __rt_upd: State = all_state.clone(); __rt_upd.diff_selected = file_index.clone(); __rt_upd.diff_exhausted = None; __rt_upd.diff_scroll = scroll; __rt_upd.diff_expanded = match file_index {
                  Some(index) => {
                  { let mut __v = (([state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), index)].concat())).clone(); __v.sort(); __v.dedup(); __v }
                  }
                  None => state.diff_expanded.clone(),
-                 },
-                 ..all_state.clone()
-                 },
+                 }; __rt_upd },
                  ),
                  ),
                  Continue,
@@ -356,20 +300,10 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  reopen(
                  match current_file {
                  Some(index) => {
-                 State {
-                 diff_single: true,
-                 ..select_single(index).clone()
-                 }
+                 { let mut __rt_upd: State = select_single(index).clone(); __rt_upd.diff_single = true; __rt_upd }
                  }
                  None => {
-                 State {
-                 diff_single: true,
-                 diff_selected: None,
-                 diff_exhausted: None,
-                 diff_scroll: 0,
-                 diff_hunk: None,
-                 ..state.clone()
-                 }
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_single = true; __rt_upd.diff_selected = None; __rt_upd.diff_exhausted = None; __rt_upd.diff_scroll = 0; __rt_upd.diff_hunk = None; __rt_upd }
                  }
                  },
                  ),
@@ -389,15 +323,11 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  } else {
                  (
                  reopen(
-                 State {
-                 diff_view: if state.diff_view == "split".to_string() {
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_view = if state.diff_view == "split".to_string() {
                  "unified".to_string()
                  } else {
                  "split".to_string()
-                 },
-                 diff_hunk: None,
-                 ..state.clone()
-                 },
+                 }; __rt_upd.diff_hunk = None; __rt_upd },
                  ),
                  Continue,
                  )
@@ -418,13 +348,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  let docked = !(state.diff_docked.clone());
                  (
                  reopen(
-                 State {
-                 diff_docked: docked,
-                 diff_focused: true,
-                 diff_fullscreen_pref: !(docked),
-                 diff_menu: None,
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.diff_docked = docked; __rt_upd.diff_focused = true; __rt_upd.diff_fullscreen_pref = !(docked); __rt_upd.diff_menu = None; __rt_upd },
                  ),
                  Setting_changed(
                  "diffs.fullscreen".to_string(),
@@ -458,7 +382,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
 /* DialogErrorDetails onBack: back to the
             large Plugins dialog */
                  (
-                 open_plugins_dialog(/*selected=*/ Some(state.plugin_selected.clone()), /*state=*/ State { plugin_detail: None, ..state.clone() }),
+                 open_plugins_dialog(/*selected=*/ Some(state.plugin_selected.clone()), /*state=*/ { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_detail = None; __rt_upd }),
                  Continue,
                  )
                  }
@@ -473,10 +397,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "dialog.select.next".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 plugin_selected: std::cmp::min(std::cmp::max(0, (count - 1)), (selected + 1)),
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_selected = std::cmp::min(std::cmp::max(0, (count - 1)), (selected + 1)); __rt_upd },
                  ),
                  Continue,
                  )
@@ -484,10 +405,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "dialog.select.prev".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 plugin_selected: std::cmp::max(0, (selected - 1)),
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_selected = std::cmp::max(0, (selected - 1)); __rt_upd },
                  ),
                  Continue,
                  )
@@ -495,10 +413,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "dialog.select.page_down".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 plugin_selected: std::cmp::min(std::cmp::max(0, (count - 1)), (selected + 10)),
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_selected = std::cmp::min(std::cmp::max(0, (count - 1)), (selected + 10)); __rt_upd },
                  ),
                  Continue,
                  )
@@ -506,27 +421,21 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if bound(state.clone(), "dialog.select.page_up".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 plugin_selected: std::cmp::max(0, (selected - 10)),
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_selected = std::cmp::max(0, (selected - 10)); __rt_upd },
                  ),
                  Continue,
                  )
                  }
                  _ if bound(state.clone(), "dialog.select.home".to_string(), event.clone()) => {
                  (
-                 reopen(State { plugin_selected: 0, ..state.clone() }),
+                 reopen({ let mut __rt_upd: State = state.clone(); __rt_upd.plugin_selected = 0; __rt_upd }),
                  Continue,
                  )
                  }
                  _ if bound(state.clone(), "dialog.select.end".to_string(), event.clone()) => {
                  (
                  reopen(
-                 State {
-                 plugin_selected: std::cmp::max(0, (count - 1)),
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_selected = std::cmp::max(0, (count - 1)); __rt_upd },
                  ),
                  Continue,
                  )
@@ -534,11 +443,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  _ if crate::tui_notty::is_ctrl(b'a', super::local_event_to_tui_notty(event.clone())) => {
                  (
                  reopen(
-                 State {
-                 plugin_show_internal: !(state.plugin_show_internal.clone()),
-                 plugin_selected: 0,
-                 ..state.clone()
-                 },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_show_internal = !(state.plugin_show_internal.clone()); __rt_upd.plugin_selected = 0; __rt_upd },
                  ),
                  Continue,
                  )
@@ -549,7 +454,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  } else {
                  (
                  reopen(
-                 State { plugin_checking: true, ..state.clone() },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_checking = true; __rt_upd },
                  ),
                  Command("dialog.plugins.check".to_string()),
                  )
@@ -560,12 +465,9 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  Some(entry) if crate::tui_feature::plugin_updatable(&entry) => {
                  (
                  reopen(
-                 State {
-                 plugin_updating: { let mut __v = vec![
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_updating = { let mut __v = vec![
                  entry.key];
-                 __v.extend(state.plugin_updating.clone()); __v },
-                 ..state.clone()
-                 },
+                 __v.extend(state.plugin_updating.clone()); __v }; __rt_upd },
                  ),
                  Command(
                  format!("{}{}",
@@ -625,7 +527,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  Some(offset) => {
                  (
                  open_panel(
-                 State { screen_scroll: offset, ..state.clone() },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = offset; __rt_upd },
                  Stats,
                  ),
                  Continue,
@@ -643,7 +545,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  }
                  crate::tui_dialog::Key::Escape if state.plugin_detail.is_some() => {
                  (
-                 open_plugins_dialog(/*selected=*/ Some(state.plugin_selected.clone()), /*state=*/ State { plugin_detail: None, ..state.clone() }),
+                 open_plugins_dialog(/*selected=*/ Some(state.plugin_selected.clone()), /*state=*/ { let mut __rt_upd: State = state.clone(); __rt_upd.plugin_detail = None; __rt_upd }),
                  Continue,
                  )
                  }
@@ -655,7 +557,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  Some(details) => {
                  (
                  open_panel(
-                 State { error_copied: true, ..state.clone() },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.error_copied = true; __rt_upd },
                  Error_details,
                  ),
                  Error_copy(
@@ -691,7 +593,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  Some(offset) => {
                  (
                  open_panel(
-                 State { screen_scroll: offset, ..state.clone() },
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.screen_scroll = offset; __rt_upd },
                  Error_details,
                  ),
                  Continue,
@@ -720,11 +622,7 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  Some(item) => {
                  match crate::tui_screens::open_decode_target(item.value.clone()) {
                  Some(crate::tui_screens::OpenTarget::Open_project { directory, project_id: Some(project_id), .. }) => {
-                 let state = State {
-                 open_view_project: Some(project_id),
-                 open_snapshot: Some((dialog.filter.clone(), Some(item.value.clone()))),
-                 ..state.clone()
-                 };
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.open_view_project = Some(project_id); __rt_upd.open_snapshot = Some((dialog.filter.clone(), Some(item.value.clone()))); __rt_upd };
                  let state = open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ state.clone(), /*kind=*/ Open);
 /* focus the canonical row like restore() */
                  let state = match state.dialog.clone() {
@@ -738,19 +636,12 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
                  for (i, o) in options.iter().enumerate() {
                      if o.value.clone() == target { found = i as i64; break; }
                  }
-                 State {
-                 dialog: Some(
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.dialog = Some(
                  (
                  Open,
-                 crate::tui_dialog::State {
-                 selected: found,
-                 navigated: true,
-                 ..rebuilt.clone()
-                 },
+                 { let mut __rt_upd: crate::tui_dialog::State = rebuilt.clone(); __rt_upd.selected = found; __rt_upd.navigated = true; __rt_upd },
                  ),
-                 ),
-                 ..state.clone()
-                 }
+                 ); __rt_upd }
                  }
                  _ => state,
                  };
@@ -772,9 +663,8 @@ return match panel_kind { Diff => { match key.clone() { _ if false => { match ke
 the restored filter rebuilds the options so a typed
 search keeps its widened session pool */
                  let snapshot = state.open_snapshot.clone();
-                 let state = State { open_view_project: None, open_snapshot: None, ..state.clone() };
-                 let state = State {
-                 dialog: Some(
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.open_view_project = None; __rt_upd.open_snapshot = None; __rt_upd };
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.dialog = Some(
                  (
                  Open,
                  open_picker_dialog(/*state=*/ state.clone(), /*filter=*/ match snapshot.clone() {
@@ -782,31 +672,22 @@ search keeps its widened session pool */
                  None => "".to_string(),
                  }),
                  ),
-                 ),
-                 ..state.clone()
-                 };
+                 ); __rt_upd };
                  let state = match (snapshot.clone(), state.dialog.clone()) {
                  (Some((filter, selected)), Some((Open, rebuilt))) => {
-                 let rebuilt = crate::tui_dialog::State { filter, ..rebuilt.clone() };
+                 let rebuilt = { let mut __rt_upd: crate::tui_dialog::State = rebuilt.clone(); __rt_upd.filter = filter; __rt_upd };
                  let options = crate::tui_dialog::visible_options(rebuilt.clone());
                  // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
                  let mut found = rebuilt.selected.clone();
                  for (i, o) in options.iter().enumerate() {
                      if Some(o.value.clone()) == selected { found = i as i64; break; }
                  }
-                 State {
-                 dialog: Some(
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.dialog = Some(
                  (
                  Open,
-                 crate::tui_dialog::State {
-                 selected: found,
-                 navigated: true,
-                 ..rebuilt.clone()
-                 },
+                 { let mut __rt_upd: crate::tui_dialog::State = rebuilt.clone(); __rt_upd.selected = found; __rt_upd.navigated = true; __rt_upd },
                  ),
-                 ),
-                 ..state.clone()
-                 }
+                 ); __rt_upd }
                  }
                  _ => state,
                  };
@@ -817,17 +698,12 @@ search keeps its widened session pool */
 the worktrees view for cancelCreation */
                  (
                  open_panel(
-                 State {
-                 rename_text: "".to_string(),
-                 rename_cursor: 0,
-                 open_creation_snapshot: Some(
+                 { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = "".to_string(); __rt_upd.rename_cursor = 0; __rt_upd.open_creation_snapshot = Some(
                  (
                  dialog.filter.clone(),
                  (crate::tui_dialog::selected_option(dialog.clone())).map(|__x| ((|item: crate::tui_dialog::Item| item.value))(__x)),
                  ),
-                 ),
-                 ..state.clone()
-                 },
+                 ); __rt_upd },
                  super::PanelKind::Open_new_worktree,
                  ),
                  Continue,
@@ -849,12 +725,9 @@ types into the search filter instead */
                  }
                  crate::tui_effects::McpToggle::Mcp_busy | crate::tui_effects::McpToggle::Mcp_unknown => (state.clone(), Continue),
                  crate::tui_effects::McpToggle::Mcp_connect(_) | crate::tui_effects::McpToggle::Mcp_disconnect(_) => {
-                 let state = State {
-                 mcp_loading: { let mut __v = vec![
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.mcp_loading = { let mut __v = vec![
                  name.clone()];
-                 __v.extend(state.mcp_loading.clone()); __v },
-                 ..state.clone()
-                 };
+                 __v.extend(state.mcp_loading.clone()); __v }; __rt_upd };
                  (reopen_dialog(state.clone(), Mcps), Mcp_toggle(name.clone()))
                  }
                  }
@@ -893,7 +766,7 @@ clears when the last queued prompt goes */
                  } else {
                  (*super::pending_update_hook().lock())(entry.pending_session_id.clone())(entry.pending_id.clone())("Cancel");
                  let queued = (((state.queued.clone()).iter().enumerate().map(|(__i, __x)| ((|i, e| (i, e)))(__i as i64, __x.clone())).collect::<Vec<_>>()).iter().filter(|__x| ((|(i, _)| i != index))((*__x).clone())).cloned().collect::<Vec<_>>()).iter().map(|__x| (snd)(__x.clone())).collect::<Vec<_>>();
-                 let state = State { queued, ..state.clone() };
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.queued = queued; __rt_upd };
                  let state = if undo {
 /* undoPending appends the restored
                   prompt after anything already typed

@@ -414,7 +414,7 @@ pub fn diff_reset_loaded(state: State) -> State {
 
 pub fn open_panel(state: State, kind: PanelKind) -> State {
     let state = match kind {
-        PanelKind::Diff if !(match state.panel.clone() { Some((PanelKind::Diff, _)) => true, _ => false }) => {
+        PanelKind::Diff if !(match &state.panel { Some((PanelKind::Diff, _)) => true, _ => false }) => {
             let tree = crate::tui_feature::build_file_tree(state.screens.diff_files.clone());
             // diffs open(): in a session a right-pane panel
             //           (fullscreen only by the diffs.fullscreen setting),
@@ -451,8 +451,8 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
             )
         }
         PanelKind::Diff => refresh_diff_previews(state.clone()),
-        PanelKind::Stats if !(match state.panel.clone() { Some((PanelKind::Stats, _)) => true, _ => false }) => State { screen_scroll: 0, ..state },
-        PanelKind::Debug if !(match state.panel.clone() { Some((PanelKind::Debug, _)) => true, _ => false }) => {
+        PanelKind::Stats if !(match &state.panel { Some((PanelKind::Stats, _)) => true, _ => false }) => State { screen_scroll: 0, ..state },
+        PanelKind::Debug if !(match &state.panel { Some((PanelKind::Debug, _)) => true, _ => false }) => {
             // dialog-debug.tsx entries() reads at open: date now,
             //           session id only on the session route, current model.
             //           Reopening for the copy mark keeps the shown rows.

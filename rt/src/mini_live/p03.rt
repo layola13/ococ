@@ -201,7 +201,7 @@ pub fn style_menu_line(
     } else {
         crate::mini_service::default_theme()
     };
-    let enabled = crate::mini::color_enabled(mini);
+    let enabled = crate::mini::color_enabled(&mini);
     match tone {
         crate::mini_service::MenuTone::Menu_active => crate::tui_theme::style(
             Some(enabled),

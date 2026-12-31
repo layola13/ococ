@@ -12,7 +12,7 @@ pub fn disconnect(server: &ServerState) {
                 match pool.slots.get(&key).cloned() {
                     Some(slot) => {
                         let empty = {
-                            let mut holders = slot.s_holders.lock().unwrap();
+                            let mut holders = slot.s_holders.lock();
                             holders.retain(|(_, holder)| {
                                 !holder.same(server)
                             });
@@ -126,8 +126,8 @@ pub fn refresh_tools(registry: &Registry, server: &ServerState) {
                     pool.slots.get(&key).cloned()
                 });
                 if let Some(slot) = slot {
-                    *slot.s_tools.lock().unwrap() = tools.clone();
-                    let holders = slot.s_holders.lock().unwrap().clone();
+                    *slot.s_tools.lock() = tools.clone();
+                    let holders = slot.s_holders.lock().clone();
                     for (_, holder) in holders {
                         if !holder.same(server) {
                             holder.with(|f| {
@@ -242,16 +242,16 @@ pub fn connect_pooled(
     // open (pool.ts acquire: one slot, one outcome).
     let claim = with_pool_lock(|pool| {
         if let Some(slot) = pool.slots.get(key).cloned() {
-            let mut holders = slot.s_holders.lock().unwrap();
+            let mut holders = slot.s_holders.lock();
             if !holders.iter().any(|(_, h)| h.same(server)) {
                 holders.push((registry.clone(), server.clone()));
             }
+            drop(holders);
             PoolClaim::Joined(slot)
         } else if let Some(opening) = pool.openings.get(key).cloned() {
             opening
                 .holders
                 .lock()
-                .unwrap()
                 .push((registry.clone(), server.clone()));
             PoolClaim::Waiting(opening)
         } else {
@@ -270,14 +270,14 @@ pub fn connect_pooled(
     match claim {
         PoolClaim::Waiting(opening) => {
             let outcome = {
-                let mut pool = POOL.lock().unwrap();
+                let mut pool = POOL.lock();
                 loop {
                     if let Some(outcome) =
-                        opening.outcome.lock().unwrap().clone()
+                        opening.outcome.lock().clone()
                     {
                         break Some(outcome);
                     }
-                    pool = POOL_CONDVAR.wait(pool).unwrap();
+                    pool = POOL_CONDVAR.wait(pool);
                 }
             };
             match outcome {
@@ -320,14 +320,14 @@ pub fn connect_pooled(
                     match &result {
                         Err(message) => PoolOutcome::Pool_failed(
                             message.clone(),
-                            *opening.failure_refusal.lock().unwrap(),
+                            *opening.failure_refusal.lock(),
                         ),
                         Ok(()) => PoolOutcome::Pool_private,
                     }
                 }
             });
             with_pool_lock(|pool| {
-                *opening.outcome.lock().unwrap() = Some(outcome);
+                *opening.outcome.lock() = Some(outcome);
                 pool.openings.remove(key);
             });
             POOL_CONDVAR.notify_all();
@@ -343,19 +343,17 @@ pub fn connect_pooled(
                 f.tools = slot
                     .s_tools
                     .lock()
-                    .unwrap()
                     .iter()
                     .map(|tool| rename_tool(&server.name, tool))
                     .collect();
                 f.prompts = slot
                     .s_prompts
                     .lock()
-                    .unwrap()
                     .iter()
                     .map(|prompt| rename_prompt(&server.name, prompt))
                     .collect();
-                f.prompts_stale = *slot.s_prompts_stale.lock().unwrap();
-                f.skills = slot.s_skills.lock().unwrap().clone();
+                f.prompts_stale = *slot.s_prompts_stale.lock();
+                f.skills = slot.s_skills.lock().clone();
                 f.status = crate::mcp::Status::Connected;
             });
             capture_listing(registry, server);
@@ -378,8 +376,8 @@ pub fn pool_holders(
 ) -> Vec<(Registry, ServerState)> {
     let slot = with_pool_lock(|pool| pool.slots.get(key).cloned());
     match slot {
-        Some(slot) => slot.s_holders.lock().unwrap().clone(),
-        None => opening.holders.lock().unwrap().clone(),
+        Some(slot) => slot.s_holders.lock().clone(),
+        None => opening.holders.lock().clone(),
     }
 }
 
@@ -429,8 +427,7 @@ pub fn connect_pooled_open(
                             let mut counter = registry_race
                                 .inner
                                 .form_counter
-                                .lock()
-                                .unwrap();
+                                .lock();
                             *counter += 1;
                             *counter
                         };
@@ -469,7 +466,7 @@ pub fn connect_pooled_open(
                                 // cannot raise a catchable error;
                                 // Not_answered fallback was dead.
                                 let state = (handler.ask)(request);
-                                let mut slot = winner.lock().unwrap();
+                                let mut slot = winner.lock();
                                 if slot.is_none() {
                                     *slot = Some((index, state));
                                 }
@@ -477,12 +474,12 @@ pub fn connect_pooled_open(
                             });
                         }
                         let (winner_index, state) = {
-                            let mut slot = winner.lock().unwrap();
+                            let mut slot = winner.lock();
                             loop {
                                 if let Some(won) = slot.take() {
                                     break won;
                                 }
-                                slot = condvar.wait(slot).unwrap();
+                                slot = condvar.wait(slot);
                             }
                         };
                         for (index, (holder_registry, _, _)) in
@@ -505,7 +502,7 @@ pub fn connect_pooled_open(
             complete: Box::new(|_server: &str, _elicitation_id: &str| {}),
             new_form_id: Box::new(move || {
                 let mut counter =
-                    registry_counter.inner.form_counter.lock().unwrap();
+                    registry_counter.inner.form_counter.lock();
                 *counter += 1;
                 format!("frm_mcp{}", counter)
             }),
@@ -547,7 +544,7 @@ pub fn connect_pooled_open(
         let key = key.to_string();
         std::sync::Arc::new(move |message: &str| {
             if let Some(client) =
-                local_client_ref.lock().unwrap().clone()
+                local_client_ref.lock().clone()
             {
                 let current_holders = with_pool_lock(|pool| {
                     match pool.slots.get(&key).cloned() {
@@ -561,7 +558,7 @@ pub fn connect_pooled_open(
                             ) =>
                         {
                             pool.slots.remove(&key);
-                            slot.s_holders.lock().unwrap().clone()
+                            slot.s_holders.lock().clone()
                         }
                         _ => holders(),
                     }
@@ -603,7 +600,7 @@ pub fn connect_pooled_open(
             ) {
                 Err(failure) => Opened::Failed(failure),
                 Ok(client) => {
-                    *local_client_ref.lock().unwrap() =
+                    *local_client_ref.lock() =
                         Some(client.clone());
                     if !client.modern.get() {
                         crate::mcp::close(&client);
@@ -695,7 +692,7 @@ pub fn connect_pooled_open(
                 });
                 connect_private(registry, server, None)
             } else {
-                *opening.failure_refusal.lock().unwrap() =
+                *opening.failure_refusal.lock() =
                     failure.refusal;
                 server.with(|f| {
                     f.status =
@@ -715,7 +712,7 @@ pub fn connect_pooled_open(
                 });
                 connect_private(registry, server, None)
             } else {
-                *opening.failure_refusal.lock().unwrap() =
+                *opening.failure_refusal.lock() =
                     failure.refusal;
                 server.with(|f| {
                     f.status =
@@ -741,7 +738,7 @@ pub fn connect_pooled_open(
                         s_key: key.to_string(),
                         s_connection: connection.clone(),
                         s_holders: std::sync::Mutex::new(
-                            opening.holders.lock().unwrap().clone(),
+                            opening.holders.lock().clone(),
                         ),
                         s_tools: std::sync::Mutex::new(tools.clone()),
                         s_prompts: std::sync::Mutex::new(Vec::new()),
@@ -768,10 +765,10 @@ pub fn connect_pooled_open(
                     load_prompts(registry, server, &connection);
                     let (prompts, prompts_stale) = server
                         .with(|f| (f.prompts.clone(), f.prompts_stale));
-                    *slot.s_prompts.lock().unwrap() = prompts;
-                    *slot.s_prompts_stale.lock().unwrap() = prompts_stale;
+                    *slot.s_prompts.lock() = prompts;
+                    *slot.s_prompts_stale.lock() = prompts_stale;
                     load_skills(registry, server, &connection);
-                    *slot.s_skills.lock().unwrap() =
+                    *slot.s_skills.lock() =
                         server.with(|f| f.skills.clone());
                     capture_listing(registry, server);
                     Ok(())

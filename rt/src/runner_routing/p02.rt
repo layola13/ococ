@@ -10,6 +10,7 @@ use crate::provider_transport::Auth as TransportAuth;
 use crate::runner_provider as rp;
 use crate::session_runner::ProviderError;
 
+#[derive(Drop)]
 struct FinishArgs {
     base_url: String, url: String, auth: TransportAuth, auth_source: rp::AuthSource, credential_id: Option<String>,
     bedrock_auth: Option<crate::provider_bedrock::Auth_plan>,
@@ -27,17 +28,17 @@ impl FinishArgs {
 
 pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, ProviderError> {
     let (snapshot, model, variant_id) = select_model(config, request)?;
-    let variant = rp::resolve_variant(&model, variant_id.as_deref())?;
+    let variant = rp::resolve_variant(&model, &variant_id)?;
     let package = match rp::package_of(&snapshot, &model) {
         None => {
-            return Err(rp::no_route(&format!( "Unsupported package for {}/{}: {}",
+            return Err(rp::no_route(format!( "Unsupported package for {}/{}: {}",
                 model.provider_id, model.id, "unknown"
             )))
         }
         Some(package) => package, };
     let route = match route_of_package_model(&package, &model.model_id) {
         None => {
-            return Err(rp::no_route(&format!( "Unsupported package for {}/{}: {}",
+            return Err(rp::no_route(format!( "Unsupported package for {}/{}: {}",
                 model.provider_id, model.id, package
             )))
         }
@@ -56,14 +57,19 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
         rp::substitute_variables( config, &model.provider_id, &model.id, &settings, base_url, )
     };
     let base_required = || {
-        rp::no_route(&format!( "Cannot initialize {}/{}: baseURL is required", model.provider_id, model.id
+        rp::no_route(format!( "Cannot initialize {}/{}: baseURL is required", model.provider_id, model.id
         ))
     };
     // Identity prepare (model-resolver.ts): filled headers, and a
     // named identity replaces the configured key on every route.
-    let identity = rp::identity_apply(config, &snapshot, &headers);
+    let identity = rp::identity_apply(config, &snapshot, headers.clone());
     let finish = |args: FinishArgs| -> Result<Resolved, ProviderError> {
-        let (headers, identity_auth) = identity.clone()?;
+        let (headers, identity_auth) = match &identity {
+            Ok((headers, identity_auth)) => {
+                (headers.clone(), identity_auth.clone())
+            }
+            Err(error) => return Err(error.clone()),
+        };
         let (auth, auth_source, credential_id) = match identity_auth {
             Some(override_) => override_, None => (args.auth, args.auth_source, args.credential_id), };
         Ok(Resolved {
@@ -80,7 +86,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                        url: String|
      -> Result<Resolved, ProviderError> {
         match &identity {
-            Ok((_, Some(_))) => finish(FinishArgs::new( base_url, url, TransportAuth::No_auth, rp::AuthSource::Keyless,
+            Ok((_, Some(_))) => finish(FinishArgs::new( base_url, url, TransportAuth::NoAuth, rp::AuthSource::Keyless,
                 None, )), _ => {
                 let (secret, auth_source, credential_id) = resolve_secret( config, &snapshot, &model, &settings,
                     &env_names, )?;
@@ -89,7 +95,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
         }
     };
     let openai_auth = |secret: Secret| match secret {
-        Some((secret, _)) => crate::provider_transport::openai_auth(&secret), None => TransportAuth::No_auth, };
+        Some((secret, _)) => crate::provider_transport::openai_auth(&secret), None => TransportAuth::NoAuth, };
     match route {
         Route::OpenaiResponses => {
             let default_base = if package
@@ -97,7 +103,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                 || package == "@opencode/ai/providers/openai"
                 || model.provider_id == "openai"
             {
-                Some(crate::provider_responses::default_base_url())
+                Some(crate::provider_responses::default_base_url().to_string())
             } else if package == "@opencode/ai/providers/xai"
                 || package == "@opencode/ai/providers/xai/responses"
             {
@@ -130,7 +136,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                 None => Err(base_required()), Some(base) => {
                     let base_url = substitute(&base)?;
                     let env_names = if snapshot.environment.is_empty() {
-                        crate::provider_env::env_names(&model.provider_id)
+                        crate::provider_env::env_names(None, &model.provider_id)
                     } else {
                         snapshot.environment.clone()
                     };
@@ -142,7 +148,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
         Route::Gemini => {
             let base = configured_base
                 .clone()
-                .unwrap_or_else(crate::provider_gemini::default_base_url);
+                .unwrap_or_else(|| crate::provider_gemini::default_base_url().to_string());
             let base_url = substitute(&base)?;
             let env_names = if snapshot.environment.is_empty() {
                 vec![
@@ -159,7 +165,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                     Some((secret, SecretKind::ApiKey)) => {
                         crate::provider_transport::api_key( Some("x-goog-api-key".to_string()), None, &secret, )
                     }
-                    None => TransportAuth::No_auth, }, base_url, url, )
+                    None => TransportAuth::NoAuth, }, base_url, url, )
         }
         Route::BedrockConverse
         | Route::BedrockMantleResponses
@@ -178,7 +184,7 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                 Some("bearer") => Some(crate::provider_bedrock::Auth_mode::Bearer),
                 Some("sigv4") => Some(crate::provider_bedrock::Auth_mode::Sigv4), _ => None, };
             let profile = rp::first_some(vec![
-                setting_string(&settings, &["profile"]), (config.getenv)("AWS_PROFILE"), ]);
+                setting_string(&settings, &["profile"]), (config.getenv)("AWS_PROFILE".to_string()), ]);
             let credentials = bedrock_credentials(config, &settings);
             let plan = crate::provider_bedrock::resolve_auth( if route == Route::BedrockConverse {
                     "Amazon Bedrock"
@@ -224,12 +230,12 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                     Route::BedrockConverse => {
                         crate::provider_bedrock::path(&model.model_id)
                     }
-                    Route::BedrockMantleChat => crate::provider_openai::path(), Route::BedrockMantleMessages => {
-                        crate::provider_anthropic::path()
+                    Route::BedrockMantleChat => crate::provider_openai::path.to_string(), Route::BedrockMantleMessages => {
+                        crate::provider_anthropic::path.to_string()
                     }
-                    _ => crate::provider_responses::path(), }, );
-            let mut args = FinishArgs::new( base_url, url, TransportAuth::No_auth, if stored_key.is_some() {
-                    rp::AuthSource::ConfiguredSettings
+                    _ => crate::provider_responses::path().to_string(), }, );
+            let mut args = FinishArgs::new( base_url, url, TransportAuth::NoAuth, if stored_key.is_some() {
+                    rp::AuthSource::Configured_settings
                 } else {
                     rp::AuthSource::Keyless
                 }, stored.map(|entry| entry.id.clone()), );
@@ -241,24 +247,29 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                 setting_string(&settings, &["region"]).as_deref(),
                 setting_string(&settings, &["workspaceID"]).as_deref(), configured_base.as_deref(), )
             .map_err(|e| error_of_provider(&e))?;
-            let base_url = substitute(&placement.responses_base_url)?;
+            let responses_base_url = placement.responses_base_url.clone();
+            let crate::provider_alibaba::Placement {
+                chat_base_url: _chat, messages_base_url: _messages,
+                responses_base_url: _responses, image_base_url: _image,
+            } = placement;
+            let base_url = substitute(&responses_base_url)?;
             let url = join_path(&base_url, &crate::provider_responses::path());
-            with_secret( crate::provider_alibaba::env_keys(), &openai_auth, base_url, url, )
+            with_secret( crate::provider_alibaba::env_keys.iter().map(|k| k.to_string()).collect(), &openai_auth, base_url, url, )
         }
         Route::MetaResponses | Route::MetaMessages => {
             let base = configured_base
                 .clone()
-                .unwrap_or_else(crate::provider_meta::default_base_url);
+                .unwrap_or_else(|| crate::provider_meta::default_base_url.to_string());
             let base_url = substitute(&base)?;
             let env_names = if snapshot.environment.is_empty() {
-                vec![crate::provider_meta::env_var()]
+                vec![crate::provider_meta::env_var.to_string()]
             } else {
                 snapshot.environment.clone()
             };
             let url = join_path( &base_url, &if route == Route::MetaMessages {
-                    crate::provider_meta::messages_path()
+                    crate::provider_meta::messages_path.to_string()
                 } else {
-                    crate::provider_meta::responses_path()
+                    crate::provider_meta::responses_path.to_string()
                 }, );
             with_secret(env_names, &openai_auth, base_url, url)
         }
@@ -291,19 +302,19 @@ pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, Provid
                             crate::provider_transport::api_key( Some("x-goog-api-key".to_string()), None, &secret, )
                         }
                     }
-                    None => TransportAuth::No_auth, }, base_url, url, )
+                    None => TransportAuth::NoAuth, }, base_url, url, )
         }
         Route::VeniceChat | Route::VeniceResponses => {
             let base = configured_base
                 .clone()
-                .unwrap_or_else(crate::provider_zai_venice::venice_base_url);
+                .unwrap_or_else(|| crate::provider_zai_venice::venice_base_url.to_string());
             let base_url = substitute(&base)?;
             let url = apply_query( &join_path( &base_url, &if route == Route::VeniceResponses {
-                        crate::provider_responses::path()
+                        crate::provider_responses::path().to_string()
                     } else {
-                        crate::provider_zai_venice::venice_path()
+                        crate::provider_zai_venice::venice_path.to_string()
                     }, ), &query_params(&settings), );
-            with_secret( vec![crate::provider_zai_venice::venice_env()], &openai_auth, base_url, url, )
+            with_secret( vec![crate::provider_zai_venice::venice_env.to_string()], &openai_auth, base_url, url, )
         }
         Route::CloudflareWorkersChat
         | Route::CloudflareGatewayChat
@@ -331,16 +342,16 @@ fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::mo
     let native = gateway && configured_base.is_none();
     let account_id = rp::first_some(vec![
         credential_metadata_string(config, snapshot, "accountId"), setting_string(settings, &["accountId"]),
-        (config.getenv)("CLOUDFLARE_ACCOUNT_ID"), ]);
+        (config.getenv)("CLOUDFLARE_ACCOUNT_ID".to_string()), ]);
     let gateway_id = {
         let raw = rp::first_some(vec![
             credential_metadata_string(config, snapshot, "gatewayId"), setting_string(settings, &["gatewayId"]),
-            (config.getenv)("CLOUDFLARE_GATEWAY_ID"), ]);
+            (config.getenv)("CLOUDFLARE_GATEWAY_ID".to_string()), ]);
         match raw.map(|id| id.trim().to_string()) {
             Some(id) if !id.is_empty() => id, _ => "default".to_string(), }
     };
     let config_error = |message: &str| {
-        error_of_provider(&crate::provider_openai::classify( message, None, None, None, None, None, None, None, ))
+        error_of_provider(&crate::provider_openai::classify( message.to_string(), None, None, None, None, None, None, None, ))
     };
     let rest_base = |configured_base: &Option<String>, account_id: &Option<String>|
      -> Result<String, ProviderError> {
@@ -435,12 +446,12 @@ fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::mo
     }
     let url = join_path( &base_url, &match route {
             Route::CloudflareGatewayResponses => {
-                crate::provider_responses::path()
+                crate::provider_responses::path().to_string()
             }
             Route::CloudflareGatewayMessages => {
-                crate::provider_anthropic::path()
+                crate::provider_anthropic::path.to_string()
             }
-            _ => crate::provider_openai::path(), }, );
+            _ => crate::provider_openai::path.to_string(), }, );
     let env_names: Vec<String> = if gateway {
         vec![
             "CLOUDFLARE_API_TOKEN".to_string(), "CF_AIG_TOKEN".to_string(), ]
@@ -450,7 +461,7 @@ fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::mo
             "CLOUDFLARE_API_TOKEN".to_string(), ]
     };
     let make_auth = |secret: Option<String>| match secret {
-        None => TransportAuth::No_auth, Some(secret) => {
+        None => TransportAuth::NoAuth, Some(secret) => {
             if native
                 && (route == Route::CloudflareGatewayResponses
                     || route == Route::CloudflareGatewayMessages)
@@ -488,18 +499,18 @@ fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::mo
         None
     };
     if let Some(secret) = gateway_key {
-        return finish_secret( Some(secret), rp::AuthSource::ConfiguredSettings, stored_id, );
+        return finish_secret( Some(secret), rp::AuthSource::Configured_settings, stored_id, );
     }
     match stored {
         Some(entry) => {
             let value = rp::resolved_credential_value(config, &entry)?;
             match value {
                 CredentialValue::Key { key, .. } if !key.is_empty() => {
-                    finish_secret( Some(key), rp::AuthSource::StoredCredential(entry.id.clone()),
+                    finish_secret( Some(key), rp::AuthSource::Stored_credential(entry.id.clone()),
                         Some(entry.id.clone()), )
                 }
                 CredentialValue::OAuth { access, .. } if !access.is_empty() => {
-                    finish_secret( Some(access), rp::AuthSource::StoredCredential(entry.id.clone()),
+                    finish_secret( Some(access), rp::AuthSource::Stored_credential(entry.id.clone()),
                         Some(entry.id.clone()), )
                 }
                 CredentialValue::External { .. }
@@ -512,11 +523,11 @@ fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::mo
             finish_secret(None, rp::AuthSource::Keyless, None)
         }
         None => {
-            match crate::provider_env::lookup(&config.getenv, &env_names) {
+            match crate::provider_env::lookup(|name: &str| (config.getenv)(name.to_string()), &env_names) {
                 Some((name, secret)) => finish_secret( Some(secret), rp::AuthSource::Environment(name), None, ),
                 None => {
                     match setting_string( settings, &["apiKey", "authToken", "accessToken"], ) {
-                        Some(secret) => finish_secret( Some(secret), rp::AuthSource::ConfiguredSettings, None, ),
+                        Some(secret) => finish_secret( Some(secret), rp::AuthSource::Configured_settings, None, ),
                         None => {
                             if snapshot.provider.activation
                                 == Activation::Enabled
@@ -606,7 +617,7 @@ fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
                     Ok((base, url))
                 }
                 (None, None) => Err(error_of_provider( &crate::provider_openai::classify(
-                        "Google Vertex requires a project when baseURL is not configured", None, None, None, None,
+                        "Google Vertex requires a project when baseURL is not configured".to_string(), None, None, None, None,
                         None, None, None, ), )), }
         }
         Route::VertexInteractions => {
@@ -622,12 +633,12 @@ fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
         _ => panic!("assert false: resolve_vertex on non-Vertex route"), };
     let (base, url) = located?;
     let base_url = substitute(&base)?;
-    let mut args = FinishArgs::new( base_url, url, TransportAuth::No_auth, rp::AuthSource::ConfiguredSettings,
+    let mut args = FinishArgs::new( base_url, url, TransportAuth::NoAuth, rp::AuthSource::Configured_settings,
         stored.map(|entry| entry.id.clone()), );
     args.vertex_auth = Some(plan);
     args.route_headers = match route {
         Route::VertexInteractions => {
-            match rp::generation_string(&["serviceTier"], settings, body_overlay)
+            match rp::generation_string(vec!["serviceTier".to_string()], settings, body_overlay)
             {
                 Some(tier) => vec![( "x-vertex-ai-llm-shared-request-type".to_string(), tier, )], None => Vec::new(),
             }

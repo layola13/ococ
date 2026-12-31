@@ -144,26 +144,24 @@ pub fn responses_body(request: &ResponsesRequest) -> Result<Json, Error> {
 // Chat framing stops at [DONE]; the shared parser handles the
 // reasoning_content dialect.
 //
-// RT-TODO: stream::parse_all shape: OCaml raises
-// Stream.Framing_error; per contract that is Result<_, String>
-// here, with include_done positional. Parser fields finished /
-// include_raw assumed pub. provider_openai::create_parser
-// optional args assumed positional in declaration order
-// (metadata_key, require_finish_reason, include_raw,
-// custom_tools, reasoning_field) at this and the anthropic /
+// stream::parse_all_result(include_done, events, terminal, body)
+// settles a framing failure as its message string.
+// provider_openai::create_parser takes its OCaml optional args
+// as Options (metadata_key, require_finish_reason, include_raw,
+// custom_tools, reasoning_field), as do the anthropic /
 // responses create_parser sites below.
 pub fn parse_chat_sse(
     include_raw: Option<bool>,
     body: &str,
 ) -> Result<Vec<Event>, Error> {
     let mut parser = provider_openai::create_parser(
-        "alibaba",
-        true,
-        include_raw.unwrap_or(false),
-        Vec::new(),
+        Some("alibaba".to_string()),
+        Some(true),
+        include_raw,
+        Some(Vec::new()),
         None,
     );
-    let payloads = match stream::parse_all(true, body) {
+    let payloads = match stream::parse_all_result(true, None, None, body) {
         Ok(payloads) => payloads,
         Err(message) => {
             return Err(provider_openai::framing_error(message));
@@ -174,7 +172,7 @@ pub fn parse_chat_sse(
         if payload == "[DONE]" {
             // includeRaw: the [DONE] sentinel is a provider frame.
             if parser.include_raw {
-                acc.push(turn::raw_of_payload("[DONE]"));
+                acc.push(turn::raw_of_payload("[DONE]".to_string()));
             }
             break;
         }
@@ -254,8 +252,8 @@ pub fn parse_messages_sse(
     body: &str,
 ) -> Result<Vec<Event>, Error> {
     let mut parser = provider_anthropic::create_parser(
-        "alibaba",
-        include_raw.unwrap_or(false),
+        Some("alibaba".to_string()),
+        include_raw,
     );
     let frames = parse_sse_frames(body);
     let mut acc: Vec<Event> = Vec::new();
@@ -339,6 +337,7 @@ pub fn hosted_item_events(item: &Json) -> Option<Vec<Event>> {
     ])
 }
 
+#[derive(Drop)]
 pub struct ResponsesParser {
     pub inner: provider_responses::Parser,
     pub include_raw: bool,
@@ -386,12 +385,18 @@ pub fn responses_step(
     parser: &mut ResponsesParser,
     payload: &str,
 ) -> Result<Vec<Event>, Error> {
+    // turn::with_raw settles on Result<_, String>; this step's
+    // error channel is the provider Error, so the raw-frame
+    // prepend is spelled out to keep the Error intact.
     let include_raw = parser.include_raw;
-    turn::with_raw(
-        include_raw,
-        payload,
-        responses_step_inner(parser, payload),
-    )
+    match responses_step_inner(parser, payload) {
+        Ok(events) if include_raw => {
+            let mut acc = vec![turn::raw_of_payload(payload.to_string())];
+            acc.extend(events);
+            Ok(acc)
+        }
+        result => result,
+    }
 }
 
 pub fn parse_responses_sse(
@@ -403,10 +408,10 @@ pub fn parse_responses_sse(
         include_raw.unwrap_or(false),
         custom_tools.unwrap_or_default(),
     );
-    // RT-TODO: stream::parse_all without include_done: assumed
-    // (false, body) positional; OCaml default include_done is
-    // unspecified at this call site.
-    let payloads = match stream::parse_all(false, body) {
+    // parse_all_result(include_done, events, terminal, body)
+    // settles a framing failure as its message string; OCaml
+    // default include_done is unspecified at this call site.
+    let payloads = match stream::parse_all_result(false, None, None, body) {
         Ok(payloads) => payloads,
         Err(message) => {
             return Err(provider_openai::framing_error(message));

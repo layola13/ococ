@@ -105,7 +105,7 @@ pub fn http(timeout: Option<i64>, headers: Option<Vec<(String, String)>>,
     };
     let collected = match crate::http_engine::request(None, None,
             Some(unix::gettimeofday() + float_of_int(timeout)), None, None,
-            meth, url, &headers, body.clone(), 0, &curl_argv) {
+            meth, url, &headers, body.as_deref(), 0, &curl_argv) {
         Err(message) => return Err(message),
         Ok(collected) => collected,
     };
@@ -342,7 +342,7 @@ pub fn aws_sso(getenv: &Getenv, region: &str, profile: &str,
         Ok((200, text)) => {
             let json = parse_json(&text)?;
             let role = crate::json::find("roleCredentials", &json)?;
-            aws_of_json(region, role)
+            aws_of_json(region, &role)
         }
         _ => None,
     }
@@ -613,7 +613,7 @@ pub fn google_from_json(getenv: &Getenv, json: &crate::json::Json) -> Option<Str
             match (json_string(json, "service_account_impersonation_url"),
                     crate::json::find("source_credentials", json)) {
                 (Some(url), Some(source)) => {
-                    let source_token = google_from_json(getenv, source)?;
+                    let source_token = google_from_json(getenv, &source)?;
                     let body = crate::json::to_string(&Json::Object(vec![
                         ("scope".into(),
                             Json::Array(vec![Json::String(google_scope())])),
@@ -636,12 +636,12 @@ pub fn google_from_json(getenv: &Getenv, json: &crate::json::Json) -> Option<Str
                     json_string(json, "subject_token_type"),
                     crate::json::find("credential_source", json)) {
                 (Some(audience), Some(subject_token_type), Some(source)) => {
-                    let subject_token = match json_string(source, "file") {
+                    let subject_token = match json_string(&source, "file") {
                         Some(file) => option::map(|t| string::trim(&t),
                             read_file(&file)),
-                        None => match json_string(source, "url") {
+                        None => match json_string(&source, "url") {
                             Some(url) => {
-                                let headers = match crate::json::find("headers", source) {
+                                let headers = match crate::json::find("headers", &source) {
                                     Some(Json::Object(fields)) =>
                                         list::filter_map(|(name, value)| match value {
                                             Json::String(v) => Some((name, v)),
@@ -651,9 +651,9 @@ pub fn google_from_json(getenv: &Getenv, json: &crate::json::Json) -> Option<Str
                                 };
                                 match http(None, Some(headers), None, "GET", &url) {
                                     Ok((200, text)) =>
-                                        match json_string(source, "format").as_deref() {
+                                        match json_string(&source, "format").as_deref() {
                                             Some("json") => match (parse_json(&text),
-                                                    json_string(source,
+                                                    json_string(&source,
                                                         "subject_token_field_name")) {
                                                 (Some(doc), Some(field)) =>
                                                     json_string(&doc, &field),

@@ -62,7 +62,7 @@ pub struct Options {
 
 pub fn default_options(app_version: String, user_agent: String, cache_dir: String) -> Options {
     Options {
-        source: crate::models_catalog::default_source(),
+        source: crate::models_catalog::default_source().to_string(),
         file: None,
         fetch_enabled: true,
         snapshot_enabled: true,
@@ -449,7 +449,7 @@ pub fn encode_base(catalog: &crate::models_catalog::Catalog) -> String {
     };
     match gz {
         Some(gz) => base64_encode(&gz),
-        None => crate::models_catalog::catalog_to_json_string(catalog.clone()),
+        None => crate::models_catalog::catalog_to_json_string(catalog),
     }
 }
 
@@ -465,7 +465,7 @@ pub fn decode_base(base: &str) -> Option<crate::models_catalog::Catalog> {
         Some(text) => text,
         None => base.to_string(),
     };
-    crate::models_catalog::catalog_of_json_text(text).map(crate::hashcons_obj::share)
+    crate::models_catalog::catalog_of_json_text(&text).map(crate::hashcons_obj::share)
 }
 
 // --- file-backed KV ---
@@ -665,11 +665,11 @@ pub fn kv_remove(options: &Options, key: &str) {
 }
 
 pub fn cache_key(options: &Options) -> String {
-    crate::models_catalog::cache_key(options.source.clone())
+    crate::models_catalog::cache_key(&options.source)
 }
 
 pub fn meta_key(options: &Options) -> String {
-    crate::models_catalog::cache_meta_key(options.source.clone())
+    crate::models_catalog::cache_meta_key(&options.source)
 }
 
 /* Free the multi-MB rows cached under earlier keys, as layer() does
@@ -705,7 +705,7 @@ pub fn evict_cache(t: &CatalogFetch) {
 
 pub fn read_meta(t: &CatalogFetch) -> Option<crate::models_catalog::CacheMeta> {
     let parse = |text: String| {
-        crate::json::parse(&text).ok().and_then(crate::models_catalog::cache_meta_of_json)
+        crate::json::parse(&text).ok().and_then(|j| crate::models_catalog::cache_meta_of_json(&j))
     };
     match kv_get(&t.options, &meta_key(&t.options)) {
         Some(text) => parse(text),
@@ -715,7 +715,7 @@ pub fn read_meta(t: &CatalogFetch) -> Option<crate::models_catalog::CacheMeta> {
 
 pub fn read_entry(t: &CatalogFetch) -> Option<crate::models_catalog::CacheEntry> {
     kv_get(&t.options, &cache_key(&t.options)).and_then(|text| {
-        crate::json::parse(&text).ok().and_then(crate::models_catalog::cache_entry_of_json)
+        crate::json::parse(&text).ok().and_then(|j| crate::models_catalog::cache_entry_of_json(&j))
     })
 }
 
@@ -740,8 +740,8 @@ pub fn load_from_cache(t: &CatalogFetch) -> Option<crate::models_catalog::Catalo
                 None
             } else {
                 match decode_base_cached(&t.options, &entry.base) {
-                    Some(catalog) => Some(match crate::models_catalog::date_costs_of_json(entry.date_costs) {
-                        Some(overrides) => crate::models_catalog::apply_date_costs(catalog, overrides),
+                    Some(catalog) => Some(match crate::models_catalog::date_costs_of_json(&entry.date_costs) {
+                        Some(overrides) => crate::models_catalog::apply_date_costs(None, catalog, overrides),
                         None => catalog,
                     }),
                     None => {
@@ -781,8 +781,8 @@ pub fn write_cache(t: &CatalogFetch, now_ms: f64, catalog: &crate::models_catalo
         base: encode_base(catalog),
         date_costs: crate::models_catalog::date_costs_to_json(date_costs),
     };
-    let ok = kv_set(&t.options, &cache_key(&t.options), &crate::json::to_string(&crate::models_catalog::cache_entry_to_json(entry.clone())))
-        && kv_set(&t.options, &meta_key(&t.options), &crate::json::to_string(&crate::models_catalog::cache_meta_to_json(meta.clone())));
+    let ok = kv_set(&t.options, &cache_key(&t.options), &crate::json::to_string(&crate::models_catalog::cache_entry_to_json(&entry)))
+        && kv_set(&t.options, &meta_key(&t.options), &crate::json::to_string(&crate::models_catalog::cache_meta_to_json(&meta)));
     /* Next start loads from KV before bundled; without this it
        gunzips + re-decodes the whole catalog once more before the
        decoded marshal cache exists. */
@@ -798,7 +798,7 @@ pub fn write_meta(t: &CatalogFetch, meta: crate::models_catalog::CacheMeta) -> b
         *t.memory_meta.lock() = Some(meta);
         true
     } else {
-        kv_set(&t.options, &meta_key(&t.options), &crate::json::to_string(&crate::models_catalog::cache_meta_to_json(meta)))
+        kv_set(&t.options, &meta_key(&t.options), &crate::json::to_string(&crate::models_catalog::cache_meta_to_json(&meta)))
     }
 }
 

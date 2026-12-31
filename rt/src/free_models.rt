@@ -303,8 +303,31 @@ pub fn available_catalog(
     extra: Vec<String>,
     catalog: crate::models_catalog::Catalog,
 ) -> crate::models_catalog::Catalog {
+    // models_catalog::Getenv is Arc<dyn Fn(String) + Send + Sync>;
+    // the borrowed &str getenv callers pass is neither. Snapshot
+    // every credential env name provider_available can query
+    // (credential_env_names over provider id + catalog environment;
+    // prepare() changes neither) and serve the Arc from the map.
+    let mut env_snapshot: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    for snapshot in catalog.iter() {
+        for name in crate::provider_env::credential_env_names(
+            &snapshot.provider.id,
+            snapshot.environment.clone(),
+        ) {
+            if !env_snapshot.contains_key(&name) {
+                let value = getenv(&name);
+                env_snapshot.insert(name, value);
+            }
+        }
+    }
+    let getenv_arc: crate::models_catalog::Getenv =
+        std::sync::Arc::new(move |name: String| match env_snapshot.get(&name) {
+            Some(value) => value.clone(),
+            None => None,
+        });
     crate::models_catalog::available_catalog(
-        getenv,
+        getenv_arc,
         connected_ids(connected, extra),
         prepare(getenv, connected, catalog),
     )
@@ -321,7 +344,7 @@ pub fn available_free_models(
     extra: Vec<String>,
     catalog: crate::models_catalog::Catalog,
 ) -> Vec<crate::models_catalog::ModelInfo> {
-    crate::models_catalog::available_models(available_catalog(
+    crate::models_catalog::available_models(&available_catalog(
         getenv, connected, extra, catalog,
     ))
     .into_iter()
@@ -346,7 +369,7 @@ pub fn default_model(
     catalog: crate::models_catalog::Catalog,
 ) -> Option<crate::models_catalog::ModelInfo> {
     crate::models_catalog::default_model(
-        available_catalog(getenv, connected, extra, catalog),
+        &available_catalog(getenv, connected, extra, catalog),
         configured,
         recent,
     )
@@ -354,7 +377,7 @@ pub fn default_model(
 
 // --- catalog fetch / cache shape (mock transport) ---
 pub fn default_source() -> String {
-    crate::models_catalog::default_source()
+    crate::models_catalog::default_source().to_string()
 }
 
 pub fn catalog_path() -> String {
@@ -362,15 +385,15 @@ pub fn catalog_path() -> String {
 }
 
 pub fn cache_ttl_ms() -> i64 {
-    crate::models_catalog::cache_ttl_ms()
+    crate::models_catalog::cache_ttl_ms
 }
 
 pub fn cache_key(source: String) -> String {
-    crate::models_catalog::cache_key(source)
+    crate::models_catalog::cache_key(&source)
 }
 
 pub fn cache_meta_key(source: String) -> String {
-    crate::models_catalog::cache_meta_key(source)
+    crate::models_catalog::cache_meta_key(&source)
 }
 
 pub fn catalog_url(source: Option<String>) -> String {
@@ -523,8 +546,9 @@ pub fn decode_fetch_response(
         ))
     } else {
         match crate::models_catalog::decode_catalog_text_collect(
+            None,
             true,
-            response.body.clone(),
+            &response.body,
         ) {
             Err(error) => Err(crate::json::error_to_string(&error)),
             Ok((_, _, 0)) => Ok(FetchOutcome::Empty_catalog),
@@ -577,7 +601,7 @@ pub struct RefreshResult {
    and reported refreshed.  */
 pub fn apply_refresh(now_ms: f64, app_version: String, stored: Option<crate::models_catalog::CacheEntry>, outcome: FetchOutcome) -> RefreshResult {
     {
-        let stored_catalog = stored.clone().and_then(crate::models_catalog::catalog_of_cache_entry);
+        let stored_catalog = stored.clone().and_then(|entry| crate::models_catalog::catalog_of_cache_entry(None, &entry));
         match outcome {
             FetchOutcome::Empty_catalog => RefreshResult { catalog: stored_catalog, entry: stored, refreshed: false },
             FetchOutcome::Not_modified => match stored {
@@ -597,8 +621,8 @@ pub fn apply_refresh(now_ms: f64, app_version: String, stored: Option<crate::mod
                     RefreshResult { catalog: stored_catalog, entry: Some(entry), refreshed: false }
                 },
                 _ => {
-                    let entry = crate::models_catalog::make_cache_entry(date_costs.clone(), now_ms, app_version, Some(digest), etag, catalog.clone());
-                    RefreshResult { catalog: Some(crate::models_catalog::apply_date_costs(catalog, date_costs)), entry: Some(entry), refreshed: true }
+                    let entry = crate::models_catalog::make_cache_entry(date_costs.clone(), now_ms, app_version, Some(digest), etag, &catalog);
+                    RefreshResult { catalog: Some(crate::models_catalog::apply_date_costs(None, catalog, date_costs)), entry: Some(entry), refreshed: true }
                 },
             },
         }

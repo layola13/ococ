@@ -101,7 +101,7 @@ pub fn maybe_generate_title(ctx: std::sync::Arc<Context>, regenerate: bool, sess
                 let primary = model.clone();
                 let preferred = match &agent.model {
                     Some(ref_) => Some(crate::message::ModelRef { id: ref_.model_id.clone(), providerID: ref_.provider_id.clone(), variant: ref_.variant.clone() }),
-                    None => match crate::models_catalog::small_model(&ctx.catalog, &primary.providerID) {
+                    None => match crate::models_catalog::small_model(&ctx.catalog.lock(), &primary.providerID) {
                         Some(info) => Some(crate::message::ModelRef { id: info.id, providerID: info.provider_id, variant: None }),
                         None => None,
                     },
@@ -204,7 +204,7 @@ pub fn maybe_generate_title(ctx: std::sync::Arc<Context>, regenerate: bool, sess
                         let mut session = session.clone();
                         session.title = Some(title.clone());
                         crate::session::touch(&mut session);
-                        persist_session(ctx.clone(), session);
+                        persist_session(ctx.clone(), &session);
                         notify_title_changed(&session.id, &title);
                     }
                 }
@@ -286,7 +286,7 @@ pub fn retry_hook_decision(ctx: std::sync::Arc<Context>, session_id: &str, agent
        immediately (Snowflake refresh failure is fatal in the
        original, so it propagates; Google is swallowed). */
     let active_oauth = |integration_id: &str, method_id: &str| -> Option<crate::credential::Entry> {
-        match crate::credential::active_entry(&ctx.credentials, integration_id) {
+        match crate::credential::active_entry(&ctx.credentials.lock(), integration_id) {
             Some(entry) => match &entry.value {
                 crate::credential::Value::OAuth { method_id: actual, .. } if actual == method_id => Some(entry),
                 _ => None,
@@ -304,7 +304,7 @@ pub fn retry_hook_decision(ctx: std::sync::Arc<Context>, session_id: &str, agent
                 };
                 /* Stale check: another process/turn may already have
                    refreshed past the rejected token. */
-                let stale = match crate::credential::get(&ctx.credentials, &entry.id) {
+                let stale = match crate::credential::get(&ctx.credentials.lock(), &entry.id) {
                     Some(current) => match &current.value {
                         crate::credential::Value::OAuth { access, .. } => Some(access.clone()) != rejected,
                         _ => false,
@@ -381,7 +381,7 @@ pub fn retry_hook_decision(ctx: std::sync::Arc<Context>, session_id: &str, agent
         (retry, delay_ms)
     };
     let proposed = if retry { Some(delay_ms) } else { None };
-    match &ctx.plugin_wiring {
+    match &*ctx.plugin_wiring.lock() {
         Some(wiring) if crate::plugin_wiring::has_hook_point(wiring, "session", "retry") => {
             let error_json = {
                 let base = crate::session_cmd::json_of_message_json(crate::message_json::error_to_json(session_error(error.clone())));
@@ -473,7 +473,7 @@ pub fn resolve_copilot_auto(ctx: std::sync::Arc<Context>, session: crate::sessio
                                 let body = crate::subscription_models::copilot_auto::request_body(&prompt, has_image, tier.as_deref());
                                 let headers = vec![
                                     ("authorization".to_string(), format!("Bearer {}", token)),
-                                    ("user-agent".to_string(), user_agent(())),
+                                    ("user-agent".to_string(), user_agent()),
                                     ("x-github-api-version".to_string(), crate::subscription_models::copilot::api_version().to_string()),
                                     ("content-type".to_string(), "application/json".to_string()),
                                 ];
@@ -537,7 +537,7 @@ pub fn resolve_copilot_auto(ctx: std::sync::Arc<Context>, session: crate::sessio
    (tool.ts transform): empty when no plugin registers tools, so
    the surface and prompt shape stay plugin-free identical. */
 pub fn plugin_surface_tools(ctx: std::sync::Arc<Context>) -> Vec<(crate::tool_loop::Definition, Option<crate::message::Json>)> {
-    match &ctx.plugin_wiring {
+    match &*ctx.plugin_wiring.lock() {
         Some(wiring) => crate::plugin_wiring::surface_tools(wiring),
         None => Vec::new(),
     }
@@ -592,7 +592,7 @@ pub fn priten_generate(ctx: std::sync::Arc<Context>, session: crate::session::Se
         step: 1,
         attempt: 1,
         last_step: false,
-        system: system_parts_for(Some(session_directory(session.clone())), Some(session.clone()), ctx.clone(), &agent),
+        system: system_parts_for(Some(session_directory(&session)), Some(session.clone()), ctx.clone(), &agent),
         history: vec![crate::message::user(None, None, None, None, None, None, crate::priten_auto::generation_prompt(&context))],
     };
     let text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));

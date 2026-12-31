@@ -230,6 +230,7 @@ pub fn project_root(exists: &dyn Fn(&str) -> bool, directory: &str) -> Option<St
     }
 }
 
+#[derive(Drop)]
 pub struct Context {
     pub directory: String,
     pub project_directory: String,
@@ -237,8 +238,8 @@ pub struct Context {
     pub environment_id: String,
     // typeFollowing: Some kind when the target exists (following
     // symlinks), None when it does not.
-    pub type_following: Box<dyn Fn(&str) -> Option<Kind>>,
-    pub exists: Box<dyn Fn(&str) -> bool>,
+    pub type_following: Box<dyn Fn(&str) -> Option<Kind> + Drop>,
+    pub exists: Box<dyn Fn(&str) -> bool + Drop>,
     pub ready: bool,
 }
 

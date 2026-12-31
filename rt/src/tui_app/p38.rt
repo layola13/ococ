@@ -37,13 +37,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         return match onboarding_click {
                         Some(super::OnboardingClick::Dismiss) => {
                         (
-                        State {
-                        sidebar: crate::tui_sidebar::Sidebar {
-                        onboarding: false,
-                        ..state.sidebar.clone()
-                        },
-                        ..state.clone()
-                        },
+                        { let mut __rt_upd: State = state.clone(); __rt_upd.sidebar = { let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.onboarding = false; __rt_upd }; __rt_upd },
                         Onboarding_dismiss,
                         )
                         }
@@ -283,10 +277,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         } else {
                         (
-                        State {
-                        text_selection: None,
-                        ..reply_to_message(state.clone(), message)
-                        },
+                        { let mut __rt_upd: State = reply_to_message(state.clone(), message); __rt_upd.text_selection = None; __rt_upd },
                         Continue,
                         )
                         }
@@ -303,28 +294,21 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         } else {
                         (
-                        State {
-                        copy_icon_copied: Some(
+                        { let mut __rt_upd: State = state.clone(); __rt_upd.copy_icon_copied = Some(
                         (
                         crate::message::id(
                         &message,
                         ),
                         now + 2.0,
                         ),
-                        ),
-                        text_selection: None,
-                        ..state.clone()
-                        },
+                        ); __rt_upd.text_selection = None; __rt_upd },
                         Copy_selection(text),
                         )
                         }
                         }
                         (None, None) if reply_close_click => {
                         (
-                        State {
-                        reply_target: None,
-                        ..state.clone()
-                        },
+                        { let mut __rt_upd: State = state.clone(); __rt_upd.reply_target = None; __rt_upd },
                         Continue,
                         )
                         }
@@ -449,12 +433,9 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         return match user_click {
                         Some(message_id) => {
                         (
-                        open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
-                        message_target: Some(
+                        open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ { let mut __rt_upd: State = state.clone(); __rt_upd.message_target = Some(
                         message_id,
-                        ),
-                        ..state.clone()
-                        }, /*kind=*/ Message_actions),
+                        ); __rt_upd }, /*kind=*/ Message_actions),
                         Continue,
                         )
                         }
@@ -467,10 +448,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         notification.remote
                          {
                         (
-                        State {
-                        update_dismissed: true,
-                        ..state.clone()
-                        },
+                        { let mut __rt_upd: State = state.clone(); __rt_upd.update_dismissed = true; __rt_upd },
                         Update_action(
                         crate::tui_screens::UpdateAction::Update_skip,
                         ),
@@ -533,11 +511,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast: crate::tui_screens::Toast| toast.action_command))(__x));
                         let (queue, action, session) = crate::tui_screens::toast_activate(/*now_ms=*/ now
                         * 1000.0, /*state=*/ state.toast_queue.clone());
-                        let state = State {
-                        toast_queue: queue,
-                        toast_hovered: false,
-                        ..state.clone()
-                        };
+                        let state = { let mut __rt_upd: State = state.clone(); __rt_upd.toast_queue = queue; __rt_upd.toast_hovered = false; __rt_upd };
                         match
                         (
                         session,
@@ -605,20 +579,12 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         crate::tui_pixel::toast_box(/*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*state=*/ state.toast_queue.clone())
                         {
                         Some((tx, ty, tw, th)) if x >= tx && x < tx + tw && y >= ty && y < ty + th => {
-                        let state = State {
-                        toast_hovered: true,
-                        toast_queue: crate::tui_screens::toast_pause(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone()),
-                        ..state.clone()
-                        };
+                        let state = { let mut __rt_upd: State = state.clone(); __rt_upd.toast_hovered = true; __rt_upd.toast_queue = crate::tui_screens::toast_pause(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone()); __rt_upd };
                         match kind {
                         super::TermMouseKind::Release => {
                         let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast: crate::tui_screens::Toast| toast.action_command))(__x));
                         let (queue, action, session) = crate::tui_screens::toast_activate(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone());
-                        let state = State {
-                        toast_queue: queue,
-                        toast_hovered: false,
-                        ..state.clone()
-                        };
+                        let state = { let mut __rt_upd: State = state.clone(); __rt_upd.toast_queue = queue; __rt_upd.toast_hovered = false; __rt_upd };
                         match (session, command, action) {
                         (Some(session_id), _, _) => {
                         (state.clone(), Toast_open_session(session_id))
@@ -637,11 +603,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         _ => {
                         (
-                        State {
-                        toast_hovered: false,
-                        toast_queue: crate::tui_screens::toast_resume(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone()),
-                        ..state.clone()
-                        },
+                        { let mut __rt_upd: State = state.clone(); __rt_upd.toast_hovered = false; __rt_upd.toast_queue = crate::tui_screens::toast_resume(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone()); __rt_upd },
                         Continue,
                         )
                         }
@@ -659,22 +621,15 @@ match key.clone() { crate::tui_input::Key::Paste(_) => return match key { // sti
 crate::tui_input::Key::Paste(__paste) if __paste == "Start" => {
     let app = state.live.app.clone();
     (
-        State {
-            live: crate::tui_live::State { app: crate::tui_notty::App { pasting: true, ..app.clone() }, ..state.live.clone() },
-            paste_buffer: Vec::new(),
-            ..state.clone()
-        },
+        { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.pasting = true; __rt_upd }; __rt_upd.paste_buffer = Vec::new(); __rt_upd },
         Continue,
     )
 }
 crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
     let app = state.live.app.clone();
-    let state = State {
-        live: crate::tui_live::State { app: crate::tui_notty::App { pasting: false, ..app.clone() }, ..state.live.clone() },
-        ..state.clone()
-    };
+    let state = { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.pasting = false; __rt_upd }; __rt_upd };
     let text = ((state.paste_buffer.clone()).iter().rev().cloned().collect::<Vec<_>>()).join(&("".to_string()));
-    let state = State { paste_buffer: Vec::new(), ..state.clone() };
+    let state = { let mut __rt_upd: State = state.clone(); __rt_upd.paste_buffer = Vec::new(); __rt_upd };
     if 
         text == "".to_string()
             && !(awaiting_visible_permission(state.clone()))
@@ -696,42 +651,33 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
 /* prompt is replaced by the footer: paste lands in
    the reject message, never the hidden composer */
         (
-            State { live: crate::tui_live::permission_paste(state.live.clone(), text.as_str()), ..state.clone() },
+            { let mut __rt_upd: State = state.clone(); if let Some(pending) = __rt_upd.live.permission.as_mut() { if pending.footer.stage == crate::mini_service::PermissionStage::Reject_stage { pending.footer.message += text.as_str(); } } __rt_upd },
             Continue,
         )
     } else if visible_form(state.clone()).is_some() {
 /* the form presenter accumulates its own paste */
         (state.clone(), Continue)
     } else {
-        match (state.connect_view.clone(), state.panel.clone(), state.dialog.clone()) {
+        match (state.connect_view.clone(), &state.panel, state.dialog.clone()) {
             (Some(view), _, _) => step_connect_view(state.clone(), view, crate::tui_dialog::Key::Char(text)),
             (None, Some((Rename | Secret | Btw_prompt | Worktree_name | super::PanelKind::Open_new_worktree, _)), _) => {
                 let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor.clone(), (state.rename_text.clone()).len() as i64));
                 let text = (text).bytes().map(|__c| ((|c| if c == b'\n' || c == b'\r' { b' ' } else { c }))(__c)).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
                 (
-                    State {
-                        rename_text: format!("{}{}",
+                    { let mut __rt_upd: State = state.clone(); __rt_upd.rename_text = format!("{}{}",
                         (state.rename_text.clone())[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         format!("{}{}",
                         text,
                         (state.rename_text.clone())[((cursor) as usize)..(((cursor) + (((state.rename_text.clone()).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                         ),
-                        ),
-                        rename_cursor: cursor + (text).len() as i64,
-                        ..state.clone()
-                    },
+                        ); __rt_upd.rename_cursor = cursor + (text).len() as i64; __rt_upd },
                     Continue,
                 )
             }
             (None, Some(_), _) => (state.clone(), Continue),
             (None, None, Some((kind, dialog))) => {
                 let (dialog, _) = crate::tui_dialog::step(dialog, crate::tui_dialog::Key::Char(text));
-                let state = State {
-                    dialog: Some((kind, dialog)),
-                    panel: None,
-                    footer_hover: None,
-                    ..state.clone()
-                };
+                let state = { let mut __rt_upd: State = state.clone(); __rt_upd.dialog = Some((kind, dialog)); __rt_upd.panel = None; __rt_upd.footer_hover = None; __rt_upd };
 /* dialog-open.tsx onFilter: pasting widens recents
         to the whole session pool, like typing */
                 let state = if kind == Open { rebuild_open_dialog(/*previous_value=*/ None, /*keep_selection=*/ None, /*state=*/ state.clone()) } else { state };
@@ -767,7 +713,7 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
                         } else {
                         text
                         };
-                        (State { terminal_screen: Some(screen), ..state.clone() }, Terminal_input(payload))
+                        ({ let mut __rt_upd: State = state.clone(); __rt_upd.terminal_screen = Some(screen); __rt_upd }, Terminal_input(payload))
                     }
                     None => (state.clone(), Continue),
                 }
@@ -791,7 +737,7 @@ super::TermEvent::Key(_) => {
                 _ => false,
             }
      {
-        (State { tab_menu: None, reply_menu: None, ..state.clone() }, Continue)
+        ({ let mut __rt_upd: State = state.clone(); __rt_upd.tab_menu = None; __rt_upd.reply_menu = None; __rt_upd }, Continue)
     } else if 
         location_unavailable(state.clone()).is_some()
             && state.dialog.is_none()
@@ -806,15 +752,7 @@ super::TermEvent::Key(_) => {
    reaches the composer */
         if crate::tui_notty::is_return(super::term_event_to_tui_notty(event.clone())) {
             (
-                open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
-                        workspace_recovery: true,
-                        screens: crate::tui_screens::Data {
-                        workspace_project_id: tui(state.clone()).session.projectID,
-                        workspace_current_directory: location_unavailable(state.clone()),
-                        ..state.screens.clone()
-                        },
-                        ..state.clone()
-                    }, /*kind=*/ Workspaces),
+                open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ { let mut __rt_upd: State = state.clone(); __rt_upd.workspace_recovery = true; __rt_upd.screens = { let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.workspace_project_id = tui(state.clone()).session.projectID; __rt_upd.workspace_current_directory = location_unavailable(state.clone()); __rt_upd }; __rt_upd }, /*kind=*/ Workspaces),
                 Continue,
             )
         } else {
@@ -829,7 +767,7 @@ super::TermEvent::Key(_) => {
    other key clears a non-editor selection and runs. */
         let text = selection_copy_text(state.clone(), (state.text_selection.clone()).unwrap());
         let editing = crate::tui_input::selected_text(&state.input) != "".to_string();
-        let cleared = State { text_selection: None, sel_autoscroll: None, ..state.clone() };
+        let cleared = { let mut __rt_upd: State = state.clone(); __rt_upd.text_selection = None; __rt_upd.sel_autoscroll = None; __rt_upd };
         match event.clone() {
             super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) if 
                 crate::tui_notty::has_mod(mods.clone(), crate::tui_app::notty::Mod::Ctrl)

@@ -35,7 +35,7 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
                 &super::candidates_for(state.clone()),
                 &crate::tui_input::Key::Paste(text.clone()),
             );
-            (super::sync_input(super::State { input: input, ..state.clone() }), super::Action::Continue)
+            (super::sync_input(({ let __rt_f0 = input; let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd })), super::Action::Continue)
         }
         Some(attachments) => {
             let input = attachments.clone()
@@ -50,7 +50,7 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
             // insertText fires onContentChange: an open autocomplete
             //         rechecks (the chip label's space hides it)
             let input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone()));
-            (super::sync_input(super::State { input: input, ..state.clone() }), super::Action::Continue)
+            (super::sync_input(({ let __rt_f0 = input; let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd })), super::Action::Continue)
         }
     }
 }
@@ -64,7 +64,7 @@ pub fn apply_clipboard(state: super::State, content: crate::prompt_attach::Clipb
                     let input =
                         crate::tui_input::insert_file_chip(None, None, &state.input, uri.clone(), Some("clipboard".to_string()), None, label.clone());
                     let input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone()));
-                    (super::sync_input(super::State { input: input, ..state.clone() }), super::Action::Continue)
+                    (super::sync_input(({ let __rt_f0 = input; let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd })), super::Action::Continue)
                 }
                 None => (state.clone(), super::Action::Continue),
             }
@@ -83,10 +83,7 @@ pub fn apply_paste_text(state: super::State, text: String) -> (super::State, sup
 }
 
 pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
-    let state = super::State {
-        input: crate::tui_input::State {
-            tips: crate::tui::tips_enabled(),
-            hint_state: super::rt_append(match state.goal_view.clone() {
+    let state = ({ let __rt_f0 = ({ let __rt_f0 = crate::tui::tips_enabled(); let __rt_f1 = super::rt_append(match state.goal_view.clone() {
                 Some(g) =>
                     match g.goal_status {
                         crate::tui_screens::GoalStatus::Goal_paused => vec!["goal:paused".to_string()],
@@ -94,11 +91,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                         crate::tui_screens::GoalStatus::Goal_complete => vec![],
                     },
                 None => vec![],
-            }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }),
-            ..state.input.clone()
-        },
-        ..state.clone()
-    };
+            }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }); let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.tips = __rt_f0; __rt_upd.hint_state = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd });
     match key.clone() {
         crate::tui_input::Key::Paste(text) => super::apply_paste_text(state.clone(), text.clone()),
         crate::tui_input::Key::Enter if crate::tui_input::trim_unicode(&state.input.text) == "" && state.input.autocomplete == None
@@ -133,12 +126,12 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                             );
                             let queued = state.queued.clone()
         .into_iter().enumerate().map(|(i, e)| { let i = i as i64; if i == index {
-                                    super::PendingPrompt { pending_delivery: super::Delivery::Steer, ..e.clone() }
+                                    ({ let __rt_f0 = super::Delivery::Steer; let mut __rt_upd: super::PendingPrompt = e.clone(); __rt_upd.pending_delivery = __rt_f0; __rt_upd })
                                 } else {
                                     e.clone()
                                 } })
             .collect::<Vec<_>>();
-                            (super::State { queued: queued, ..state.clone() }, super::Action::Continue)
+                            (({ let __rt_f0 = queued; let mut __rt_upd: super::State = state.clone(); __rt_upd.queued = __rt_f0; __rt_upd }), super::Action::Continue)
                         }
                     }
                 } else {
@@ -167,7 +160,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
             //     restoreExtmarksFromPrompt: a changed history index is the
             //     recall (the live draft coming back included)
             let input = if input.history_index != state.input.history_index {
-                crate::tui_input::State { files: super::restore_prompt_files(input.files.clone()), ..input.clone() }
+                ({ let __rt_f0 = super::restore_prompt_files(input.files.clone()); let mut __rt_upd: crate::tui_input::State = input.clone(); __rt_upd.files = __rt_f0; __rt_upd })
             } else {
                 input
             };
@@ -186,23 +179,17 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                         super::rt_cons((entry.frecency_path.clone(), entry.frequency, entry.last_open), state.candidates.frecency.clone()
                 .into_iter().filter(|(path, _, _)| path != &entry.frecency_path)
                     .collect::<Vec<_>>());
-                    super::State {
-                        candidates: crate::tui_input::Candidates { frecency: frecency, ..state.candidates.clone() },
-                        ..state.clone()
-                    }
+                    ({ let __rt_f0 = ({ let __rt_f0 = frecency; let mut __rt_upd: crate::tui_input::Candidates = state.candidates.clone(); __rt_upd.frecency = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.candidates = __rt_f0; __rt_upd })
                 }
                 None => state.clone(),
             };
-            let state = super::sync_input(super::State { input: input.clone(), ..state.clone() });
+            let state = super::sync_input(({ let __rt_f0 = input.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd }));
             // entering shell mode re-rolls the shell placeholder
             //     (setStore("placeholder", randomIndex(shell().length)))
             let state = if mode_before == crate::tui_input::Mode::Normal && input.mode == crate::tui_input::Mode::Shell {
                 let app = state.live.app.clone();
-                let tui = crate::tui::State { placeholder_index: crate::tui::random_placeholder_index(), ..app.tui.clone() };
-                super::State {
-                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app.clone() }, ..state.live.clone() },
-                    ..state.clone()
-                }
+                let tui = ({ let __rt_f0 = crate::tui::random_placeholder_index(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.placeholder_index = __rt_f0; __rt_upd });
+                ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd })
             } else {
                 state.clone()
             };
@@ -236,20 +223,14 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                                     if option.takes_arguments {
                                         (
                                             super::sync_input(
-                                                super::State {
-                                                input: crate::tui_input::insert_slash(&input, &option.value),
-                                                ..state.clone()
-                                            },
+                                                ({ let __rt_f0 = crate::tui_input::insert_slash(&input, &option.value); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd }),
                                             ),
                                             super::Action::Continue,
                                         )
                                     } else {
-                                        let input = crate::tui_input::State {
-                                            autocomplete: None,
-                                            ..crate::tui_input::delete_range(&input, ac.index, input.cursor)
-                                        };
+                                        let input = ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_input::State = crate::tui_input::delete_range(&input, ac.index, input.cursor); __rt_upd.autocomplete = __rt_f0; __rt_upd });
                                         (
-                                            super::sync_input(super::State { input: input.clone(), ..state.clone() }),
+                                            super::sync_input(({ let __rt_f0 = input.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd })),
                                             super::Action::Command(format!("{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or_else(|| option.value.clone()), "\n")),
                                         )
                                     }
@@ -274,15 +255,9 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                     // the row already left the popup; drop it from the
                     //         candidates too so a refresh cannot resurrect it before
                     //         the wiring persists the removal
-                    let state = super::State {
-                        candidates: crate::tui_input::Candidates {
-                            directory_recents: state.candidates.directory_recents.clone()
+                    let state = ({ let __rt_f0 = ({ let __rt_f0 = state.candidates.directory_recents.clone()
                             .into_iter().filter(|__rt_x| { let recent = __rt_x.clone(); recent != directory })
-                                .collect::<Vec<_>>(),
-                            ..state.candidates.clone()
-                        },
-                        ..state.clone()
-                    };
+                                .collect::<Vec<_>>(); let mut __rt_upd: crate::tui_input::Candidates = state.candidates.clone(); __rt_upd.directory_recents = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.candidates = __rt_f0; __rt_upd });
                     (state.clone(), super::Action::Directory_recent_remove(directory.clone()))
                 }
                 crate::tui_input::Action::Open_editor(text) => (state.clone(), super::Action::Open_editor(text.clone())),
@@ -314,10 +289,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                     };
                     let history_before_c = history_before.clone();
                     let drop_appended = move |state: super::State| super::sync_input(
-                            super::State {
-                            input: crate::tui_input::State { history: history_before_c.clone(), ..state.input.clone() },
-                            ..state.clone()
-                        },
+                            ({ let __rt_f0 = ({ let __rt_f0 = history_before_c.clone(); let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.history = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd }),
                         );
                     let history_before_c2 = history_before.clone();
                     let entry_c = entry.clone();
@@ -338,7 +310,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                             drop_appended(state.clone())
                         };
                         let state = super::sync_input(
-                            super::State { input: crate::tui_input::State { mode: entry.mode.clone(), ..state.input.clone() }, ..state.clone() },
+                            ({ let __rt_f0 = ({ let __rt_f0 = entry.mode.clone(); let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.mode = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd }),
                         );
                         super::submit_prompt(files.clone(), submitted_mentions.clone(), state.clone(), text.clone())
                     } else if secret_like {
@@ -346,20 +318,8 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                     } else if super::tui(state.clone()).agent == "" || super::tui(state.clone()).model == ""
                         || (super::is_home(state.clone()) || entry.mode != crate::tui_input::Mode::Shell)
                         && super::model_unavailable(state.clone()) != None {
-                        let input = crate::tui_input::State {
-                            text: entry.text.clone(),
-                            cursor: (entry.text.len() as i64),
-                            anchor: None,
-                            mode: entry.mode.clone(),
-                            pasted: entry.pasted.clone(),
-                            mentions: entry.mentions.clone(),
-                            files: entry.files.clone(),
-                            history: history_before.clone(),
-                            history_index: 0,
-                            draft: None,
-                            ..state.input.clone()
-                        };
-                        let state = super::sync_input(super::State { input: input.clone(), ..state.clone() });
+                        let input = ({ let __rt_f0 = entry.text.clone(); let __rt_f1 = (entry.text.len() as i64); let __rt_f2 = None; let __rt_f3 = entry.mode.clone(); let __rt_f4 = entry.pasted.clone(); let __rt_f5 = entry.mentions.clone(); let __rt_f6 = entry.files.clone(); let __rt_f7 = history_before.clone(); let __rt_f8 = 0; let __rt_f9 = None; let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.text = __rt_f0; __rt_upd.cursor = __rt_f1; __rt_upd.anchor = __rt_f2; __rt_upd.mode = __rt_f3; __rt_upd.pasted = __rt_f4; __rt_upd.mentions = __rt_f5; __rt_upd.files = __rt_f6; __rt_upd.history = __rt_f7; __rt_upd.history_index = __rt_f8; __rt_upd.draft = __rt_f9; __rt_upd });
+                        let state = super::sync_input(({ let __rt_f0 = input.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd }));
                         if super::tui(state.clone()).agent == "" {
                             (state.clone(), super::Action::Continue)
                         } else if super::tui(state.clone()).model == "" {
@@ -370,11 +330,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                     } else if super::is_home(state.clone()) && state.move_destination != None {
                         let selection = state.move_destination.clone().unwrap();
                         (
-                            super::State {
-                                move_progress: Some(crate::worktree::move_progress_creating_worktree.to_string()),
-                                move_progress_since: Some(super::rt_now_secs()),
-                                ..drop_appended(state.clone())
-                            },
+                            ({ let __rt_f0 = Some(crate::worktree::move_progress_creating_worktree.to_string()); let __rt_f1 = Some(super::rt_now_secs()); let mut __rt_upd: super::State = drop_appended(state.clone()); __rt_upd.move_progress = __rt_f0; __rt_upd.move_progress_since = __rt_f1; __rt_upd }),
                             super::Action::Workspace_staged_submit(super::StagedSubmit {
                                 staged_selection: selection.clone(),
                                 staged_entry: entry.clone(),
@@ -408,7 +364,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
 //   (autocomplete navigation, escape) never scroll the draft.
 pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
     let scroll = super::effective_prompt_scroll(state.clone());
-    let state = super::State { prompt_scroll: scroll, ..state.clone() };
+    let state = ({ let __rt_f0 = scroll; let mut __rt_upd: super::State = state.clone(); __rt_upd.prompt_scroll = __rt_f0; __rt_upd });
     let text_before = state.input.text.clone();
     let cursor_before = state.input.cursor;
     let (state, action) = super::step_input_inner(state.clone(), key.clone());
@@ -417,7 +373,7 @@ pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::St
     } else {
         super::effective_prompt_scroll(state.clone())
     };
-    (super::State { prompt_scroll: prompt_scroll, ..state.clone() }, action.clone())
+    (({ let __rt_f0 = prompt_scroll; let mut __rt_upd: super::State = state.clone(); __rt_upd.prompt_scroll = __rt_f0; __rt_upd }), action.clone())
 }
 
 // routes/home.tsx + routes/session/index.tsx startup effects:
@@ -451,22 +407,9 @@ pub fn startup_auto_submit(state: super::State, text: String) -> Option<(super::
 //   dispatches shell/normal/queue exactly as a typed submit.
 pub fn staged_submit_restore(state: super::State, staged: super::StagedSubmit) -> super::State {
     let entry = staged.staged_entry.clone();
-    let input = crate::tui_input::State {
-        text: entry.text.clone(),
-        cursor: (entry.text.len() as i64),
-        anchor: None,
-        mode: entry.mode.clone(),
-        pasted: entry.pasted.clone(),
-        mentions: entry.mentions.clone(),
-        files: super::restore_prompt_files(entry.files.clone()),
-        history: staged.staged_history_before.clone(),
-        history_index: 0,
-        draft: None,
-        autocomplete: None,
-        ..state.input.clone()
-    };
+    let input = ({ let __rt_f0 = entry.text.clone(); let __rt_f1 = (entry.text.len() as i64); let __rt_f2 = None; let __rt_f3 = entry.mode.clone(); let __rt_f4 = entry.pasted.clone(); let __rt_f5 = entry.mentions.clone(); let __rt_f6 = super::restore_prompt_files(entry.files.clone()); let __rt_f7 = staged.staged_history_before.clone(); let __rt_f8 = 0; let __rt_f9 = None; let __rt_f10 = None; let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.text = __rt_f0; __rt_upd.cursor = __rt_f1; __rt_upd.anchor = __rt_f2; __rt_upd.mode = __rt_f3; __rt_upd.pasted = __rt_f4; __rt_upd.mentions = __rt_f5; __rt_upd.files = __rt_f6; __rt_upd.history = __rt_f7; __rt_upd.history_index = __rt_f8; __rt_upd.draft = __rt_f9; __rt_upd.autocomplete = __rt_f10; __rt_upd });
     super::sync_input(
-        super::State { input: input.clone(), move_destination: None, move_progress: None, move_progress_since: None, ..state.clone() },
+        ({ let __rt_f0 = input.clone(); let __rt_f1 = None; let __rt_f2 = None; let __rt_f3 = None; let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd.move_destination = __rt_f1; __rt_upd.move_progress = __rt_f2; __rt_upd.move_progress_since = __rt_f3; __rt_upd }),
     )
 }
 
@@ -501,7 +444,7 @@ pub fn staged_submit_start(state: super::State, staged: super::StagedSubmit) -> 
             if server_command {
                 state.clone()
             } else {
-                super::State { move_progress: Some(crate::worktree::move_progress_submitting.to_string()), ..state.clone() }
+                ({ let __rt_f0 = Some(crate::worktree::move_progress_submitting.to_string()); let mut __rt_upd: super::State = state.clone(); __rt_upd.move_progress = __rt_f0; __rt_upd })
             }
         }
     }
@@ -531,16 +474,12 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_dialog:
         crate::tui_dialog::Key::Backspace => {
             let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
             Some(
-                super::ConnectPrompt {
-                cp_text: format!("{}{}", before, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
-                cp_cursor: (before.len() as i64),
-                ..prompt.clone()
-            },
+                ({ let __rt_f0 = format!("{}{}", before, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()); let __rt_f1 = (before.len() as i64); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_text = __rt_f0; __rt_upd.cp_cursor = __rt_f1; __rt_upd }),
             )
         }
         crate::tui_dialog::Key::Left => {
             let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
-            Some(super::ConnectPrompt { cp_cursor: (before.len() as i64), ..prompt.clone() })
+            Some(({ let __rt_f0 = (before.len() as i64); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_cursor = __rt_f0; __rt_upd }))
         }
         crate::tui_dialog::Key::Right => {
             let rest = text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string();
@@ -550,17 +489,13 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_dialog:
                 let head = crate::tui::truncate(1, &rest);
                 if head == "" { 1 } else { (head.len() as i64) }
             };
-            Some(super::ConnectPrompt { cp_cursor: cursor + step, ..prompt.clone() })
+            Some(({ let __rt_f0 = cursor + step; let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_cursor = __rt_f0; __rt_upd }))
         }
-        crate::tui_dialog::Key::Home => Some(super::ConnectPrompt { cp_cursor: 0, ..prompt.clone() }),
-        crate::tui_dialog::Key::End => Some(super::ConnectPrompt { cp_cursor: (text.len() as i64), ..prompt.clone() }),
+        crate::tui_dialog::Key::Home => Some(({ let __rt_f0 = 0; let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_cursor = __rt_f0; __rt_upd })),
+        crate::tui_dialog::Key::End => Some(({ let __rt_f0 = (text.len() as i64); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_cursor = __rt_f0; __rt_upd })),
         crate::tui_dialog::Key::Char(chars) =>
             Some(
-                super::ConnectPrompt {
-                cp_text: format!("{}{}{}", text[0 as usize..(0 + cursor) as usize].to_string(), chars.clone(), text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
-                cp_cursor: cursor + (chars.len() as i64),
-                ..prompt.clone()
-            },
+                ({ let __rt_f0 = format!("{}{}{}", text[0 as usize..(0 + cursor) as usize].to_string(), chars.clone(), text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()); let __rt_f1 = cursor + (chars.len() as i64); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_text = __rt_f0; __rt_upd.cp_cursor = __rt_f1; __rt_upd }),
             ),
         _ => None,
     }
@@ -626,13 +561,13 @@ pub fn connect_form_answer(state: super::State, form: super::ConnectForm, value:
                 }
                 index = index + 1;
             }
-            super::ConnectForm { cf_answers: answers.clone(), cf_done: done_.clone(), ..form.clone() }
+            ({ let __rt_f0 = answers.clone(); let __rt_f1 = done_.clone(); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_answers = __rt_f0; __rt_upd.cf_done = __rt_f1; __rt_upd })
         };
             let answers = match value.clone() {
                 Some(value) => super::rt_cons((field.key.clone(), value.clone()), form.cf_answers.clone()),
                 None => form.cf_answers.clone(),
             };
-            let form = super::connect_form_init(super::ConnectForm { cf_answers: answers.clone(), ..form.clone() });
+            let form = super::connect_form_init(({ let __rt_f0 = answers.clone(); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_answers = __rt_f0; __rt_upd }));
             if super::connect_form_current(form.clone()).is_none() {
                 super::connect_form_finish(state.clone(), form.clone())
             } else {
@@ -747,7 +682,7 @@ pub fn form_filter_visible_count(form: super::ConnectForm, field: crate::auth_lo
 pub fn form_filter_typed(form: super::ConnectForm, field: crate::auth_login::FormField, text: String) -> super::ConnectForm {
     let cf_filter = format!("{}{}", form.cf_filter.clone(), text.clone());
     let cf_selected = if super::form_filter_visible_count(form.clone(), field.clone(), cf_filter.clone()) > 0 { 0 } else { form.cf_selected };
-    super::ConnectForm { cf_filter: cf_filter.clone(), cf_selected: cf_selected, ..form.clone() }
+    ({ let __rt_f0 = cf_filter.clone(); let __rt_f1 = cf_selected; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_filter = __rt_f0; __rt_upd.cf_selected = __rt_f1; __rt_upd })
 }
 
 pub fn form_filter_backspace(form: super::ConnectForm, field: crate::auth_login::FormField) -> super::ConnectForm {
@@ -763,7 +698,7 @@ pub fn form_filter_backspace(form: super::ConnectForm, field: crate::auth_login:
                 None => { let hi = super::form_filter_visible_count(form.clone(), field.clone(), "".to_string()) - 1; let hi = if hi > 0 { hi } else { 0 }; let sel = if form.cf_selected < hi { form.cf_selected } else { hi }; if sel > 0 { sel } else { 0 } },
             }
         };
-        super::ConnectForm { cf_filter: cf_filter.clone(), cf_selected: cf_selected, ..form.clone() }
+        ({ let __rt_f0 = cf_filter.clone(); let __rt_f1 = cf_selected; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_filter = __rt_f0; __rt_upd.cf_selected = __rt_f1; __rt_upd })
     }
 }
 

@@ -251,7 +251,7 @@ pub struct McpServer {
 // Usage detail): session totals plus per-model breakdown,
 // aggregated by the caller from assistant message usage.
 // Floats mirror Message.tokens.
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct UsageModel {
     pub model_name: String, pub steps: i64, pub model_cost: f64,
     // currency [model_cost] is denominated in: USD for the
@@ -270,7 +270,7 @@ pub struct CompactionEntry {
     pub comp_input: f64,  // input + cache read + cache write
     pub comp_output: f64, // output + reasoning
     pub comp_summary: String, }
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct UsageDetail {
     // activity counts over the same session history, aggregated
     // in the same pass as the token totals (user 2026-12-31):
@@ -293,7 +293,7 @@ pub fn mcp_status_label(status: McpStatus) -> String {
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub enum HostLevel {
     Host_ok, Host_warn, Host_bad, Host_muted, Host_base, }
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct Sidebar {
     pub visible: bool,
     // component/session-frame.tsx sidebarOpen: set only by an

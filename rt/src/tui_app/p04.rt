@@ -5,7 +5,7 @@ use super::*;
 // frame/mod.rs configured_sidebar: config session.sidebar as
 // stored, None when unset or not a string
 pub fn configured_sidebar_value(settings_stored: SettingsStored) -> Option<String> {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "sidebar".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["session".to_string(), "sidebar".to_string()]) {
         Some(setting) => {
             (match settings_stored(setting) {
                 Some(crate::tui_dialogs::SettingValue::SString(value)) => Some(value),
@@ -39,7 +39,7 @@ pub fn follow_sidebar_setting(state: State, settings_stored: SettingsStored) -> 
 }
 
 pub fn submit_scroll_keep(state: State) -> bool {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "submit_scroll".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["session".to_string(), "submit_scroll".to_string()]) {
         Some(setting) => {
             (match (state.settings_stored)(setting) {
                 Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "keep" => true,
@@ -52,7 +52,7 @@ pub fn submit_scroll_keep(state: State) -> bool {
 
 // config.animations ?? true (routes/session/sidebar.tsx)
 pub fn animations_stored(settings_stored: SettingsStored) -> Option<bool> {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["animations".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["animations".to_string()]) {
         Some(setting) => {
             (match settings_stored(setting) {
                 Some(crate::tui_dialogs::SettingValue::SBool(value)) => Some(value),
@@ -68,7 +68,7 @@ pub fn animations_stored(settings_stored: SettingsStored) -> Option<bool> {
 // toggled but never reached the composer, so "full" folded
 // exactly like "compact".
 pub fn paste_full_stored(settings_stored: SettingsStored) -> bool {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["prompt".to_string(), "paste".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["prompt".to_string(), "paste".to_string()]) {
         Some(setting) => {
             (match settings_stored(setting) {
                 Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "full" => true,
@@ -114,7 +114,7 @@ pub fn sidebar_wide_at(width: i64, tabs_width: i64, state: State) -> bool {
 // A bool config setting as stored, [default] when unset or
 // not a bool (the settings dialog's stored read)
 pub fn setting_bool_of(state: State, path: Vec<String>, default: bool) -> bool {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == path)), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == path) {
         Some(setting) => {
             (match (state.settings_stored)(setting) {
                 Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
@@ -197,7 +197,7 @@ pub fn sidebar_shown_at(width: i64, tabs_width: i64, state: State) -> bool {
 // "select" (win32 "manual"); manual copies on right-click /
 // Ctrl+C, select copies on drag release (util/selection.ts).
 pub fn copy_on_select_enabled(state: State) -> bool {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["terminal".to_string(), "copy".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["terminal".to_string(), "copy".to_string()]) {
         Some(setting) => {
             (match (state.settings_stored)(setting) {
                 Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "manual" => false,
@@ -451,7 +451,7 @@ pub fn extend_span(clip_lo: i64, clip_hi: i64, lines: Vec<String>, behavior: Str
 }
 
 pub fn tabs_layout_vertical(state: State) -> bool {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["tabs".to_string(), "layout".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["tabs".to_string(), "layout".to_string()]) {
         Some(setting) => {
             (match (state.settings_stored)(setting) {
                 Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "vertical" => true,
@@ -463,7 +463,7 @@ pub fn tabs_layout_vertical(state: State) -> bool {
 }
 
 pub fn tabs_numbers(state: State) -> bool {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["tabs".to_string(), "indicators".to_string()])), crate::tui_dialogs::settings()) {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["tabs".to_string(), "indicators".to_string()]) {
         Some(setting) => {
             (match (state.settings_stored)(setting) {
                 Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "numbers" => true,

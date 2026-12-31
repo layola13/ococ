@@ -36,7 +36,7 @@ pub fn wait_inbox_of(ctx: std::sync::Arc<Context>, session: &crate::session::Ses
     }).collect()
 }
 
-pub fn wait_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn() -> Result<String, String> + Drop> {
+pub fn wait_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn() -> Result<String, String> + Drop + Send + Sync> {
     Box::new(move || {
         let jobs_ctx = ctx.clone();
         let jobs_session = session.clone();
@@ -139,7 +139,7 @@ pub fn wait_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Se
     })
 }
 
-pub fn cancel_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(Vec<String>) -> Result<String, String> + Drop> {
+pub fn cancel_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(Vec<String>) -> Result<String, String> + Drop + Send + Sync> {
     Box::new(move |ids: Vec<String>| {
         let outcome = |id: &str| -> crate::tool_hooks::cancel::Outcome {
             let codemode = crate::codemode_exec::job_snapshots(&session.id).into_iter().find(|job| job.id == id && job.status == "running");
@@ -225,7 +225,7 @@ pub static env_secret_retired: std::sync::Mutex<Vec<(String, String)>> = std::sy
 
 pub fn env_secret_project_id(session: Option<crate::session::Session>, _ctx: std::sync::Arc<Context>) -> String {
     project_id_of(&match session {
-        Some(session) => session_directory(session),
+        Some(session) => session_directory(&session),
         None => rt_sys_getcwd(),
     })
 }
@@ -237,7 +237,7 @@ pub fn permission_saved_load(ctx: std::sync::Arc<Context>, session: crate::sessi
         None => Vec::new(),
         Some(wired) => {
             let db = crate::store_wiring::db(wired);
-            let project_id = project_id_of(&session_directory(session));
+            let project_id = project_id_of(&session_directory(&session));
             match crate::sqlite_store::query(db, vec!["action".to_string(), "resource".to_string()], format!("FROM permission WHERE project_id = {} ORDER BY time_created ASC", crate::sqlite_store::sql_text(project_id))) {
                 Ok(rows) => rows.into_iter().filter_map(|row| match row.as_slice() {
                     [Some(action), Some(resource)] => Some((action.clone(), resource.clone())),
@@ -252,7 +252,7 @@ pub fn permission_saved_load(ctx: std::sync::Arc<Context>, session: crate::sessi
 pub fn permission_saved_persist(ctx: std::sync::Arc<Context>, session: crate::session::Session, action: &str, resource: &str) {
     if let Some(wired) = &ctx.wired {
         let db = crate::store_wiring::db(wired);
-        let project_id = project_id_of(&session_directory(session));
+        let project_id = project_id_of(&session_directory(&session));
         let now = (rt_unix_gettimeofday() * 1000.0) as i64;
         let _ = crate::sqlite_store::exec(db, format!(
             "INSERT OR IGNORE INTO permission (id, project_id, action, resource, time_created, time_updated) VALUES ({}, {}, {}, {}, {}, {});",
@@ -457,7 +457,7 @@ pub fn env_secret_remove(session: Option<crate::session::Session>, ctx: std::syn
     }
 }
 
-pub fn env_secret_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_hooks::env_secret::Input) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String> + Drop> {
+pub fn env_secret_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_hooks::env_secret::Input) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String> + Drop + Send + Sync> {
     Box::new(move |input: &crate::tool_hooks::env_secret::Input| {
         let ask_ctx = ctx.clone();
         let ask_session = session.clone();
@@ -536,7 +536,7 @@ pub fn namespace_gates(session_id: Option<&str>, ctx: std::sync::Arc<Context>) -
     // Gates record here until that leaf is typed.
     crate::tool_namespace::Gates {
         machines: flag_of(ctx.clone(), "machines"),
-        automations: ctx.config.automations.unwrap_or(true),
+        automations: ctx.config.lock().automations.unwrap_or(true),
         artifacts: gated_tools_of(ctx.clone()).registered.iter().any(|name| name == "opencode_artifact_create"),
         session_search: flag_of(ctx.clone(), "sqlite_fts"),
         browser: match session_id {
@@ -570,7 +570,7 @@ pub fn refresh_artifact_providers(ctx: std::sync::Arc<Context>) {
         delete: Box::new(|_, _| Ok(())),
     };
     crate::artifact_provider::add(&mut registry, local);
-    match crate::credential::active_entry(&ctx.credentials, "opencode") {
+    match crate::credential::active_entry(&ctx.credentials.lock(), "opencode") {
         Some(entry) if matches!(entry.value, crate::credential::Value::External { .. }) => {}
         Some(entry) => {
             let credential_value = entry.value.clone();
@@ -627,7 +627,7 @@ pub fn refresh_artifact_providers(ctx: std::sync::Arc<Context>) {
     }
     /* JS plugin experimental.artifact providers register over the
        built-ins; a plugin default.set wins over Console. */
-    if let Some(wiring) = &ctx.plugin_wiring {
+    if let Some(wiring) = &*ctx.plugin_wiring.lock() {
         for provider in crate::plugin_wiring::artifact_providers(wiring) {
             crate::artifact_provider::add(&mut registry, provider);
         }
@@ -642,9 +642,7 @@ pub fn artifact_description_of(ctx: std::sync::Arc<Context>) -> String {
     refresh_artifact_providers(ctx);
     match crate::artifact_provider::render_create_description(&crate::artifact_provider::active().lock()) {
         Some(description) => description,
-        None => crate::tool_namespace::artifact_create_description(
-            &(("local".to_string(), vec!["static".to_string()], vec!["local".to_string()]), crate::artifact_provider::local_prompt),
-            &[],
-        ),
+        None => { let local = ("local".to_string(), vec!["static".to_string()], vec!["local".to_string()]);
+            crate::tool_namespace::artifact_create_description((&local, crate::artifact_provider::local_prompt), &[]) },
     }
 }

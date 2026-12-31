@@ -559,7 +559,7 @@ pub fn select_completion(
                             let local = !shell
                                 && (name == "new"
                                     || crate::mini::is_exit_command(
-                                        "/".to_string() + &name,
+                                        &format!("/{}", name),
                                     ));
                             let separator = if !shell
                                 && !local

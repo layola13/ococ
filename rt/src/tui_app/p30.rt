@@ -67,11 +67,8 @@ pub fn fork_pending_lines(width: i64, height: i64, _state: super::State) -> Vec<
 //   its form is pending. Tabs carry no live status of their own,
 //   so overlay it at render time.
 pub fn tabs_with_status(state: super::State, tabs_state: crate::tui_sidebar::TabsState) -> crate::tui_sidebar::TabsState {
-    crate::tui_sidebar::TabsState {
-        tabs: tabs_state.tabs.clone()
-        .into_iter().map(|__rt_a0| super::tab_status_of(state.clone(), __rt_a0.clone())).collect::<Vec<_>>(),
-        ..tabs_state.clone()
-    }
+    ({ let __rt_f0 = tabs_state.tabs.clone()
+        .into_iter().map(|__rt_a0| super::tab_status_of(state.clone(), __rt_a0.clone())).collect::<Vec<_>>(); let mut __rt_upd: crate::tui_sidebar::TabsState = tabs_state.clone(); __rt_upd.tabs = __rt_f0; __rt_upd })
 }
 
 pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: super::State) -> Vec<String> {
@@ -144,10 +141,7 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
                                 state.clone(),
                                 match state.tab_preview.clone() {
                                 Some((session_id, index)) =>
-                                    crate::tui_sidebar::TabsState {
-                                        tabs: crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), session_id.clone(), index),
-                                        ..state.tabs.clone()
-                                    },
+                                    ({ let __rt_f0 = crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), session_id.clone(), index); let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd }),
                                 None => state.tabs.clone(),
                             },
                             ),
@@ -195,11 +189,7 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
                                 Some(height),
                                 layout.sidebar_width,
                                 host_height,
-                                &crate::tui_sidebar::Sidebar {
-                                visible: true,
-                                disabled_sections: state.plugin_disabled.clone(),
-                                ..state.sidebar.clone()
-                            },
+                                &({ let __rt_f0 = true; let __rt_f1 = state.plugin_disabled.clone(); let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.visible = __rt_f0; __rt_upd.disabled_sections = __rt_f1; __rt_upd }),
                             );
                             let composed =
                                 super::rt_append(super::slot_compose(state.clone(), "sidebar.content".to_string(), lines.clone()), footer_lines.clone());
@@ -241,11 +231,7 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
                                 Some(height),
                                 overlay_width,
                                 body_height,
-                                &crate::tui_sidebar::Sidebar {
-                                visible: true,
-                                disabled_sections: state.plugin_disabled.clone(),
-                                ..state.sidebar.clone()
-                            },
+                                &({ let __rt_f0 = true; let __rt_f1 = state.plugin_disabled.clone(); let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.visible = __rt_f0; __rt_upd.disabled_sections = __rt_f1; __rt_upd }),
                             );
                             let overlay_arr = overlay.clone();
                             body.clone()
@@ -273,10 +259,7 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
                                 state.clone(),
                                 match state.tab_preview.clone() {
                                 Some((session_id, index)) =>
-                                    crate::tui_sidebar::TabsState {
-                                        tabs: crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), session_id.clone(), index),
-                                        ..state.tabs.clone()
-                                    },
+                                    ({ let __rt_f0 = crate::tui_sidebar::move_tab(state.tabs.tabs.clone(), session_id.clone(), index); let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd }),
                                 None => state.tabs.clone(),
                             },
                             ),
@@ -622,10 +605,33 @@ pub fn split_other_key_fingerprint(key: &super::SplitOtherKey) -> u64 {
         Some(live) => {
             let _ = write!(
                 writer,
-                "|live:{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                "|live:{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
                 live.frame, live.phase, live.turn_agent, live.turn_model,
-                live.last_error, live.expanded_reasoning_groups, live.permission,
+                live.last_error, live.expanded_reasoning_groups,
             );
+            // PermissionFooter/permission::Request have no Debug derive
+            // in their owning modules; hash their fields explicitly.
+            match &live.permission {
+                None => { let _ = write!(writer, "|perm:none"); }
+                Some(perm) => {
+                    let _ = write!(
+                        writer,
+                        "|perm:{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                        perm.request.id, perm.request.session_id, perm.request.action,
+                        perm.request.resources, perm.request.save,
+                        perm.request.source.as_ref().map(|src| (src.message_id.clone(), src.id.clone())),
+                        perm.request.message, perm.request.required, perm.request.metadata,
+                        perm.request.metadata_json, perm.request.tool_name,
+                        perm.request.tool_input, perm.request.scope, perm.request.files,
+                        perm.footer, perm.expanded, perm.child,
+                    );
+                    let _ = write!(
+                        writer,
+                        "|{:?}|{:?}|{:?}",
+                        perm.show_view, perm.origin, perm.scroll,
+                    );
+                }
+            }
         }
     }
     writer.hasher.finish()
@@ -817,24 +823,7 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                     match geometry {
                         None => fallback(),
                         Some((main_w, main_h, (_, _, other_w, other_h))) => {
-                            let pane_state = |base: super::State, w: i64, h: i64| super::State {
-                                    split: None,
-                                    dialog: None,
-                                    panel: None,
-                                    connect_view: None,
-                                    sidebar: crate::tui_sidebar::Sidebar {
-                                        visible: false,
-                                        open_: false,
-                                        locked: false,
-                                        ..base.sidebar.clone()
-                                    },
-                                    layout_sidebar: Some("hide".to_string()),
-                                    live: crate::tui_live::State {
-                                        app: crate::tui_notty::App { width: w, height: h, ..base.live.app.clone() },
-                                        ..base.live.clone()
-                                    },
-                                    ..base.clone()
-                                };
+                            let pane_state = |base: super::State, w: i64, h: i64| ({ let __rt_f0 = None; let __rt_f1 = None; let __rt_f2 = None; let __rt_f3 = None; let __rt_f4 = ({ let __rt_f0 = false; let __rt_f1 = false; let __rt_f2 = false; let mut __rt_upd: crate::tui_sidebar::Sidebar = base.sidebar.clone(); __rt_upd.visible = __rt_f0; __rt_upd.open_ = __rt_f1; __rt_upd.locked = __rt_f2; __rt_upd }); let __rt_f5 = Some("hide".to_string()); let __rt_f6 = ({ let __rt_f0 = ({ let __rt_f0 = w; let __rt_f1 = h; let mut __rt_upd: crate::tui_notty::App = base.live.app.clone(); __rt_upd.width = __rt_f0; __rt_upd.height = __rt_f1; __rt_upd }); let mut __rt_upd: crate::tui_live::State = base.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = base.clone(); __rt_upd.split = __rt_f0; __rt_upd.dialog = __rt_f1; __rt_upd.panel = __rt_f2; __rt_upd.connect_view = __rt_f3; __rt_upd.sidebar = __rt_f4; __rt_upd.layout_sidebar = __rt_f5; __rt_upd.live = __rt_f6; __rt_upd });
                             let fps_was = (*super::debug_fps_enabled().lock()).clone();
                             *super::debug_fps_enabled().lock() = false;
                             let main_lines =
@@ -849,15 +838,11 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                                         _ => {
                                             let other =
                                                 pane_state(super::switch_session(state.clone(), session.clone()), other_w, other_h - 1);
-                                            let other = super::State {
-                                                toast: None,
-                                                live: if other.permission_owner == Some(pane.other_id.clone()) {
+                                            let other = ({ let __rt_f0 = None; let __rt_f1 = if other.permission_owner == Some(pane.other_id.clone()) {
                                                     other.live.clone()
                                                 } else {
-                                                    crate::tui_live::State { permission: None, ..other.live.clone() }
-                                                },
-                                                ..other.clone()
-                                            };
+                                                    ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_live::State = other.live.clone(); __rt_upd.permission = __rt_f0; __rt_upd })
+                                                }; let mut __rt_upd: super::State = other.clone(); __rt_upd.toast = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd });
                                             let other = if pane.scroll > 0 {
                                                 super::move_transcript(other.clone(), -pane.scroll)
                                             } else {

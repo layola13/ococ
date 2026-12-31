@@ -35,7 +35,7 @@ pub fn effect_of_string(text: &str) -> Option<Effect> {
     }
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, PartialEq, Eq, Drop)]
 pub struct Rule {
     pub action: String,
     pub resource: String,

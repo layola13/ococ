@@ -229,8 +229,8 @@ pub fn route_of_package(package: &str) -> Option<Route> {
     "aisdk:@ai-sdk/openai-compatible",
     "@ai-sdk/openai-compatible",
   ];
-  if package == crate::claude_agent::package()
-    || package == format!("aisdk:{}", crate::claude_agent::package())
+  if package == crate::claude_agent::package
+    || package == format!("aisdk:{}", crate::claude_agent::package)
   {
     Some(Route::Claude_agent)
   } else if package == "@opencode/ai/providers/mistral"
@@ -374,20 +374,20 @@ pub fn join_url(
   match route {
     Route::Claude_agent => base,
     Route::Openai_chat | Route::Alibaba_chat => {
-      append(crate::provider_openai::path())
+      append(crate::provider_openai::path)
     }
     Route::Mistral_chat => append(&crate::provider_mistral::path()),
-    Route::Cohere_chat => append(&crate::provider_cohere::path()),
+    Route::Cohere_chat => append(crate::provider_cohere::path),
     Route::Anthropic_messages => {
       // anthropic-messages.ts endpoint: provider "anthropic" gets
       // /messages?beta=true, every other provider plain /messages.
       let anthropic = provider_id.as_deref() == Some("anthropic");
       let path = if anthropic {
-        format!("{}?beta=true", crate::provider_anthropic::path())
+        format!("{}?beta=true", crate::provider_anthropic::path)
       } else {
-        crate::provider_anthropic::path()
+        crate::provider_anthropic::path.to_string()
       };
-      if ends_with(&crate::provider_anthropic::path(), &base) {
+      if ends_with(crate::provider_anthropic::path, &base) {
         format!(
           "{}{}",
           base,
@@ -400,7 +400,7 @@ pub fn join_url(
       }
     }
     Route::Alibaba_messages => {
-      append(&crate::provider_anthropic::path())
+      append(crate::provider_anthropic::path)
     }
   }
 }
@@ -430,25 +430,25 @@ pub fn default_base_url(
       } else if package == "@opencode/ai/providers/moonshot/messages" {
         Some("https://api.moonshot.ai/anthropic/v1".to_string())
       } else {
-        Some(crate::provider_anthropic::default_base_url())
+        Some(crate::provider_anthropic::default_base_url.to_string())
       }
     }
     Route::Mistral_chat => {
       Some(crate::provider_mistral::default_base_url())
     }
     Route::Cohere_chat => {
-      Some(crate::provider_cohere::default_base_url())
+      Some(crate::provider_cohere::default_base_url.to_string())
     }
     Route::Alibaba_chat | Route::Alibaba_messages => None,
     Route::Openai_chat => {
       if package == "@opencode/ai/providers/cohere/chat" {
-        Some(crate::provider_cohere::compatibility_base_url())
+        Some(crate::provider_cohere::compatibility_base_url.to_string())
       } else if package == "@opencode/ai/providers/meta/chat" {
-        Some(crate::provider_meta::default_base_url())
+        Some(crate::provider_meta::default_base_url.to_string())
       } else if package == "@opencode/ai/providers/openai/chat"
         || provider_id == "openai"
       {
-        Some(crate::provider_openai::default_base_url())
+        Some(crate::provider_openai::default_base_url.to_string())
       } else if package == "@opencode/ai/providers/groq"
         || provider_id == "groq"
       {
@@ -737,9 +737,9 @@ pub fn resolved_credential_value(
   match (&entry.value, &config.oauth_env) {
     (crate::credential::Value::OAuth { .. }, Some(env)) => {
       match crate::oauth_exec::resolve_credential(
-        env,
+        &std::rc::Rc::new(env.clone()),
         &config.credentials,
-        &config.credential_lock_dir,
+        config.credential_lock_dir.as_deref(),
         &entry.id,
       ) {
         Ok(Some(value)) => {
@@ -840,11 +840,11 @@ pub fn identity_apply(
     None => match &provider.identity {
       None => Ok((headers, None)),
       Some(identity) => Err(auth_error(crate::identity::error_message(
-        &crate::identity::not_found(identity),
+        &crate::identity::Error::Not_found(identity.clone()),
       ))),
     },
     Some(service) => match &provider.identity {
-      None => match service.headers(Some(headers.clone())) {
+      None => match (service.headers)(Some(headers.clone())) {
         Ok(filled) => {
           Ok((rt_option_value(filled, headers), None))
         }
@@ -854,8 +854,8 @@ pub fn identity_apply(
       },
       Some(identity) => {
         match crate::identity_wire::provider_headers(
-          service,
-          identity,
+          &**service,
+          identity.as_str(),
           Some(headers),
         ) {
           Ok(filled) => Ok((

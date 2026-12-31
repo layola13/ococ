@@ -2,6 +2,266 @@
 // Source lines 4189-4873 of lib/tui_app.ml.
 use super::*;
 
+// Hand-written trait impls for the p01 types whose derives are
+// blocked by cross-module types (see the notes in p01). They
+// live here because p01 is at the 1000-line cap.
+
+// auth_login::FormField has no PartialEq derive; compare it
+// field by field so ConnectForm equality stays structural.
+fn form_field_eq(
+    a: &crate::auth_login::FormField,
+    b: &crate::auth_login::FormField,
+) -> bool {
+    a.key == b.key
+        && a.field_type == b.field_type
+        && a.title == b.title
+        && a.description == b.description
+        && a.required == b.required
+        && a.hidden == b.hidden
+        && a.when_ == b.when_
+        && a.format == b.format
+        && a.min_length == b.min_length
+        && a.max_length == b.max_length
+        && a.pattern == b.pattern
+        && a.minimum == b.minimum
+        && a.maximum == b.maximum
+        && a.min_items == b.min_items
+        && a.max_items == b.max_items
+        && a.options == b.options
+        && a.has_options == b.has_options
+        && a.option_descriptions == b.option_descriptions
+        && a.placeholder == b.placeholder
+        && a.custom == b.custom
+        && a.default == b.default
+        && a.url == b.url
+}
+
+impl PartialEq for ConnectForm {
+    fn eq(&self, other: &Self) -> bool {
+        self.cf_integration == other.cf_integration
+            && self.cf_method == other.cf_method
+            && self.cf_title == other.cf_title
+            && self.cf_fields.len() == other.cf_fields.len()
+            && self
+                .cf_fields
+                .iter()
+                .zip(other.cf_fields.iter())
+                .all(|(a, b)| form_field_eq(a, b))
+            && self.cf_answers == other.cf_answers
+            && self.cf_done == other.cf_done
+            && self.cf_selected == other.cf_selected
+            && self.cf_editing == other.cf_editing
+            && self.cf_text == other.cf_text
+            && self.cf_cursor == other.cf_cursor
+            && self.cf_error == other.cf_error
+            && self.cf_opened == other.cf_opened
+            && self.cf_opening == other.cf_opening
+            && self.cf_multi == other.cf_multi
+            && self.cf_filter == other.cf_filter
+            && self.cf_scroll == other.cf_scroll
+    }
+}
+
+// connect::Attempt has no PartialEq derive; same treatment.
+fn attempt_eq(
+    a: &crate::connect::Attempt,
+    b: &crate::connect::Attempt,
+) -> bool {
+    a.attempt_id == b.attempt_id
+        && a.url == b.url
+        && a.instructions == b.instructions
+        && a.notice == b.notice
+        && a.mode == b.mode
+        && a.paste == b.paste
+        && a.expires_ms == b.expires_ms
+}
+
+fn attempt_opt_eq(
+    a: &Option<crate::connect::Attempt>,
+    b: &Option<crate::connect::Attempt>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => attempt_eq(a, b),
+        _ => false,
+    }
+}
+
+impl PartialEq for ConnectView {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                ConnectView::Connect_accounts {
+                    integration_id: a_id,
+                    dialog: a_dialog,
+                    deleting: a_deleting,
+                },
+                ConnectView::Connect_accounts {
+                    integration_id: b_id,
+                    dialog: b_dialog,
+                    deleting: b_deleting,
+                },
+            ) => {
+                a_id == b_id && a_dialog == b_dialog
+                    && a_deleting == b_deleting
+            }
+            (
+                ConnectView::Connect_methods {
+                    integration_id: a_id,
+                    dialog: a_dialog,
+                },
+                ConnectView::Connect_methods {
+                    integration_id: b_id,
+                    dialog: b_dialog,
+                },
+            ) => a_id == b_id && a_dialog == b_dialog,
+            (ConnectView::Connect_key(a), ConnectView::Connect_key(b)) => {
+                a == b
+            }
+            (
+                ConnectView::Connect_oauth {
+                    integration_id: a_id,
+                    title: a_title,
+                    attempt: a_attempt,
+                    message: a_message,
+                },
+                ConnectView::Connect_oauth {
+                    integration_id: b_id,
+                    title: b_title,
+                    attempt: b_attempt,
+                    message: b_message,
+                },
+            ) => {
+                a_id == b_id
+                    && a_title == b_title
+                    && attempt_opt_eq(a_attempt, b_attempt)
+                    && a_message == b_message
+            }
+            (
+                ConnectView::Connect_oauth_code(a_prompt, a_attempt),
+                ConnectView::Connect_oauth_code(b_prompt, b_attempt),
+            ) => a_prompt == b_prompt && attempt_eq(a_attempt, b_attempt),
+            (
+                ConnectView::Connect_oauth_paste(a_prompt, a_attempt),
+                ConnectView::Connect_oauth_paste(b_prompt, b_attempt),
+            ) => a_prompt == b_prompt && attempt_eq(a_attempt, b_attempt),
+            (
+                ConnectView::Connect_command {
+                    integration_id: a_id,
+                    title: a_title,
+                    output: a_output,
+                    message: a_message,
+                },
+                ConnectView::Connect_command {
+                    integration_id: b_id,
+                    title: b_title,
+                    output: b_output,
+                    message: b_message,
+                },
+            ) => {
+                a_id == b_id
+                    && a_title == b_title
+                    && a_output == b_output
+                    && a_message == b_message
+            }
+            (
+                ConnectView::Connect_rename_account {
+                    integration_id: a_id,
+                    credential_id: a_cred,
+                    text: a_text,
+                    cursor: a_cursor,
+                },
+                ConnectView::Connect_rename_account {
+                    integration_id: b_id,
+                    credential_id: b_cred,
+                    text: b_text,
+                    cursor: b_cursor,
+                },
+            ) => {
+                a_id == b_id
+                    && a_cred == b_cred
+                    && a_text == b_text
+                    && a_cursor == b_cursor
+            }
+            (
+                ConnectView::Connect_form(a),
+                ConnectView::Connect_form(b),
+            ) => a == b,
+            _ => false,
+        }
+    }
+}
+
+// tui_live::State and turn::State have no Clone derive in
+// their owning modules, although every field is Clone (the
+// turn slots are Arc-shared, as in the OCaml original).
+// Clone them field by field here; delete these helpers and
+// restore .clone() once the derives land. State's own Clone
+// derive in p01 stays blocked on the same missing derive.
+pub fn clone_turn(state: &crate::turn::State) -> crate::turn::State {
+    crate::turn::State {
+        entries: state.entries.clone(),
+        text_slots: state.text_slots.clone(),
+        reasoning_slots: state.reasoning_slots.clone(),
+        tools: state.tools.clone(),
+        invalid: state.invalid.clone(),
+        output: state.output,
+        usage: state.usage.clone(),
+        terminal: state.terminal.clone(),
+        time_first_token: state.time_first_token,
+        time_streamed: state.time_streamed,
+        tool_input_text: state.tool_input_text.clone(),
+    }
+}
+
+pub fn clone_live(state: &crate::tui_live::State) -> crate::tui_live::State {
+    crate::tui_live::State {
+        app: state.app.clone(),
+        turn_session: state.turn_session.clone(),
+        turn_agent: state.turn_agent.clone(),
+        turn_model: state.turn_model.clone(),
+        phase: state.phase,
+        turn: state.turn.as_ref().map(clone_turn),
+        frame: state.frame,
+        started_at: state.started_at,
+        interrupt_armed_at: state.interrupt_armed_at,
+        interrupt_clear_at: state.interrupt_clear_at.clone(),
+        permission: state.permission.clone(),
+        last_error: state.last_error.clone(),
+        expanded_reasoning_groups: state
+            .expanded_reasoning_groups
+            .clone(),
+    }
+}
+
+pub fn clone_live_by_session(
+    entries: &Vec<(String, crate::tui_live::State)>,
+) -> Vec<(String, crate::tui_live::State)> {
+    entries
+        .iter()
+        .map(|(id, live)| (id.clone(), clone_live(live)))
+        .collect()
+}
+
+// SettingsStored takes an owned Setting and Setting is not
+// Clone (Box<dyn Fn> format), so a &Setting handed back by
+// config_dialog cannot be cloned into the stored lookup.
+// settings() is the deterministic table the reference came
+// from, so re-take the owned entry with the same path; the
+// stored closures key on path/setting_id only.
+pub fn stored_setting_value(
+    stored: &SettingsStored,
+    setting: &crate::tui_dialogs::Setting,
+) -> Option<crate::tui_dialogs::SettingValue> {
+    match crate::tui_dialogs::settings()
+        .into_iter()
+        .find(|candidate| candidate.path == setting.path)
+    {
+        Some(owned) => stored(owned),
+        None => None,
+    }
+}
+
 // --- data setters (caller-fed snapshots) ---
 pub fn set_candidates(mut state: State, candidates: crate::tui_input::Candidates) -> State {
     { state.candidates = candidates; state }
@@ -431,10 +691,14 @@ pub fn mcp_toggle_key(state: State) -> Option<String> {
 
 pub fn set_mcp_servers(mut state: State, mcp_servers: Vec<crate::tui_dialogs::McpServer>) -> State {
     state.mcp_servers = mcp_servers.clone();
-    if let Some((PanelKind::Status, panel)) = state.panel.clone() {
+    let status_new_designs = match &state.panel {
+        Some((PanelKind::Status, panel)) => Some(panel.new_designs),
+        _ => None,
+    };
+    if let Some(panel_new_designs) = status_new_designs {
         let tui = tui(state.clone());
         state.panel = Some((PanelKind::Status,
-            crate::tui_dialogs::status_panel(Some(tui.theme), Some(tui.color_enabled), panel.new_designs, &mcp_servers)));
+            crate::tui_dialogs::status_panel(Some(tui.theme), Some(tui.color_enabled), panel_new_designs, &mcp_servers)));
     }
     if state.panel.is_none() {
         if let Some((DialogKind::Mcps, dialog)) = state.dialog.clone() {

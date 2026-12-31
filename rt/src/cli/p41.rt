@@ -566,9 +566,13 @@ pub fn debug_agents_command(args: Vec<String>) -> i64 {
                 if let Some(message) = rt_positional_error(0, &parsed) {
                     return rt_error_exit(&debug_agents_help(), &message);
                 }
-                /* RT-STUB: load_context sibling signature is RtAny;
-                   agents output needs the real Context. */
-                panic!("RT-STUB: debug agents load_context stitch")
+                let ctx = load_context(false, false, false);
+                let mut agents = crate::agent::list(&ctx.agents.lock());
+                agents.sort_by(|a, b| a.id.cmp(&b.id));
+                print_endline(&crate::stats_debug::debug_agents_output(
+                    agents.into_iter().map(server_agent_json).collect()));
+                close_context(ctx);
+                0
             }
         }
     }
@@ -645,9 +649,13 @@ pub fn debug_config_command(args: Vec<String>) -> i64 {
                 if let Some(message) = rt_positional_error(0, &parsed) {
                     return rt_error_exit(&debug_config_help(), &message);
                 }
-                /* RT-STUB: load_context sibling signature is RtAny;
-                   config output needs the real Context. */
-                panic!("RT-STUB: debug config load_context stitch")
+                let ctx = load_context(false, false, false);
+                let entries = ctx.config_entries.lock().clone();
+                print_endline(&crate::stats_debug::debug_config_output(
+                    &crate::json::Json::Array(
+                        entries.into_iter().map(config_entry_json).collect())));
+                close_context(ctx);
+                0
             }
         }
     }

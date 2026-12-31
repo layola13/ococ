@@ -127,13 +127,12 @@ pub fn live_attachment(
         .inner
         .state
         .lock()
-        .unwrap()
         .sessions
         .get(session_id)
         .cloned()
     {
         Some(att) if att.connection_id == connection_id => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             if inner.status != Status::Revoking && !inner.tunnels_disposed {
                 Ok(att.clone())
             } else {
@@ -196,7 +195,7 @@ pub fn tunnel_open(
         }),
     });
     {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         if inner.tunnels_disposed {
             return Err(unavailable("Browser attachment is closed."));
         }
@@ -215,8 +214,8 @@ pub fn tunnel_open(
             let att_check = att.clone();
             let tunnel_check = tunnel.clone();
             let cancelled = move || {
-                att_check.inner.lock().unwrap().tunnels_disposed
-                    || tunnel_check.inner.lock().unwrap().evicted
+                att_check.inner.lock().tunnels_disposed
+                    || tunnel_check.inner.lock().evicted
             };
             match crate::browser_egress::resolve_and_connect(
                 policy,
@@ -271,13 +270,13 @@ pub fn tunnel_open(
     };
     match connected {
         Err(error) => {
-            att.inner.lock().unwrap().tunnels.remove(&tunnel_id);
+            att.inner.lock().tunnels.remove(&tunnel_id);
             Err(error)
         }
         Ok(fd) => {
             let accepted = {
-                let inner = att.inner.lock().unwrap();
-                let mut tunnel_inner = tunnel.inner.lock().unwrap();
+                let inner = att.inner.lock();
+                let mut tunnel_inner = tunnel.inner.lock();
                 if !inner.tunnels_disposed
                     && !tunnel_inner.evicted
                     && inner.tunnels.contains_key(&tunnel_id)
@@ -288,7 +287,7 @@ pub fn tunnel_open(
                 } else {
                     drop(tunnel_inner);
                     drop(inner);
-                    att.inner.lock().unwrap().tunnels.remove(&tunnel_id);
+                    att.inner.lock().tunnels.remove(&tunnel_id);
                     drop(fd);
                     false
                 }
@@ -309,7 +308,7 @@ pub fn find_tunnel(
     tunnel_id: &str,
 ) -> Result<(Arc<Attachment>, Arc<Tunnel>), Error> {
     let att = live_attachment(t, session_id, connection_id)?;
-    let tunnel = att.inner.lock().unwrap().tunnels.get(tunnel_id).cloned();
+    let tunnel = att.inner.lock().tunnels.get(tunnel_id).cloned();
     match tunnel {
         Some(tunnel) => Ok((att, tunnel)),
         None => Err(unavailable("Browser tunnel is closed or unknown.")),
@@ -329,7 +328,7 @@ pub fn tunnel_read(
         Recorded(String, Vec<std::net::TcpStream>),
     }
     let started = {
-        let mut inner = tunnel.inner.lock().unwrap();
+        let mut inner = tunnel.inner.lock();
         if inner.tunnel_status != TunnelStatus::Tunnel_open || inner.evicted {
             Started::Plain(unavailable("Browser tunnel is closed or unknown."))
         } else if inner.reading {
@@ -376,7 +375,7 @@ pub fn tunnel_read(
     let effects = {
         let mut effects = Vec::new();
         {
-            let mut inner = tunnel.inner.lock().unwrap();
+            let mut inner = tunnel.inner.lock();
             inner.reading = false;
             match &outcome {
                 Outcome::Chunk(_) => {}
@@ -432,7 +431,7 @@ pub fn tunnel_write(
     };
     let (att, tunnel) = find_tunnel(t, session_id, connection_id, tunnel_id)?;
     let mut fd = {
-        let mut inner = tunnel.inner.lock().unwrap();
+        let mut inner = tunnel.inner.lock();
         if inner.tunnel_status != TunnelStatus::Tunnel_open
             || inner.evicted
             || inner.write_ended
@@ -467,7 +466,7 @@ pub fn tunnel_write(
     let effects = {
         let mut effects = Vec::new();
         {
-            let mut inner = tunnel.inner.lock().unwrap();
+            let mut inner = tunnel.inner.lock();
             inner.writing = false;
             match &outcome {
                 Ok(()) => {
@@ -510,7 +509,7 @@ pub fn tunnel_close(
     tunnel_id: &str,
 ) -> Result<(), Error> {
     let att = live_attachment(t, session_id, connection_id)?;
-    let tunnel = att.inner.lock().unwrap().tunnels.get(tunnel_id).cloned();
+    let tunnel = att.inner.lock().tunnels.get(tunnel_id).cloned();
     if let Some(tunnel) = tunnel {
         let effects = evict_tunnel_locked(&att, &tunnel);
         run_fd_effects(effects);
@@ -550,7 +549,7 @@ pub fn stream_ticket_attempt(
 ) -> Result<i64, Error> {
     let att = live_attachment(t, session_id, connection_id)?;
     if att.stream_enabled && att.policy.is_some() {
-        Ok(att.inner.lock().unwrap().attempt)
+        Ok(att.inner.lock().attempt)
     } else {
         Err(stream_disabled_error())
     }
@@ -565,13 +564,12 @@ pub fn stream_attached(
         .inner
         .state
         .lock()
-        .unwrap()
         .sessions
         .get(session_id)
         .cloned()
     {
         Some(att) if att.connection_id == connection_id => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             inner.status != Status::Revoking
                 && inner.stream_attached
                 && inner.stream.is_some()

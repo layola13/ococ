@@ -358,7 +358,7 @@ pub fn plugin_remove_command(args: Vec<String>) -> i64 {
    target follows latest/a range. */
 pub fn plugin_inventory( ctx: &Context, paths: &crate::platform::paths::Paths, selected: Option<&str>,
 ) -> Result<Vec<crate::plugin::InventoryItem>, String> {
-    let (entries, _) = crate::plugin::entries_of_config(&ctx.config);
+    let (entries, _) = crate::plugin::entries_of_config(&ctx.config.lock());
     /* Server entries arrive already merged across config documents
        in load order (global < project < OPENCODE_CONFIG_CONTENT,
        plugins concatenated), so a later "-target" remove operation
@@ -501,9 +501,69 @@ pub fn plugin_update_command(args: Vec<String>) -> i64 {
     if let Some(message) = rt_positional_error(1, &parsed) {
         return rt_error_exit(&plugin_update_help(), &message);
     }
-    /* RT-STUB: load_context sibling signature is RtAny; inventory
-       needs the real Context. */
-    panic!("RT-STUB: plugin update load_context stitch")
+    let ctx = load_context(false, false, false);
+    let paths = crate::platform::paths::current();
+    let selected = parsed.positionals.first().map(|t| t.as_str());
+    let result = plugin_inventory(&ctx, &paths, selected);
+    close_context(ctx);
+    match result {
+        Err(message) => {
+            /* handler_fail raise in the original; panic is abort, so
+               print the message + frames and exit 1. */
+            prerr_endline(&message);
+            prerr_endline(
+                "    at <anonymous> (/$bunfs/root/chunk-93ndear0.js:2:1642)",
+            );
+            prerr_endline(
+                "    at cli.plugin.inspect (/$bunfs/root/chunk-93jmm3pb.js:2:1385)",
+            );
+            prerr_endline(
+                "    at cli.plugin.inspect (definition) (/$bunfs/root/chunk-93ndear0.js:2:339)",
+            );
+            prerr_endline(
+                "    at cli.plugin.update (/$bunfs/root/chunk-q3t3fa98.js:7:24446)",
+            );
+            prerr_endline(
+                "    at cli.plugin.update (definition) (/$bunfs/root/chunk-93jmm3pb.js:2:1336)",
+            );
+            1
+        }
+        Ok(items) => {
+            for item in &items {
+                if let Some(error) = &item.error {
+                    prerr_endline(
+                        &crate::plugin::check_failed_message(item, error),
+                    );
+                }
+            }
+            let outdated: Vec<&crate::plugin::InventoryItem> =
+                items.iter().filter(|item| item.outdated).collect();
+            if outdated.is_empty() {
+                print_endline(crate::plugin::no_updates_available);
+                if items.iter().any(|item| item.error.is_some()) {
+                    1
+                } else {
+                    0
+                }
+            } else {
+                let mut code = 0;
+                for item in outdated {
+                    match plugin_update_install(&paths, item) {
+                        Ok(()) => {
+                            print_endline(
+                                &crate::plugin::updated_message(item),
+                            );
+                        }
+                        Err(message) => {
+                            prerr_endline(&message);
+                            code = 1;
+                        }
+                    }
+                }
+                code
+            }
+        }
+    }
 }
 
 pub fn tui_config_targets( paths: &crate::platform::paths::Paths, ) -> Vec<String> {
@@ -671,9 +731,42 @@ pub fn plugin_check_command(args: Vec<String>) -> i64 {
     if let Some(message) = rt_positional_error(1, &parsed) {
         return rt_error_exit(&plugin_check_help(), &message);
     }
-    /* RT-STUB: load_context sibling signature is RtAny; inventory
-       needs the real Context. */
-    panic!("RT-STUB: plugin check load_context stitch")
+    let ctx = load_context(false, false, false);
+    let paths = crate::platform::paths::current();
+    let selected = parsed.positionals.first().map(|t| t.as_str());
+    let result = plugin_inventory(&ctx, &paths, selected);
+    close_context(ctx);
+    match result {
+        Err(message) => {
+            /* handler_fail raise in the original; panic is abort, so
+               print the message + frames and exit 1. */
+            prerr_endline(&message);
+            prerr_endline(
+                "    at <anonymous> (/$bunfs/root/chunk-93ndear0.js:2:1642)",
+            );
+            prerr_endline(
+                "    at cli.plugin.inspect (/$bunfs/root/chunk-93jmm3pb.js:2:1360)",
+            );
+            prerr_endline(
+                "    at cli.plugin.inspect (definition) (/$bunfs/root/chunk-93ndear0.js:2:339)",
+            );
+            prerr_endline(
+                "    at cli.plugin.check (/$bunfs/root/chunk-q3t3fa98.js:7:24446)",
+            );
+            prerr_endline(
+                "    at cli.plugin.check (definition) (/$bunfs/root/chunk-93jmm3pb.js:2:1312)",
+            );
+            1
+        }
+        Ok(items) => {
+            print_endline(&crate::plugin::check_output(&items));
+            if items.iter().any(|item| item.error.is_some()) {
+                1
+            } else {
+                0
+            }
+        }
+    }
 }
 
 pub fn tui_plugin_entry_of_info( info: crate::plugin::Info, ) -> Option<String> {

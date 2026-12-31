@@ -34,7 +34,7 @@ pub fn messages_path() -> &'static str {
     provider_anthropic::path
 }
 pub fn responses_path() -> &'static str {
-    provider_responses::path
+    provider_responses::path()
 }
 pub const env_keys: [&str; 2] = ["DASHSCOPE_API_KEY", "ALIBABA_API_KEY"];
 
@@ -424,25 +424,26 @@ pub fn audio_format(media_type: &str) -> String {
     }
 }
 
-// RT-TODO: provider_openai::lower_message optional args (?custom
-// ?groq): assumed positional (custom, groq, message) in OCaml
-// declaration order at every call site in this module.
+// provider_openai::lower_message takes (custom, groq, replay,
+// message); groq is false and the replay is the default (scalar
+// reasoning_content) for Alibaba Chat.
 pub fn lower_chat_message(
-    custom: &[(String, crate::ai_freeform::Custom)],
+    custom: &provider_openai::CustomTools,
     message: &ChatMessage,
 ) -> Json {
     use crate::provider_openai::Message as M;
     match message {
         ChatMessage::Chat_system(text) => {
-            provider_openai::lower_message(custom, false, &M::System(text.clone()))
+            provider_openai::lower_message(custom, false, &provider_openai::default_reasoning_replay(), &M::System(text.clone()))
         }
         ChatMessage::Chat_system_update(text) => provider_openai::lower_message(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             &M::System_update(text.clone()),
         ),
         ChatMessage::Chat_user(text) => {
-            provider_openai::lower_message(custom, false, &M::User(text.clone()))
+            provider_openai::lower_message(custom, false, &provider_openai::default_reasoning_replay(), &M::User(text.clone()))
         }
         ChatMessage::Chat_user_audio { media_type, data } => {
             // audioData: "data-url"
@@ -475,6 +476,7 @@ pub fn lower_chat_message(
         ChatMessage::Chat_user_content(parts) => provider_openai::lower_message(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             &M::User_content(parts.clone()),
         ),
         ChatMessage::Chat_assistant {
@@ -484,6 +486,7 @@ pub fn lower_chat_message(
         } => provider_openai::lower_message(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             &M::Assistant {
                 text: text.clone(),
                 reasoning: reasoning.clone(),
@@ -495,6 +498,7 @@ pub fn lower_chat_message(
             provider_openai::lower_message(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 &M::Assistant_content(parts.clone()),
             )
         }
@@ -506,6 +510,7 @@ pub fn lower_chat_message(
         } => provider_openai::lower_message(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             &M::Assistant_compaction {
                 provider: provider.clone(),
                 id: id.clone(),
@@ -517,6 +522,7 @@ pub fn lower_chat_message(
             provider_openai::lower_message(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 &M::Tool_result {
                     id: id.clone(),
                     content: content.clone(),
@@ -527,6 +533,7 @@ pub fn lower_chat_message(
             provider_openai::lower_message(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 &M::Tool_result_content {
                     id: id.clone(),
                     content: content.clone(),
@@ -537,18 +544,18 @@ pub fn lower_chat_message(
 }
 
 pub fn lower_chat_message_cached(
-    custom: &[(String, crate::ai_freeform::Custom)],
-    marker: Option<&Json>,
+    custom: &provider_openai::CustomTools,
+    marker: Option<Json>,
     message: &ChatMessage,
 ) -> Json {
     use crate::provider_openai::Message as M;
-    // RT-TODO: provider_openai::lower_message_cached optional args
-    // (?custom ?groq) and marker shape: assumed (custom, groq,
-    // marker, message).
+    // lower_message_cached takes (custom, groq, replay, marker,
+    // message) with the marker owned.
     match message {
         ChatMessage::Chat_system(text) => provider_openai::lower_message_cached(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             marker,
             &M::System(text.clone()),
         ),
@@ -556,6 +563,7 @@ pub fn lower_chat_message_cached(
             provider_openai::lower_message_cached(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 marker,
                 &M::System_update(text.clone()),
             )
@@ -563,6 +571,7 @@ pub fn lower_chat_message_cached(
         ChatMessage::Chat_user(text) => provider_openai::lower_message_cached(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             marker,
             &M::User(text.clone()),
         ),
@@ -573,6 +582,7 @@ pub fn lower_chat_message_cached(
             provider_openai::lower_message_cached(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 marker,
                 &M::User_content(parts.clone()),
             )
@@ -584,6 +594,7 @@ pub fn lower_chat_message_cached(
         } => provider_openai::lower_message_cached(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             marker,
             &M::Assistant {
                 text: text.clone(),
@@ -596,6 +607,7 @@ pub fn lower_chat_message_cached(
             provider_openai::lower_message_cached(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 marker,
                 &M::Assistant_content(parts.clone()),
             )
@@ -608,6 +620,7 @@ pub fn lower_chat_message_cached(
         } => provider_openai::lower_message_cached(
             custom,
             false,
+            &provider_openai::default_reasoning_replay(),
             marker,
             &M::Assistant_compaction {
                 provider: provider.clone(),
@@ -620,6 +633,7 @@ pub fn lower_chat_message_cached(
             provider_openai::lower_message_cached(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 marker,
                 &M::Tool_result {
                     id: id.clone(),
@@ -631,6 +645,7 @@ pub fn lower_chat_message_cached(
             provider_openai::lower_message_cached(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 marker,
                 &M::Tool_result_content {
                     id: id.clone(),
@@ -643,18 +658,18 @@ pub fn lower_chat_message_cached(
 
 // Tool media hoists into a following user message, as OpenAI Chat.
 pub fn lower_chat_messages_cached(
-    custom: &[(String, crate::ai_freeform::Custom)],
-    marker: Option<&Json>,
+    custom: &provider_openai::CustomTools,
+    marker: Option<Json>,
     message: &ChatMessage,
 ) -> Vec<Json> {
     match message {
         ChatMessage::Chat_tool_result_content { id, content } => {
-            // RT-TODO: provider_openai::lower_messages_cached
-            // optional args (?custom ?groq): assumed (custom,
-            // groq, marker, message).
+            // lower_messages_cached takes (custom, groq, replay,
+            // marker, message) with the marker owned.
             provider_openai::lower_messages_cached(
                 custom,
                 false,
+                &provider_openai::default_reasoning_replay(),
                 marker,
                 &provider_openai::Message::Tool_result_content {
                     id: id.clone(),

@@ -165,16 +165,16 @@ pub fn completions_help_for(args: Vec<String>) -> String {
         (Some("debug"), Some("config")) => debug_config_help(),
         (Some("debug"), Some("heap-dump")) => debug_heap_dump_help(), (Some("debug"), _) => debug_help(),
         (Some("acp"), _) => acp_help(), (Some("stats"), _) => stats_help(), (Some("service"), Some("start")) => {
-            service_simple_help("Start the background server", "start")
+            service_simple_help("Start the background server".to_string(), "start")
         }
         (Some("service"), Some("restart")) => {
-            service_simple_help("Restart the background server", "restart")
+            service_simple_help("Restart the background server".to_string(), "restart")
         }
         (Some("service"), Some("status")) => {
-            service_simple_help("Show background server status", "status")
+            service_simple_help("Show background server status".to_string(), "status")
         }
         (Some("service"), Some("stop")) => {
-            service_simple_help("Stop the background server", "stop")
+            service_simple_help("Stop the background server".to_string(), "stop")
         }
         (Some("service"), Some("get")) => service_get_help(), (Some("service"), Some("set")) => service_set_help(),
         (Some("service"), Some("unset")) => service_unset_help(), (Some("service"), _) => service_help(),
@@ -359,7 +359,7 @@ pub fn root_command(args: Vec<String>) -> i64 {
    abort in Rattle and catch_unwind never catches. */
 #[derive(Clone, Copy, Debug, PartialEq)] pub struct WizardQuit;
 
-pub enum WizardKey {
+#[derive(Drop)] pub enum WizardKey {
     WUp, WDown, WLeft, WRight, WHome, WEnd, WDelete, WEnter,
     WTab, WBackspace, WCtrlA, WCtrlE, WCtrlU, WChar(String), WOther,
 }
@@ -873,7 +873,7 @@ pub fn wizard_toggle( message: &str, active: &str, inactive: &str, ) -> Result<b
         }, )
 }
 
-#[derive(Clone)] pub struct WizardField {
+#[derive(Clone, Drop)] pub struct WizardField {
     pub wcursor: i64, pub wvalue: Vec<String>, pub werror: Option<String>,
 }
 

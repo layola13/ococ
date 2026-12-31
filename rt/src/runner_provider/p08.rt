@@ -178,7 +178,7 @@ pub fn optimize_system(
       let entries = catalog_entries(config, catalog_output_schemas.clone());
       let inventory = crate::codemode_exec::catalog_inventory(entries.clone());
       let source = crate::codemode::instructions_source(Some(inventory));
-      let observed = crate::instructions::read_sources(&[source.clone()]);
+      let observed = crate::instructions::read_sources(std::slice::from_ref(&source));
       let previous_hashes = rt_list_map(
         |(key, value): (String, crate::json::Json)| {
           (key, crate::instructions::instruction_hash(&value))
@@ -187,7 +187,7 @@ pub fn optimize_system(
       );
       let admission = match crate::instructions::diff_sources(&observed, Some(&previous_hashes)) {
         Ok(admission) => admission,
-        Err(error) => panic!("{}", crate::instructions::error_message(&error)),
+        Err(error) => panic!("{:?}", error),
       };
       let mut delta: Vec<(String, Option<crate::json::Json>)> = Vec::new();
       for (key, change) in admission.delta.clone() {
@@ -201,9 +201,9 @@ pub fn optimize_system(
           },
         ));
       }
-      let text = match crate::instructions::render_update_sources(&[source], &state, &delta) {
+      let text = match crate::instructions::render_update_sources(std::slice::from_ref(&source), &state, &delta) {
         Ok(text) => text,
-        Err(error) => panic!("{}", crate::instructions::error_message(&error)),
+        Err(error) => panic!("{:?}", error),
       };
       let replacement_prefix =
         "Code Mode catalog updated. This catalog replaces the previous one:\n\n";

@@ -633,7 +633,7 @@ pub fn run(session: crate::session::Session) -> i64 {
                 Ok(line) => {
                     let text = line.trim().to_string();
                     if !text.is_empty() {
-                        session = crate::session::add_user(session, text);
+                        crate::session::add_user(None, None, &mut session, text);
                     }
                 }
                 Err(_) => break,
@@ -641,7 +641,15 @@ pub fn run(session: crate::session::Session) -> i64 {
         }
         0
     } else {
-        let tui = crate::tui::create(session);
+        let directory = std::env::current_dir()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let tui = crate::tui::create(
+            None, None, None, None, None, None, Some(directory), None,
+            None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None,
+            session,
+        );
         /* Term.create enters the alternate screen, hides the cursor,
            enables mouse + bracketed paste and SIGWINCH resize events;
            release restores everything. */

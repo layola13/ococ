@@ -220,7 +220,7 @@ pub fn app_call(
                     output_schema: None,
                     annotations: None,
                     meta: None,
-                    codemode: None,
+                    codemode: false,
                 })
             ))
         }
@@ -323,6 +323,12 @@ pub fn app_resource(
             }
         }
     })?;
+    let mut content = match content {
+        Some(content) => content,
+        None => {
+            return Err(format!("Resource not found: {}", uri))
+        }
+    };
     content.server = server_name.to_string();
     Ok(content)
 }
@@ -429,10 +435,10 @@ pub fn read_skill(
                 resource_uri,
             ) {
                 Ok(content) => content,
-                Err(crate::mcp::SkillsReadError::Failed(message)) => {
+                Err(crate::mcp_remote::SkillsReadError::Failed(message)) => {
                     return Err(message)
                 }
-                Err(crate::mcp::SkillsReadError::Mismatch(mismatch)) => {
+                Err(crate::mcp_remote::SkillsReadError::Mismatch(mismatch)) => {
                     return Err(format!(
                         "skill resource digest mismatch for {}",
                         mismatch.uri
@@ -441,8 +447,24 @@ pub fn read_skill(
             }
         }
     };
-    content.server = server_name.to_string();
-    Ok(content)
+    Ok(crate::mcp::ResourceContent {
+        server: server_name.to_string(),
+        uri: content.uri.clone(),
+        contents: vec![match content.text {
+            Some(text) => crate::mcp::ResourceContentPart::Resource_text {
+                uri: content.uri.clone(),
+                text,
+                mime_type: None,
+                meta: None,
+            },
+            None => crate::mcp::ResourceContentPart::Resource_blob {
+                uri: content.uri.clone(),
+                blob: content.blob.unwrap_or_default(),
+                mime_type: None,
+                meta: None,
+            },
+        }],
+    })
 }
 
 // ---------- events (SEP-2575) ----------

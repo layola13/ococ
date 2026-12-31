@@ -253,14 +253,14 @@ pub fn settle_handle(settler: &std::sync::Arc<Settler>, events: Vec<Event>) {
     let mut ready: Vec<Event> = Vec::new();
     let mut timers: Vec<(String, std::sync::Arc<Held>)> = Vec::new();
     {
-        let mut waiting = settler.waiting.lock().unwrap();
+        let mut waiting = settler.waiting.lock();
         for (session_id, batch) in group_by_session(&events) {
             let held = waiting.get(&session_id).cloned();
             if batch.iter().all(settles) {
                 match held {
                     Some(held) => {
-                        held.events.lock().unwrap().extend(batch);
-                        *held.last.lock().unwrap() = now;
+                        held.events.lock().extend(batch);
+                        *held.last.lock() = now;
                     }
                     None => {
                         let fresh = std::sync::Arc::new(Held {
@@ -278,7 +278,7 @@ pub fn settle_handle(settler: &std::sync::Arc<Settler>, events: Vec<Event>) {
                     Some(held) => {
                         waiting.remove(&session_id);
                         let held_events =
-                            std::mem::take(&mut *held.events.lock().unwrap());
+                            std::mem::take(&mut *held.events.lock());
                         ready.extend(held_events);
                         ready.extend(batch);
                     }
@@ -293,7 +293,7 @@ pub fn settle_handle(settler: &std::sync::Arc<Settler>, events: Vec<Event>) {
                 if !(settler.alive)() {
                     return;
                 }
-                let due = (*fresh.last.lock().unwrap()
+                let due = (*fresh.last.lock()
                     + settler.settle_after)
                     .min(fresh.first + settler.max_settle_after);
                 let remaining = due - (settler.now)();
@@ -306,7 +306,6 @@ pub fn settle_handle(settler: &std::sync::Arc<Settler>, events: Vec<Event>) {
                     let still = match settler
                         .waiting
                         .lock()
-                        .unwrap()
                         .get(&session_id)
                     {
                         Some(held) => std::sync::Arc::ptr_eq(held, &fresh),
@@ -317,14 +316,14 @@ pub fn settle_handle(settler: &std::sync::Arc<Settler>, events: Vec<Event>) {
                     }
                 } else {
                     let taken = {
-                        let mut waiting = settler.waiting.lock().unwrap();
-                        match waiting.get(&session_id) {
+                        let mut waiting = settler.waiting.lock();
+                        match waiting.get(&session_id).cloned() {
                             Some(held)
-                                if std::sync::Arc::ptr_eq(held, &fresh) =>
+                                if std::sync::Arc::ptr_eq(&held, &fresh) =>
                             {
                                 waiting.remove(&session_id);
                                 Some(std::mem::take(
-                                    &mut *held.events.lock().unwrap(),
+                                    &mut *held.events.lock(),
                                 ))
                             }
                             _ => None,

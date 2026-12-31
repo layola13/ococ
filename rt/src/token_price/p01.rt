@@ -273,8 +273,8 @@ pub fn price_to_json(price: Price) -> crate::json::Json {
 }
 
 pub fn rates_of_json(json: crate::json::Json) -> Rates {
-    let field = |name: &str| match crate::json::find(name, json.clone())
-        .and_then(crate::json::as_float)
+    let field = |name: &str| match crate::json::find(name, &json)
+        .and_then(|v| crate::json::as_float(&v))
     {
         Some(value) => finite_nonneg(value),
         None => 0.0,
@@ -291,10 +291,10 @@ pub fn rates_of_json(json: crate::json::Json) -> Rates {
 pub fn price_of_json(json: crate::json::Json) -> Option<Price> {
     match json {
         crate::json::Json::Object(_) => {
-            let currency = crate::json::find("currency".to_string(), json.clone()).and_then(crate::json::as_string).and_then(|code| currency_of_code(&code)).unwrap_or(Currency::USD);
+            let currency = crate::json::find("currency", &json).and_then(|v| crate::json::as_string(&v)).and_then(|code| currency_of_code(&code)).unwrap_or(Currency::USD);
             {
-                let tier = match crate::json::find("tier".to_string(), json.clone()) {
-                    Some(tier_json @ crate::json::Json::Object(_)) => match crate::json::find("threshold".to_string(), tier_json.clone()).and_then(crate::json::as_float) {
+                let tier = match crate::json::find("tier", &json) {
+                    Some(tier_json @ crate::json::Json::Object(_)) => match crate::json::find("threshold", &tier_json).and_then(|v| crate::json::as_float(&v)) {
                         Some(threshold) if (threshold > 0.0) => Some((threshold,
         rates_of_json(tier_json))),
                         _ => None
@@ -302,14 +302,14 @@ pub fn price_of_json(json: crate::json::Json) -> Option<Price> {
                     _ => None
                 };
                 {
-                    let source = match crate::json::find("source".to_string(),
-        json.clone()).and_then(crate::json::as_string) {
+                    let source = match crate::json::find("source",
+        &json).and_then(|v| crate::json::as_string(&v)) {
                         Some(__lit) if __lit == "openrouter" => Source::Openrouter,
                         _ => Source::Manual
                     };
                     {
-                        let fetched_at = crate::json::find("fetchedAt".to_string(),
-        json.clone()).and_then(crate::json::as_float);
+                        let fetched_at = crate::json::find("fetchedAt",
+        &json).and_then(|v| crate::json::as_float(&v));
                         Some(Price {
                                 currency: currency,
                                 base: rates_of_json(json),
@@ -329,7 +329,7 @@ pub type Store = Vec<(String, Price)>;
 
 pub fn store_of_json(__arg: crate::json::Json) -> Store {
     match __arg {
-        json @ crate::json::Json::Object(_) => match crate::json::find("models".to_string(), json) {
+        json @ crate::json::Json::Object(_) => match crate::json::find("models", &json) {
             Some(crate::json::Json::Object(models)) => models.iter().cloned().filter_map(|(model,
         value)| price_of_json(value).map(|price| (model, price))).collect::<Vec<_>>(),
             _ => Vec::new()
@@ -351,7 +351,7 @@ pub fn load(path: Option<&str>) -> Store {
     let path = path.map(|path| path.to_string()).unwrap_or_else(file_path);
     match read_file(&path) {
         None => Vec::new(),
-        Some(text) => match crate::json::parse(text) {
+        Some(text) => match crate::json::parse(&text) {
             Ok(json) => store_of_json(json),
             Err(_) => Vec::new(),
         },
@@ -368,7 +368,7 @@ pub fn save(path: Option<&str>, store: Store) {
     let tmp = format!("{}.tmp", path);
     if std::fs::write(
         &tmp,
-        format!("{}\n", crate::json::to_string_pretty(store_to_json(store))),
+        format!("{}\n", crate::json::to_string_pretty(&store_to_json(store))),
     )
     .is_ok()
     {
@@ -519,8 +519,8 @@ pub fn per_million(value: f64) -> f64 {
 //  pricing values are strings ("0.000002"), overrides'
 // min_prompt_tokens is a number: accept both
 pub fn pricing_float(json: crate::json::Json) -> Option<f64> {
-    match json {
-        crate::json::Json::Number(_) => crate::json::as_float(json),
+    match &json {
+        crate::json::Json::Number(_) => crate::json::as_float(&json),
         crate::json::Json::String(text) => (text.trim().to_string()).parse::<f64>().ok(),
         _ => None
     }
@@ -530,7 +530,7 @@ pub fn pricing_float(json: crate::json::Json) -> Option<f64> {
 pub fn rates_of_pricing(fallback: Option<Rates>, pricing: crate::json::Json) -> Rates {
     let fb = fallback.unwrap_or_else(zero_rates);
     let field = |name: &str, fallback_value: f64| {
-        match crate::json::find(name, pricing.clone()).and_then(pricing_float) {
+        match crate::json::find(name, &pricing).and_then(pricing_float) {
             Some(value) if value >= 0.0 => per_million(value),
             _ => fallback_value,
         }
@@ -548,17 +548,17 @@ pub fn rates_of_pricing(fallback: Option<Rates>, pricing: crate::json::Json) -> 
 //  long-context tier: lowest min_prompt_tokens
 //             override; time-of-day overrides ignored
 pub fn entry_of_model_json(fetched_at: f64, json: crate::json::Json) -> Option<OpenrouterEntry> {
-    let id = crate::json::find("id", json.clone()).and_then(crate::json::as_string)?;
-    let pricing = crate::json::find("pricing", json.clone());
+    let id = crate::json::find("id", &json).and_then(|v| crate::json::as_string(&v))?;
+    let pricing = crate::json::find("pricing", &json);
     let amount = |name: &str| {
         pricing
             .clone()
-            .and_then(|p| crate::json::find(name, p).and_then(pricing_float))
+            .and_then(|p| crate::json::find(name, &p).and_then(pricing_float))
     };
-    let text_only = match crate::json::find("architecture", json.clone()) {
+    let text_only = match crate::json::find("architecture", &json) {
         Some(architecture) => {
-            match crate::json::find("output_modalities", architecture)
-                .and_then(crate::json::as_array)
+            match crate::json::find("output_modalities", &architecture)
+                .and_then(|v| crate::json::as_array(&v))
             {
                 Some(modalities) => {
                     modalities.len() == 1
@@ -579,13 +579,13 @@ pub fn entry_of_model_json(fetched_at: f64, json: crate::json::Json) -> Option<O
         return None;
     }
     let base = rates_of_pricing(None, pricing.clone());
-    let tier = crate::json::find("overrides", pricing)
-        .and_then(crate::json::as_array)
+    let tier = crate::json::find("overrides", &pricing)
+        .and_then(|v| crate::json::as_array(&v))
         .and_then(|overrides| {
             let mut tiers: Vec<(f64, Rates)> = overrides
                 .into_iter()
                 .filter_map(|override_json| {
-                    let threshold = crate::json::find("min_prompt_tokens", override_json.clone())
+                    let threshold = crate::json::find("min_prompt_tokens", &override_json)
                         .and_then(pricing_float)?;
                     if threshold > 0.0 {
                         Some((threshold, rates_of_pricing(Some(base.clone()), override_json)))
@@ -597,8 +597,8 @@ pub fn entry_of_model_json(fetched_at: f64, json: crate::json::Json) -> Option<O
             tiers.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
             tiers.into_iter().next()
         });
-    let or_name = crate::json::find("name", json)
-        .and_then(crate::json::as_string)
+    let or_name = crate::json::find("name", &json)
+        .and_then(|v| crate::json::as_string(&v))
         .unwrap_or_else(|| id.clone());
     Some(OpenrouterEntry {
         or_id: id,
@@ -621,13 +621,13 @@ pub fn popularity_score(position: i64, json: crate::json::Json, entry: Openroute
         .map(|pair| pair.1)
         .unwrap_or(18.0);
     let recency = f64::max(0.0, 40.0 - position as f64 / 12.0);
-    let intelligence = crate::json::find("benchmarks", json.clone())
-        .and_then(|benchmarks| crate::json::find("artificial_analysis", benchmarks))
-        .and_then(|analysis| crate::json::find("intelligence_index", analysis))
+    let intelligence = crate::json::find("benchmarks", &json)
+        .and_then(|benchmarks| crate::json::find("artificial_analysis", &benchmarks))
+        .and_then(|analysis| crate::json::find("intelligence_index", &analysis))
         .and_then(pricing_float)
         .map(|index| f64::min(25.0, index / 2.0))
         .unwrap_or(0.0);
-    let context_bonus = match crate::json::find("context_length", json).and_then(pricing_float) {
+    let context_bonus = match crate::json::find("context_length", &json).and_then(pricing_float) {
         Some(context) if context > 32768.0 => {
             f64::min(6.0, (context / 32768.0).ln() / 2.0f64.ln())
         }

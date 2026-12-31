@@ -17,14 +17,14 @@ use std::sync::{Arc, Mutex};
 // minimum/maximum, min/maxItems) the TUI validates against
 // (util/form.ts formValidateValue) and the core re-validates on
 // reply (core/src/form.ts validateAnswer).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct WhenCondition {
     pub when_key: String,
     pub when_op: String, // "eq" | "neq"
     pub when_value: Json,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Field {
     pub key: String,
     pub title: Option<String>,
@@ -105,7 +105,7 @@ pub fn make_field(
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Outcome {
     Answered(Vec<(String, Json)>),
     Cancelled,
@@ -119,17 +119,18 @@ pub type Presenter = Arc<
     dyn Fn(Option<String>, String, Option<String>, Vec<Field>, Option<i64>)
             -> Option<Outcome>
         + Send
-        + Sync,
+        + Sync
+        + Drop,
 >;
 
 static PRESENTER: Mutex<Option<Presenter>> = Mutex::new(None);
 
 pub fn presenter() -> Option<Presenter> {
-    PRESENTER.lock().unwrap().clone()
+    PRESENTER.lock().clone()
 }
 
 pub fn set_presenter(next: Option<Presenter>) {
-    *PRESENTER.lock().unwrap() = next;
+    *PRESENTER.lock() = next;
 }
 
 // routes/session/form.rs SessionForms context.waiting: the
@@ -142,6 +143,7 @@ pub fn set_presenter(next: Option<Presenter>) {
 // shows only once no subtree form waits.
 // OCaml pending_mutex/pending_next/pending_forms collapse into
 // one locked state.
+#[derive(Drop)]
 pub struct Pending {
     pub next: i64,
     pub forms: Vec<(i64, String)>,
@@ -153,7 +155,7 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending {
 });
 
 pub fn register_pending(owner: String) -> i64 {
-    let mut pending = PENDING.lock().unwrap();
+    let mut pending = PENDING.lock();
     pending.next += 1;
     let id = pending.next;
     pending.forms.insert(0, (id, owner));
@@ -161,12 +163,12 @@ pub fn register_pending(owner: String) -> i64 {
 }
 
 pub fn unregister_pending(id: i64) {
-    let mut pending = PENDING.lock().unwrap();
+    let mut pending = PENDING.lock();
     pending.forms.retain(|(pending_id, _)| *pending_id != id);
 }
 
 pub fn waiting_count(owners: Vec<String>) -> i64 {
-    let pending = PENDING.lock().unwrap();
+    let pending = PENDING.lock();
     pending
         .forms
         .iter()
@@ -219,13 +221,13 @@ pub fn present(
 // form.tsx store.custom: the per-field custom-answer text,
 // kept across tab switches and option picks; [text] is the
 // current field's textarea buffer (textual or custom edit).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Effect {
     Open_external(String),
     Copy_external(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct View {
     pub view_title: String,
     pub view_message: Option<String>,
@@ -248,7 +250,7 @@ pub struct View {
     // external_copied / external_failed
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ViewKey {
     Tab_key,
     Shift_tab_key,
@@ -655,7 +657,7 @@ pub fn focus_tab(view: View, tab: i64) -> View {
 // Object.fromEntries (formInitialValues, reply): a repeated
 // field key keeps its first position and takes the last value,
 // and integer-like keys order numerically before string keys.
-pub fn from_entries<T: Clone>(entries: Vec<(String, T)>) -> Vec<(String, T)> {
+pub fn from_entries<T: Clone + Drop>(entries: Vec<(String, T)>) -> Vec<(String, T)> {
     let mut acc: Vec<(String, T)> = Vec::new();
     for (key, value) in entries {
         if acc.iter().any(|(k, _)| *k == key) {
@@ -793,11 +795,11 @@ pub fn utf16_length(text: String) -> i64 {
 // set (NEL counts, FEFF does not), matching the char count
 // above, not the JS trimEnd set form.tsx uses.
 pub fn label_char_count(label: String) -> i64 {
-    crate::tui_util::codepoints(label).len() as i64
+    crate::tui_util::codepoints(&label).len() as i64
 }
 
 pub fn truncate_label(max: i64, label: String) -> String {
-    let chars = crate::tui_util::codepoints(label.clone());
+    let chars = crate::tui_util::codepoints(&label);
     if chars.len() as i64 <= max {
         label
     } else {

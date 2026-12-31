@@ -75,9 +75,9 @@ pub enum Route {
 
 pub fn route_to_string(route: Route) -> String {
     match route {
-        Route::OpenaiResponses => crate::provider_responses::adapter(),
-        Route::Gemini => crate::provider_gemini::adapter(),
-        Route::BedrockConverse => crate::provider_bedrock::adapter(),
+        Route::OpenaiResponses => crate::provider_responses::adapter().to_string(),
+        Route::Gemini => crate::provider_gemini::adapter().to_string(),
+        Route::BedrockConverse => crate::provider_bedrock::adapter().to_string(),
         Route::BedrockMantleResponses => {
             "amazon-bedrock-mantle/responses".to_string()
         }
@@ -86,10 +86,10 @@ pub fn route_to_string(route: Route) -> String {
             "amazon-bedrock-mantle/messages".to_string()
         }
         Route::AlibabaResponses => {
-            crate::provider_alibaba::responses_adapter()
+            crate::provider_alibaba::responses_adapter.to_string()
         }
-        Route::MetaResponses => crate::provider_meta::responses_adapter(),
-        Route::MetaMessages => crate::provider_meta::messages_adapter(),
+        Route::MetaResponses => crate::provider_meta::responses_adapter.to_string(),
+        Route::MetaMessages => crate::provider_meta::messages_adapter.to_string(),
         Route::VertexGemini => "google-vertex/gemini".to_string(),
         Route::VertexMessages => "google-vertex/messages".to_string(),
         Route::VertexMistral => "google-vertex/mistral".to_string(),
@@ -98,7 +98,7 @@ pub fn route_to_string(route: Route) -> String {
             crate::provider_google_inter::google_adapter()
         }
         Route::VertexInteractions => "google-vertex/interactions".to_string(),
-        Route::VeniceChat => crate::provider_zai_venice::venice_adapter(),
+        Route::VeniceChat => crate::provider_zai_venice::venice_adapter.to_string(),
         Route::VeniceResponses => "venice/responses".to_string(),
         Route::CloudflareWorkersChat => "cloudflare-workers-ai/chat".to_string(),
         Route::CloudflareGatewayChat => "cloudflare-ai-gateway/chat".to_string(),
@@ -269,11 +269,11 @@ pub fn error_of_provider(e: &crate::provider_openai::Error) -> ProviderError {
     // upsell dialog and settles at once.
     let (type_, message) = rp::session_error_of(
         &e.problem,
-        &e.message,
-        e.body.as_deref(),
+        e.message.clone(),
+        &e.body,
         e.status,
-        e.code.as_deref(),
-        e.http.as_ref(),
+        &e.code,
+        &e.http,
     );
     let retryable = if type_ == "provider.free-limit"
         || type_ == "provider.go-active"
@@ -295,8 +295,8 @@ pub fn error_of_provider(e: &crate::provider_openai::Error) -> ProviderError {
         e.code.clone(),
         Some(e.message.clone()),
         retryable,
-        &type_,
-        &message,
+        type_,
+        message,
         e.status,
         e.retry_after_ms,
         e.body.clone(),
@@ -310,8 +310,8 @@ pub fn auth_error(message: &str) -> ProviderError {
         None,
         None,
         false,
-        "provider.auth",
-        message,
+        "provider.auth".to_string(),
+        message.to_string(),
         None,
         None,
         None,
@@ -335,7 +335,7 @@ pub fn incomplete_stream() -> ProviderError {
 
 // ---------- resolved ----------
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Resolved {
     pub snapshot: Snapshot,
     pub model: ModelInfo,
@@ -416,7 +416,7 @@ pub enum Prepared {
 pub fn env_assoc(config: &Config, names: &[&str]) -> Vec<(String, String)> {
     names
         .iter()
-        .filter_map(|name| match (config.getenv)(name) {
+        .filter_map(|name| match (config.getenv)((*name).to_string()) {
             Some(value) if !value.is_empty() => {
                 Some((name.to_string(), value))
             }
@@ -583,7 +583,7 @@ pub fn resolve_secret(
     if let Some(identity) = &provider.identity {
         // Shared sign-in: identity token only, no saved key, no
         // credentialID (see Runner_provider.resolve_auth).
-        return Ok((None, rp::AuthSource::IdentityToken(identity.clone()), None));
+        return Ok((None, rp::AuthSource::Identity_token(identity.clone()), None));
     }
     let credential = crate::credential::active_entry(
         &config.credentials,
@@ -595,13 +595,13 @@ pub fn resolve_secret(
             match value {
                 CredentialValue::Key { key, .. } if !key.is_empty() => Ok((
                     Some((key, SecretKind::ApiKey)),
-                    rp::AuthSource::StoredCredential(entry.id.clone()),
+                    rp::AuthSource::Stored_credential(entry.id.clone()),
                     Some(entry.id.clone()),
                 )),
                 CredentialValue::OAuth { access, .. } if !access.is_empty() => {
                     Ok((
                         Some((access, SecretKind::Bearer)),
-                        rp::AuthSource::StoredCredential(entry.id.clone()),
+                        rp::AuthSource::Stored_credential(entry.id.clone()),
                         Some(entry.id.clone()),
                     ))
                 }
@@ -617,7 +617,7 @@ pub fn resolve_secret(
             Ok((None, rp::AuthSource::Keyless, None))
         }
         None => {
-            match crate::provider_env::lookup(&config.getenv, env_names) {
+            match crate::provider_env::lookup(|name: &str| (config.getenv)(name.to_string()), env_names) {
                 Some((name, secret)) => Ok((
                     Some((secret, SecretKind::ApiKey)),
                     rp::AuthSource::Environment(name),
@@ -637,7 +637,7 @@ pub fn resolve_secret(
                     match configured {
                         Some(secret) => Ok((
                             Some(secret),
-                            rp::AuthSource::ConfiguredSettings,
+                            rp::AuthSource::Configured_settings,
                             None,
                         )),
                         None => {
@@ -688,11 +688,11 @@ pub fn shared_credentials(
     config: &Config,
     profile: &str,
 ) -> Option<crate::provider_bedrock::Credentials> {
-    let path = match (config.getenv)("AWS_SHARED_CREDENTIALS_FILE") {
+    let path = match (config.getenv)("AWS_SHARED_CREDENTIALS_FILE".to_string()) {
         Some(path) if !path.is_empty() => path,
         _ => format!(
             "{}/.aws/credentials",
-            (config.getenv)("HOME").unwrap_or_default()
+            (config.getenv)("HOME".to_string()).unwrap_or_default()
         ),
     };
     if !std::path::Path::new(&path).exists() {
@@ -765,8 +765,8 @@ pub fn bedrock_credentials(
     match from_settings {
         Some(credentials) => Some(credentials),
         None => match (
-            (config.getenv)("AWS_ACCESS_KEY_ID"),
-            (config.getenv)("AWS_SECRET_ACCESS_KEY"),
+            (config.getenv)("AWS_ACCESS_KEY_ID".to_string()),
+            (config.getenv)("AWS_SECRET_ACCESS_KEY".to_string()),
         ) {
             (Some(access_key_id), Some(secret_access_key))
                 if !access_key_id.is_empty() && !secret_access_key.is_empty() =>
@@ -775,7 +775,7 @@ pub fn bedrock_credentials(
                     region: String::new(),
                     access_key_id,
                     secret_access_key,
-                    session_token: (config.getenv)("AWS_SESSION_TOKEN"),
+                    session_token: (config.getenv)("AWS_SESSION_TOKEN".to_string()),
                 })
             }
             _ => None,
@@ -850,7 +850,7 @@ pub fn select_model(
                                 "CLOUDFLARE_ACCOUNT_ID",
                             ]);
                             let has_env = env_names.iter().any(|name| {
-                                matches!((config.getenv)(name), Some(v) if !v.is_empty())
+                                matches!((config.getenv)((*name).to_string()), Some(v) if !v.is_empty())
                             });
                             let has_credential = !crate::credential::list(
                                 &config.credentials,

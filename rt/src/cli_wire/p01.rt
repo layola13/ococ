@@ -28,7 +28,7 @@ pub fn entries_configs(entries: Vec<crate::config_load::Entry>) -> Vec<crate::co
    flag registry port); channel is the build channel. */
 pub fn flag_enabled(entries: &[crate::config_load::Entry], key: &str, channel: Option<String>) -> bool {
     let channel = channel.unwrap_or_else(|| "latest".to_string());
-    crate::server_seed::resolve_flags(&channel, entries)
+    crate::server_seed::resolve_flags(&|key| std::env::var(key).ok(), &channel, entries)
         .into_iter()
         .find(|(name, _)| name == key)
         .map(|(_, state)| state.enabled)
@@ -80,17 +80,19 @@ pub fn latest_credential_value(credentials: &crate::credential::Store, integrati
 /* Identity token service fed from config entries; [save] persists a
    renewed/invalidated credential under its integration id. */
 pub fn identity_service(
-    env: &std::rc::Rc<crate::oauth_exec::Env>,
+    env: &std::sync::Arc<crate::identity::Env>,
     entries: Vec<crate::config_load::Entry>,
     credentials: crate::credential::Store,
-    save: std::rc::Rc<dyn Fn(&str, &crate::credential::Value) -> Result<(), String>>,
+    save: std::sync::Arc<
+        dyn Fn(&str, &crate::credential::Value) -> Result<(), String>
+            + Send + Sync + Drop,
+    >,
 ) -> crate::identity::Service {
-    // identity_wire::service takes Rc<dyn Fn> without +Drop; the
-    // +Drop form is the constructible one (assumption: owning
-    // module adds +Drop, then this cast is identity).
-    let credentials_fn: std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value> + Drop> =
-        std::rc::Rc::new(move |integration_id: &str| latest_credential_value(&credentials, integration_id));
-    let credentials_fn = credentials_fn as std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value>>;
+    let credentials_fn: std::sync::Arc<
+        dyn Fn(&str) -> Option<crate::credential::Value> + Send + Sync + Drop,
+    > = std::sync::Arc::new(move |integration_id: &str| {
+        latest_credential_value(&credentials, integration_id)
+    });
     crate::identity_wire::service(env, entries_configs(entries), credentials_fn, save)
 }
 
@@ -126,7 +128,7 @@ pub fn auth_integrations(
 
 /* MCP identity auth provider (mcp/oauth.ts identityProvider). */
 pub fn mcp_identity_provider(service: crate::identity::Service, server: String, identity: String) -> crate::mcp_remote::AuthProvider {
-    crate::mcp_wiring::identity_provider(service, server, identity)
+    crate::mcp_wiring::identity_provider(std::sync::Arc::new(service), server, identity)
 }
 
 // ---------- formatter feed (formatter.ts service) ----------
@@ -163,13 +165,13 @@ pub fn multistep_runner(
     cwd: String,
     provider: crate::session_runner::Provider,
     permission_mode: crate::runner_multistep::PermissionMode,
-    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync + Drop>>,
     on_event: Option<Box<dyn Fn(&crate::runner_multistep::Event) + Send + Sync + Drop>>,
     compaction: Option<crate::runner_multistep::CompactionConfig>,
     formatter: Option<crate::formatter::Formatter>,
     tool_output: Option<crate::tool_output::ToolOutput>,
-    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync>>,
+    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync + Drop>>,
 ) -> crate::runner_multistep::RunnerMultistep {
     crate::runner_multistep::create(
         surface, store, agents, cwd, provider, title_provider, sleep_ms,
@@ -672,7 +674,7 @@ pub fn plugin_seed_thunks(
     let build_model_jsons = move || -> Vec<(String, Vec<(String, crate::json::Json)>)> {
         catalog_for_models.iter().map(|snapshot| {
             (snapshot.provider.id.clone(),
-             snapshot.models.iter().map(|model| (model.id.clone(), crate::models_catalog::model_to_json(model.clone()))).collect())
+             snapshot.models.iter().map(|model| (model.id.clone(), crate::models_catalog::model_to_json(model))).collect())
         }).collect()
     };
     let build_model_jsons = std::rc::Rc::new(build_model_jsons);
@@ -705,7 +707,7 @@ pub fn plugin_seed_thunks(
             let model_jsons = provider_model_jsons.get_or_init(|| provider_build());
             crate::json::Json::Object(provider_catalog.iter().zip(model_jsons.iter()).map(|(snapshot, (_, models))| {
                 (snapshot.provider.id.clone(), crate::json::Json::Object(vec![
-                    ("provider".to_string(), crate::models_catalog::provider_to_json(snapshot.provider.clone())),
+                    ("provider".to_string(), crate::models_catalog::provider_to_json(&snapshot.provider)),
                     ("models".to_string(), crate::json::Json::Object(models.clone())),
                 ]))
             }).collect())

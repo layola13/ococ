@@ -350,7 +350,7 @@ pub fn panel_image(mut base: Option<notty_image::Image>, mut offset: Option<i64>
                detail, wrapMode="word" with hanging indent */
             let mut rows: Vec<notty_image::Image> = vec![];
             for segments in rich {
-                let wrapped: Vec<Vec<crate::tui_dialogs::PanelSegment>> = crate::tui_dialogs::wrap_panel_segments(std::cmp::max(1, inner), segments);
+                let wrapped: Vec<Vec<crate::tui_dialogs::PanelSegment>> = crate::tui_dialogs::wrap_panel_segments(std::cmp::max(1, inner), &segments);
                 for segments in wrapped {
                     rows.push(row(Some(bg.clone()), inner, notty_image::hcat(segments.into_iter().map(|seg| {
                         text(Some(seg.seg_fg.clone().unwrap_or(theme.text_base.clone())), Some(bg.clone()), Some(seg.seg_bold),

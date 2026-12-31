@@ -677,20 +677,14 @@ pub fn step_tabs_key(state: super::State, key: crate::tui_sidebar::Key) -> (supe
         // cycleUnread reads live status (unread/attention), which the
         //       stored tabs do not carry: overlay it for the step, then
         //       strip it back off so stored tabs stay status-free
-        let overlaid = crate::tui_sidebar::TabsState {
-            tabs: state.tabs.tabs.clone()
+        let overlaid = ({ let __rt_f0 = state.tabs.tabs.clone()
         .into_iter().map(|__rt_a0| super::tab_status_of(state.clone(), __rt_a0.clone()))
-            .collect::<Vec<_>>(),
-            ..state.tabs.clone()
-        };
+            .collect::<Vec<_>>(); let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd });
         let (tabs, action) = crate::tui_sidebar::step_tabs(overlaid.clone(), key.clone());
-        let tabs = crate::tui_sidebar::TabsState {
-            tabs: tabs.tabs.clone()
-                .into_iter().map(|tab: crate::tui_sidebar::Tab| crate::tui_sidebar::Tab { busy: false, attention: None, unread: None, ..tab.clone() })
-                    .collect::<Vec<_>>(),
-            ..tabs.clone()
-        };
-        let state = super::sync_tab_window(super::State { tabs: tabs.clone(), ..state.clone() });
+        let tabs = ({ let __rt_f0 = tabs.tabs.clone()
+                .into_iter().map(|tab: crate::tui_sidebar::Tab| ({ let __rt_f0 = false; let __rt_f1 = None; let __rt_f2 = None; let mut __rt_upd: crate::tui_sidebar::Tab = tab.clone(); __rt_upd.busy = __rt_f0; __rt_upd.attention = __rt_f1; __rt_upd.unread = __rt_f2; __rt_upd }))
+                    .collect::<Vec<_>>(); let mut __rt_upd: crate::tui_sidebar::TabsState = tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd });
+        let state = super::sync_tab_window(({ let __rt_f0 = tabs.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.tabs = __rt_f0; __rt_upd }));
         match action {
             crate::tui_sidebar::TabAction::Activate(session_id) => (state.clone(), super::Action::Activate_session(session_id.clone())),
             crate::tui_sidebar::TabAction::Reopened(session_id) => (state.clone(), super::Action::Activate_session(session_id.clone())),
@@ -705,7 +699,7 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
     match state.tab_menu.clone() {
         None => (state.clone(), super::Action::Continue),
         Some((_, _, session_id, title, _)) => {
-            let state = super::State { tab_menu: None, ..state.clone() };
+            let state = ({ let __rt_f0 = None; let mut __rt_upd: super::State = state.clone(); __rt_upd.tab_menu = __rt_f0; __rt_upd });
             match session_id.clone() {
                 Some(id) =>
                     match index {
@@ -714,12 +708,7 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
                             let text = title.clone().unwrap_or("".to_string());
                             (
                                 super::open_panel(
-                                    super::State {
-                                    rename_target: Some(id.clone()),
-                                    rename_text: text.clone(),
-                                    rename_cursor: (text.len() as i64),
-                                    ..state.clone()
-                                },
+                                    ({ let __rt_f0 = Some(id.clone()); let __rt_f1 = text.clone(); let __rt_f2 = (text.len() as i64); let mut __rt_upd: super::State = state.clone(); __rt_upd.rename_target = __rt_f0; __rt_upd.rename_text = __rt_f1; __rt_upd.rename_cursor = __rt_f2; __rt_upd }),
                                     super::PanelKind::Rename,
                                 ),
                                 super::Action::Continue,
@@ -734,7 +723,7 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
                             ),
                         3 => {
                             let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), id.clone());
-                            super::after_tab_close(super::State { tabs: tabs, tab_hovered: None, ..state.clone() }, id.clone())
+                            super::after_tab_close(({ let __rt_f0 = tabs; let __rt_f1 = None; let mut __rt_upd: super::State = state.clone(); __rt_upd.tabs = __rt_f0; __rt_upd.tab_hovered = __rt_f1; __rt_upd }), id.clone())
                         }
                         index =>
                             match state.plugin_menu_items.get((index - 4) as usize).cloned() {
@@ -770,19 +759,16 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
                                 match (tabs, reopened) {
                                     (Some(tabs), Some(id)) => {
                                         let tabs_state =
-                                            crate::tui_sidebar::TabsState { tabs: tabs.clone(), closed: stack.clone(), ..state.tabs.clone() };
+                                            ({ let __rt_f0 = tabs.clone(); let __rt_f1 = stack.clone(); let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd.closed = __rt_f1; __rt_upd });
                                         let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state.clone(), id.clone());
                                         (
-                                            super::State { tabs: tabs_state.clone(), ..state.clone() },
+                                            ({ let __rt_f0 = tabs_state.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.tabs = __rt_f0; __rt_upd }),
                                             super::Action::Activate_session(id.clone()),
                                         )
                                     }
                                     _ =>
                                         (
-                                            super::State {
-                                                tabs: crate::tui_sidebar::TabsState { closed: stack.clone(), ..state.tabs.clone() },
-                                                ..state.clone()
-                                            },
+                                            ({ let __rt_f0 = ({ let __rt_f0 = stack.clone(); let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.closed = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.tabs = __rt_f0; __rt_upd }),
                                             super::Action::Continue,
                                         ),
                                 }

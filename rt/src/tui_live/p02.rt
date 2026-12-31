@@ -681,7 +681,7 @@ pub fn permission_lines(color: Option<bool>, diff_view: Option<String>,
                 let (cell, fg) = if i >= thumb_y && i < thumb_y + thumb_h {
                     ("\u{2588}", theme.scrollbar_base.clone())
                 } else { (" ", theme.background_base.clone()) };
-                crate::tui_sidebar::drop_last_cell(&line)
+                crate::tui_sidebar::drop_last_cell(line)
                     + &styled(Some(fg), Some(theme.background_base.clone()),
                         cell)
             }).collect()

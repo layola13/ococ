@@ -239,9 +239,9 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
                     .lock() .iter() .any(|snap| snap.provider.id == crate::free_models::go_provider_id) {
                     discovery_poll(&state); } Ok(()) }), )); }
     *shell_notice_ctx.lock() = Some(ctx.clone()); install_console_watch_host(ctx.clone());
-    crate::session_deep::set_prompt_hook(std::rc::Rc::new(|session_id: String| {
+    crate::session_deep::set_prompt_hook(std::sync::Arc::new(|session_id: String| {
         crate::console_watch::on_prompt(session_id.clone()); crate::browser_tools::on_prompt(session_id); }));
-    crate::session_deep::set_moved_hook(std::rc::Rc::new(|session_id: String| {
+    crate::session_deep::set_moved_hook(std::sync::Arc::new(|session_id: String| {
         crate::browser_tools::on_session_moved(session_id); }));
     /* Remote documents reload (config.ts): WellKnown.Event.Updated
        and the 10-minute well-known manifest poll re-resolve the
@@ -696,7 +696,7 @@ pub fn save_limit_upstream_id( ctx: std::sync::Arc<Context>, session_id: &str, )
 /* Turn-boundary trigger, installed below once the
    compaction executor exists (stream_turn runs above it). */
 pub static save_limit_turn_hook: std::sync::Mutex< Option< std::sync::Arc< dyn Fn( std::sync::Arc<Context>,
-                    crate::session::Session, crate::message::ModelRef, ) + Send + Sync + Drop, >, >,
+                    &mut crate::session::Session, &crate::message::ModelRef, ) + Send + Sync + Drop, >, >,
 > = std::sync::Mutex::new(None);
 
 /* ---------- priten auto-follow-up registry ----------

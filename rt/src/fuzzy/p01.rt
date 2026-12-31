@@ -148,7 +148,7 @@ f64::NEG_INFINITY
 }
 
 /* --- UTF-8 decode / encode, JS whitespace, lowercase --- */
-pub fn decode(s: String, i: i64) -> (i64, i64) { (crate::tui_util::decode)(s, i) }
+pub fn decode(s: String, i: i64) -> (i64, i64) { (crate::tui_util::decode)(&s, i) }
 
 pub fn codepoints(s: String) -> Vec<i64> {
     let mut acc = Vec::new();

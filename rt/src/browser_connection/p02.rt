@@ -8,7 +8,7 @@ fn current_attachment(
     t: &BrowserConnection,
     session_id: &str,
 ) -> Option<Arc<Attachment>> {
-    t.inner.state.lock().unwrap().sessions.get(session_id).cloned()
+    t.inner.state.lock().sessions.get(session_id).cloned()
 }
 fn is_current(t: &BrowserConnection, att: &Arc<Attachment>) -> bool {
     match current_attachment(t, &att.session_id) {
@@ -33,7 +33,7 @@ pub fn attach(
     };
     let policy = if stream_enabled {
         let reserved = t.inner.reserved_local_ports.clone();
-        let pin_store = t.inner.pin_store.lock().unwrap().take();
+        let pin_store = t.inner.pin_store.lock().take();
         Some(Arc::new(crate::browser_egress::make_policy(
             Some(Box::new(move || reserved())),
             None,
@@ -64,14 +64,14 @@ pub fn attach(
         }),
     });
     let registered = {
-        let mut state = t.inner.state.lock().unwrap();
+        let mut state = t.inner.state.lock();
         if state.disposed {
             None
         } else {
             let attempt = state.next_attempt;
             state.next_attempt += 1;
-            att.inner.lock().unwrap().attempt = attempt;
-            *handle.handle_attempt.lock().unwrap() = attempt;
+            att.inner.lock().attempt = attempt;
+            *handle.handle_attempt.lock() = attempt;
             let old = state
                 .sessions
                 .insert(session_id.to_string(), att.clone());
@@ -90,7 +90,7 @@ pub fn attach(
         close_handle(&old.handle, AttachOutcome::Replaced);
     }
     let granted = {
-        let _guard = t.inner.sync_mutex.lock().unwrap();
+        let _guard = t.inner.sync_mutex.lock();
         let grant = t.inner.grant.clone();
         let session = session_id.to_string();
         let connection = connection_id.to_string();
@@ -103,9 +103,9 @@ pub fn attach(
         Superseded,
     }
     let outcome = if granted {
-        let _guard = t.inner.publish_mutex.lock().unwrap();
+        let _guard = t.inner.publish_mutex.lock();
         let flipped = {
-            let mut inner = att.inner.lock().unwrap();
+            let mut inner = att.inner.lock();
             inner.grant_in_flight = false;
             if is_current(t, &att) && inner.status == Status::Attaching {
                 inner.status = Status::Attached;
@@ -116,7 +116,7 @@ pub fn attach(
                 Outcome::Superseded
             }
         };
-        if matches!(flipped, Outcome::Attached) {
+        if matches!(&flipped, Outcome::Attached) {
             let capabilities = if att.stream_enabled {
                 vec!["tunnel.ws.v1".to_string()]
             } else {
@@ -129,7 +129,7 @@ pub fn attach(
         }
         flipped
     } else {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         inner.grant_in_flight = false;
         if is_current(t, &att) && inner.status == Status::Attaching {
             inner.status = Status::Revoking;
@@ -147,14 +147,14 @@ pub fn attach(
             run_fd_effects(effects);
             close_stream(t, &att, AttachOutcome::Closed);
             close_handle(&handle, AttachOutcome::Closed);
-            if !att.inner.lock().unwrap().deleted {
+            if !att.inner.lock().deleted {
                 run_revoke(t, &att);
             }
             remove_if_current(t, &att);
             Err(unavailable("Browser permissions could not be granted."))
         }
         Outcome::RevokeAfterGrant => {
-            if !att.inner.lock().unwrap().deleted {
+            if !att.inner.lock().deleted {
                 run_revoke(t, &att);
             }
             remove_if_current(t, &att);
@@ -166,7 +166,7 @@ pub fn attach(
 
 pub fn close_attachment_internal(t: &BrowserConnection, att: &Arc<Attachment>) {
     let grant_in_flight = {
-        let mut inner = att.inner.lock().unwrap();
+        let mut inner = att.inner.lock();
         inner.status = Status::Revoking;
         inner.grant_in_flight
     };
@@ -176,7 +176,7 @@ pub fn close_attachment_internal(t: &BrowserConnection, att: &Arc<Attachment>) {
     close_stream(t, att, AttachOutcome::Closed);
     close_handle(&att.handle, AttachOutcome::Closed);
     if !grant_in_flight {
-        if !att.inner.lock().unwrap().deleted {
+        if !att.inner.lock().deleted {
             run_revoke(t, att);
         }
         remove_if_current(t, att);
@@ -186,7 +186,7 @@ pub fn close_attachment_internal(t: &BrowserConnection, att: &Arc<Attachment>) {
 pub fn detach(t: &BrowserConnection, session_id: &str, connection_id: &str) -> bool {
     let att = current_attachment(t, session_id).filter(|att| {
         att.connection_id == connection_id
-            && att.inner.lock().unwrap().status != Status::Revoking
+            && att.inner.lock().status != Status::Revoking
     });
     match att {
         None => false,
@@ -206,7 +206,7 @@ pub fn close_attachment(
 
 pub fn session_moved(t: &BrowserConnection, session_id: &str) {
     let att = current_attachment(t, session_id).filter(|att| {
-        att.inner.lock().unwrap().status != Status::Revoking
+        att.inner.lock().status != Status::Revoking
     });
     if let Some(att) = att {
         close_attachment_internal(t, &att);
@@ -215,11 +215,11 @@ pub fn session_moved(t: &BrowserConnection, session_id: &str) {
 
 pub fn session_deleted(t: &BrowserConnection, session_id: &str) {
     let att = {
-        let mut state = t.inner.state.lock().unwrap();
+        let mut state = t.inner.state.lock();
         match state.sessions.get(session_id).cloned() {
             None => None,
             Some(att) => {
-                let mut inner = att.inner.lock().unwrap();
+                let mut inner = att.inner.lock();
                 inner.deleted = true;
                 if inner.status == Status::Attached {
                     state.sessions.remove(session_id);
@@ -246,14 +246,14 @@ pub fn session_deleted(t: &BrowserConnection, session_id: &str) {
 
 pub fn dispose(t: &BrowserConnection) {
     let closing: Vec<(Arc<Attachment>, bool)> = {
-        let mut state = t.inner.state.lock().unwrap();
+        let mut state = t.inner.state.lock();
         if state.disposed {
             Vec::new()
         } else {
             state.disposed = true;
             let mut closing = Vec::new();
             for att in state.sessions.values() {
-                let mut inner = att.inner.lock().unwrap();
+                let mut inner = att.inner.lock();
                 if inner.status != Status::Revoking {
                     let was_attached = inner.status == Status::Attached;
                     inner.status = Status::Revoking;
@@ -269,7 +269,7 @@ pub fn dispose(t: &BrowserConnection) {
         run_fd_effects(effects);
         close_stream(t, &att, AttachOutcome::Closed);
         close_handle(&att.handle, AttachOutcome::Closed);
-        if was_attached && !att.inner.lock().unwrap().grant_in_flight {
+        if was_attached && !att.inner.lock().grant_in_flight {
             run_revoke(t, &att);
             remove_if_current(t, &att);
         }
@@ -288,7 +288,7 @@ pub fn publish_state(
     }
     match current_attachment(t, session_id) {
         Some(att) if att.connection_id == connection_id => {
-            let mut inner = att.inner.lock().unwrap();
+            let mut inner = att.inner.lock();
             if inner.status == Status::Attached {
                 inner.browser_state = state_json;
                 Ok(())
@@ -303,7 +303,7 @@ pub fn publish_state(
 pub fn tabs_of(t: &BrowserConnection, session_id: &str) -> Vec<Json> {
     match current_attachment(t, session_id) {
         Some(att) => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             if inner.status == Status::Attached {
                 match crate::json::find("tabs", &inner.browser_state) {
                     Some(Json::Array(tabs)) => tabs,
@@ -319,7 +319,7 @@ pub fn tabs_of(t: &BrowserConnection, session_id: &str) -> Vec<Json> {
 pub fn focused(t: &BrowserConnection, session_id: &str) -> Option<String> {
     match current_attachment(t, session_id) {
         Some(att) => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             if inner.status == Status::Attached {
                 json_string_field("focusedTabID", &inner.browser_state)
             } else {
@@ -332,7 +332,7 @@ pub fn focused(t: &BrowserConnection, session_id: &str) -> Option<String> {
 pub fn state_of(t: &BrowserConnection, session_id: &str) -> Option<Json> {
     match current_attachment(t, session_id) {
         Some(att) => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             if inner.status == Status::Attached {
                 Some(inner.browser_state.clone())
             } else {
@@ -344,13 +344,13 @@ pub fn state_of(t: &BrowserConnection, session_id: &str) -> Option<Json> {
 }
 pub fn status_of(t: &BrowserConnection, session_id: &str) -> Option<Status> {
     current_attachment(t, session_id)
-        .map(|att| att.inner.lock().unwrap().status)
+        .map(|att| att.inner.lock().status)
 }
 pub fn is_attached(t: BrowserConnection, session_id: String) -> bool {
     status_of(&t, &session_id) == Some(Status::Attached)
 }
 pub fn has_session(t: &BrowserConnection, session_id: &str) -> bool {
-    t.inner.state.lock().unwrap().sessions.contains_key(session_id)
+    t.inner.state.lock().sessions.contains_key(session_id)
 }
 
 pub fn select_connection(
@@ -359,7 +359,7 @@ pub fn select_connection(
 ) -> Result<(String, Vec<Json>), Error> {
     match current_attachment(&t, &session_id) {
         Some(att) => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             match inner.status {
                 Status::Attached => {
                     let tabs = match crate::json::find("tabs", &inner.browser_state) {
@@ -510,7 +510,7 @@ pub fn request(
     let started: Result<(Arc<Attachment>, Arc<Pending>), Error> =
         match current_attachment(&t, &session_id) {
             Some(att) => {
-                let mut inner = att.inner.lock().unwrap();
+                let mut inner = att.inner.lock();
                 match inner.status {
                     Status::Attached => {
                         if let Some(pinned) = &connection_id {
@@ -547,7 +547,7 @@ pub fn request(
         };
     let (att, pending) = started?;
     let finish = |settlement: Result<Json, Error>| -> Result<Json, Error> {
-        pending.state.lock().unwrap().waiter_done = true;
+        pending.state.lock().waiter_done = true;
         settlement
     };
     match publish_control(
@@ -556,8 +556,8 @@ pub fn request(
         control_command(&att.connection_id, &pending.request_id),
     ) {
         Err(_) => {
-            att.inner.lock().unwrap().pending.remove(&pending.request_id);
-            let settlement = pending.state.lock().unwrap().settlement.clone();
+            att.inner.lock().pending.remove(&pending.request_id);
+            let settlement = pending.state.lock().settlement.clone();
             finish(match settlement {
                 Some(settlement) => settlement,
                 None => Err(dispatch_failed_error(&action_type)),
@@ -567,7 +567,7 @@ pub fn request(
             let deadline = std::time::Instant::now()
                 + std::time::Duration::from_millis(timeout_ms.max(0) as u64);
             loop {
-                let state = pending.state.lock().unwrap();
+                let state = pending.state.lock();
                 if let Some(settlement) = &state.settlement {
                     let settlement = settlement.clone();
                     drop(state);
@@ -579,13 +579,12 @@ pub fn request(
                 if remaining.is_zero() {
                     drop(state);
                     let (settlement, publish_cancel) = {
-                        let mut state = pending.state.lock().unwrap();
+                        let mut state = pending.state.lock();
                         match &state.settlement {
                             Some(settlement) => (settlement.clone(), false),
                             None => {
                                 att.inner
                                     .lock()
-                                    .unwrap()
                                     .pending
                                     .remove(&pending.request_id);
                                 (
@@ -604,10 +603,13 @@ pub fn request(
                     }
                     return finish(settlement);
                 }
-                let _ = pending
-                    .condition
-                    .wait_timeout(state, remaining)
-                    .unwrap();
+                // RT-TODO: std Condvar has no wait_timeout; poll the
+                // settlement flag until the deadline (notify still
+                // wakes other waiters, this loop rechecks).
+                drop(state);
+                std::thread::sleep(
+                    remaining.min(std::time::Duration::from_millis(10)),
+                );
             }
         }
     }
@@ -620,10 +622,10 @@ pub fn cancel_request(
 ) -> bool {
     let cancelled = match current_attachment(t, session_id) {
         Some(att) => {
-            let pending = att.inner.lock().unwrap().pending.remove(request_id);
+            let pending = att.inner.lock().pending.remove(request_id);
             match pending {
                 Some(pending) => {
-                    pending.state.lock().unwrap().cancelled = true;
+                    pending.state.lock().cancelled = true;
                     Some(att.connection_id.clone())
                 }
                 None => None,
@@ -652,7 +654,7 @@ pub fn pull_command(
 ) -> Option<Json> {
     match current_attachment(t, session_id) {
         Some(att) if att.connection_id == connection_id => {
-            let inner = att.inner.lock().unwrap();
+            let inner = att.inner.lock();
             if inner.status != Status::Attached {
                 return None;
             }
@@ -694,7 +696,7 @@ pub fn submit_result(
     match current_attachment(t, session_id) {
         Some(att) if att.connection_id == connection_id => {
             let pending = {
-                let mut inner = att.inner.lock().unwrap();
+                let mut inner = att.inner.lock();
                 if inner.status != Status::Attached {
                     return false;
                 }

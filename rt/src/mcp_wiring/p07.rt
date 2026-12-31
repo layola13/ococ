@@ -33,12 +33,12 @@ pub struct PoolState {
         std::collections::HashMap<String, std::sync::Arc<PoolOpening>>,
 }
 
-static POOL: std::sync::Mutex<Option<PoolState>> =
+pub static POOL: std::sync::Mutex<Option<PoolState>> =
     std::sync::Mutex::new(None);
-static POOL_CONDVAR: std::sync::Condvar = std::sync::Condvar::new();
+pub static POOL_CONDVAR: std::sync::Condvar = std::sync::Condvar::new();
 
 pub fn with_pool_lock<R: Drop>(f: impl FnOnce(&mut PoolState) -> R) -> R {
-    let mut pool = POOL.lock().unwrap();
+    let mut pool = POOL.lock();
     let pool = pool.get_or_insert_with(|| PoolState {
         slots: std::collections::HashMap::new(),
         unpoolable: std::collections::HashMap::new(),
@@ -79,14 +79,14 @@ static ENDPOINT_LOADS: std::sync::Mutex<
 // does not receive a startup burst. Shared connections skip it.
 pub fn with_endpoint_load<R: Drop>(url: &str, f: impl FnOnce() -> R) -> R {
     let lock = {
-        let mut loads = ENDPOINT_LOADS.lock().unwrap();
+        let mut loads = ENDPOINT_LOADS.lock();
         let loads = loads.get_or_insert_with(std::collections::HashMap::new);
         loads
             .entry(url.to_string())
             .or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(())))
             .clone()
     };
-    let _guard = lock.lock().unwrap();
+    let _guard = lock.lock();
     f()
 }
 

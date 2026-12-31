@@ -127,7 +127,7 @@ pub fn artifact_providers(
                     if let Some(receipt) = &target.receipt {
                         fields.push((
                             "receipt".to_string(),
-                            json_of_message(receipt),
+                            receipt.clone(),
                         ));
                     }
                     Json::Object(fields)
@@ -152,7 +152,7 @@ pub fn artifact_providers(
                             "destination".to_string(),
                             Json::String(input.destination.clone()),
                         ),
-                        ("manifest".to_string(), json_of_message(&input.manifest)),
+                        ("manifest".to_string(), input.manifest.clone()),
                         (
                             "assets".to_string(),
                             Json::Object(
@@ -212,7 +212,7 @@ pub fn artifact_providers(
                     if let Some(receipt) = &input.receipt {
                         fields.push((
                             "receipt".to_string(),
-                            json_of_message(receipt),
+                            receipt.clone(),
                         ));
                     }
                     if let Some(session_id) = &input.session_id {
@@ -229,8 +229,7 @@ pub fn artifact_providers(
                         Some(Json::String(url)) => Some(url.clone()),
                         _ => None,
                     },
-                    receipt: json_find("receipt", &json)
-                        .map(message_of_json),
+                    receipt: json_find("receipt", &json).cloned(),
                 })
             };
             let destination_call = call.clone();
@@ -283,7 +282,7 @@ pub fn artifact_providers(
                         if let Some(receipt) = receipt {
                             fields.push((
                                 "receipt".to_string(),
-                                json_of_message(receipt),
+                                receipt.clone(),
                             ));
                         }
                         match read_call("read", Json::Object(fields)) {
@@ -317,7 +316,7 @@ pub fn artifact_providers(
                     if let Some(receipt) = receipt {
                         fields.push((
                             "receipt".to_string(),
-                            json_of_message(receipt),
+                            receipt.clone(),
                         ));
                     }
                     match delete_call("delete", Json::Object(fields)) {

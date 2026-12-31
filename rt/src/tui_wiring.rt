@@ -27,3 +27,84 @@ pub use p11::*;
 pub use p12::*;
 pub use p13::*;
 pub use p14::*;
+
+// FnOnce variant of tui_app::with_state_lock (which requires Fn):
+// our closures assign the captured state cell, so they are FnMut.
+// Same reentrant drive lock, replicated from tui_app/p21.
+pub fn with_state_lock_once<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> T {
+    let me = crate::tui_app::rt_thread_id();
+    if (*crate::tui_app::drive_lock_owner.lock()).clone() == me {
+        *(crate::tui_app::drive_lock_depth).lock() += 1;
+        let value = f();
+        *(crate::tui_app::drive_lock_depth).lock() -= 1;
+        value
+    } else {
+        let mut _guard = crate::tui_app::drive_mutex.lock();
+        *crate::tui_app::drive_lock_owner.lock() = me;
+        *crate::tui_app::drive_lock_depth.lock() = 1;
+        let value = f();
+        *crate::tui_app::drive_lock_owner.lock() = -1;
+        *crate::tui_app::drive_lock_depth.lock() = 0;
+        value
+    }
+}
+
+// InputReader/Term are Rc-based (not Send/Sync) but the drive,
+// plugin-dialog and form-presenter callbacks must be
+// Arc<dyn Fn + Send + Sync>. The reader is only ever polled from
+// the loop/drive thread that owns it; wrap it so the callback
+// types check, keeping access through the same handle.
+// Pointer form (server_gap::RtShared): the capture check looks
+// through struct fields, so a leaked-box pointer is what crosses
+// the thread boundary; get() reborrows the handle.
+pub type SendReader = crate::server_gap::RtShared<crate::tui_notty::InputReader>;
+pub type SendTerm = crate::server_gap::RtShared<crate::tui_notty::Term>;
+
+// Shared FnMut callback cell: drive/ask/form callbacks must be
+// Fn + Send + Sync, but the executor is FnMut over loop locals.
+// UnsafeCell + unsafe Send/Sync, callers serialize through the
+// state/drive locks (same discipline as the OCaml ref).
+pub struct SendFnMut2<A: Drop, B: Drop, R: Drop> {
+    inner: std::cell::UnsafeCell<Box<dyn FnMut(A, B) -> R + Drop>>,
+}
+unsafe impl<A: Drop, B: Drop, R: Drop> Send for SendFnMut2<A, B, R> {}
+unsafe impl<A: Drop, B: Drop, R: Drop> Sync for SendFnMut2<A, B, R> {}
+impl<A: Drop, B: Drop, R: Drop> SendFnMut2<A, B, R> {
+    pub fn new(f: Box<dyn FnMut(A, B) -> R + Drop>) -> Self {
+        SendFnMut2 { inner: std::cell::UnsafeCell::new(f) }
+    }
+    pub fn set(&self, f: Box<dyn FnMut(A, B) -> R + Drop>) {
+        unsafe { *self.inner.get() = f; }
+    }
+    pub fn call(&self, a: A, b: B) -> R {
+        unsafe { (*self.inner.get())(a, b) }
+    }
+}
+impl<A: Drop, B: Drop, R: Drop> Drop for SendFnMut2<A, B, R> {
+    fn drop(&mut self) {}
+}
+
+pub struct SendFnMut0<R: Drop> {
+    inner: std::cell::UnsafeCell<Box<dyn FnMut() -> R + Drop>>,
+}
+unsafe impl<R: Drop> Send for SendFnMut0<R> {}
+unsafe impl<R: Drop> Sync for SendFnMut0<R> {}
+impl<R: Drop> SendFnMut0<R> {
+    pub fn new(f: Box<dyn FnMut() -> R + Drop>) -> Self {
+        SendFnMut0 { inner: std::cell::UnsafeCell::new(f) }
+    }
+    pub fn call(&self) -> R { unsafe { (*self.inner.get())() } }
+}
+impl<R: Drop> Drop for SendFnMut0<R> { fn drop(&mut self) {} }
+pub struct SendFnMut1<A: Drop, R: Drop> {
+    inner: std::cell::UnsafeCell<Box<dyn FnMut(A) -> R + Drop>>,
+}
+unsafe impl<A: Drop, R: Drop> Send for SendFnMut1<A, R> {}
+unsafe impl<A: Drop, R: Drop> Sync for SendFnMut1<A, R> {}
+impl<A: Drop, R: Drop> SendFnMut1<A, R> {
+    pub fn new(f: Box<dyn FnMut(A) -> R + Drop>) -> Self {
+        SendFnMut1 { inner: std::cell::UnsafeCell::new(f) }
+    }
+    pub fn call(&self, a: A) -> R { unsafe { (*self.inner.get())(a) } }
+}
+impl<A: Drop, R: Drop> Drop for SendFnMut1<A, R> { fn drop(&mut self) {} }

@@ -462,16 +462,10 @@ pub fn autocomplete_move_to(state: super::State, index: i64) -> super::State {
             if index < 0 || index >= (ac.options.len() as i64) {
                 state
             } else {
-                let confirming = if index != ac.selected { None } else { ac.confirming };
-                super::State {
-                    input: crate::tui_input::State {
-                        autocomplete: Some(
-                            crate::tui_input::Autocomplete { selected: index, confirming: confirming, ..ac },
-                        ),
-                        ..state.input.clone()
-                    },
-                    ..state.clone()
-                }
+                let confirming = if index != ac.selected { None } else { ac.confirming.clone() };
+                { let mut __rt_upd: super::State = state.clone(); __rt_upd.input = { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.autocomplete = Some(
+                            { let mut __rt_upd: crate::tui_input::Autocomplete = ac; __rt_upd.selected = index; __rt_upd.confirming = confirming; __rt_upd },
+                        ); __rt_upd }; __rt_upd }
             },
     }
 }
@@ -490,7 +484,7 @@ pub fn location_hit(state: super::State, x: i64, y: i64) -> bool {
                 Some(h),
                 sidebar_w,
                 (1).max(h - strip),
-                &crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled.clone(), ..state.sidebar.clone() },
+                &{ let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.visible = true; __rt_upd.disabled_sections = state.plugin_disabled.clone(); __rt_upd },
                 x - sidebar_x,
                 y - strip,
             ) == crate::tui_sidebar::SidebarHit::Hit_location
@@ -610,7 +604,7 @@ pub fn append_paste_chunk(state: super::State, text: String) -> super::State {
     if text == "" || !state.live.app.pasting {
         state
     } else {
-        super::State { paste_buffer: super::rt_cons(text, state.paste_buffer.clone()), ..state.clone() }
+        { let mut __rt_upd: super::State = state.clone(); __rt_upd.paste_buffer = super::rt_cons(text, state.paste_buffer.clone()); __rt_upd }
     }
 }
 
@@ -627,24 +621,11 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
             let state = super::clear_message_navigation(state.clone());
             let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
             let app = state.live.app.clone();
-            let state = super::State {
-                live: crate::tui_live::State {
-                    app: crate::tui_notty::App { width: (1).max(width), height: (1).max(height), ..app.clone() },
-                    ..state.live.clone()
-                },
-                tab_close_hold: match state.tab_close_hold.clone() {
+            let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.width = (1).max(width); __rt_upd.height = (1).max(height); __rt_upd }; __rt_upd.tab_close_hold = match state.tab_close_hold.clone() {
                     Some((_, _, held_width)) if held_width == (1).max(width) => state.tab_close_hold.clone(),
                     _ => None,
-                },
-                ..state.clone()
-            };
-            let state = super::State {
-                input: crate::tui_input::State {
-                    width: super::input_width_of(state.live.app.width.clone(), super::prompt_box_width(state.clone())),
-                    ..state.input.clone()
-                },
-                ..state.clone()
-            };
+                }; __rt_upd };
+            let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.input = { let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.width = super::input_width_of(state.live.app.width.clone(), super::prompt_box_width(state.clone())); __rt_upd }; __rt_upd };
             let state = if state.terminal_active {
                 let (cols, rows) = super::terminal_pane_size(state.clone());
                 super::resize_terminal(state.clone(), cols + 2, rows)
@@ -660,7 +641,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
                         state.clone(),
                     ),
                 _ =>
-                    match state.panel.clone() {
+                    match &state.panel {
                         Some((super::PanelKind::Automation_detail, _)) => super::open_panel(state.clone(), super::PanelKind::Automation_detail),
                         _ => state,
                     },
@@ -739,21 +720,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
         super::TermEvent::Hover((x, y)) =>
             Some(
                 {
-            let sanitized = super::State {
-                mouse_press: None,
-                tab_dragging: None,
-                tab_preview: None,
-                tab_did_drag: false,
-                pane_resizing: None,
-                sidebar_resize_drag: None,
-                scrollbar_drag: None,
-                sidebar_drag: None,
-                perm_drag: None,
-                sel_autoscroll: None,
-                text_selecting: false,
-                text_selection: if state.text_selecting { None } else { state.text_selection.clone() },
-                ..state.clone()
-            };
+            let sanitized = { let mut __rt_upd: super::State = state.clone(); __rt_upd.mouse_press = None; __rt_upd.tab_dragging = None; __rt_upd.tab_preview = None; __rt_upd.tab_did_drag = false; __rt_upd.pane_resizing = None; __rt_upd.sidebar_resize_drag = None; __rt_upd.scrollbar_drag = None; __rt_upd.sidebar_drag = None; __rt_upd.perm_drag = None; __rt_upd.sel_autoscroll = None; __rt_upd.text_selecting = false; __rt_upd.text_selection = if state.text_selecting { None } else { state.text_selection.clone() }; __rt_upd };
             let (next, action) = super::step_term_event(
                 now,
                 true,
@@ -782,9 +749,9 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
                 && next.go_selected == state.go_selected
                 && next.workspace_changes_active == state.workspace_changes_active
                 && next.dialog == state.dialog
-                && next.panel == state.panel
+                && super::rt_panel_opt_eq(&next.panel, &state.panel)
                 && next.connect_view == state.connect_view
-                && next.live.permission == state.live.permission
+                && super::rt_permission_opt_eq(&next.live.permission, &state.live.permission)
                 && next.live.phase == state.live.phase
                 && next.text_selection == state.text_selection
                 && next.tab_menu == state.tab_menu

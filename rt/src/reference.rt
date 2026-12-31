@@ -338,8 +338,16 @@ pub fn make_service(
             + Drop,
     >,
 ) -> Service {
-    let service_ref: std::sync::Arc<std::sync::Mutex<Option<Service>>> =
-        std::sync::Arc::new(std::sync::Mutex::new(None));
+    // The polling closures run on the schedule timer thread, so
+    // they capture only Send pieces: the schedule, the cancel
+    // slot shared with the Service, and a sources snapshot the
+    // (main-thread) notify refreshes on every state change. The
+    // Rc plugin_transform state itself never crosses threads.
+    let polling_cancel: std::sync::Arc<
+        std::sync::Mutex<Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let snapshot: std::sync::Arc<std::sync::Mutex<Vec<(String, Source)>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let refresh: std::sync::Arc<dyn Fn(Vec<(String, Source)>) -> () + Send + Sync + Drop> = {
         let repos = repos.clone();
         let ensure = ensure.clone();
@@ -366,41 +374,39 @@ pub fn make_service(
         >,
     > = std::sync::Arc::new(std::sync::Mutex::new(None));
     let sync_polling: std::sync::Arc<dyn Fn(Vec<(String, Source)>) -> () + Send + Sync + Drop> = {
-        let service_ref = service_ref.clone();
+        let polling_cancel = polling_cancel.clone();
+        let schedule = schedule.clone();
+        let snapshot = snapshot.clone();
         let repos = repos.clone();
         let refresh = refresh.clone();
         let sync_slot = sync_slot.clone();
         std::sync::Arc::new(move |sources: Vec<(String, Source)>| {
-            let service = service_ref.lock().clone();
-            if let Some(service) = service {
-                let has_git = list_of(&repos, sources)
-                    .iter()
-                    .any(|info| matches!(info.source, Source::Git { .. }));
-                if has_git {
-                    if service.polling_cancel.lock().is_none() {
-                        let polling_cancel = service.polling_cancel.clone();
-                        let state = service.state.clone();
-                        let refresh = refresh.clone();
-                        let sync_slot = sync_slot.clone();
-                        let cancel = (service.schedule)(
-                            60 * 60 * 1000,
-                            std::sync::Arc::new(move |_unit: ()| {
-                                *polling_cancel.lock() = None;
-                                let sources: Sources =
-                                    crate::plugin_transform::state::get(&state);
-                                refresh(sources.lock().clone());
-                                if let Some(sync) = sync_slot.lock().clone() {
-                                    sync(sources.lock().clone());
-                                }
-                            }),
-                        );
-                        *service.polling_cancel.lock() = Some(cancel);
-                    }
-                } else {
-                    let cancel = service.polling_cancel.lock().take();
-                    if let Some(cancel) = cancel {
-                        cancel(());
-                    }
+            let has_git = list_of(&repos, sources)
+                .iter()
+                .any(|info| matches!(info.source, Source::Git { .. }));
+            if has_git {
+                if polling_cancel.lock().is_none() {
+                    let polling_cancel_timer = polling_cancel.clone();
+                    let snapshot = snapshot.clone();
+                    let refresh = refresh.clone();
+                    let sync_slot = sync_slot.clone();
+                    let cancel = schedule(
+                        60 * 60 * 1000,
+                        std::sync::Arc::new(move |_unit: ()| {
+                            *polling_cancel_timer.lock() = None;
+                            let sources = snapshot.lock().clone();
+                            refresh(sources.clone());
+                            if let Some(sync) = sync_slot.lock().clone() {
+                                sync(sources);
+                            }
+                        }),
+                    );
+                    *polling_cancel.lock() = Some(cancel);
+                }
+            } else {
+                let cancel = polling_cancel.lock().take();
+                if let Some(cancel) = cancel {
+                    cancel(());
                 }
             }
         })
@@ -408,6 +414,7 @@ pub fn make_service(
     *sync_slot.lock() = Some(sync_polling.clone());
     let notify: std::rc::Rc<dyn Fn(Sources) + Drop> = {
         let repos = repos.clone();
+        let snapshot = snapshot.clone();
         let sync_polling = sync_polling.clone();
         let refresh = refresh.clone();
         let publish = publish.clone();
@@ -416,8 +423,10 @@ pub fn make_service(
                 infos_to_json(list_of(&repos, sources.lock().clone()))
             }),
             std::rc::Rc::new(move |sources: Sources| {
-                sync_polling(sources.lock().clone());
-                refresh(sources.lock().clone());
+                let sources = sources.lock().clone();
+                *snapshot.lock() = sources.clone();
+                sync_polling(sources.clone());
+                refresh(sources);
                 publish(());
             }),
         )
@@ -458,16 +467,14 @@ pub fn make_service(
         }),
         Some(notify),
     );
-    let service = Service {
+    Service {
         state,
         repos,
         ensure,
         publish,
         schedule,
-        polling_cancel: std::sync::Arc::new(std::sync::Mutex::new(None)),
-    };
-    *service_ref.lock() = Some(service.clone());
-    service
+        polling_cancel,
+    }
 }
 
 /* Registers a transform for the owning scope. */
@@ -481,8 +488,23 @@ pub fn transform(
     );
 }
 
+thread_local! {
+    static UNREGISTERS: std::cell::RefCell<
+        std::collections::HashMap<i64, std::rc::Rc<dyn Fn() + Drop>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+static NEXT_UNREGISTER: std::sync::Mutex<i64> = std::sync::Mutex::new(1);
+static LIVE_UNREGISTERS: std::sync::Mutex<Vec<i64>> =
+    std::sync::Mutex::new(Vec::new());
+
 /* As [transform], returning the unregister function (scope
-   close in the original). */
+   close in the original). The state unregister thunk is Rc
+   (plugin_transform::state is not Send), so it stays in a
+   thread-local registry and the returned Send closure carries
+   only its id: calling it on the registering thread unregisters,
+   calling it again is a no-op (as the original remove), and
+   calling it from another thread panics loudly instead of
+   touching Rc state across threads. */
 pub fn transform_scoped(
     service: &Service,
     update: std::sync::Arc<dyn Fn(&Editor) -> () + Send + Sync + Drop>,
@@ -491,7 +513,40 @@ pub fn transform_scoped(
         &service.state,
         std::rc::Rc::new(move |editor: Editor| update(&editor)),
     );
-    std::sync::Arc::new(move |_unit: ()| unregister())
+    let id = {
+        let mut next = NEXT_UNREGISTER.lock();
+        let id = *next;
+        *next += 1;
+        id
+    };
+    LIVE_UNREGISTERS.lock().push(id);
+    UNREGISTERS.with(|registry| {
+        registry.borrow_mut().insert(id, unregister);
+    });
+    std::sync::Arc::new(move |_unit: ()| {
+        let live = {
+            let mut live = LIVE_UNREGISTERS.lock();
+            match live.iter().position(|candidate| *candidate == id) {
+                Some(index) => {
+                    live.remove(index);
+                    true
+                }
+                None => false,
+            }
+        };
+        if !live {
+            return;
+        }
+        let unregister = UNREGISTERS.with(|registry| {
+            registry.borrow_mut().remove(&id)
+        });
+        match unregister {
+            Some(unregister) => unregister(),
+            None => panic!(
+                "reference transform unregister called from a thread other than the registering thread"
+            ),
+        }
+    })
 }
 
 pub fn reload(service: &Service) {

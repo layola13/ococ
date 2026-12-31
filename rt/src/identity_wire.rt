@@ -162,9 +162,9 @@ pub fn providers(entries : Vec<crate::config::Config>) -> Vec<(String, (String, 
 }
 /* The token service fed from config entries. credentials: latest
    saved credential for an integration id; save persists renewals. */
-pub fn service(env : &std::rc::Rc<crate::oauth_exec::Env>, entries : Vec<crate::config::Config>,
-               credentials : std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value>>,
-               save : std::rc::Rc<dyn Fn(&str, &crate::credential::Value) -> Result<(), String>>) -> crate::identity::Service {
+pub fn service(env : &std::sync::Arc<crate::identity::Env>, entries : Vec<crate::config::Config>,
+               credentials : std::sync::Arc<dyn Fn(&str) -> Option<crate::credential::Value> + Send + Sync + Drop>,
+               save : std::sync::Arc<dyn Fn(&str, &crate::credential::Value) -> Result<(), String> + Send + Sync + Drop>) -> crate::identity::Service {
     crate::identity::create_service(env, &configured(entries), credentials, save)
 }
 /* What a request to a provider naming identity sends: headers
@@ -284,12 +284,12 @@ pub fn mcp_credentials_integration(name : &str, server : &crate::mcp::ServerConf
     match server {
         crate::mcp::ServerConfig::Remote(remote) => match &remote.identity {
             Some(identity) => Some(crate::identity::integration_id(identity)),
-            None => crate::mcp_wiring::server_integration_id(name, server),
+            None => crate::mcp_wiring::server_integration_id(&[], name, server),
         },
         crate::mcp::ServerConfig::Local(_) => None,
     }
 }
-#[derive(Clone, Debug, PartialEq, Drop)] pub struct McpRegistration {pub integration_id : String,
+#[derive(Clone, Debug, Drop)] pub struct McpRegistration {pub integration_id : String,
 pub method_ : crate::auth_login::Method,
 pub identity : Option<String>}
 /* register(): identity server registers only for oidc (shared

@@ -318,7 +318,7 @@ pub fn image_bytes_of_uri(mut uri: String) -> Option<String> {
         let meta = uri[..i as usize].to_string();
         let payload = uri[(i + 1) as usize..].to_string();
         if meta.ends_with(";base64") {
-            let decoded: Option<String> = crate::image_resize::base64_decode(payload);
+            let decoded: Option<String> = crate::image_resize::base64_decode(&payload).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             decoded
         } else {
             /* a plain data URI carries percent-encoded bytes */
@@ -327,7 +327,7 @@ pub fn image_bytes_of_uri(mut uri: String) -> Option<String> {
         }
     } else if uri.starts_with("media:") {
         /* session blob externalization: bytes live under <data>/blobs/<sha256> (Session_blob) */
-        let hash: Option<String> = crate::session_blob::hash_of_ref(uri);
+        let hash: Option<String> = crate::session_blob::hash_of_ref(&uri);
         let hash = hash?;
         let data: String = crate::platform::paths::current().data;
         let path = format!("{}/blobs/{}", data, hash);
@@ -413,7 +413,7 @@ pub fn image_cache() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
 // then shows (I18n.tr "No preview") in the footer). Cached per uri+box.
 
 pub fn image_of_uri(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut uri: String) -> Option<notty_image::Image> {
-    let key = format!("{}|{}x{}|{}", uri, width, height, crate::tui_theme::to_hex(theme.dialog_background_base.clone()));
+    let key = format!("{}|{}x{}|{}", uri, width, height, crate::tui_theme::to_hex(&theme.dialog_background_base));
     if let Some(cached) = image_cache().lock().get(&key).cloned() {
         return cached;
     }

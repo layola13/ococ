@@ -678,7 +678,7 @@ pub fn engine_run_loop(
         };
         let (state, next, locals) = promote_next_locals(state);
         for text in locals {
-            inner.events.push(if crate::mini::is_compact_command(text) {
+            inner.events.push(if crate::mini::is_compact_command(&text) {
                 Action::Compact
             } else {
                 Action::New_session

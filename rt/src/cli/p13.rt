@@ -17,7 +17,7 @@ fn media_string_field(input: &crate::message::Json, name: &str) -> Option<String
     }
 }
 
-pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session, agent: crate::agent::Info) -> Box<dyn Fn(Option<&str>, &str, &str, &crate::message::Json) -> MediaOutcome + Drop> {
+pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session, agent: crate::agent::Info) -> Box<dyn Fn(Option<&str>, &str, &str, &crate::message::Json) -> MediaOutcome + Drop + Send + Sync> {
     /* auth.context {messageID, id} of the in-flight call, filled
        at handler entry for the video recovery target. */
     let call_ids: std::sync::Arc<std::sync::Mutex<(String, String)>> = std::sync::Arc::new(std::sync::Mutex::new(("".to_string(), "".to_string())));
@@ -26,7 +26,7 @@ pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::S
             message_id.map(|id| id.to_string()).or_else(|| active_tool_message_id.lock().clone()).unwrap_or_default(),
             call_id.to_string(),
         );
-        let cwd = session_directory(session.clone());
+        let cwd = session_directory(&session);
         let wait = flag_of(ctx.clone(), "full_codemode") && flag_of(ctx.clone(), "codemode_wait") && !flag_of(ctx.clone(), "subagent_join");
         let session_provider = session.model.as_ref().map(|model| model.providerID.clone());
         let resource_of = |absolute: &str| -> String {
@@ -70,7 +70,7 @@ pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::S
         let download = |source: &str, max_bytes: i64| -> Result<Vec<u8>, String> {
             assert_leaf("webfetch", vec![source.to_string()], Some(crate::permission::site(source)), vec![("url".to_string(), crate::message::Json::String(source.to_string()))])?;
             let request = crate::provider_transport::make_request(
-                source, "", vec![("User-Agent".to_string(), user_agent(()))],
+                source, "", vec![("User-Agent".to_string(), user_agent())],
                 crate::provider_transport::Auth::NoAuth,
                 crate::provider_transport::timeouts_of_total(30_000),
                 "curl", "GET", "application/json", None, true,
@@ -368,7 +368,7 @@ pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::S
             payload_fields.push(("sessionID".to_string(), crate::json::Json::String(session.id.clone())));
             payload_fields.push(("name".to_string(), crate::json::Json::String(file.clone())));
             payload_fields.push(("path".to_string(), crate::json::Json::String(file.clone())));
-            payload_fields.push(("directory".to_string(), crate::json::Json::String(session_directory(session.clone()))));
+            payload_fields.push(("directory".to_string(), crate::json::Json::String(session_directory(&session))));
             let payload = crate::json::Json::Object(payload_fields);
             let env = media_env(ctx.clone());
             /* Submit in the foreground so a rejection
@@ -381,7 +381,7 @@ pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::S
             let (message_id, call_id) = call_ids.lock().clone();
             let target = crate::job_recovery::Target {
                 base_directory: cwd.clone(),
-                cwd: Some(session_cwd_directory(session.clone())),
+                cwd: Some(session_cwd_directory(&session)),
                 agent: Some(agent.id.clone()),
                 message_id,
                 call_id,
@@ -403,13 +403,13 @@ pub fn media_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::S
    environment in this replica yet). External targets authorize
    before probing, project worktrees exempt; takes effect from
    the next step via the stored session cwd, location untouched. */
-pub fn cd_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_cd_classify::cd::Authorize, Option<String>) -> MediaOutcome + Drop> {
+pub fn cd_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_cd_classify::cd::Authorize, Option<String>) -> MediaOutcome + Drop + Send + Sync> {
     Box::new(move |authorize: &crate::tool_cd_classify::cd::Authorize, path: Option<String>| -> MediaOutcome {
         match path {
             None => {
                 let mut session = session.clone();
                 crate::session::set_cwd(&mut session, None);
-                persist_session(ctx.clone(), session);
+                persist_session(ctx.clone(), &session);
                 Ok((crate::tool_cd_classify::cd::reset_content().to_string(), Some(crate::message::Json::Object(vec![
                     ("cwd".to_string(), crate::message::Json::Null),
                     ("environment".to_string(), crate::message::Json::Null),
@@ -419,8 +419,8 @@ pub fn cd_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Sess
                 crate::tool_cd_classify::cd::Target::Machine(_, _) => Err(crate::tool_cd_classify::cd::unable(&Some(trimmed))),
                 crate::tool_cd_classify::cd::Target::Refused(message) => Err(format!("{}: {}", crate::tool_cd_classify::cd::unable(&Some(trimmed)), message)),
                 crate::tool_cd_classify::cd::Target::Local(raw) => {
-                    let cwd = session_cwd_directory(session.clone());
-                    let location = session_directory(session.clone());
+                    let cwd = session_cwd_directory(&session);
+                    let location = session_directory(&session);
                     let home = rt_sys_getenv_opt("HOME").unwrap_or_default();
                     let expanded = crate::file_access::resolve_path(false, &home, &cwd, &raw);
                     let access = crate::file_access::Context {
@@ -463,7 +463,7 @@ pub fn cd_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Sess
                     } else {
                         let mut session = session.clone();
                         crate::session::set_cwd(&mut session, Some((expanded.clone(), "local".to_string())));
-                        persist_session(ctx.clone(), session);
+                        persist_session(ctx.clone(), &session);
                         Ok((crate::tool_cd_classify::cd::set_content(&expanded), Some(crate::message::Json::Object(vec![
                             ("cwd".to_string(), crate::message::Json::String(expanded)),
                             ("environment".to_string(), crate::message::Json::String("local".to_string())),
@@ -478,7 +478,7 @@ pub fn cd_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Sess
 /* classify tool host (tool/plugin/classify.ts): resolve the
    decision model (session provider first, else first available),
    generate through Generate_ops, key answers by name. */
-pub fn classify_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::message::Json) -> MediaOutcome + Drop> {
+pub fn classify_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::message::Json) -> MediaOutcome + Drop + Send + Sync> {
     Box::new(move |payload: &crate::message::Json| -> MediaOutcome {
         let models = media_models(ctx.clone(), "decision");
         let field = |name: &str| media_field(payload, name);

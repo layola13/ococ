@@ -7,7 +7,7 @@ pub fn connect(
     registry: &Registry,
     server: &ServerState,
 ) -> Result<(), String> {
-    *registry.inner.started.lock().unwrap() = true;
+    *registry.inner.started.lock() = true;
     with_server_lock(server, || connect_locked(registry, server))
 }
 
@@ -93,7 +93,7 @@ pub fn ensure_ready(registry: &Registry, server: &ServerState) {
                     // Revive under the server lock, rechecking inside
                     // it: concurrent requests share one attempt
                     // (index.ts).
-                    *registry.inner.started.lock().unwrap() = true;
+                    *registry.inner.started.lock() = true;
                     with_server_lock(server, || {
                         let still_due = server.with(|f| {
                             f.connection.is_none()
@@ -234,7 +234,7 @@ pub fn add_server(
             config.clone(),
         );
         {
-            let mut servers = registry.inner.servers.lock().unwrap();
+            let mut servers = registry.inner.servers.lock();
             servers.retain(|candidate| candidate.name != name);
             servers.push(server.clone());
         }
@@ -253,7 +253,6 @@ pub fn remove_server(registry: &Registry, name: &str) -> bool {
                 .inner
                 .servers
                 .lock()
-                .unwrap()
                 .retain(|candidate| candidate.name != name);
             true
         }

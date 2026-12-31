@@ -486,9 +486,20 @@ pub fn on_event(t: &Arc<GoalWire>, session_id: &str, event: crate::goal::Executi
 }
 
 // ---- startup sweep ----
-pub fn sweep(t: &GoalWire) {
+// Err when a scanned key is not under the goal storage prefix or
+// the pure sweep decision is Sweep_pause without a parsed goal
+// (the original's Option.get); no panic, no silent skip.
+pub fn sweep(t: &GoalWire) -> Result<(), String> {
     for (key, value) in (t.ops.storage.scan)(&crate::goal::storage_prefix()) {
-        let session_id = key[crate::goal::storage_prefix().len()..].to_string();
+        let session_id = match key.strip_prefix(crate::goal::storage_prefix().as_str()) {
+            Some(session_id) => session_id.to_string(),
+            None => {
+                return Err(format!(
+                    "goal sweep: storage key {key} is not under {}",
+                    crate::goal::storage_prefix()
+                ));
+            }
+        };
         let goal = crate::goal::state_of_json(&value);
         match crate::goal::sweep(
             (t.ops.get_session)(&session_id).is_some(),
@@ -497,7 +508,14 @@ pub fn sweep(t: &GoalWire) {
         ) {
             crate::goal::SweepAction::Sweep_drop => (t.ops.storage.remove)(&key),
             crate::goal::SweepAction::Sweep_pause => {
-                let goal = goal.expect("Sweep_pause implies a goal");
+                let goal = match goal {
+                    Some(goal) => goal,
+                    None => {
+                        return Err(format!(
+                            "goal sweep: Sweep_pause without a goal for session {session_id}"
+                        ));
+                    }
+                };
                 settle(
                     t,
                     &session_id,
@@ -509,6 +527,7 @@ pub fn sweep(t: &GoalWire) {
             crate::goal::SweepAction::Sweep_keep => {}
         }
     }
+    Ok(())
 }
 
 // ---- /goal command execute ----

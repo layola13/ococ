@@ -354,7 +354,7 @@ pub fn execute_locked(
     let agent = session
         .agent
         .clone()
-        .unwrap_or_else(|| crate::session::default_agent().to_string());
+        .unwrap_or_else(|| crate::session::default_agent.to_string());
     let acquired: Result<Option<Acquired>, crate::message::Error> =
         match (ops.override_error_of)(session_id.to_string()) {
             Some(error) => Err(error),

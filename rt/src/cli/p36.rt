@@ -115,7 +115,7 @@ pub fn serve_with_events( paths: &crate::platform::paths::Paths, options: crate:
        forwards as SIGTERM only with a terminal. */
     let _release_deadline = { let signal_stop = signal_stop.clone();
         crate::shutdown_deadline::install( None, None, Box::new(move |signum: i64| {
-                *serve_signal_exit_code.lock().lock() = if signum == 2 { 130 } else { 143 };
+                *serve_signal_exit_code.lock() = if signum == 2 { 130 } else { 143 };
                 *signal_stop.lock() = true; }), ) };
     crate::debug_log::log("serve stage: deadline installed");
     if resolved.mode == crate::service::ServeMode::StdioMode { let stdin_closed = stdin_closed.clone();
@@ -207,8 +207,8 @@ pub fn configure_generate_ops(sweep: bool, ctx: std::sync::Arc<Context>) { let t
                   native_safety: Option<Vec<(String, String)>>| { language_generate_of( language_ctx.clone(), model,
                     system, parts, native_safety, ) }, );
     let app_name = rt_sys_getenv_opt("OPENCODE_CLIENT") .unwrap_or_else(|| "cli".to_string());
-    let env = crate::generate_ops::make_env( ctx.catalog.clone(), ctx.credentials.clone(), None,
-        Some(ctx.connected_ids.clone()), None, text_generate, Some(language_generate), Some(format!(
+    let env = crate::generate_ops::make_env( ctx.catalog.lock().clone(), ctx.credentials.lock().clone(), None,
+        Some(ctx.connected_ids.lock().clone()), None, text_generate, Some(language_generate), Some(format!(
             "opencode/{}/{}/{}", app_channel(), version(), app_name )), None, ctx.wired .as_ref()
             .map(|wired| crate::store_wiring::db(wired)), None, Some(rt_sys_getcwd()), None, (), );
     crate::generate_ops::configure(&env);
@@ -238,14 +238,14 @@ pub fn configure_generate_ops(sweep: bool, ctx: std::sync::Arc<Context>) { let t
 pub fn server_default_model_ref(ctx: &Context) -> Option<crate::message::ModelRef> {
     let recent = crate::session_store::list( &ctx.store, crate::session_store::ParentFilter::Root, false, 50, )
     .into_iter() .find_map(|session| session.model) .map(|model_ref| (model_ref.providerID, model_ref.id));
-    let configured = match &ctx.config.model { Some(_) => ctx.config.model.clone(),
-        None => ctx.plugin_default_model.clone(), };
-    crate::free_models::default_model( &|key: &str| rt_sys_getenv_opt(key), ctx.connected, ctx.connected_ids.clone(),
-        configured, recent, ctx.catalog.clone(), ) .map(|model| crate::message::ModelRef { id: model.model_id,
+    let configured = match ctx.config.lock().model.clone() { Some(model) => Some(model),
+        None => ctx.plugin_default_model.lock().clone(), };
+    crate::free_models::default_model( &|key: &str| rt_sys_getenv_opt(key), *ctx.connected.lock(), ctx.connected_ids.lock().clone(),
+        configured, recent, ctx.catalog.lock().clone(), ) .map(|model| crate::message::ModelRef { id: model.model_id,
         providerID: model.provider_id, variant: None, }) }
 pub fn server_catalog_lists( ctx: &Context, ) -> ( Vec<crate::json::Json>, Vec<crate::json::Json>,
     Vec<crate::json::Json>, Option<crate::json::Json>, ) { let available = crate::models_catalog::available_catalog(
-        std::sync::Arc::new(|key: String| rt_sys_getenv_opt(&key)), ctx.connected_ids.clone(), ctx.catalog.clone(), );
+        std::sync::Arc::new(|key: String| rt_sys_getenv_opt(&key)), ctx.connected_ids.lock().clone(), ctx.catalog.lock().clone(), );
     let mut paired: Vec<( crate::models_catalog::ProviderInfo, crate::models_catalog::ModelInfo, )> = available
         .iter() .flat_map(|snapshot| { snapshot .models .iter()
                 .map(|model| (snapshot.provider.clone(), model.clone())) .collect::<Vec<_>>() })
@@ -269,7 +269,7 @@ pub fn server_catalog_lists( ctx: &Context, ) -> ( Vec<crate::json::Json>, Vec<c
             .collect::<Vec<_>>() };
     let providers = available .iter() .map(|snapshot| { crate::models_catalog::provider_to_json(&snapshot.provider) })
         .collect();
-    let all_providers = ctx .catalog .iter() .map(|snapshot| {
+    let all_providers = ctx .catalog .lock() .iter() .map(|snapshot| {
             crate::models_catalog::provider_to_json(&snapshot.provider) }) .collect();
     let default_model = server_default_model_ref(ctx).and_then(|model_ref| { available.iter().find_map(|snapshot| {
             if snapshot.provider.id != model_ref.providerID { None } else { snapshot .models .iter() .find(|model| {
@@ -317,10 +317,10 @@ pub fn seed_mcp_statuses( registry: &crate::mcp_wiring::Registry,
 pub fn seed_registry_for( ctx: &std::sync::Arc<Context>, paths: &crate::platform::paths::Paths, directory: &str,
     config: &crate::config::Config, entries: Vec<crate::config_load::Entry>, ) -> crate::mcp_wiring::Registry {
     crate::mcp_wiring::of_config( directory.to_string(), version(), std::sync::Arc::new(std::sync::Mutex::new(
-            ctx.credentials.clone(), )), std::sync::Arc::new( |request: &crate::oauth_refresh::TokenRequest| {
+            ctx.credentials.lock().clone(), )), std::sync::Arc::new( |request: &crate::oauth_refresh::TokenRequest| {
                 mcp_refresh_send(request.clone()) }, ), None, None, Some(ctx.deep.clone()), ctx.wired .as_ref()
             .map(|wired| crate::store_wiring::db(wired)), None, /* local location: workspaceID undefined */
-        identity_service_of(ctx.clone()).map(std::sync::Arc::new), crate::identity_wire::configured(
+        identity_service_of(ctx.clone()), crate::identity_wire::configured(
             crate::cli_wire::entries_configs(entries.clone()), ), flag_of(ctx.clone(), "mcp_apps"),
         crate::managed_policy::statements_of_entries(&entries), &config.extra, ) }
 pub fn seed_server_lists( ctx: std::sync::Arc<Context>, paths: crate::platform::paths::Paths, directory: &str,
@@ -332,7 +332,7 @@ pub fn seed_server_lists( ctx: std::sync::Arc<Context>, paths: crate::platform::
     crate::server_gap::set_skill_provider( &mut crate::server_gap::default_state.lock(),
         std::sync::Arc::new(move |directory: String| { crate::server_seed::skills(&skills_of( Some(directory),
                 skill_ctx.clone(), )) }), );
-    let mcp_registry = seed_registry_for( &ctx, &paths, directory, &ctx.config, ctx.config_entries.clone(), );
+    let mcp_registry = seed_registry_for( &ctx, &paths, directory, &ctx.config.lock().clone(), ctx.config_entries.lock().clone(), );
     /* Location load connects MCP servers; failures are statuses,
        prompts then feed command.list. */
     let _ = crate::mcp_wiring::connect_all(&mcp_registry);
@@ -411,7 +411,7 @@ pub fn seed_server_lists( ctx: std::sync::Arc<Context>, paths: crate::platform::
                             crate::json::Json::Object(fields) }) }, ) }, }, );
     let skills = skills_of(Some(directory.to_string()), ctx.clone());
     let mcp_statuses = seed_mcp_statuses(&mcp_registry);
-    let plugin_infos = { let (entries, _diagnostics) = crate::plugin::entries_of_config(&ctx.config);
+    let plugin_infos = { let (entries, _diagnostics) = crate::plugin::entries_of_config(&ctx.config.lock().clone());
         let operations: Vec<crate::plugin::Operation> = entries .iter() .filter_map(|entry| {
                 crate::plugin::operation_of_entry(entry).ok() }) .collect();
         let targets = dedup_targets( crate::plugin::apply_operations(&operations) .into_iter()
@@ -464,18 +464,18 @@ pub fn seed_server_lists( ctx: std::sync::Arc<Context>, paths: crate::platform::
                     crate::auth_login::Integration { id: id.clone(), name: server.name.clone(),
                         metadata_source: Some("mcp".to_string()), experimental_status: None, methods: vec![
                             crate::auth_login::Method::OAuth_method { id: id.clone(), label: server.name.clone(),
-                                form: None, }, ], connections: crate::auth_models::connections( &ctx.credentials, id,
+                                form: None, }, ], connections: crate::auth_models::connections( &ctx.credentials.lock().clone(), id,
                             Vec::new(), &|name: &str| rt_sys_getenv_opt(name), None, ), } }) }) .collect();
         // RT-TODO: auth_integrations needs &mut Context (refresh +
         // wellknown rows); the of-list plus MCP rows is seeded here.
         let mut all = auth_integrations_of(
-            *integrations_activated.lock(), &ctx.config, ctx.config_entries.clone(), &ctx.catalog, &ctx.credentials,
+            *integrations_activated.lock(), &ctx.config.lock().clone(), ctx.config_entries.lock().clone(), &ctx.catalog.lock().clone(), &ctx.credentials.lock().clone(),
         );
         all.extend(mcp_rows);
         all.sort_by(|a, b| locale_compare_name(&a.name, &b.name));
         all };
-    crate::server_seed::seed_with_mcp_prompts( &ctx.plugin_commands, &mut crate::server_gap::default_state.lock(),
-        &crate::server_seed::Input { config: ctx.config.clone(), entries: ctx.config_entries.clone(),
+    crate::server_seed::seed_with_mcp_prompts( &ctx.plugin_commands.lock().clone(), &mut crate::server_gap::default_state.lock(),
+        &crate::server_seed::Input { config: ctx.config.lock().clone(), entries: ctx.config_entries.lock().clone(),
             directory: directory.to_string(), home: paths.home.clone(), repos: paths.repos.clone(),
             project_id: crate::project_id::resolve(directory), channel: app_channel(), skills, mcp_statuses,
             plugin_infos, integrations, permission_saved: Vec::new(), permission_requests: Vec::new(),
@@ -488,17 +488,17 @@ pub fn seed_server_lists( ctx: std::sync::Arc<Context>, paths: crate::platform::
    websearch.query / rpc.call registries) --- */
 /* plugin/command.ts builtin templates (initialize.txt/review.txt). */
 pub fn command_initialize_template() -> String {
-     "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an agent likely miss this without help?\" If not, leave it out.\n\nUser-provided focus or constraints (honor these):\n$ARGUMENTS\n\n## How to investigate\n\nRead the highest-value sources first:\n- `README*`, root manifests, workspace config, lockfiles\n- build, test, lint, formatter, typecheck, and codegen config\n- CI workflows and pre-commit / task runner config\n- existing instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`)\n- repo-local OpenCode config such as `opencode.json`\n\nIf architecture is still unclear after reading config and docs, inspect a small number of representative code files to find the real entrypoints, package boundaries, and execution flow. Prefer reading the files that explain how the system is wired together over random leaf files.\n\nPrefer executable sources of truth over prose. If docs conflict with config or scripts, trust the executable source and only keep what you can verify.\n\n## What to extract\n\nLook for the highest-signal facts for an agent working in this repo:\n- exact developer commands, especially non-obvious ones\n- how to run a single test, a single package, or a focused verification step\n- required command order when it matters, such as `lint -> typecheck -> test`\n- monorepo or multi-package boundaries, ownership of major directories, and the real app/library entrypoints\n- framework or toolchain quirks: generated code, migrations, codegen, build artifacts, special env loading, dev servers, infra deploy flow\n- testing quirks: fixtures, integration test prerequisites, snapshot workflows, required services, flaky or expensive suites\n- important constraints from existing instruction files worth preserving\n\nGood `AGENTS.md` content is usually hard-earned context that took reading multiple files to infer.\n\n## Questions\n\nOnly ask the user questions if the repo cannot answer something important. Use the `question` tool for one short batch at most.\n\nGood questions:\n- undocumented team conventions\n- branch / PR / release expectations\n- missing setup or test prerequisites that are known but not written down\n\nDo not ask about anything the repo already makes clear.\n\n## Writing rules\n\nInclude only high-signal, repo-specific guidance such as:\n- exact commands and shortcuts the agent would otherwise guess wrong\n- architecture notes that are not obvious from filenames\n- conventions that differ from language or framework defaults\n- setup requirements, environment quirks, and operational gotchas\n- references to existing instruction sources that matter\n\nExclude:\n- generic software advice\n- long tutorials or exhaustive file trees\n- obvious language conventions\n- speculative claims or anything you could not verify\n- content better stored in another file referenced via `opencode.json` `instructions`\n\nWhen in doubt, omit.\n\nPrefer short sections and bullets. If the repo is simple, keep the file simple. If the repo is large, summarize the few structural facts that actually change how an agent should work.\n\nIf `AGENTS.md` already exists at `${path}`, improve it in place rather than rewriting blindly. Preserve verified useful guidance, delete fluff or stale claims, and reconcile it with the current codebase.\n"
+     ("Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an agent likely miss this without help?\" If not, leave it out.\n\nUser-provided focus or constraints (honor these):\n$ARGUMENTS\n\n## How to investigate\n\nRead the highest-value sources first:\n- `README*`, root manifests, workspace config, lockfiles\n- build, test, lint, formatter, typecheck, and codegen config\n- CI workflows and pre-commit / task runner config\n- existing instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`)\n- repo-local OpenCode config such as `opencode.json`\n\nIf architecture is still unclear after reading config and docs, inspect a small number of representative code files to find the real entrypoints, package boundaries, and execution flow. Prefer reading the files that explain how the system is wired together over random leaf files.\n\nPrefer executable sources of truth over prose. If docs conflict with config or scripts, trust the executable source and only keep what you can verify.\n\n## What to extract\n\nLook for the highest-signal facts for an agent working in this repo:\n- exact developer commands, especially non-obvious ones\n- how to run a single test, a single package, or a focused verification step\n- required command order when it matters, such as `lint -> typecheck -> test`\n- monorepo or multi-package boundaries, ownership of major directories, and the real app/library entrypoints\n- framework or toolchain quirks: generated code, migrations, codegen, build artifacts, special env loading, dev servers, infra deploy flow\n- testing quirks: fixtures, integration test prerequisites, snapshot workflows, required services, flaky or expensive suites\n- important constraints from existing instruction files worth preserving\n\nGood `AGENTS.md` content is usually hard-earned context that took reading multiple files to infer.\n\n## Questions\n\nOnly ask the user questions if the repo cannot answer something important. Use the `question` tool for one short batch at most.\n\nGood questions:\n- undocumented team conventions\n- branch / PR / release expectations\n- missing setup or test prerequisites that are known but not written down\n\nDo not ask about anything the repo already makes clear.\n\n## Writing rules\n\nInclude only high-signal, repo-specific guidance such as:\n- exact commands and shortcuts the agent would otherwise guess wrong\n- architecture notes that are not obvious from filenames\n- conventions that differ from language or framework defaults\n- setup requirements, environment quirks, and operational gotchas\n- references to existing instruction sources that matter\n\nExclude:\n- generic software advice\n- long tutorials or exhaustive file trees\n- obvious language conventions\n- speculative claims or anything you could not verify\n- content better stored in another file referenced via `opencode.json` `instructions`\n\nWhen in doubt, omit.\n\nPrefer short sections and bullets. If the repo is simple, keep the file simple. If the repo is large, summarize the few structural facts that actually change how an agent should work.\n\nIf `AGENTS.md` already exists at `${path}`, improve it in place rather than rewriting blindly. Preserve verified useful guidance, delete fluff or stale claims, and reconcile it with the current codebase.\n").to_string()
 }
 pub fn command_review_template() -> String {
-     "You are a code reviewer. Your job is to review code changes and provide actionable feedback.\n\n---\n\nInput: $ARGUMENTS\n\n---\n\n## Determining What to Review\n\nBased on the input provided, determine which type of review to perform:\n\n1. **No arguments (default)**: Review all uncommitted changes\n   - Run: `git diff` for unstaged changes\n   - Run: `git diff --cached` for staged changes\n   - Run: `git status --short` to identify untracked (net new) files\n\n2. **Commit hash** (40-char SHA or short hash): Review that specific commit\n   - Run: `git show $ARGUMENTS`\n\n3. **Branch name**: Compare current branch to the specified branch\n   - Run: `git diff $ARGUMENTS...HEAD`\n\n4. **PR URL or number** (contains \"github.com\" or \"pull\" or looks like a PR number): Review the pull request\n   - Run: `gh pr view $ARGUMENTS` to get PR context\n   - Run: `gh pr diff $ARGUMENTS` to get the diff\n\nUse best judgement when processing input.\n\n---\n\n## Gathering Context\n\n**Diffs alone are not enough.** After getting the diff, read the entire file(s) being modified to understand the full context. Code that looks wrong in isolation may be correct given surrounding logic—and vice versa.\n\n- Use the diff to identify which files changed\n- Use `git status --short` to identify untracked files, then read their full contents\n- Read the full file to understand existing patterns, control flow, and error handling\n- Check for existing style guide or conventions files (CONVENTIONS.md, AGENTS.md, .editorconfig, etc.)\n\n---\n\n## What to Look For\n\n**Bugs** - Your primary focus.\n- Logic errors, off-by-one mistakes, incorrect conditionals\n- If-else guards: missing guards, incorrect branching, unreachable code paths\n- Edge cases: null/empty/undefined inputs, error conditions, race conditions\n- Security issues: injection, auth bypass, data exposure\n- Broken error handling that swallows failures, throws unexpectedly or returns error types that are not caught.\n\n**Structure** - Does the code fit the codebase?\n- Does it follow existing patterns and conventions?\n- Are there established abstractions it should use but doesn't?\n- Excessive nesting that could be flattened with early returns or extraction\n\n**Performance** - Only flag if obviously problematic.\n- O(n²) on unbounded data, N+1 queries, blocking I/O on hot paths\n\n**Behavior Changes** - If a behavioral change is introduced, raise it (especially if it's possibly unintentional).\n\n---\n\n## Before You Flag Something\n\n**Be certain.** If you're going to call something a bug, you need to be confident it actually is one.\n\n- Only review the changes - do not review pre-existing code that wasn't modified\n- Don't flag something as a bug if you're unsure - investigate first\n- Don't invent hypothetical problems - if an edge case matters, explain the realistic scenario where it breaks\n- If you need more context to be sure, use the tools below to get it\n\n**Don't be a zealot about style.** When checking code against conventions:\n\n- Verify the code is *actually* in violation. Don't complain about else statements if early returns are already being used correctly.\n- Some \"violations\" are acceptable when they're the simplest option. A `let` statement is fine if the alternative is convoluted.\n- Excessive nesting is a legitimate concern regardless of other style choices.\n\n---\n\n## Tools\n\nUse these to inform your review:\n\n- **Explore agent** - Find how existing code handles similar problems. Check patterns, conventions, and prior art before claiming something doesn't fit.\n- **Available documentation and code-search tools** - Verify correct usage of libraries/APIs before flagging something as wrong.\n- **Web Search** - Research best practices if you're unsure about a pattern.\n\nIf you're uncertain about something and can't verify it with these tools, say \"I'm not sure about X\" rather than flagging it as a definite issue.\n\n---\n\n## Output\n\n1. If there is a bug, be direct and clear about why it is a bug.\n2. Clearly communicate severity of issues. Do not overstate severity.\n3. Critiques should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n4. Your tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n5. Write so the reader can quickly understand the issue without reading too closely.\n6. AVOID flattery, do not give any comments that are not helpful to the reader.\n"
+     ("You are a code reviewer. Your job is to review code changes and provide actionable feedback.\n\n---\n\nInput: $ARGUMENTS\n\n---\n\n## Determining What to Review\n\nBased on the input provided, determine which type of review to perform:\n\n1. **No arguments (default)**: Review all uncommitted changes\n   - Run: `git diff` for unstaged changes\n   - Run: `git diff --cached` for staged changes\n   - Run: `git status --short` to identify untracked (net new) files\n\n2. **Commit hash** (40-char SHA or short hash): Review that specific commit\n   - Run: `git show $ARGUMENTS`\n\n3. **Branch name**: Compare current branch to the specified branch\n   - Run: `git diff $ARGUMENTS...HEAD`\n\n4. **PR URL or number** (contains \"github.com\" or \"pull\" or looks like a PR number): Review the pull request\n   - Run: `gh pr view $ARGUMENTS` to get PR context\n   - Run: `gh pr diff $ARGUMENTS` to get the diff\n\nUse best judgement when processing input.\n\n---\n\n## Gathering Context\n\n**Diffs alone are not enough.** After getting the diff, read the entire file(s) being modified to understand the full context. Code that looks wrong in isolation may be correct given surrounding logic—and vice versa.\n\n- Use the diff to identify which files changed\n- Use `git status --short` to identify untracked files, then read their full contents\n- Read the full file to understand existing patterns, control flow, and error handling\n- Check for existing style guide or conventions files (CONVENTIONS.md, AGENTS.md, .editorconfig, etc.)\n\n---\n\n## What to Look For\n\n**Bugs** - Your primary focus.\n- Logic errors, off-by-one mistakes, incorrect conditionals\n- If-else guards: missing guards, incorrect branching, unreachable code paths\n- Edge cases: null/empty/undefined inputs, error conditions, race conditions\n- Security issues: injection, auth bypass, data exposure\n- Broken error handling that swallows failures, throws unexpectedly or returns error types that are not caught.\n\n**Structure** - Does the code fit the codebase?\n- Does it follow existing patterns and conventions?\n- Are there established abstractions it should use but doesn't?\n- Excessive nesting that could be flattened with early returns or extraction\n\n**Performance** - Only flag if obviously problematic.\n- O(n²) on unbounded data, N+1 queries, blocking I/O on hot paths\n\n**Behavior Changes** - If a behavioral change is introduced, raise it (especially if it's possibly unintentional).\n\n---\n\n## Before You Flag Something\n\n**Be certain.** If you're going to call something a bug, you need to be confident it actually is one.\n\n- Only review the changes - do not review pre-existing code that wasn't modified\n- Don't flag something as a bug if you're unsure - investigate first\n- Don't invent hypothetical problems - if an edge case matters, explain the realistic scenario where it breaks\n- If you need more context to be sure, use the tools below to get it\n\n**Don't be a zealot about style.** When checking code against conventions:\n\n- Verify the code is *actually* in violation. Don't complain about else statements if early returns are already being used correctly.\n- Some \"violations\" are acceptable when they're the simplest option. A `let` statement is fine if the alternative is convoluted.\n- Excessive nesting is a legitimate concern regardless of other style choices.\n\n---\n\n## Tools\n\nUse these to inform your review:\n\n- **Explore agent** - Find how existing code handles similar problems. Check patterns, conventions, and prior art before claiming something doesn't fit.\n- **Available documentation and code-search tools** - Verify correct usage of libraries/APIs before flagging something as wrong.\n- **Web Search** - Research best practices if you're unsure about a pattern.\n\nIf you're uncertain about something and can't verify it with these tools, say \"I'm not sure about X\" rather than flagging it as a definite issue.\n\n---\n\n## Output\n\n1. If there is a bug, be direct and clear about why it is a bug.\n2. Clearly communicate severity of issues. Do not overstate severity.\n3. Critiques should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n4. Your tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n5. Write so the reader can quickly understand the issue without reading too closely.\n6. AVOID flattery, do not give any comments that are not helpful to the reader.\n").to_string()
 }
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_string_field( json: &crate::json::Json, key: &str, ) -> Option<String> {
     match crate::json::find(key, json) { Some(crate::json::Json::String(value)) => Some(value), _ => None, } }
 pub fn replace_all_text(text: &str, needle: &str, replacement: &str) -> String { if needle.is_empty() {
         text.to_string() } else { text.replace(needle, replacement) } }
-pub enum ServerCommand { Command_template { template: String, agent: Option<String>,
+#[derive(Drop)] pub enum ServerCommand { Command_template { template: String, agent: Option<String>,
         model: Option<crate::message::ModelRef>, subagent: Option<bool>, description: Option<String>, },
     Command_mcp_prompt(crate::mcp::Prompt), Command_plugin, }
 pub fn command_model_of_json( value: Option<crate::json::Json>, ) -> Option<crate::message::ModelRef> { match value {
@@ -513,3 +513,321 @@ pub fn command_model_of_json( value: Option<crate::json::Json>, ) -> Option<crat
         _ => None, } }
 pub fn command_model_of_string( text: Option<String>, ) -> Option<crate::message::ModelRef> { text.and_then(|text| {
         command_model_of_json(Some(crate::json::Json::String(text))) }) }
+
+/* root_tui run: hooks over hooks_of_env, Tui_wiring.run,
+   exit persist + epilogue (lib/cli.ml:22873-23666). */
+pub fn root_tui_run(
+    state: std::sync::Arc<RootTui>,
+    session: crate::session::Session,
+    model: Option<String>,
+    provider: Option<String>,
+    variant: Option<String>,
+    initial_prompt: Option<(String, bool)>,
+    light_data: crate::tui_wiring::Data,
+) -> i64 {
+    let ctx = state.ctx_arc();
+    let (tokens, cost, _, _, _) =
+        crate::tui_wiring::usage_of_session(Vec::new(), &session);
+    let env = root_env(&state, tokens, cost);
+    let mut hooks = crate::tui_wiring::hooks_of_env(env);
+    root_install_run_hooks(&state, &mut hooks);
+    let transport: crate::tui_live::Transport = {
+        let state = state.clone();
+        std::sync::Arc::new(move |request, emit, ask| {
+            root_transport(&state, request, emit, ask)
+        })
+    };
+    let code = crate::tui_wiring::run(
+        None,
+        model,
+        provider,
+        variant,
+        Some(state.directory.clone()),
+        None,
+        Some(*state.auto.lock()),
+        Some(light_data),
+        Some(hooks),
+        initial_prompt,
+        transport,
+        session.clone(),
+    );
+    /* Exit persist must not mint a row for a never-prompted
+       home draft: the original creates the session on first
+       submit, so an unused draft leaves nothing behind. */
+    let persist_unless_draft = |session: &crate::session::Session| {
+        let mut session = session.clone();
+        if !crate::session_store::is_draft(&ctx.store, &mut session) {
+            persist_session(ctx.clone(), &session);
+        }
+    };
+    let current = state.current();
+    persist_unless_draft(&current);
+    if current.id != session.id {
+        persist_unless_draft(&session);
+    }
+    let pending = crate::tui_wiring::take_pending_mode(());
+    if let Some((mode, descriptor)) = &pending {
+        *pending_frontend.lock() =
+            Some((mode.clone(), current.id.clone(), descriptor.clone()));
+    }
+    /* app.tsx epilogue banner, printed after the TUI closes
+       (not when switching frontends on the same session) */
+    let epilogue = crate::tui_wiring::take_epilogue(());
+    if let (Some((session_info, updated_version)), None) = (epilogue, &pending) {
+        if let Some(text) = crate::tui::epilogue_text(session_info, updated_version) {
+            println!("{}", text);
+        }
+    }
+    close_context(ctx);
+    code
+}
+
+pub fn root_install_run_hooks(
+    state: &std::sync::Arc<RootTui>,
+    hooks: &mut crate::tui_wiring::Hooks,
+) {
+    /* session.inbox admission: steer promotes before the next
+       model call, queue stays parked */
+    {
+        let state = state.clone();
+        hooks.on_pending_admit = std::sync::Arc::new(move |entry| {
+            let payload = {
+                let mut fields = vec![(
+                    "text".to_string(),
+                    crate::json::Json::String(entry.pending_text.clone()),
+                )];
+                if let Some(files) =
+                    crate::prompt_attach::files_json(&entry.pending_files)
+                {
+                    fields.push((
+                        "files".to_string(),
+                        crate::json::Json::Array(
+                            files.iter().map(crate::acp::json_of_message).collect(),
+                        ),
+                    ));
+                }
+                crate::json::Json::Object(fields)
+            };
+            crate::session_deep::admit_at(
+                &state.ctx.deep,
+                entry.pending_admitted_at,
+                entry.pending_session_id.clone(),
+                entry.pending_id.clone(),
+                "user".to_string(),
+                payload,
+                match entry.pending_delivery {
+                    crate::tui_app::Delivery::Steer => "steer".to_string(),
+                    crate::tui_app::Delivery::Queue => "queue".to_string(),
+                },
+                0,
+            );
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_pending_update = std::sync::Arc::new(move |session_id: String| {
+            let state = state.clone();
+            std::sync::Arc::new(move |inbox_id: String| {
+                let state = state.clone();
+                let session_id = session_id.clone();
+                std::sync::Arc::new(move |action: String| match action.as_str() {
+                    "Cancel" => crate::session_deep::cancel_inbox(
+                        &state.ctx.deep,
+                        &session_id,
+                        &inbox_id,
+                    ),
+                    "Steer" => {
+                        let _ = crate::session_deep::change_delivery(
+                            &state.ctx.deep,
+                            &session_id,
+                            &inbox_id,
+                            "steer",
+                        );
+                    }
+                    _ => {
+                        let _ = crate::session_deep::change_delivery(
+                            &state.ctx.deep,
+                            &session_id,
+                            &inbox_id,
+                            "queue",
+                        );
+                    }
+                })
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_shell = std::sync::Arc::new(move |command: String| {
+            root_on_shell(&state, command)
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_turn_started = std::sync::Arc::new(move |session| {
+            /* write-ahead: session + admitted user message
+               persisted and the durable claim recorded before
+               the turn runs; merge another terminal's turns
+               first or our new message collides on seq */
+            let ctx = state.ctx_arc();
+            crate::session_store::reload(&ctx.store, &session.id);
+            persist_session(ctx.clone(), &session);
+            if let Some(wired) = &ctx.wired {
+                let _ = crate::sqlite_store::claim_session(
+                    crate::store_wiring::db(wired),
+                    session.id.clone(),
+                );
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_turn_settled = std::sync::Arc::new(move |session| {
+            persist_session(state.ctx_arc(), &session);
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_session_changed = std::sync::Arc::new(move |session| {
+            *state.current_session.lock() = session.clone();
+            match crate::session_store::get(&state.ctx.store, &session.id) {
+                Some(recorded) if recorded == session => {}
+                _ => {
+                    crate::session_store::put(&state.ctx.store, session);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_catalog_needed = std::sync::Arc::new(move |()| {
+            *state.catalog_wanted.lock() = true;
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_refresh_data = std::sync::Arc::new(move |kind: String| {
+            /* bounded: a slow catalog fetch/decode serves the
+               models already in state within 3s */
+            if *state.catalog_wanted.lock() {
+                ensure_catalog_deadline(state.ctx_arc(), 3.0);
+            }
+            Some(match kind.as_str() {
+                "Models" => root_models_data(&state),
+                "Diff" => root_diff_data(&state),
+                "Stats" => root_stats_data(&state),
+                _ => root_build_data(&state, false),
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_startup_data = std::sync::Arc::new(move |()| {
+            let _guard = state.startup_data_mutex.lock();
+            let mut queue = state.startup_data.lock();
+            if queue.is_empty() {
+                None
+            } else {
+                Some(queue.remove(0))
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_rename_submit = std::sync::Arc::new(move |session_id: String| {
+            let state = state.clone();
+            std::sync::Arc::new(move |title: String| {
+                root_rename_submit(&state, &session_id, &title)
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_session_delete = std::sync::Arc::new(move |session_id: String| {
+            root_session_delete(&state, &session_id)
+        });
+    }
+    root_install_connect_hooks(state, hooks);
+    root_install_plugin_run_hooks(state, hooks);
+    {
+        let state = state.clone();
+        hooks.on_command = std::sync::Arc::new(move |name: String| {
+            root_on_command(&state, name)
+        });
+    }
+}
+
+pub fn root_rename_submit(
+    state: &RootTui,
+    session_id: &str,
+    title: &str,
+) -> Result<(), String> {
+    let ctx = state.ctx_arc();
+    let mut target = match crate::session_store::get(&ctx.store, session_id) {
+        None => return Err(format!("Session not found: {}", session_id)),
+        Some(target) => target,
+    };
+    if title.is_empty() {
+        /* /rename with no argument: title.generate regenerates
+           instead of storing an empty title */
+        match target.model.clone().or_else(|| state.current().model.clone()) {
+            Some(model) => {
+                maybe_generate_title(ctx, true, target, model);
+                Ok(())
+            }
+            None => Err("no model available to generate a title".to_string()),
+        }
+    } else {
+        target.title = Some(title.to_string());
+        crate::session::touch(&mut target);
+        persist_session(ctx, &target);
+        notify_title_changed(session_id, title);
+        Ok(())
+    }
+}
+
+pub fn root_session_delete(
+    state: &RootTui,
+    session_id: &str,
+) -> Result<(), String> {
+    let ctx = state.ctx_arc();
+    let result = match &ctx.wired {
+        Some(wired) => crate::store_wiring::remove_session(wired, session_id)
+            .map_err(|error| crate::store_wiring::error_to_string(&error)),
+        None => match crate::session_store::remove(&ctx.store, session_id) {
+            Ok(()) => Ok(()),
+            Err(crate::session_store::Error::Not_found(id)) => {
+                Err(format!("Session not found: {}", id))
+            }
+        },
+    };
+    if result.is_ok() {
+        /* upstream id override + save-limit state die with the
+           session (memory only) */
+        crate::upstream_session::clear(&ctx.upstream_session_ids, session_id);
+        {
+            let _guard = ctx.save_limits_mutex.lock();
+            ctx.save_limits.lock().remove(session_id);
+            ctx.save_limit_forced_model.lock().remove(session_id);
+        }
+        {
+            let _guard = ctx.priten_auto_mutex.lock();
+            ctx.priten_auto.lock().remove(session_id);
+        }
+        crate::console_watch::on_session_deleted(session_id.to_string());
+        crate::browser_tools::on_session_deleted(session_id.to_string());
+        crate::goal_wire::notify_deleted(session_id);
+        crate::claude_agent::remove(
+            &|name: &str| rt_sys_getenv_opt(name),
+            crate::claude_agent::default_storage(),
+            session_id.to_string(),
+        );
+        crate::tui_wiring::save_pinned(
+            crate::tui_wiring::load_pinned(())
+                .into_iter()
+                .filter(|pinned| pinned != session_id)
+                .collect(),
+        );
+    }
+    result
+}

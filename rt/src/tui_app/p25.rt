@@ -232,7 +232,7 @@ pub fn step_connect_view(state: super::State, view: super::ConnectView, key: cra
                         super::set_connect_view(
                             state.clone(),
                             Some(
-                            super::ConnectView::Connect_key(super::ConnectPrompt { cp_text: "".to_string(), cp_cursor: 0, ..prompt.clone() }),
+                            super::ConnectView::Connect_key(({ let __rt_f0 = "".to_string(); let __rt_f1 = 0; let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_text = __rt_f0; __rt_upd.cp_cursor = __rt_f1; __rt_upd })),
                         ),
                         ),
                         super::Action::Continue,
@@ -280,7 +280,7 @@ pub fn step_connect_view(state: super::State, view: super::ConnectView, key: cra
                         super::set_connect_view(
                             state.clone(),
                             Some(
-                            super::ConnectView::Connect_oauth_code(super::ConnectPrompt { cp_text: "".to_string(), cp_cursor: 0, ..prompt.clone() }, attempt.clone()),
+                            super::ConnectView::Connect_oauth_code(({ let __rt_f0 = "".to_string(); let __rt_f1 = 0; let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_text = __rt_f0; __rt_upd.cp_cursor = __rt_f1; __rt_upd }), attempt.clone()),
                         ),
                         ),
                         super::Action::Continue,
@@ -311,7 +311,7 @@ pub fn step_connect_view(state: super::State, view: super::ConnectView, key: cra
                         super::set_connect_view(
                             state.clone(),
                             Some(
-                            super::ConnectView::Connect_oauth_paste(super::ConnectPrompt { cp_text: "".to_string(), cp_cursor: 0, ..prompt.clone() }, attempt.clone()),
+                            super::ConnectView::Connect_oauth_paste(({ let __rt_f0 = "".to_string(); let __rt_f1 = 0; let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_text = __rt_f0; __rt_upd.cp_cursor = __rt_f1; __rt_upd }), attempt.clone()),
                         ),
                         ),
                         super::Action::Continue,
@@ -446,7 +446,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
         super::ConnectView::Connect_accounts { integration_id, dialog, deleting: _ } | super::ConnectView::Connect_methods { integration_id, dialog } => {
             let deleting = match view.clone() { super::ConnectView::Connect_accounts { deleting, .. } => deleting, _ => None };
             let footer_hover = crate::tui_dialog::footer_action_at(w, h, dialog.clone(), x, y);
-            let state = super::State { footer_hover: footer_hover, ..state.clone() };
+            let state = ({ let __rt_f0 = footer_hover; let mut __rt_upd: super::State = state.clone(); __rt_upd.footer_hover = __rt_f0; __rt_upd });
             let accounts_view = {
                 let view = view.clone();
                 let state = state.clone();
@@ -553,7 +553,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                     },
                 Some(attempt) => {
                     let footer_hover = crate::tui_pixel::connect_oauth_footer_at(theme.clone(), w, h, attempt.clone(), message.clone(), x, y);
-                    let state = super::State { footer_hover: footer_hover, ..state.clone() };
+                    let state = ({ let __rt_f0 = footer_hover; let mut __rt_upd: super::State = state.clone(); __rt_upd.footer_hover = __rt_f0; __rt_upd });
                     match kind.clone() {
                         super::Poly::Release =>
                             match footer_hover.clone() {
@@ -602,7 +602,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                     match super::connect_form_dialog(state.clone(), form.clone(), field.clone()) {
                         Some(dialog) => {
                             let footer_hover = crate::tui_dialog::footer_action_at(w, h, dialog.clone(), x, y);
-                            let state = super::State { footer_hover: footer_hover, ..state.clone() };
+                            let state = ({ let __rt_f0 = footer_hover; let mut __rt_upd: super::State = state.clone(); __rt_upd.footer_hover = __rt_f0; __rt_upd });
                             match scroll_delta.clone() {
                                 Some(delta) => {
                                     let dialog = crate::tui_dialog::wheel_step(w, h, dialog.clone(), delta);
@@ -610,8 +610,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                         super::set_connect_view(
                                             state,
                                             Some(
-                                            super::ConnectView::Connect_form(super::ConnectForm {
-                                            cf_scroll: Some(
+                                            super::ConnectView::Connect_form(({ let __rt_f0 = Some(
                                                 (
                                                 form.cf_selected,
                                                 form.cf_filter.clone(),
@@ -619,9 +618,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                                 form.cf_opened.clone(),
                                                 dialog.scroll_offset,
                                             ),
-                                            ),
-                                            ..form.clone()
-                                        }),
+                                            ); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_scroll = __rt_f0; __rt_upd })),
                                         ),
                                         ),
                                         super::Action::Continue,
@@ -633,9 +630,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                         Some(mouse_kind) => {
                                             let (dialog, action) =
                                                 crate::tui_dialog::mouse_step(w, h, dialog, mouse_kind, x, y);
-                                            let form = super::ConnectForm {
-                                                cf_selected: dialog.selected,
-                                                cf_scroll: Some(
+                                            let form = ({ let __rt_f0 = dialog.selected; let __rt_f1 = Some(
                                                     (
                                                     dialog.selected,
                                                     form.cf_filter.clone(),
@@ -643,9 +638,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                                     form.cf_opened,
                                                     dialog.scroll_offset,
                                                 ),
-                                                ),
-                                                ..form.clone()
-                                            };
+                                                ); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd.cf_scroll = __rt_f1; __rt_upd });
                                             let state =
                                                 super::set_connect_view(state.clone(), Some(super::ConnectView::Connect_form(form.clone())));
                                             match action.clone() {
@@ -690,7 +683,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                             (state.clone(), super::Action::Continue)
                                         } else {
                                             let form =
-                                                super::ConnectForm { cf_selected: index, cf_editing: false, ..form.clone() };
+                                                ({ let __rt_f0 = index; let __rt_f1 = false; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd.cf_editing = __rt_f1; __rt_upd });
                                             let state =
                                                 super::set_connect_view(state.clone(), Some(super::ConnectView::Connect_form(form.clone())));
                                             super::step_connect_form(state.clone(), form.clone(), crate::tui_dialog::Key::Enter)
@@ -701,7 +694,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                                 super::set_connect_view(
                                                     state,
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_editing: false, cf_error: None, ..form.clone() }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = false; let __rt_f1 = None; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_editing = __rt_f0; __rt_upd.cf_error = __rt_f1; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Continue,
@@ -791,7 +784,7 @@ pub fn cycle_in(order: Vec<String>, current: String, by: i64) -> String {
 //   them), pageup/pagedown by maxHeight, home/end
 pub fn panel_scroll(state: super::State, kind: super::PanelKind, total: i64, max_height: i64, vim_keys: bool, key: crate::tui_dialog::Key) -> (super::State, super::Action) {
     match crate::tui_screens::scroll_step(max_height, vim_keys, state.screen_scroll, total, max_height, key.clone()) {
-        Some(offset) => (super::open_panel(super::State { screen_scroll: offset, ..state.clone() }, kind.clone()), super::Action::Continue),
+        Some(offset) => (super::open_panel(({ let __rt_f0 = offset; let mut __rt_upd: super::State = state.clone(); __rt_upd.screen_scroll = __rt_f0; __rt_upd }), kind.clone()), super::Action::Continue),
         None => (state.clone(), super::Action::Continue),
     }
 }

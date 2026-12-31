@@ -57,7 +57,10 @@ pub fn setting_save_failed(
                         && index < crate::tui_dialogs::settings().len() as i64 =>
                 {
                     Some(crate::tui_dialogs::setting_id(
-                        &list_nth(crate::tui_dialogs::settings(), index),
+                        &crate::tui_dialogs::settings()
+                            .into_iter()
+                            .nth(index as usize)
+                            .expect("List.nth: Failure"),
                     ))
                 }
                 _ => None,
@@ -74,7 +77,7 @@ pub fn setting_save_failed(
             new_designs(state.clone()),
             rich_media(state.clone()),
             Some(&state.theme_name.clone()),
-            &|setting: &crate::tui_dialogs::Setting| stored(setting.clone()),
+            &|setting: &crate::tui_dialogs::Setting| stored_setting_value(&stored, setting),
         );
         fresh.filter = dialog.filter.clone();
         fresh.selected = dialog.selected;
@@ -348,7 +351,7 @@ pub fn switch_session(mut state: State, mut session: crate::session::T) -> State
                     state.clone(),
                     pane.split_dir.clone(),
                     app.tui.session.clone(),
-                    Some(state.live.clone()),
+                    Some(clone_live(&state.live)),
                     unix_gettimeofday(),
                 ))
             }
@@ -424,18 +427,18 @@ pub fn switch_session(mut state: State, mut session: crate::session::T) -> State
         }
     };
     let live_by_session = list_cons(
-        (outgoing.clone(), state.live.clone()),
-        list_filter(
-            |pair: (String, crate::tui_live::State)| pair.0 != outgoing,
-            state.live_by_session.clone(),
-        ),
+        (outgoing.clone(), clone_live(&state.live)),
+        clone_live_by_session(&state.live_by_session)
+            .into_iter()
+            .filter(|pair| pair.0 != outgoing)
+            .collect(),
     );
     let mut live = if session_id == outgoing {
-        let mut live = state.live.clone();
+        let mut live = clone_live(&state.live);
         live.app.tui = tui_state.clone();
         live
     } else {
-        match list_assoc_opt(session_id.clone(), live_by_session.clone()) {
+        match live_by_session.iter().find(|(id, _)| *id == session_id).map(|(_, live)| clone_live(live)) {
             Some(stashed) => {
                 let mut live = stashed;
                 live.app.tui = tui_state.clone();
@@ -715,7 +718,7 @@ pub fn split_focus_other(mut state: State) -> (State, Action) {
                 state.clone(),
                 pane.split_dir.clone(),
                 tui(state.clone()).session,
-                Some(state.live.clone()),
+                Some(clone_live(&state.live)),
                 unix_gettimeofday(),
             );
             state.split = Some(outgoing);
@@ -783,7 +786,7 @@ pub fn split_pick_apply(mut state: State, chosen_id: String) -> (State, Action) 
                         state.clone(),
                         other_dir.clone(),
                         current,
-                        Some(state.live.clone()),
+                        Some(clone_live(&state.live)),
                         unix_gettimeofday(),
                     )
                 } else {

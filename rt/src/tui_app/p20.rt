@@ -4,20 +4,17 @@
 
 pub fn rename_optimistic(state: super::State, session_id: String, title: String) -> super::State {
     let sessions =
-        state.sessions.clone().into_iter().map(|entry: crate::tui_dialog::SessionEntry| if entry.id == session_id { crate::tui_dialog::SessionEntry { title: title.clone(), ..entry } } else { entry })
+        state.sessions.clone().into_iter().map(|entry: crate::tui_dialog::SessionEntry| if entry.id == session_id { ({ let __rt_f0 = title.clone(); let mut __rt_upd: crate::tui_dialog::SessionEntry = entry; __rt_upd.title = __rt_f0; __rt_upd }) } else { entry })
             .collect::<Vec<_>>();
-    let tabs = crate::tui_sidebar::TabsState {
-        tabs: state.tabs.tabs.clone()
-        .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == session_id { crate::tui_sidebar::Tab { title: Some(title.clone()), ..tab } } else { tab })
-            .collect::<Vec<_>>(),
-        ..state.tabs.clone()
-    };
+    let tabs = ({ let __rt_f0 = state.tabs.tabs.clone()
+        .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == session_id { ({ let __rt_f0 = Some(title.clone()); let mut __rt_upd: crate::tui_sidebar::Tab = tab; __rt_upd.title = __rt_f0; __rt_upd }) } else { tab })
+            .collect::<Vec<_>>(); let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd });
     let sidebar = if crate::session::id(&super::tui(state.clone()).session) == session_id {
-        crate::tui_sidebar::Sidebar { title: title.clone(), title_pending: false, ..state.sidebar.clone() }
+        ({ let __rt_f0 = title.clone(); let __rt_f1 = false; let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.title = __rt_f0; __rt_upd.title_pending = __rt_f1; __rt_upd })
     } else {
         state.sidebar.clone()
     };
-    super::State { sessions: sessions, tabs: tabs, sidebar: sidebar, ..state }
+    ({ let __rt_f0 = sessions; let __rt_f1 = tabs; let __rt_f2 = sidebar; let mut __rt_upd: super::State = state; __rt_upd.sessions = __rt_f0; __rt_upd.tabs = __rt_f1; __rt_upd.sidebar = __rt_f2; __rt_upd })
 }
 
 // typed slash command (autocomplete dismissed, pasted, or with
@@ -128,7 +125,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                         expanded.clone()
                                     };
                                     let resolved = crate::session_deep::normalize_path(&joined);
-                                    super::State { pending_directory: Some(resolved), ..state }
+                                    ({ let __rt_f0 = Some(resolved); let mut __rt_upd: super::State = state; __rt_upd.pending_directory = __rt_f0; __rt_upd })
                                 } else {
                                     state
                                 };
@@ -256,15 +253,11 @@ pub fn submit_prompt(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate
 }
 
 pub fn on_turn_event(state: super::State, event: crate::turn::Event) -> super::State {
-    super::State { live: crate::tui_live::on_turn_event(state.live.clone(), event), ..state }
+    ({ let __rt_f0 = crate::tui_live::on_turn_event(state.live.clone(), event); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
 }
 
 pub fn request_permission(state: super::State, request: crate::permission::Request) -> super::State {
-    super::State {
-        live: crate::tui_live::request_permission(state.live.clone(), request.clone()),
-        permission_owner: Some(request.session_id.clone()),
-        ..state
-    }
+    ({ let __rt_f0 = crate::tui_live::request_permission(state.live.clone(), request.clone()); let __rt_f1 = Some(request.session_id.clone()); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd.permission_owner = __rt_f1; __rt_upd })
 }
 
 // the owner is the requesting session (tui_wiring ask sets
@@ -349,7 +342,7 @@ pub fn refresh_host_rows(now: f64, state: super::State) -> super::State {
         if rows == state.sidebar.host_rows {
             state
         } else {
-            super::State { sidebar: crate::tui_sidebar::Sidebar { host_rows: rows, ..state.sidebar.clone() }, ..state }
+            ({ let __rt_f0 = ({ let __rt_f0 = rows; let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.host_rows = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.sidebar = __rt_f0; __rt_upd })
         }
     }
 }
@@ -368,7 +361,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         //       layout no longer describing the tabs (session-tabs.tsx
         //       releaseCloseHold + the heldLayout effect)
         Some((hold, expiry, held_width)) if now >= expiry || held_width != super::width(state.clone())
-            || crate::tui_sidebar::held_tab_layout(hold.clone(), state.tabs.tabs.clone()) == None => super::State { tab_close_hold: None, ..state },
+            || crate::tui_sidebar::held_tab_layout(hold.clone(), state.tabs.tabs.clone()) == None => ({ let __rt_f0 = None; let mut __rt_upd: super::State = state; __rt_upd.tab_close_hold = __rt_f0; __rt_upd }),
         _ => state,
     };
     let state = super::close_find_if_prompt_replaced(state);
@@ -402,12 +395,12 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 .collect::<Vec<_>>()
     };
     let state =
-        if running == state.running_compactions { state.clone() } else { super::State { running_compactions: running.clone(), ..state.clone() } };
+        if running == state.running_compactions { state.clone() } else { ({ let __rt_f0 = running.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.running_compactions = __rt_f0; __rt_upd }) };
     // The optimistic queued marker clears once the compaction
     //       message lands in history (running row or settled); left
     //       set it would keep animation_active true forever.
     let state = match state.compaction_queued.clone() {
-        Some((queued_session, _)) if queued_session == crate::session::id(&session) && !super::compaction_queued_visible(state.clone()) => super::State { compaction_queued: None, ..state },
+        Some((queued_session, _)) if queued_session == crate::session::id(&session) && !super::compaction_queued_visible(state.clone()) => ({ let __rt_f0 = None; let mut __rt_upd: super::State = state; __rt_upd.compaction_queued = __rt_f0; __rt_upd }),
         _ => state,
     };
     // No away-from-bottom pre-gate here: after the fold the
@@ -460,22 +453,14 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                         shell_error: None,
                     });
                     (
-                        crate::tui_screens::ShellView {
-                            shell_error: Some(crate::tui_screens::shell_missing()),
-                            ..previous.clone()
-                        },
+                        ({ let __rt_f0 = Some(crate::tui_screens::shell_missing()); let mut __rt_upd: crate::tui_screens::ShellView = previous.clone(); __rt_upd.shell_error = __rt_f0; __rt_upd }),
                         accum,
                     )
                 }
             };
             super::open_panel(
-                super::State {
-                screens: crate::tui_screens::Data { shell_view: Some(view), ..state.screens.clone() },
-                shell_job: Some((job_id.clone(), now)),
-                shell_accum: accum.clone()
-        .map(|(cursor, shown, omitted)| (job_id.clone(), cursor, shown, omitted)),
-                ..state
-            },
+                ({ let __rt_f0 = ({ let __rt_f0 = Some(view); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.shell_view = __rt_f0; __rt_upd }); let __rt_f1 = Some((job_id.clone(), now)); let __rt_f2 = accum.clone()
+        .map(|(cursor, shown, omitted)| (job_id.clone(), cursor, shown, omitted)); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.shell_job = __rt_f1; __rt_upd.shell_accum = __rt_f2; __rt_upd }),
                 super::PanelKind::Shell_output,
             )
         }
@@ -492,7 +477,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == crate::session::id(&session) && session.title != None && tab.title != session.title) {
         state.tabs.tabs.clone()
             .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == crate::session::id(&session) && session.title != None && tab.title != session.title {
-                crate::tui_sidebar::Tab { title: session.title.clone(), draft: false, ..tab }
+                ({ let __rt_f0 = session.title.clone(); let __rt_f1 = false; let mut __rt_upd: crate::tui_sidebar::Tab = tab; __rt_upd.title = __rt_f0; __rt_upd.draft = __rt_f1; __rt_upd })
             } else {
                 tab
             })
@@ -503,7 +488,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     if tabs == state.tabs.tabs {
         state.clone()
     } else {
-        super::State { tabs: crate::tui_sidebar::TabsState { tabs: tabs, ..state.tabs.clone() }, ..state.clone() }
+        ({ let __rt_f0 = ({ let __rt_f0 = tabs; let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.tabs = __rt_f0; __rt_upd })
     }
 };
     let state = if crate::tui_screens::toast_expired(now * 1000.0, state.toast_queue.clone()) {
@@ -511,24 +496,15 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         //       dismiss; hover pauses via toast_pause). toast_expired was
         //       never consulted, so toasts stuck forever.
         let queue = crate::tui_screens::toast_dismiss(now * 1000.0, state.toast_queue.clone());
-        super::State {
-            toast_queue: queue.clone(),
-            toast: queue.current.clone()
-        .map(|t: crate::tui_screens::Toast| t.message),
-            toast_hovered: false,
-            ..state
-        }
+        ({ let __rt_f0 = queue.clone(); let __rt_f1 = queue.current.clone()
+        .map(|t: crate::tui_screens::Toast| t.message); let __rt_f2 = false; let mut __rt_upd: super::State = state; __rt_upd.toast_queue = __rt_f0; __rt_upd.toast = __rt_f1; __rt_upd.toast_hovered = __rt_f2; __rt_upd })
     } else {
         state
     };
     let state = match state.copy_icon_copied.clone() {
         // copy glyph check flips back after its window
         Some((_, expiry)) if now >= expiry =>
-            super::State {
-                copy_icon_copied: None,
-                sidebar: crate::tui_sidebar::Sidebar { compaction_copied: None, ..state.sidebar.clone() },
-                ..state
-            },
+            ({ let __rt_f0 = None; let __rt_f1 = ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.compaction_copied = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.copy_icon_copied = __rt_f0; __rt_upd.sidebar = __rt_f1; __rt_upd }),
         _ => state,
     };
     let state = {
@@ -564,33 +540,19 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         && media_osd == state.media_osd {
         if (state.media_viewer && state.media_playing || state.pip_item != None && state.pip_playing)
             && state.media_tick_at != now {
-            super::State { media_tick_at: now, ..state.clone() }
+            ({ let __rt_f0 = now; let mut __rt_upd: super::State = state.clone(); __rt_upd.media_tick_at = __rt_f0; __rt_upd })
         } else {
             state
         }
     } else {
-        super::State {
-            media_playing: media_playing,
-            media_position: media_position,
-            pip_playing: pip_playing,
-            pip_position: pip_position,
-            media_osd: media_osd,
-            media_tick_at: now,
-            ..state
-        }
+        ({ let __rt_f0 = media_playing; let __rt_f1 = media_position; let __rt_f2 = pip_playing; let __rt_f3 = pip_position; let __rt_f4 = media_osd; let __rt_f5 = now; let mut __rt_upd: super::State = state; __rt_upd.media_playing = __rt_f0; __rt_upd.media_position = __rt_f1; __rt_upd.pip_playing = __rt_f2; __rt_upd.pip_position = __rt_f3; __rt_upd.media_osd = __rt_f4; __rt_upd.media_tick_at = __rt_f5; __rt_upd })
     }
 };
     let state = match super::leader_deadline(state.clone()) {
         // timed leader expiry (registerTimedLeader timeoutMs)
         Some(deadline) if now >= deadline => {
             let app = state.live.app.clone();
-            super::State {
-                live: crate::tui_live::State {
-                    app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app },
-                    ..state.live.clone()
-                },
-                ..state
-            }
+            ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = crate::tui_dialog::LeaderState::Idle; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.leader = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
         }
         _ => state,
     };
@@ -608,27 +570,18 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     let live = if (state.btw_pending > 0 || super::background_work_active(state.clone()) || state.compaction_queued != None
         || state.running_compactions != vec![])
         && !crate::tui_live::is_running(&state.live) {
-        crate::tui_live::State { frame: crate::tui_live::animation_frame(now), ..live.clone() }
+        ({ let __rt_f0 = crate::tui_live::animation_frame(now); let mut __rt_upd: crate::tui_live::State = live.clone(); __rt_upd.frame = __rt_f0; __rt_upd })
     } else {
         live.clone()
     };
-    let base = if live.frame == state.live.frame && live.phase == state.live.phase { state.clone() } else { super::State { live: live.clone(), ..state.clone() } }; // RT-TODO: OCaml physical identity of idle tick; frame/phase proxy
+    let base = if live.frame == state.live.frame && live.phase == state.live.phase { state.clone() } else { ({ let __rt_f0 = live.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }) }; // RT-TODO: OCaml physical identity of idle tick; frame/phase proxy
     if !super::tab_marquee_overflows(state.clone()) {
         if state.tab_marquee_offset == 0 && !state.tab_marquee_scrolling && !state.tab_marquee_done
             && state.tab_marquee_leading == 0.0
             && state.tab_marquee_leading_at == None {
             base.clone()
         } else {
-            super::State {
-                tab_marquee_offset: 0,
-                tab_marquee_scrolling: false,
-                tab_marquee_done: false,
-                tab_marquee_leading: 0.0,
-                tab_marquee_leading_from: 0.0,
-                tab_marquee_leading_target: 0.0,
-                tab_marquee_leading_at: None,
-                ..base.clone()
-            }
+            ({ let __rt_f0 = 0; let __rt_f1 = false; let __rt_f2 = false; let __rt_f3 = 0.0; let __rt_f4 = 0.0; let __rt_f5 = 0.0; let __rt_f6 = None; let mut __rt_upd: super::State = base.clone(); __rt_upd.tab_marquee_offset = __rt_f0; __rt_upd.tab_marquee_scrolling = __rt_f1; __rt_upd.tab_marquee_done = __rt_f2; __rt_upd.tab_marquee_leading = __rt_f3; __rt_upd.tab_marquee_leading_from = __rt_f4; __rt_upd.tab_marquee_leading_target = __rt_f5; __rt_upd.tab_marquee_leading_at = __rt_f6; __rt_upd })
         }
     } else if state.tab_marquee_done {
         super::tab_marquee_update_leading(now, base.clone())
@@ -636,7 +589,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         if now - state.tab_marquee_at >= 0.6 {
             super::tab_marquee_animate_leading(
                 now,
-                super::State { tab_marquee_offset: 1, tab_marquee_at: now, tab_marquee_scrolling: true, ..base.clone() },
+                ({ let __rt_f0 = 1; let __rt_f1 = now; let __rt_f2 = true; let mut __rt_upd: super::State = base.clone(); __rt_upd.tab_marquee_offset = __rt_f0; __rt_upd.tab_marquee_at = __rt_f1; __rt_upd.tab_marquee_scrolling = __rt_f2; __rt_upd }),
                 1.0,
             )
         } else {
@@ -647,18 +600,12 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         if next < super::tab_marquee_cycle(state.clone()) {
             super::tab_marquee_update_leading(
                 now,
-                super::State { tab_marquee_offset: next, tab_marquee_at: now, ..base.clone() },
+                ({ let __rt_f0 = next; let __rt_f1 = now; let mut __rt_upd: super::State = base.clone(); __rt_upd.tab_marquee_offset = __rt_f0; __rt_upd.tab_marquee_at = __rt_f1; __rt_upd }),
             )
         } else {
             super::tab_marquee_animate_leading(
                 now,
-                super::State {
-                tab_marquee_offset: 0,
-                tab_marquee_at: now,
-                tab_marquee_scrolling: false,
-                tab_marquee_done: true,
-                ..base.clone()
-            },
+                ({ let __rt_f0 = 0; let __rt_f1 = now; let __rt_f2 = false; let __rt_f3 = true; let mut __rt_upd: super::State = base.clone(); __rt_upd.tab_marquee_offset = __rt_f0; __rt_upd.tab_marquee_at = __rt_f1; __rt_upd.tab_marquee_scrolling = __rt_f2; __rt_upd.tab_marquee_done = __rt_f3; __rt_upd }),
                 0.0,
             )
         }
@@ -679,19 +626,14 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
             let (_, _, _, offset_prime) = super::transcript_metrics(next.clone());
             let moved = offset_prime - offset;
             if moved == 0 {
-                super::State { sel_autoscroll: Some((dir, px, now)), ..state.clone() }
+                ({ let __rt_f0 = Some((dir, px, now)); let mut __rt_upd: super::State = state.clone(); __rt_upd.sel_autoscroll = __rt_f0; __rt_upd })
             } else {
                 let shift = |(x, y)| (x, y - moved);
                 let edge_y = if dir < 0 { strip } else { strip + view - 1 };
                 let selection =
                     match state.text_selection.clone() { Some((anchor, _)) => Some((shift(anchor), (px, edge_y))), None => None };
-                super::State {
-                    text_selection: selection,
-                    sel_anchor_span: state.sel_anchor_span.clone()
-        .map(|(a, b)| (shift(a), shift(b))),
-                    sel_autoscroll: Some((dir, px, now)),
-                    ..next.clone()
-                }
+                ({ let __rt_f0 = selection; let __rt_f1 = state.sel_anchor_span.clone()
+        .map(|(a, b)| (shift(a), shift(b))); let __rt_f2 = Some((dir, px, now)); let mut __rt_upd: super::State = next.clone(); __rt_upd.text_selection = __rt_f0; __rt_upd.sel_anchor_span = __rt_f1; __rt_upd.sel_autoscroll = __rt_f2; __rt_upd })
             }
         }
         _ => state,
@@ -699,24 +641,14 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     let state = match (state.dialog.clone(), state.diff_base_due.clone()) {
         (Some((super::DialogKind::Diff_base, dialog)), Some((due, query, execute))) if now >= due =>
             if !execute {
-                let loading = crate::tui_dialog::State {
-                    filter: dialog.filter.clone(),
-                    ..super::diff_base_dialog(state.clone(), "Loading".to_string(), vec![])
-                };
-                super::State {
-                    dialog: Some((super::DialogKind::Diff_base, loading)),
-                    diff_base_status: "Loading",
-                    diff_base_due: Some((now + 0.01, query.clone(), true)),
-                    ..state
-                }
+                let loading = ({ let __rt_f0 = dialog.filter.clone(); let mut __rt_upd: crate::tui_dialog::State = super::diff_base_dialog(state.clone(), "Loading".to_string(), vec![]); __rt_upd.filter = __rt_f0; __rt_upd });
+                ({ let __rt_f0 = Some((super::DialogKind::Diff_base, loading)); let __rt_f1 = "Loading"; let __rt_f2 = Some((now + 0.01, query.clone(), true)); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd.diff_base_status = __rt_f1; __rt_upd.diff_base_due = __rt_f2; __rt_upd })
             } else {
                 let (status, names) = match (state.screens.diff_branch_search.clone())(query.clone()) {
                     Ok(names) => ("Idle".to_string(), names),
                     Err(_) => ("Error".to_string(), vec![]),
                 };
-                let dialog = crate::tui_dialog::State {
-                    filter: dialog.filter.clone(),
-                    selected: match names.clone()
+                let dialog = ({ let __rt_f0 = dialog.filter.clone(); let __rt_f1 = match names.clone()
         .into_iter().enumerate().map(|(index, name)| { let index = index as i64; (index, name) })
             .collect::<Vec<_>>().into_iter().fold(None::<i64>, |acc, (index, name)| match acc {
                             Some(_) => acc,
@@ -724,15 +656,8 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                         }) {
                         Some(index) => index,
                         None => 0,
-                    },
-                    ..super::diff_base_dialog(state.clone(), status.clone(), names)
-                };
-                super::State {
-                    dialog: Some((super::DialogKind::Diff_base, dialog)),
-                    diff_base_status: match status.clone().as_str() { "Loading" => "Loading", "Error" => "Error", _ => "Idle" },
-                    diff_base_due: None,
-                    ..state
-                }
+                    }; let mut __rt_upd: crate::tui_dialog::State = super::diff_base_dialog(state.clone(), status.clone(), names); __rt_upd.filter = __rt_f0; __rt_upd.selected = __rt_f1; __rt_upd });
+                ({ let __rt_f0 = Some((super::DialogKind::Diff_base, dialog)); let __rt_f1 = match status.clone().as_str() { "Loading" => "Loading", "Error" => "Error", _ => "Idle" }; let __rt_f2 = None; let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd.diff_base_status = __rt_f1; __rt_upd.diff_base_due = __rt_f2; __rt_upd })
             },
         _ => state,
     };

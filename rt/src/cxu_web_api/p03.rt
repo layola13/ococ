@@ -31,7 +31,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
         ])));
     }
     if method_ == "GET" && path == "/api/providers" {
-        let mut relay = match crate::cxu_web::providers_json_public() {
+        let mut relay = match crate::cxu_web::providers_json_public(()) {
             Json::Array(providers) => providers,
             _ => vec![],
         };
@@ -39,7 +39,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
         return Some((200, data(Json::Array(relay))));
     }
     if method_ == "GET" && path == "/api/preferences" {
-        return Some((200, data(crate::cxu_web::preferences_json())));
+        return Some((200, data(crate::cxu_web::preferences_json(()))));
     }
     if method_ == "PATCH" && path == "/api/preferences" {
         let (status, json) = crate::cxu_web::patch_preferences(body);
@@ -60,7 +60,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
         ])));
     }
     if method_ == "GET" && path == "/api/system/metrics" {
-        return Some((200, crate::cxu_web::system_metrics_json()));
+        return Some((200, crate::cxu_web::system_metrics_json(())));
     }
     if method_ == "GET" && path == "/api/version" {
         return Some((200, obj(vec![
@@ -271,18 +271,18 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
                 "Relay already exists: {}", requested_id)))])));
         }
         return Some(match crate::cxu_web::build_relay_provider(
-            jclone(&json), None) {
+            &json, None) {
             Err(message) =>
                 (400, obj(vec![fld("error", s(&message))])),
             Ok(provider) => match crate::cxu_web::save_provider(
                 provider, str_field("apiKey", &json), None) {
                 Err(message) =>
                     (400, obj(vec![fld("error", s(&message))])),
-                Ok(saved) => match crate::cxu_web::sync_relays() {
+                Ok(saved) => match crate::cxu_web::sync_relays(()) {
                     Err(message) =>
                         (400, obj(vec![fld("error", s(&message))])),
                     Ok(()) => (201, data(
-                        crate::cxu_web::relay_settings_view(saved))),
+                        crate::cxu_web::relay_settings_view(&saved))),
                 },
             },
         });
@@ -297,7 +297,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
             Some(existing) => {
                 if method_ == "GET" {
                     (200, data(
-                        crate::cxu_web::relay_settings_view(existing)))
+                        crate::cxu_web::relay_settings_view(&existing)))
                 } else {
                     let json = ws_body(body);
                     let body_id =
@@ -307,7 +307,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
                             s("providerId cannot be changed"))]))
                     } else {
                         match crate::cxu_web::build_relay_provider(
-                            jclone(&json), Some(existing)) {
+                            &json, Some(existing)) {
                             Err(message) => (400, obj(vec![
                                 fld("error", s(&message))])),
                             Ok(provider) =>
@@ -317,13 +317,13 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
                                     Err(message) => (400, obj(vec![
                                         fld("error", s(&message))])),
                                     Ok(saved) =>
-                                        match crate::cxu_web::sync_relays() {
+                                        match crate::cxu_web::sync_relays(()) {
                                             Err(message) =>
                                                 (400, obj(vec![fld(
                                                     "error",
                                                     s(&message))])),
                                             Ok(()) => (200, data(
-                                                crate::cxu_web::relay_settings_view(saved))),
+                                                crate::cxu_web::relay_settings_view(&saved))),
                                         },
                                 },
                         }
@@ -381,7 +381,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
             schema, require_secrets, body) {
             Err(message) =>
                 (400, obj(vec![fld("error", s(&message))])),
-            Ok(result) => match crate::cxu_web::sync_relays() {
+            Ok(result) => match crate::cxu_web::sync_relays(()) {
                 Err(message) =>
                     (400, obj(vec![fld("error", s(&message))])),
                 Ok(()) => (200, result),
@@ -399,7 +399,7 @@ pub fn handle_http(dispatch: &Dispatch, method_: &str, path: &str,
             return Some((400, obj(vec![
                 fld("error", s("confirm RESET is required"))])));
         }
-        return Some((200, data(crate::cxu_web::gateway_reset())));
+        return Some((200, data(crate::cxu_web::gateway_reset(()))));
     }
     if method_ == "GET" {
         // panel stubs: empty shapes, never 500 (docs list)

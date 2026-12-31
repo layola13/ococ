@@ -258,7 +258,7 @@ pub fn run(db: Db, options: &Options) -> Result<Status, DbError> {
                     }
                 }
                 {
-                    let mut state = RUNTIME_STATE.lock().unwrap();
+                    let mut state = RUNTIME_STATE.lock();
                     if let RuntimeState::Running(progress) = &mut *state {
                         progress.numerator =
                             Some(progress.numerator.unwrap_or(0) + 1);
@@ -543,18 +543,18 @@ fn run_one_session(
 }
 
 pub fn run_layer(db: Db, options: &Options) -> Result<Status, DbError> {
-    *RUNTIME_STATE.lock().unwrap() = RuntimeState::Running(Progress {
+    *RUNTIME_STATE.lock() = RuntimeState::Running(Progress {
         label: "Clearing old events".to_string(),
         numerator: None,
         denominator: None,
     });
     match run(db, options) {
         Ok(result) => {
-            *RUNTIME_STATE.lock().unwrap() = RuntimeState::Idle;
+            *RUNTIME_STATE.lock() = RuntimeState::Idle;
             Ok(result)
         }
         Err(error) => {
-            *RUNTIME_STATE.lock().unwrap() =
+            *RUNTIME_STATE.lock() =
                 RuntimeState::Error(crate::sqlite_store::error_to_string(error.clone()));
             Err(error)
         }

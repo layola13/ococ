@@ -92,7 +92,7 @@ pub fn connect_private(
         let server = server.clone();
         std::sync::Arc::new(move |message: &str| {
             if let Some(client) =
-                local_client_ref.lock().unwrap().clone()
+                local_client_ref.lock().clone()
             {
                 note_local_closed(
                     &[(registry.clone(), server.clone())],
@@ -171,7 +171,7 @@ pub fn connect_private(
                     Err(failure.message)
                 }
                 Ok(client) => {
-                    *local_client_ref.lock().unwrap() =
+                    *local_client_ref.lock() =
                         Some(client.clone());
                     finish(
                         Connection::Local_client(client.clone()),

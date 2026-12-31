@@ -20,11 +20,10 @@ use super::*;
 #[macro_export]
 macro_rules! tui_wiring_run_p09 {
     (
-        $plugin_dialog_answer:ident, $state:ident, $token_price_panel:ident,
+        $data:ident, $plugin_dialog_answer:ident, $state:ident, $token_price_panel:ident,
         {$($rest:tt)*}
     ) => {
- { let mut $token_price_panel = | mut preselected: String /* RT-TODO: param type */ | {
-                                        {
+ { let mut $token_price_panel = |preselected: Option<String>| {
                                         /* Token price settings panel (user 2026-12-31): clicking the
                                            Token usage title or a model row lands here. Rows are a select
                                            dialog; numeric rows open a prompt; Esc discards the draft,
@@ -32,543 +31,564 @@ macro_rules! tui_wiring_run_p09 {
                                            sidebar recomputes at once. Presenting rides
                                            plugin_dialog_answer, so the panel is immediate,
                                            Esc-cancellable, and safe mid-turn exactly like plugin panels. */
-                                        { let _ = (/* opening the panel also triggers the daily auto-refresh when the cache is stale */ crate::token_price::maybe_auto_refresh(()));
-                                        }; { let mut detail = (($state).clone() /* deref */).sidebar.usage_detail;
-                                        { let mut models = match detail {
-                                        None => { Vec::new()
-                                        }, Some(detail) => {
-                                        list_map(((| mut m: crate::tui_sidebar::UsageModel | {
-                                            m.model_name
-                                            })), detail.u_models)
-                                        }
-                                        }; match models { [] => {
-                                        ()
-                                        }, _ => { { let mut store = (crate::token_price::load(()));
-                                        { let mut or_entries = /* OpenRouter top-100 list: cached copy only on open (never fetch unasked); Fetch refreshes it */ ref_new((match crate::token_price::load_openrouter_cache(()) {
-                                            Some((fetched_at, entries)) => {
-                                            Some((fetched_at, entries))
-                                            }, None => { None
+                                        /* opening the panel also triggers the daily auto-refresh
+                                           when the cache is stale */
+                                        let _ = crate::token_price::maybe_auto_refresh(None, None, None,
+                                            unix_gettimeofday(),
+                                            std::sync::Arc::new(|_| crate::token_price::fetch_openrouter(None)));
+                                        let models: Vec<String> = match &$state.sidebar.usage_detail {
+                                            None => Vec::new(),
+                                            Some(detail) => detail.u_models.iter()
+                                                .map(|m| m.model_name.clone()).collect(),
+                                        };
+                                        if !models.is_empty() {
+                                            let mut store = crate::token_price::load(None);
+                                            /* OpenRouter top-100 list: cached copy only on open
+                                               (never fetch unasked); Fetch refreshes it */
+                                            let mut or_entries = crate::token_price::load_openrouter_cache(None);
+                                            let mut drafts: std::collections::HashMap<String,
+                                                crate::token_price::Price> = hashtbl_create(4);
+                                            let mut edited: std::collections::HashMap<String, ()> =
+                                                hashtbl_create(4);
+                                            let mut current = match &preselected {
+                                                Some(model) if models.contains(model) => model.clone(),
+                                                _ => models[0].clone(),
+                                            };
+                                            let request = |kind: &str, title: String|
+                                                    -> crate::tui_plugin_js::DialogRequest {
+                                                crate::tui_plugin_js::DialogRequest {
+                                                    seq: 0, kind: kind.to_string(), title,
+                                                    message: None, description: None,
+                                                    placeholder: None, value: None, secret: false,
+                                                    multiline: false, confirm_label: None,
+                                                    cancel_label: None, danger: false, filter: None,
+                                                    return_filter: false, options: Vec::new(),
+                                                    current_index: None, actions: Vec::new(),
+                                                    size: "medium".to_string(), centered: false,
+                                                    search_fn: None, action_fn: None,
+                                                    clear_poll: Box::new(||
+                                                        crate::tui_plugin_js::ClearPoll::PolyNone),
+                                                }
+                                            };
+                                            let option = |title: String, description: Option<String>|
+                                                    -> crate::tui_plugin_js::DialogOption {
+                                                crate::tui_plugin_js::DialogOption {
+                                                    option_title: title,
+                                                    option_description: description,
+                                                    option_footer: None, option_category: None,
+                                                    option_disabled: false,
+                                                }
+                                            };
+                                            let mut selected: i64 = 2;
+                                            'panel: loop {
+                                                let model = current.clone();
+                                                let price = match drafts.get(&model) {
+                                                    Some(price) => price.clone(),
+                                                    None => {
+                                                        let price = crate::token_price::find(
+                                                            store.clone(), &model)
+                                                            .unwrap_or_else(crate::token_price::default_price);
+                                                        drafts.insert(model.clone(), price.clone());
+                                                        price
+                                                    }
+                                                };
+                                                let symbol = crate::token_price::currency_symbol(
+                                                    price.currency.clone());
+                                                let per_m = format!(" {}/M", symbol);
+                                                let amount = crate::token_price::amount_text;
+                                                let (tier_threshold, tier_rates) = match &price.tier {
+                                                    Some((threshold, rates)) =>
+                                                        (Some(*threshold), rates.clone()),
+                                                    None => (None, price.base.clone()),
+                                                };
+                                                let priced = crate::token_price::find(
+                                                    store.clone(), &model).is_some();
+                                                let refresh_state =
+                                                    crate::token_price::load_refresh_state(None);
+                                                let fetch_note = match &or_entries {
+                                                    Some((fetched_at, entries)) => format!(
+                                                        "Top {} popular models, fetched {}; auto-refreshes daily. Enter refetches now. Manual prices are kept{}",
+                                                        entries.len(),
+                                                        crate::token_price::format_fetched_at(*fetched_at),
+                                                        match &refresh_state.last_error {
+                                                            Some(error) => format!(
+                                                                ". Last auto-refresh failed: {}", error),
+                                                            None => String::new(),
+                                                        }),
+                                                    None => format!(
+                                                        "Top 100 popular models (USD), auto-refreshes daily; manual prices are kept{}",
+                                                        match &refresh_state.last_error {
+                                                            Some(error) => format!(
+                                                                ". Last auto-refresh failed: {}", error),
+                                                            None => String::new(),
+                                                        }),
+                                                };
+                                                let apply_note = match &or_entries {
+                                                    Some((_, entries)) => format!(
+                                                        "Search {} fetched models and copy one's prices into this draft",
+                                                        entries.len()),
+                                                    None => "Fetch OpenRouter prices first".to_string(),
+                                                };
+                                                let mut rows = vec![
+                                                    option(format!("{}: {}", crate::i18n::tr("Model"), model),
+                                                        Some("Enter to switch model".to_string())),
+                                                    option(format!("{}: {} {}",
+                                                            crate::i18n::tr("Currency"), symbol,
+                                                            crate::token_price::currency_code(
+                                                                price.currency.clone())),
+                                                        Some("Enter to toggle ¥ / $".to_string())),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Input"), per_m,
+                                                            amount(price.base.input)), None),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Output"), per_m,
+                                                            amount(price.base.output)), None),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Cache read"), per_m,
+                                                            amount(price.base.cache_read)), None),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Cache write"), per_m,
+                                                            amount(price.base.cache_write)), None),
+                                                    option(format!("{}: {}",
+                                                            crate::i18n::tr("Tier threshold tokens"),
+                                                            match tier_threshold {
+                                                                None => "(off)".to_string(),
+                                                                Some(threshold) => amount(threshold),
+                                                            }),
+                                                        Some("Step context above this uses tier prices; empty turns the tier off".to_string())),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Tier input"), per_m,
+                                                            amount(tier_rates.input)), None),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Tier output"), per_m,
+                                                            amount(tier_rates.output)), None),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Tier cache read"), per_m,
+                                                            amount(tier_rates.cache_read)), None),
+                                                    option(format!("{}{}: {}",
+                                                            crate::i18n::tr("Tier cache write"), per_m,
+                                                            amount(tier_rates.cache_write)), None),
+                                                    option(crate::i18n::tr("Fetch OpenRouter prices"),
+                                                        Some(fetch_note)),
+                                                    option(crate::i18n::tr("Apply OpenRouter price"),
+                                                        Some(apply_note)),
+                                                    option(crate::i18n::tr("Save"),
+                                                        Some("Persist and recompute Cost".to_string())),
+                                                ];
+                                                if priced {
+                                                    rows.push(option(crate::i18n::tr(match price.source {
+                                                        crate::token_price::Source::Manual =>
+                                                            "Clear hand-set price",
+                                                        crate::token_price::Source::Openrouter =>
+                                                            "Clear fetched price",
+                                                    }), Some("Restore the catalog cost for this model".to_string())));
+                                                }
+                                                let source_note = match (&price.source, price.fetched_at) {
+                                                    (crate::token_price::Source::Openrouter,
+                                                            Some(fetched_at)) => format!(
+                                                        " Source: OpenRouter, fetched {}.",
+                                                        crate::token_price::format_fetched_at(fetched_at)),
+                                                    (crate::token_price::Source::Openrouter, None) =>
+                                                        " Source: OpenRouter.".to_string(),
+                                                    (crate::token_price::Source::Manual, _) =>
+                                                        if priced { " Source: hand-set.".to_string() }
+                                                        else { String::new() },
+                                                };
+                                                /* exact session-cost preview at the draft prices:
+                                                   re-aggregate the history with the draft store, so
+                                                   the tier judges each step like the sidebar will */
+                                                let preview = {
+                                                    let prices = crate::token_price::set(
+                                                        store.clone(), &model, price.clone());
+                                                    let session = crate::tui_app::tui($state.clone()).session;
+                                                    let history: Vec<crate::message::Message> =
+                                                        session.messages_rev.iter().rev().cloned().collect();
+                                                    match usage_detail_of_history(Some(prices), history) {
+                                                        None => crate::token_price::format_money(
+                                                            price.currency.clone(), 0.0),
+                                                        Some(detail) => match detail.u_models.iter()
+                                                                .find(|m| m.model_name == model) {
+                                                            Some(m) => crate::token_price::format_money(
+                                                                m.model_currency.clone(), m.model_cost),
+                                                            None => crate::token_price::format_money(
+                                                                price.currency.clone(), 0.0),
+                                                        },
+                                                    }
+                                                };
+                                                let description = format!(
+                                                    "Prices per million tokens. Session cost for {} at these prices: {}.{} Input is non-cached input; reasoning bills at the output rate; the tier judges each step's context (input + cache). OpenRouter top 100 = popularity approximation over all models (vendor prominence, recency, intelligence index; big vendors guaranteed), not an official ranking. Esc discards edits.",
+                                                    model, preview, source_note);
+                                                let index = match $plugin_dialog_answer(
+                                                        crate::tui_plugin_js::DialogRequest {
+                                                            description: Some(description),
+                                                            options: rows,
+                                                            current_index: Some(selected),
+                                                            ..request("select",
+                                                                crate::i18n::tr("Token prices"))
+                                                        }) {
+                                                    crate::json::Json::Number(text) =>
+                                                        int_of_string_opt(text),
+                                                    _ => None,
+                                                };
+                                                let index = match index {
+                                                    None => break 'panel, /* Esc: discard draft */
+                                                    Some(index) => index,
+                                                };
+                                                selected = index;
+                                                macro_rules! update {
+                                                    ($price:expr) => {{
+                                                        drafts.insert(model.clone(), $price);
+                                                        edited.insert(model.clone(), ());
+                                                    }};
+                                                }
+                                                macro_rules! prompt {
+                                                    ($title:expr, $description:expr, $value:expr) => {
+                                                        match $plugin_dialog_answer(
+                                                                crate::tui_plugin_js::DialogRequest {
+                                                                    description: Some($description),
+                                                                    placeholder: Some("0".to_string()),
+                                                                    value: Some($value),
+                                                                    ..request("prompt", $title)
+                                                                }) {
+                                                            crate::json::Json::String(text) => Some(text),
+                                                            _ => None,
+                                                        }
+                                                    };
+                                                }
+                                                macro_rules! edit_amount {
+                                                    ($title:expr, $description:expr, $value:expr,
+                                                            $allow_empty:expr, $apply:expr) => {{
+                                                        let mut value: String = $value;
+                                                        let mut error: Option<String> = None;
+                                                        loop {
+                                                            let description = match &error {
+                                                                None => $description.to_string(),
+                                                                Some(error) => format!("{} {}",
+                                                                    error, $description),
+                                                            };
+                                                            match prompt!($title.to_string(),
+                                                                    description, value.clone()) {
+                                                                None => break, /* Esc: keep draft */
+                                                                Some(text) => {
+                                                                    if $allow_empty
+                                                                            && string_trim(text.clone()).is_empty() {
+                                                                        $apply(None);
+                                                                        break;
+                                                                    }
+                                                                    match crate::token_price::parse_amount(&text) {
+                                                                        Some(amount) => {
+                                                                            $apply(Some(amount));
+                                                                            break;
+                                                                        }
+                                                                        None => {
+                                                                            value = text;
+                                                                            error = Some(
+                                                                                "Enter a non-negative number (per million tokens).".to_string());
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }};
+                                                }
+                                                macro_rules! edit_rate {
+                                                    ($title:expr, $value:expr, $set:expr) => {{
+                                                        let set = $set;
+                                                        edit_amount!($title,
+                                                            format!("Price per million tokens in {}.",
+                                                                crate::token_price::currency_code(
+                                                                    price.currency.clone())),
+                                                            amount($value), false,
+                                                            |arg: Option<f64>| {
+                                                                if let Some(amount) = arg {
+                                                                    update!(set(amount));
+                                                                }
+                                                            });
+                                                    }};
+                                                }
+                                                match index {
+                                                    0 => {
+                                                        let current_index = models.iter()
+                                                            .position(|name| *name == model)
+                                                            .map(|i| i as i64).unwrap_or(0);
+                                                        let options = models.iter().map(|name| {
+                                                            option(name.clone(),
+                                                                if crate::token_price::find(
+                                                                        store.clone(), name).is_some() {
+                                                                    Some("hand-set price".to_string())
+                                                                } else { None })
+                                                        }).collect();
+                                                        if let crate::json::Json::Number(text) =
+                                                                $plugin_dialog_answer(
+                                                                    crate::tui_plugin_js::DialogRequest {
+                                                                        description: None,
+                                                                        options,
+                                                                        current_index: Some(current_index),
+                                                                        ..request("select",
+                                                                            crate::i18n::tr("Model"))
+                                                                    }) {
+                                                            if let Some(picked) = int_of_string_opt(text) {
+                                                                if let Some(name) =
+                                                                        models.get(picked as usize) {
+                                                                    current = name.clone();
+                                                                }
+                                                            }
+                                                        }
+                                                        selected = 0;
+                                                    }
+                                                    1 => {
+                                                        let mut next = price.clone();
+                                                        next.currency = match price.currency {
+                                                            crate::token_price::Currency::CNY =>
+                                                                crate::token_price::Currency::USD,
+                                                            crate::token_price::Currency::USD =>
+                                                                crate::token_price::Currency::CNY,
+                                                        };
+                                                        update!(next);
+                                                    }
+                                                    2 => edit_rate!("Input price", price.base.input,
+                                                        |v: f64| { let mut p = price.clone();
+                                                            p.base.input = v; p }),
+                                                    3 => edit_rate!("Output price", price.base.output,
+                                                        |v: f64| { let mut p = price.clone();
+                                                            p.base.output = v; p }),
+                                                    4 => edit_rate!("Cache read price", price.base.cache_read,
+                                                        |v: f64| { let mut p = price.clone();
+                                                            p.base.cache_read = v; p }),
+                                                    5 => edit_rate!("Cache write price", price.base.cache_write,
+                                                        |v: f64| { let mut p = price.clone();
+                                                            p.base.cache_write = v; p }),
+                                                    6 => edit_amount!("Tier threshold tokens",
+                                                        "Step context (input + cache read + cache write) above this many tokens uses the tier prices. Empty turns the tier off.",
+                                                        match tier_threshold {
+                                                            None => String::new(),
+                                                            Some(threshold) => amount(threshold),
+                                                        }, true,
+                                                        |arg: Option<f64>| {
+                                                            let mut p = price.clone();
+                                                            p.tier = arg.map(|threshold|
+                                                                (threshold, tier_rates.clone()));
+                                                            update!(p);
+                                                        }),
+                                                    7 | 8 | 9 | 10 => {
+                                                        let (title, value) = match index {
+                                                            7 => ("Tier input price", tier_rates.input),
+                                                            8 => ("Tier output price", tier_rates.output),
+                                                            9 => ("Tier cache read price", tier_rates.cache_read),
+                                                            _ => ("Tier cache write price", tier_rates.cache_write),
+                                                        };
+                                                        edit_rate!(title, value, |v: f64| {
+                                                            let mut rates = tier_rates.clone();
+                                                            match index {
+                                                                7 => rates.input = v,
+                                                                8 => rates.output = v,
+                                                                9 => rates.cache_read = v,
+                                                                _ => rates.cache_write = v,
+                                                            }
+                                                            let mut p = price.clone();
+                                                            p.tier = Some((tier_threshold
+                                                                .unwrap_or(272000.0), rates));
+                                                            p
+                                                        });
+                                                    }
+                                                    11 => {
+                                                        /* fetch OpenRouter top-100 prices on a worker
+                                                           thread; the loading dialog polls completion
+                                                           and Esc cancels (the result is then
+                                                           discarded, nothing is written) */
+                                                        let result = std::sync::Arc::new(
+                                                            std::sync::Mutex::new(None));
+                                                        let result_thread = result.clone();
+                                                        let _thread = thread_create(move |_: ()| {
+                                                            *result_thread.lock() = Some(
+                                                                crate::token_price::fetch_openrouter(None));
+                                                        }, ());
+                                                        let result_poll = result.clone();
+                                                        let _ = $plugin_dialog_answer(
+                                                            crate::tui_plugin_js::DialogRequest {
+                                                                description: Some(
+                                                                    "Fetching https://openrouter.ai/api/v1/models ... Esc cancels.".to_string()),
+                                                                options: vec![option(
+                                                                    "[running] Fetching OpenRouter prices".to_string(),
+                                                                    None)],
+                                                                current_index: Some(0),
+                                                                clear_poll: Box::new(move || {
+                                                                    if result_poll.lock().is_some() {
+                                                                        crate::tui_plugin_js::ClearPoll::PolyClear
+                                                                    } else {
+                                                                        crate::tui_plugin_js::ClearPoll::PolyNone
+                                                                    }
+                                                                }),
+                                                                ..request("select",
+                                                                    crate::i18n::tr("Fetch OpenRouter prices"))
+                                                            });
+                                                        match result.lock().clone() {
+                                                            None => {
+                                                                $state = crate::tui_app::show_toast(None,
+                                                                    $state.clone(),
+                                                                    crate::tui_screens::toast_make(None, 5000,
+                                                                        None, None, None, false,
+                                                                        crate::tui_screens::ToastVariant::Toast_info,
+                                                                        "OpenRouter fetch cancelled".to_string()));
+                                                            }
+                                                            Some(Err(message)) => {
+                                                                let cached = match &or_entries {
+                                                                    Some((fetched_at, _)) => format!(
+                                                                        "; using cached list from {}",
+                                                                        crate::token_price::format_fetched_at(
+                                                                            *fetched_at)),
+                                                                    None => String::new(),
+                                                                };
+                                                                $state = crate::tui_app::show_toast(None,
+                                                                    $state.clone(),
+                                                                    crate::tui_screens::toast_make(None, 5000,
+                                                                        None, None, None, false,
+                                                                        crate::tui_screens::ToastVariant::Toast_error,
+                                                                        format!("OpenRouter fetch failed: {}{}",
+                                                                            message, cached)));
+                                                            }
+                                                            Some(Ok((total, fetched_at, entries))) => {
+                                                                or_entries = Some((fetched_at, entries.clone()));
+                                                                let (merged, added, skipped) =
+                                                                    crate::token_price::merge_openrouter(
+                                                                        store.clone(), entries.clone());
+                                                                store = merged;
+                                                                crate::token_price::save(None, store.clone());
+                                                                crate::token_price::save_openrouter_cache(
+                                                                    None, fetched_at, entries);
+                                                                crate::token_price::invalidate_cache();
+                                                                /* unedited drafts follow the fresh
+                                                                   prices at once */
+                                                                let names: Vec<String> =
+                                                                    drafts.keys().cloned().collect();
+                                                                for name in names {
+                                                                    if !edited.contains_key(&name) {
+                                                                        drafts.remove(&name);
+                                                                    }
+                                                                }
+                                                                $state = refresh_sidebar_usage(
+                                                                    $state.clone(), &$data);
+                                                                $state = crate::tui_app::show_toast(None,
+                                                                    $state.clone(),
+                                                                    crate::tui_screens::toast_make(None, 5000,
+                                                                        None, None, None, false,
+                                                                        crate::tui_screens::ToastVariant::Toast_success,
+                                                                        format!("OpenRouter prices fetched: {} of {} models set ({} manual kept)",
+                                                                            added, total, skipped)));
+                                                            }
+                                                        }
+                                                    }
+                                                    12 => {
+                                                        /* apply one fetched model's prices to this
+                                                           draft; Save then makes it hand-set */
+                                                        match &or_entries {
+                                                            None => {
+                                                                $state = crate::tui_app::show_toast(None,
+                                                                    $state.clone(),
+                                                                    crate::tui_screens::toast_make(None, 5000,
+                                                                        None, None, None, false,
+                                                                        crate::tui_screens::ToastVariant::Toast_info,
+                                                                        "Fetch OpenRouter prices first".to_string()));
+                                                            }
+                                                            Some((_, entries)) => {
+                                                                let options = entries.iter().map(|entry| {
+                                                                    let p = &entry.or_price;
+                                                                    option(entry.or_id.clone(), Some(format!(
+                                                                        "{} · ${} in / ${} out per M{}",
+                                                                        entry.or_name,
+                                                                        amount(p.base.input),
+                                                                        amount(p.base.output),
+                                                                        match &p.tier {
+                                                                            Some((threshold, _)) => format!(
+                                                                                " · tier >{}", amount(*threshold)),
+                                                                            None => String::new(),
+                                                                        })))
+                                                                }).collect();
+                                                                if let crate::json::Json::Number(text) =
+                                                                        $plugin_dialog_answer(
+                                                                            crate::tui_plugin_js::DialogRequest {
+                                                                                description: Some(
+                                                                                    "Type to search. Copies USD prices (incl. tier) into the draft; edit freely, then Save.".to_string()),
+                                                                                options,
+                                                                                current_index: Some(0),
+                                                                                ..request("select",
+                                                                                    crate::i18n::tr("Apply OpenRouter price"))
+                                                                            }) {
+                                                                    if let Some(picked) =
+                                                                            int_of_string_opt(text) {
+                                                                        if let Some(entry) =
+                                                                                entries.get(picked as usize) {
+                                                                            update!(entry.or_price.clone());
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    13 => {
+                                                        /* save every edited model, then recompute */
+                                                        let names: Vec<String> =
+                                                            edited.keys().cloned().collect();
+                                                        for name in &names {
+                                                            let mut price = drafts.get(name).cloned()
+                                                                .unwrap_or_else(|| crate::token_price::find(
+                                                                    store.clone(), name)
+                                                                    .unwrap_or_else(crate::token_price::default_price));
+                                                            /* saving an edited/fetched price makes it
+                                                               hand-set: later fetches keep it */
+                                                            price.source = crate::token_price::Source::Manual;
+                                                            price.fetched_at = None;
+                                                            store = crate::token_price::set(
+                                                                store.clone(), name, price);
+                                                        }
+                                                        crate::token_price::save(None, store.clone());
+                                                        crate::token_price::invalidate_cache();
+                                                        $state = refresh_sidebar_usage($state.clone(), &$data);
+                                                        let draft = drafts.get(&model).cloned()
+                                                            .unwrap_or_else(|| price.clone());
+                                                        let preview = {
+                                                            let prices = crate::token_price::set(
+                                                                store.clone(), &model, draft.clone());
+                                                            let session = crate::tui_app::tui($state.clone()).session;
+                                                            let history: Vec<crate::message::Message> =
+                                                                session.messages_rev.iter().rev().cloned().collect();
+                                                            match usage_detail_of_history(Some(prices), history) {
+                                                                None => crate::token_price::format_money(
+                                                                    draft.currency.clone(), 0.0),
+                                                                Some(detail) => match detail.u_models.iter()
+                                                                        .find(|m| m.model_name == model) {
+                                                                    Some(m) => crate::token_price::format_money(
+                                                                        m.model_currency.clone(), m.model_cost),
+                                                                    None => crate::token_price::format_money(
+                                                                        draft.currency.clone(), 0.0),
+                                                                },
+                                                            }
+                                                        };
+                                                        $state = crate::tui_app::show_toast(None,
+                                                            $state.clone(),
+                                                            crate::tui_screens::toast_make(None, 5000,
+                                                                None, None, None, false,
+                                                                crate::tui_screens::ToastVariant::Toast_success,
+                                                                format!("Token prices saved for {} · session cost {}",
+                                                                    model, preview)));
+                                                    }
+                                                    14 => {
+                                                        store = crate::token_price::remove(
+                                                            store.clone(), &model);
+                                                        crate::token_price::save(None, store.clone());
+                                                        crate::token_price::invalidate_cache();
+                                                        $state = refresh_sidebar_usage($state.clone(), &$data);
+                                                        $state = crate::tui_app::show_toast(None,
+                                                            $state.clone(),
+                                                            crate::tui_screens::toast_make(None, 5000,
+                                                                None, None, None, false,
+                                                                crate::tui_screens::ToastVariant::Toast_success,
+                                                                format!("Hand-set price cleared for {}; catalog cost restored",
+                                                                    model)));
+                                                    }
+                                                    _ => {}
+                                                }
                                             }
-                                            })); { let mut drafts = hashtbl_create(4);
-                                        { let mut edited = hashtbl_create(4);
-                                        { let mut draft_of = | mut model: String /* RT-TODO: param type */ | {
-                                        match hashtbl_find_opt(drafts, model) {
-                                        Some(price) => { price
-                                        }, None => { { let mut price = option_value((crate::token_price::find((store).clone() /* deref */,
-                                            model)), crate::token_price::default_price);
-                                        { hashtbl_replace(drafts, model, price);
-                                        price
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut current = (match preselected {
-                                            Some(model) if list_mem(model, models) => {
-                                            model
-                                            }, _ => { list_hd(models)
-                                            }
-                                            }); { let mut request = | mut kind: String /* RT-TODO: param type */,
-                                        mut title: String /* RT-TODO: param type */ | {
-                                        crate::tui_plugin_js::DialogRequest {
-                                        seq: 0, kind: kind, title: title, message: None, description: None,
-                                        placeholder: None, value: None, secret: false, multiline: false, confirm_label: None,
-                                        cancel_label: None, danger: false, filter: None, return_filter: false,
-                                        options: Vec::new(), current_index: None, actions: Vec::new(), size: "medium",
-                                        centered: false, search_fn: None, action_fn: None, clear_poll: ((| (): () | {
-                                            None
-                                            }))
-                                        }
-                                        }; { let mut option = | mut title: String /* RT-TODO: param type */,
-                                        mut description: String /* RT-TODO: param type */ | {
-                                        crate::tui_plugin_js::DialogOption {
-                                        option_title: title, option_description: description, option_footer: None,
-                                        option_category: None, option_disabled: false
-                                        }
-                                        }; { let mut select = | mut title: String /* RT-TODO: param type */,
-                                        mut description: Option<String> /* RT-TODO: param type */, mut current_index: String /* RT-TODO: param type */,
-                                        mut options: String /* RT-TODO: param type */ | {
-                                        match $plugin_dialog_answer(crate::tui_plugin_js::DialogRequest {
-                                            description: description, options: options, current_index: current_index,
-                                            .. ((request("select", title))).clone()
-                                            }
-                                            /* RT-TODO: record update */) {
-                                        Json::Number(text) => {
-                                        int_of_string_opt(text)
-                                        }, _ => { None
-                                        }
-                                        }
-                                        }; { let mut prompt = | mut title: String /* RT-TODO: param type */,
-                                        mut description: String /* RT-TODO: param type */, mut value: String /* RT-TODO: param type */ | {
-                                        match $plugin_dialog_answer(crate::tui_plugin_js::DialogRequest {
-                                            description: Some(description), placeholder: Some("0"), value: Some(value),
-                                            .. ((request("prompt", title))).clone()
-                                            }
-                                            /* RT-TODO: record update */) {
-                                        Json::String(text) => {
-                                        Some(text)
-                                        }, _ => { None
-                                        }
-                                        }
-                                        }; { let mut preview = | mut model: String /* RT-TODO: param type */,
-                                        mut price: String /* RT-TODO: param type */ | {
-                                        /* exact session-cost preview at the draft prices: re-aggregate
-                                           the history with the draft store, so the tier judges each step
-                                           like the sidebar will */
-                                        { let mut prices = crate::token_price::set((store).clone() /* deref */,
-                                            model, price); {
-                                        let mut session = (crate::tui_app::tui(($state).clone() /* deref */)).session;
-                                        match usage_detail_of_history(prices, (crate::session::history(session))) {
-                                        None => { crate::token_price::format_money(price.currency, 0.0)
-                                        }, Some(detail) => {
-                                        (match list_find_opt(((| mut m: crate::tui_sidebar::UsageModel | {
-                                            (m.model_name == model)
-                                            })), detail.u_models) {
-                                            Some(m) => { crate::token_price::format_money(m.model_currency,
-                                            m.model_cost)
-                                            }, None => { crate::token_price::format_money(price.currency,
-                                            0.0)
-                                            }
-                                            })
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut edit_amount = | mut title: String /* RT-TODO: param type */,
-                                        mut description: String /* RT-TODO: param type */, mut value: String /* RT-TODO: param type */,
-                                        mut allow_empty: String /* RT-TODO: param type */, mut apply: String /* RT-TODO: param type */ | {
-                                        { let ask_slot: RecursiveSlot<dyn Fn(String, String) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via ask_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let ask: RecursiveFn<dyn Fn(String, String) -> () + Send + Sync + Drop> = { let ask_slot = ask_slot.clone(); std::sync::Arc::new(move |mut value: String /* RT-TODO: param type */, mut error: String /* RT-TODO: param type */| {
-                                        { let mut description = match error {
-                                        None => { description
-                                        }, Some(error) => {
-                                        string_cat(error, string_cat(" ", description))
-                                        }
-                                        }; match prompt(title, description, value) {
-                                        None => { ()
-                                        }, /* Esc: keep the draft value */ Some(text) => {
-                                        if (allow_empty && (string_trim(text) == "")) {
-                                        apply(None)
-                                        }  else { (match crate::token_price::parse_amount(text) {
-                                            Some(amount) => {
-                                            apply((Some(amount)))
-                                            }, None => { ({ let __recursive = ask_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(text, (Some("Enter a non-negative number (per million tokens).")))
-                                            }
-                                            })
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }) }; *ask_slot.lock() = Some(ask.clone());
-                                        /* ask filled into ask_slot above */;
-                                        ask(value, None)
-                                        }
-                                        }; { let loop_slot: RecursiveSlot<dyn Fn(String) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via loop_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let loop_: RecursiveFn<dyn Fn(String) -> () + Send + Sync + Drop> = { let loop_slot = loop_slot.clone(); std::sync::Arc::new(move |mut selected: String /* RT-TODO: param type */| {
-                                        { let mut model = (current).clone() /* deref */;
-                                        { let mut price = draft_of(model);
-                                        { let mut symbol = crate::token_price::currency_symbol(price.currency);
-                                        { let mut per_m = string_cat(" ", string_cat(symbol, "/M"));
-                                        { let mut amount = | mut value: String /* RT-TODO: param type */ | {
-                                        crate::token_price::amount_text(value)
-                                        }; { let mut (tier_threshold, tier_rates) = match price.tier {
-                                        Some((threshold, rates)) => {
-                                        (Some(threshold), rates)
-                                        }, None => { (None, price.base)
-                                        }
-                                        }; { let mut priced = (crate::token_price::find((store).clone() /* deref */,
-                                            model) != None);
-                                        { let mut rows = list_append(vec![option((string_cat((crate::i18n::tr("Model")),
-                                            string_cat(": ", model))), (Some("Enter to switch model"))), option((string_cat((crate::i18n::tr("Currency")),
-                                            string_cat(": ", string_cat(symbol, string_cat(" ", crate::token_price::currency_code(price.currency)))))),
-                                            (Some("Enter to toggle ¥ / $"))), option((string_cat((crate::i18n::tr("Input")),
-                                            string_cat(per_m, string_cat(": ", amount(price.base.input))))),
-                                            None), option((string_cat((crate::i18n::tr("Output")), string_cat(per_m,
-                                            string_cat(": ", amount(price.base.output))))), None), option((string_cat((crate::i18n::tr("Cache read")),
-                                            string_cat(per_m, string_cat(": ", amount(price.base.cache_read))))),
-                                            None), option((string_cat((crate::i18n::tr("Cache write")), string_cat(per_m,
-                                            string_cat(": ", amount(price.base.cache_write))))), None), option((string_cat((crate::i18n::tr("Tier threshold tokens")),
-                                            string_cat(": ", (match tier_threshold {
-                                            None => { "(off)"
-                                            }, Some(threshold) => {
-                                            amount(threshold)
-                                            }
-                                            })))), (Some("Step context above this uses tier prices; empty turns the tier off"))),
-                                            option((string_cat((crate::i18n::tr("Tier input")), string_cat(per_m,
-                                            string_cat(": ", amount(tier_rates.input))))), None), option((string_cat((crate::i18n::tr("Tier output")),
-                                            string_cat(per_m, string_cat(": ", amount(tier_rates.output))))),
-                                            None), option((string_cat((crate::i18n::tr("Tier cache read")),
-                                            string_cat(per_m, string_cat(": ", amount(tier_rates.cache_read))))),
-                                            None), option((string_cat((crate::i18n::tr("Tier cache write")),
-                                            string_cat(per_m, string_cat(": ", amount(tier_rates.cache_write))))),
-                                            None), option((crate::i18n::tr("Fetch OpenRouter prices")), (Some(({
-                                            let mut refresh_state = crate::token_price::load_refresh_state(()); match (or_entries).clone() /* deref */ {
-                                            Some((fetched_at, entries)) => {
-                                            format!("Top {} popular models, fetched {}; auto-refreshes daily. Enter refetches now. Manual prices are kept{}",
-                                            (list_length(entries)), (crate::token_price::format_fetched_at(fetched_at)),
-                                            (match refresh_state.last_error {
-                                            Some(error) => {
-                                            string_cat(". Last auto-refresh failed: ", error)
-                                            }, None => { ""
-                                            }
-                                            }))
-                                            }, None => { string_cat("Top 100 popular models (USD), auto-refreshes daily; manual prices are kept",
-                                            (match refresh_state.last_error {
-                                            Some(error) => {
-                                            string_cat(". Last auto-refresh failed: ", error)
-                                            }, None => { ""
-                                            }
-                                            }))
-                                            }
-                                            }
-                                            })))), option((crate::i18n::tr("Apply OpenRouter price")), (Some((match (or_entries).clone() /* deref */ {
-                                            Some((_, entries)) => {
-                                            format!("Search {} fetched models and copy one's prices into this draft",
-                                            (list_length(entries)))
-                                            }, None => { "Fetch OpenRouter prices first"
-                                            }
-                                            })))), option((crate::i18n::tr("Save")), (Some("Persist and recompute Cost")))],
-                                            (if priced { vec![option((crate::i18n::tr((match price.source {
-                                            crate::token_price::Source::Manual => {
-                                            "Clear hand-set price"
-                                            }, crate::token_price::Source::Openrouter => {
-                                            "Clear fetched price"
-                                            }
-                                            }))), (Some("Restore the catalog cost for this model")))]
-                                            }  else { Vec::new()
-                                            })); { let mut source_note = match (price.source, price.fetched_at) {
-                                        (crate::token_price::Source::Openrouter, Some(fetched_at)) =>
-                                        { format!(" Source: OpenRouter, fetched {}.", (crate::token_price::format_fetched_at(fetched_at)))
-                                        }, (crate::token_price::Source::Openrouter, None) => {
-                                        " Source: OpenRouter."
-                                        }, (crate::token_price::Source::Manual, _) => {
-                                        if priced { " Source: hand-set."
-                                        }  else { ""
-                                        }
-                                        }
-                                        }; { let mut description = format!("Prices per million tokens. Session cost for {} at these prices: {}.{} Input is non-cached input; reasoning bills at the output rate; the tier judges each step's context (input + cache). OpenRouter top 100 = popularity approximation over all models (vendor prominence, recency, intelligence index; big vendors guaranteed), not an official ranking. Esc discards edits.",
-                                            model, (preview(model, price)), source_note);
-                                        match select((crate::i18n::tr("Token prices")), description, (Some(selected)),
-                                            rows) { None => {
-                                        ()
-                                        }, /* Esc: discard draft */ Some(index) => {
-                                        { let mut update = | mut price: String /* RT-TODO: param type */ | {
-                                        { hashtbl_replace(drafts, model, price);
-                                        hashtbl_replace(edited, model, ())
-                                        }
-                                        }; { let mut edit_rate = | mut title: String /* RT-TODO: param type */,
-                                        mut value: String /* RT-TODO: param type */, mut set: String /* RT-TODO: param type */ | {
-                                        edit_amount(title, (string_cat("Price per million tokens in ", string_cat(crate::token_price::currency_code(price.currency),
-                                            "."))), (amount(value)), false, ((| __arg | match __arg {
-                                            Some(amount) => {
-                                            update((set(amount)))
-                                            }, None => { ()
-                                            }
-                                            })))
-                                        }; (match index { 0 => {
-                                            { (match select((crate::i18n::tr("Model")), (Some(({
-                                            fn find(mut i: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut model: String /* RT-TODO: param type */) {
-                                            match __arg {
-                                            [] => { 0
-                                            }, /* RT-TODO: cons pattern */ [name, _ @ ..] if (name == model) =>
-                                            { i
-                                            }, /* RT-TODO: cons pattern */ [_, rest @ ..] => {
-                                            find(((i + 1)), rest, model)
-                                            }
-                                            }
-                                            }
-                                             find(0, models, model)
-                                            }))), (list_map(((| mut name: String /* RT-TODO: param type */ | {
-                                            option(name, (if (crate::token_price::find((store).clone() /* deref */,
-                                            name) != None) {
-                                            Some("hand-set price")
-                                            }  else { None
-                                            }))
-                                            })), models))) {
-                                            Some(picked) => {
-                                            current = list_nth(models, picked)
-                                            }, None => { ()
-                                            }
-                                            }); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(0)
-                                            }
-                                            }, 1 => { { update(crate::token_price::Price {
-                                            currency: (match price.currency {
-                                            crate::token_price::Currency::CNY => {
-                                            crate::token_price::Currency::USD
-                                            }, crate::token_price::Currency::USD => {
-                                            crate::token_price::Currency::CNY
-                                            }
-                                            }), .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 2 => { { edit_rate("Input price", price.base.input, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Price {
-                                            base: crate::token_price::Rates {
-                                            input: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 3 => { { edit_rate("Output price", price.base.output, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Price {
-                                            base: crate::token_price::Rates {
-                                            output: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 4 => { { edit_rate("Cache read price", price.base.cache_read,
-                                            ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Price {
-                                            base: crate::token_price::Rates {
-                                            cache_read: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 5 => { { edit_rate("Cache write price", price.base.cache_write,
-                                            ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Price {
-                                            base: crate::token_price::Rates {
-                                            cache_write: v, .. (price.base).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 6 => { { edit_amount("Tier threshold tokens", "Step context (input + cache read + cache write) above this many tokens uses the tier prices. Empty turns the tier off.",
-                                            (match tier_threshold {
-                                            None => { ""
-                                            }, Some(threshold) => {
-                                            amount(threshold)
-                                            }
-                                            }), true, ((| __arg | match __arg {
-                                            None => { update(crate::token_price::Price {
-                                            tier: None, .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }, Some(threshold) => {
-                                            update(crate::token_price::Price {
-                                            tier: Some((threshold, tier_rates)), .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            }
-                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 7 | 8 | 9 | 10 => {
-                                            { let mut (title, value, set) = match index {
-                                            7 => { ("Tier input price", tier_rates.input, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates {
-                                            input: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }, 8 => { ("Tier output price", tier_rates.output, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates {
-                                            output: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }, 9 => { ("Tier cache read price", tier_rates.cache_read, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates {
-                                            cache_read: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }, _ => { ("Tier cache write price", tier_rates.cache_write, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates {
-                                            cache_write: v, .. (tier_rates).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))
-                                            }
-                                            }; { edit_rate(title, value, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Price {
-                                            tier: Some((option_value(tier_threshold, 272000.0), set(v))),
-                                            .. (price).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }
-                                            }, 11 => { { let mut result =
-                                            /* fetch OpenRouter top-100 prices on a worker thread; the
-                                               loading dialog polls completion and Esc cancels (the result
-                                               is then discarded, nothing is written) */
-                                            ref_new(None); {
-                                            let mut _thread = thread_create(((| (): () | {
-                                            result = Some(crate::token_price::fetch_openrouter(None))
-                                            })), ()); { let mut _ = plugin_dialog_answer(crate::tui_plugin_js::DialogRequest {
-                                            description: Some("Fetching https://openrouter.ai/api/v1/models ... Esc cancels."),
-                                            options: vec![option("[running] Fetching OpenRouter prices", None)],
-                                            current_index: Some(0), clear_poll: ((| (): () | {
-                                            if ((result).clone() /* deref */ != None) {
-                                            Clear
-                                            }  else { None
-                                            }
-                                            })), .. ((request("select", (crate::i18n::tr("Fetch OpenRouter prices"))))).clone()
-                                            }
-                                            /* RT-TODO: record update */); {
-                                            (match (result).clone() /* deref */ {
-                                            None => { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            "OpenRouter fetch cancelled")))
-                                            }, Some(Error(message)) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("OpenRouter fetch failed: ", string_cat(message, (match (or_entries).clone() /* deref */ {
-                                            Some((fetched_at, _)) => {
-                                            string_cat("; using cached list from ", crate::token_price::format_fetched_at(fetched_at))
-                                            }, None => { ""
-                                            }
-                                            })))))))
-                                            }, Some(Ok((total, fetched_at, entries))) => {
-                                            ({ or_entries = Some((fetched_at, entries)); {
-                                            let mut (merged, added, skipped) = crate::token_price::merge_openrouter((store).clone() /* deref */,
-                                            entries); { store = merged; ({
-                                            { crate::token_price::save((store).clone() /* deref */); crate::token_price::save_openrouter_cache(fetched_at,
-                                            entries); crate::token_price::invalidate_cache(()); hashtbl_iter((/* unedited drafts follow the fresh prices at once */ (| mut name: String /* RT-TODO: param type */,
-                                            _: String /* RT-TODO: param type */ | {
-                                            if (!(hashtbl_mem(edited, name))) {
-                                            hashtbl_remove(drafts, name);
-                                            }
-                                            })), drafts); state = refresh_sidebar_usage((state).clone() /* deref */,
-                                            data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            (format!("OpenRouter prices fetched: {} of {} models set ({} manual kept)",
-                                            added, total, skipped)))))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() / * deref * /,
-                                               (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
-                                               (string_cat("Failed to save OpenRouter prices: ",
-                                               printexc_to_string(exn)))))) */
-                                            )
-                                            }
-                                            }
-                                            })
-                                            }
-                                            }); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }, 12 => { { (/* apply one fetched model's prices to this draft; Save then makes it hand-set */ match (or_entries).clone() /* deref */ {
-                                            None => { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            "Fetch OpenRouter prices first")))
-                                            }, Some((_, entries)) => {
-                                            (match select((crate::i18n::tr("Apply OpenRouter price")), "Type to search. Copies USD prices (incl. tier) into the draft; edit freely, then Save.",
-                                            (Some(0)), (list_map(((| mut entry: crate::token_price::OpenrouterEntry | {
-                                            { let mut p = entry.or_price; option(entry.or_id, (Some((format!("{} · ${} in / ${} out per M{}",
-                                            entry.or_name, (crate::token_price::amount_text(p.base.input)),
-                                            (crate::token_price::amount_text(p.base.output)), (match p.tier {
-                                            Some((threshold, _)) => {
-                                            string_cat(" · tier >", crate::token_price::amount_text(threshold))
-                                            }, None => { ""
-                                            }
-                                            }))))))
-                                            }
-                                            })), entries))) {
-                                            Some(picked) => {
-                                            (match list_nth_opt(entries, picked) {
-                                            Some(entry) => {
-                                            update(entry.or_price)
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }
-                                            }); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            }, 13 => { { hashtbl_iter((/* save every edited model, then recompute */ (| mut name: String /* RT-TODO: param type */,
-                                            (): () | { store = crate::token_price::set((store).clone() /* deref */,
-                                            name, crate::token_price::Price {
-                                            source: crate::token_price::Source::Manual, fetched_at: None,
-                                            .. (/* saving an edited/fetched price makes it hand-set: later fetches keep it */ (draft_of(name))).clone()
-                                            }
-                                            /* RT-TODO: record update */)
-                                            })), edited); ({
-                                            { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
-                                            data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            (string_cat("Token prices saved for ", string_cat(model, string_cat(" · session cost ",
-                                            preview(model, (draft_of(model))))))))))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() / * deref * /,
-                                               (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
-                                               (string_cat("Failed to save token prices: ",
-                                               printexc_to_string(exn)))))) */
-                                            )
-                                            }
-                                            }, 14 => { { store = crate::token_price::remove((store).clone() /* deref */,
-                                            model); ({
-                                            { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
-                                            data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
-                                            (string_cat("Hand-set price cleared for ", string_cat(model, "; catalog cost restored"))))))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() / * deref * /,
-                                               (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
-                                               (string_cat("Failed to clear token price: ",
-                                               printexc_to_string(exn)))))) */
-                                            )
-                                            }
-                                            }, _ => { ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
-                                            }
-                                            })
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }) }; *loop_slot.lock() = Some(loop_.clone());
-                                        /* loop_ filled into loop_slot above */;
-                                        loop_(2)
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
                                         }
                                         };
         $($rest)*

@@ -271,7 +271,7 @@ pub fn merge_zai_chat_options(
     }
 }
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub enum ZaiMessage {
     Chat_message(provider_openai::Message),
     Tool_file_result {

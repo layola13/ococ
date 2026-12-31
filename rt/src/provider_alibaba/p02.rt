@@ -96,8 +96,8 @@ pub fn chat_body(request: &ChatRequest) -> Result<Json, Error> {
         cache_marker_writer: Some(true),
         freeform_formats: request.freeform_formats.clone(),
         ..provider_openai::default_request(
-            provider_id,
-            &request.model,
+            provider_id.to_string(),
+            request.model.clone(),
             request.messages.iter().map(placeholder).collect(),
         )
     };
@@ -120,7 +120,7 @@ pub fn chat_body(request: &ChatRequest) -> Result<Json, Error> {
                 .iter()
                 .find(|(i, _)| *i == index as i64)
                 .and_then(|(_, marker)| marker.clone());
-            lower_chat_messages_cached(&custom, marker.as_ref(), message)
+            lower_chat_messages_cached(&custom, marker, message)
         })
         .collect();
     let fields = set_field(
@@ -242,34 +242,33 @@ pub fn default_messages_request(
 // module; messages_body has its own cached lowering).
 pub fn _lower_messages_message(message: &MessagesMessage) -> Json {
     use crate::provider_anthropic::Message as M;
-    // RT-TODO: provider_anthropic::lower_message optional arg
-    // (?provider): assumed positional (provider, message), with
-    // the OCaml default "anthropic" passed explicitly.
+    // provider_anthropic::lower_message takes (Option<provider>,
+    // message); the OCaml default "anthropic" is passed explicitly.
     match message {
         MessagesMessage::Messages_system_update(text) => {
             provider_anthropic::lower_message(
-                "anthropic",
+                Some("anthropic".to_string()),
                 &M::System_update(text.clone()),
             )
         }
         MessagesMessage::Messages_user(text) => {
-            provider_anthropic::lower_message("anthropic", &M::User(text.clone()))
+            provider_anthropic::lower_message(Some("anthropic".to_string()), &M::User(text.clone()))
         }
         MessagesMessage::Messages_user_content(parts) => {
             provider_anthropic::lower_message(
-                "anthropic",
+                Some("anthropic".to_string()),
                 &M::User_content(parts.clone()),
             )
         }
         MessagesMessage::Messages_assistant_content(parts) => {
             provider_anthropic::lower_message(
-                "anthropic",
+                Some("anthropic".to_string()),
                 &M::Assistant_content(parts.clone()),
             )
         }
         MessagesMessage::Messages_assistant_compaction { provider, text } => {
             provider_anthropic::lower_message(
-                provider,
+                Some(provider.clone()),
                 &M::Assistant_compaction {
                     provider: provider.clone(),
                     text: text.clone(),
@@ -281,7 +280,7 @@ pub fn _lower_messages_message(message: &MessagesMessage) -> Json {
             content,
             is_error,
         } => provider_anthropic::lower_message(
-            "anthropic",
+            Some("anthropic".to_string()),
             &M::Tool_result_content {
                 id: id.clone(),
                 content: content.clone(),
@@ -329,7 +328,7 @@ pub fn _lower_messages_message(message: &MessagesMessage) -> Json {
             content,
             is_error,
         } => provider_anthropic::lower_message(
-            "anthropic",
+            Some("anthropic".to_string()),
             &M::Tool_result {
                 id: id.clone(),
                 content: content.clone(),
@@ -421,8 +420,8 @@ pub fn messages_body(request: &MessagesRequest) -> Result<Json, Error> {
         cache_explicit: request.cache_explicit.clone(),
         cache_manual: request.cache_manual.clone(),
         ..provider_anthropic::default_request(
-            "anthropic",
-            &request.model,
+            Some("anthropic".to_string()),
+            request.model.clone(),
             request.messages.iter().map(placeholder).collect(),
         )
     };
@@ -501,13 +500,12 @@ pub fn messages_body(request: &MessagesRequest) -> Result<Json, Error> {
                 ])
             }
             message => {
-                // RT-TODO: provider_anthropic::lower_message_cached
-                // optional arg (?provider) and marker_of shape:
-                // assumed (provider, marker_of closure, message).
+                // lower_message_cached takes (Option<provider>,
+                // marker_of closure by value, message).
                 let marker_of = |part: i64| marker_of(index, part);
                 provider_anthropic::lower_message_cached(
-                    "anthropic",
-                    &marker_of,
+                    Some("anthropic".to_string()),
+                    marker_of,
                     &placeholder(message),
                 )
             }

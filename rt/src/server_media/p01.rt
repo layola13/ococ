@@ -12,7 +12,7 @@ use super::*;
 use crate::http_server::{Request, Response};
 use crate::json::Json;
 pub fn json(status: Option<i64>, value: Json) -> Response {
-    crate::http_server::json_response(status, value)
+    crate::http_server::json_response(status, &value)
 }
 pub fn data(value: Json) -> Response {
     json(None, Json::Object(vec![("data".to_string(), value)]))

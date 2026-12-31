@@ -239,7 +239,7 @@ pub fn dialog_on_move(state: State, kind: DialogKind, dialog: crate::tui_dialog:
                 Some(item) =>
                     match item.value.parse::<i64>().ok() {
                         Some(index) if index >= 0 && index < (crate::tui_dialogs::settings().len() as i64) => {
-                            let setting = crate::tui_dialogs::settings()[index as usize].clone();
+                            let setting = crate::tui_dialogs::settings().into_iter().nth(index as usize).expect("settings index out of bounds");
                             let tui = tui(state.clone());
                             let stored = state.settings_stored.clone();
                             let fresh = crate::tui_dialogs::config_dialog(
@@ -250,7 +250,7 @@ pub fn dialog_on_move(state: State, kind: DialogKind, dialog: crate::tui_dialog:
                                 new_designs(state.clone()),
                                 rich_media(state.clone()),
                                 Some(&state.theme_name.clone()),
-                                &|setting: &crate::tui_dialogs::Setting| stored(setting.clone()),
+                                &|setting: &crate::tui_dialogs::Setting| stored_setting_value(&stored, setting),
                             );
                             State {
                                 dialog: Some(

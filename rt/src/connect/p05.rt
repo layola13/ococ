@@ -715,7 +715,7 @@ pub fn string_of_cps(cps: Vec<i64>, start: i64, length: i64) -> String {
     let mut buffer = String::new();
     let mut index = start;
     while index < start + length {
-        buffer = crate::fuzzy::encode_cp(buffer, cps[index as usize]);
+        crate::fuzzy::encode_cp(&mut buffer, cps[index as usize]);
         index += 1;
     }
     buffer

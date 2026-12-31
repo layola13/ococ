@@ -141,7 +141,7 @@ pub fn create_input_reader(term: Term) -> InputReader {
                     sender.send(Some(text));
                 }
                 Err(error) => {
-                    crate::debug_log::logf(format!(
+                    crate::debug_log::log(&format!(
                         "tui reader: stdin read error {}", error));
                     sender.send(None);
                     break;
@@ -367,12 +367,11 @@ fn feed_chunk(reader: &InputReader, chunk: Option<String>)
     match chunk {
         None => {
             reader.inner.borrow_mut().eof = true;
-            crate::debug_log::logf(
-                "tui reader: stdin read count=0".to_string());
+            crate::debug_log::log("tui reader: stdin read count=0");
             Some(TermEvent::End)
         }
         Some(text) => {
-            crate::debug_log::logf(format!(
+            crate::debug_log::log(&format!(
                 "tui reader: stdin read count={}", text.len()));
             let mut inner = reader.inner.borrow_mut();
             decoder_feed(&mut inner.decoder, text);

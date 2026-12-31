@@ -19,7 +19,7 @@ pub struct Cli {
     pub watcher_ignore: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     pub worktree_directory: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     pub loaded: std::sync::Arc<std::sync::Mutex<crate::config_observers::Loaded>>,
-    pub subscribers: std::sync::Arc<std::sync::Mutex<Vec<Box<dyn Fn() + Drop>>>>,
+    pub subscribers: std::sync::Arc<std::sync::Mutex<Vec<Box<dyn Fn() + Send + Sync + Drop>>>>,
     pub home: String,
     pub directory: String,
     pub entries: Vec<crate::config_load::Entry>,
@@ -100,7 +100,7 @@ pub fn create(
     };
     let watcher_ignore = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let worktree_directory = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let subscribers: std::sync::Arc<std::sync::Mutex<Vec<Box<dyn Fn() + Drop>>>> =
+    let subscribers: std::sync::Arc<std::sync::Mutex<Vec<Box<dyn Fn() + Send + Sync + Drop>>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let current = std::sync::Arc::new(std::sync::Mutex::new(entries.clone()));
     let loaded = {
@@ -108,7 +108,7 @@ pub fn create(
         let subscribers = subscribers.clone();
         crate::config_observers::observe(
             move || observer_entries(&current.lock()),
-            move |refresh: Box<dyn Fn() + Drop>| {
+            move |refresh: Box<dyn Fn() + Send + Sync + Drop>| {
                 subscribers.lock().push(refresh);
             },
             || {},

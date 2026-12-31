@@ -225,7 +225,7 @@ pub models: Vec<CatalogModel>,
    footer is current / Free (opencode zero-cost) / model id. */
 pub fn model_menu(current: Option<crate::model_ref::ModelRef>, providers: Vec<CatalogProvider>) -> Vec<MenuItem> {
 
-{ let entries = providers.iter().cloned().flat_map((|provider: CatalogProvider| {  provider.models.iter().cloned().filter_map((|model: CatalogModel| {  if (model.status == "deprecated") { None } else { { let is_current = match current.clone() { Some(ref_) => { ((ref_.providerID == provider.id.clone()) && (ref_.id == model.id.clone())) },
+{ let entries = providers.iter().cloned().flat_map((|provider: CatalogProvider| {  provider.models.iter().cloned().filter_map((|model: CatalogModel| {  if (model.status == "deprecated") { None } else { { let is_current = match current.clone() { Some(ref_) => { ((ref_.provider_id == provider.id.clone()) && (ref_.model_id == model.id.clone())) },
                                 None => { false } }; { let footer = if is_current { Some("current".to_string()) } else { if ((model.cost_input == Some(0.0)) && (provider.id.clone() == "opencode")) { Some("Free".to_string()) } else { if (model.name.clone() != model.id.clone()) { Some(model.id.clone()) } else { None } } };
                                 Some((provider.clone(), menu_item(None, Some(provider.name.clone()), footer.clone(), (if is_current { Some(FooterTone::Tone_selection) } else { None }), Some(is_current), Some(super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&provider.id, &" "), &provider.name), &" "), &model.id), &" "), &model.name), &" "), &footer.clone().unwrap_or("".to_string()))), model.name.clone(), super::str_concat(&super::str_concat(&provider.id, &"/"), &model.id)))) } } } })).collect::<Vec<_>>() })).collect::<Vec<_>>();
         { let mut __v = entries.clone(); __v.sort_by(|__a, __b| ((|(a, x): (CatalogProvider, MenuItem), (b, y): (CatalogProvider, MenuItem)| {  { let rank = |p: CatalogProvider| {  if (p.id == "opencode") { 0 } else { 1 } };
@@ -274,10 +274,10 @@ match input.clone() { Some(_) => { normalize_variant(input) }, None => { { let f
    names fall back to ids. */
 pub fn format_model_label(providers: Vec<CatalogProvider>, ref_: crate::model_ref::ModelRef, variant: Option<String>) -> String {
 
-{ let provider = providers.iter().cloned().find(|__x| ((|p: CatalogProvider| {  (p.id == ref_.providerID.clone()) }))(__x.clone()));
-        { let provider_name = match provider.clone() { Some(p) => { p.name.clone() }, None => { ref_.providerID.clone() } };
-            { let model_name = match provider { Some(p) => { (match p.models.iter().cloned().find(|__x| ((|m: CatalogModel| {  (m.id == ref_.id.clone()) }))(__x.clone())) { Some(model) => { model.name },
-                                None => { ref_.id.clone() } }) }, None => { ref_.id.clone() } }; super::str_concat(&super::str_concat(&super::str_concat(&model_name,
+{ let provider = providers.iter().cloned().find(|__x| ((|p: CatalogProvider| {  (p.id == ref_.provider_id.clone()) }))(__x.clone()));
+        { let provider_name = match provider.clone() { Some(p) => { p.name.clone() }, None => { ref_.provider_id.clone() } };
+            { let model_name = match provider { Some(p) => { (match p.models.iter().cloned().find(|__x| ((|m: CatalogModel| {  (m.id == ref_.model_id.clone()) }))(__x.clone())) { Some(model) => { model.name },
+                                None => { ref_.model_id.clone() } }) }, None => { ref_.model_id.clone() } }; super::str_concat(&super::str_concat(&super::str_concat(&model_name,
                             &" · "), &provider_name), &match variant { Some(variant) if variant != "" => { super::str_concat(&" · ", &variant) }, _ => { "".to_string() } }) } } }
 }
 
@@ -348,7 +348,7 @@ pub fn mention_query(text: String, cursor: i64) -> Option<(i64, String)> {
 let before = text[(0 as usize)..((0 + (std::cmp::min(cursor, ((text.len() as i64))))) as usize)].to_string();
         let mut found: Option<i64> = None; let mut i = (before.len() as i64) - 1; while i >= 0 { if before.as_bytes()[i as usize] == b'@' { found = Some(i); break; } i -= 1; }
         match found { None => { None }, Some(index) => { let query = before[(index as usize)..].to_string();
-                        if (crate::tui_input::before_is_whitespace(before.clone(), index) && (!(crate::tui_input::has_whitespace(query.clone())))) { Some((index, query[1..].to_string())) } else { None } } }
+                        if (crate::tui_input::before_is_whitespace(&before, index) && (!(crate::tui_input::has_whitespace(&query)))) { Some((index, query[1..].to_string())) } else { None } } }
 }
 
 #[derive(Clone, Debug, PartialEq, Drop)]
@@ -428,7 +428,7 @@ pub fn mention_candidates(query: String, agents: Vec<crate::agent::Info>, files:
 
 { let agent_items = agent_mentions(agents); { let file_items = file_mentions(files);
             { let reference_items = reference_mentions(references); if (query == "") { super::vec_concat(super::vec_concat(agent_items,
-                            file_items), reference_items) } else { { let search = crate::tui_util::strip_file_line_range(query);
+                            file_items), reference_items) } else { { let search = crate::tui_util::strip_file_line_range(&query);
                         super::vec_concat(super::vec_concat(fuzzy_rank(search.clone(), agent_items),
                                 file_items), fuzzy_rank(search, reference_items)) } } } } }
 }
@@ -472,7 +472,7 @@ match __arg { CompletionOption::Mention_option(candidate) => { candidate.descrip
 pub fn slash_query(text: String, cursor: i64) -> Option<(i64, String)> {
 let before = text[(0 as usize)..((0 + (std::cmp::min(cursor, ((text.len() as i64))))) as usize)].to_string();
         let mut index = (before.len() as i64) - 1; let mut out: Option<(i64, String)> = None;
-        while index >= 0 { if before.as_bytes()[index as usize] != b'/' { index -= 1; } else if !(crate::tui_input::before_is_whitespace(before.clone(), index)) { index -= 1; } else { let query = before[(index as usize)..].to_string(); if !(crate::tui_input::has_whitespace(query.clone()) || query[1..].contains('/')) { out = Some((index, query[1..].to_string())); } break; } }
+        while index >= 0 { if before.as_bytes()[index as usize] != b'/' { index -= 1; } else if !(crate::tui_input::before_is_whitespace(&before, index)) { index -= 1; } else { let query = before[(index as usize)..].to_string(); if !(crate::tui_input::has_whitespace(&query) || query[1..].contains('/')) { out = Some((index, query[1..].to_string())); } break; } }
         out
 }
 
@@ -497,8 +497,8 @@ pub fn slash_options(commands: Option<Vec<SlashCommand>>) -> Vec<CompletionOptio
    display / description with the #line-range stripped from the
    query; no limit, threshold 0. */
 pub fn slash_candidates(query: String, commands: Option<Vec<SlashCommand>>) -> Vec<CompletionOption> {
-let all = slash_options(commands); if (query == "") { all } else { let search = crate::tui_util::strip_file_line_range(query);
-                let arr = all.clone(); crate::fuzzy::go(None, None, |option: CompletionOption| { vec![Some(match option.clone() { CompletionOption::Slash_option { name, .. } => { crate::tui_input::trim_end(name.clone()) }, CompletionOption::Mention_option(candidate) => { candidate.value.clone() } }), Some(completion_display(option.clone())), completion_description(option)] }, |_scores, combined, _index| { combined }, search, all).iter().cloned().map(|i: i64| { arr[i as usize].clone() }).collect::<Vec<_>>() }
+let all = slash_options(commands); if (query == "") { all } else { let search = crate::tui_util::strip_file_line_range(&query);
+                let arr = all.clone(); crate::fuzzy::go(None, None, |option: CompletionOption| { vec![Some(match option.clone() { CompletionOption::Slash_option { name, .. } => { crate::tui_input::trim_end(&name) }, CompletionOption::Mention_option(candidate) => { candidate.value.clone() } }), Some(completion_display(option.clone())), completion_description(option)] }, |_scores, combined, _index| { combined }, search, all).iter().cloned().map(|i: i64| { arr[i as usize].clone() }).collect::<Vec<_>>() }
 }
 
 /* files memo: a file display is the shortest @path suffix that
@@ -511,7 +511,7 @@ pub fn file_display(width: i64, candidate: MentionCandidate) -> String {
 let parts = candidate.value.split('/').map(|__s| __s.to_string()).collect::<Vec<_>>();
         let count = if candidate.directory { ((parts.len() as i64) - 1) } else { (parts.len() as i64) };
         let paths = (0..(std::cmp::max(0, count))).map(|index: i64| { super::str_concat(&"@", &parts.iter().cloned().skip(index.max(0) as usize).collect::<Vec<_>>().join("/")) }).collect::<Vec<_>>();
-        match paths.iter().cloned().find(|path| crate::tui_util::string_width(path.clone()) <= width) { Some(path) => { path }, None => { paths.last().cloned().unwrap_or(candidate.display.clone()) } }
+        match paths.iter().cloned().find(|path| crate::tui_util::string_width(&path) <= width) { Some(path) => { path }, None => { paths.last().cloned().unwrap_or(candidate.display.clone()) } }
 }
 
 pub fn mention_options(width: i64, query: String, agents: Vec<crate::agent::Info>, files: Vec<String>, references: Vec<Reference>) -> Vec<CompletionOption> {
@@ -577,6 +577,6 @@ PanelEntry { item: menu_item(/*description=*/description, /*category=*/category,
 pub fn model_panel_footer_entries(query: String, compact: bool, entries: Vec<PanelEntry>) -> Vec<PanelEntry> {
 
 { let provider_id = |entry: PanelEntry| {  match entry.item.value.find(b'/' as char).map(|__i| __i as i64) { Some(index) => { entry.item.value[(0 as usize)..((0 + index) as usize)].to_string() },
-                None => { entry.item.value.clone() } } }; { let distinct = entries.iter().cloned().fold(Vec::new(), |acc: Vec<String>, entry: PanelEntry| { let id = provider_id(entry); if acc.contains(&id) { acc } else { let mut __v = vec![id]; __v.extend(acc); __v } }); if ((crate::tui_util::trim_js(query) != "") || ((compact && ((distinct.len() as i64) > 1)))) { entries.iter().cloned().map((|entry: PanelEntry| {  PanelEntry { item: MenuItem { footer: Some(entry.item.category.clone()),
+                None => { entry.item.value.clone() } } }; { let distinct = entries.iter().cloned().fold(Vec::new(), |acc: Vec<String>, entry: PanelEntry| { let id = provider_id(entry); if acc.contains(&id) { acc } else { let mut __v = vec![id]; __v.extend(acc); __v } }); if ((crate::tui_util::trim_js(&query) != "") || ((compact && ((distinct.len() as i64) > 1)))) { entries.iter().cloned().map((|entry: PanelEntry| {  PanelEntry { item: MenuItem { footer: Some(entry.item.category.clone()),
                                 footer_tone: None, ..entry.item.clone() }, ..entry.clone() } })).collect::<Vec<_>>() } else { entries } } }
 }

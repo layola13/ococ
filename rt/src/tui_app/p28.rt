@@ -491,7 +491,7 @@ match prompt_footer.clone().first().cloned() {
                     color,
                     Some(super::diff_view_setting(state.clone())),
                     Some(super::diff_wrap_of_setting(state.clone())),
-                    Some(Some(super::permission_fullscreen_key(state.clone()))),
+                    Some(super::permission_fullscreen_key(state.clone())),
                     Some(super::permission_waiting(state.clone())),
                     Some(height),
                     None,

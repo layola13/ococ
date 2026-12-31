@@ -5,506 +5,567 @@
 use super::*;
 
 // lib/tui_wiring.ml:1374-1473
-pub fn sidebar_of(mut context_limit: Option<String> /* RT-TODO: param type */, mut context_limits: Option<String> /* RT-TODO: param type */,
-    mut cache_support: Option<String> /* RT-TODO: param type */, mut usage_view: Option<String> /* RT-TODO: param type */,
-    mut provider: Option<String> /* RT-TODO: param type */, mut model: Option<String> /* RT-TODO: param type */,
-    mut previous: Option<String> /* RT-TODO: param type */, mut mcp_servers: Option<String> /* RT-TODO: param type */,
-    mut onboarding: Option<String> /* RT-TODO: param type */, mut sessions: Option<String> /* RT-TODO: param type */,
-    mut directory: String /* RT-TODO: param type */, mut theme: String /* RT-TODO: param type */, mut color_enabled: String /* RT-TODO: param type */,
-    mut session: String /* RT-TODO: param type */) { let mut context_limits = context_limits.unwrap_or(Vec::new());
-    let mut cache_support = cache_support.unwrap_or(Vec::new());
-    let mut mcp_servers = mcp_servers.unwrap_or(Vec::new());
-    let mut onboarding = onboarding.unwrap_or(false); let mut sessions = sessions.unwrap_or(Vec::new());
-    { let mut (tokens, own_cost, last_model, cached_percent, cold_start, usage_detail) = usage_of_session_raw(cache_support,
-            session); { let mut raw_tokens = option_map(snd_pair, tokens);
-            { let mut tokens = option_map(fst_pair, tokens);
-                { let mut (cost, subagent_cost) = family_costs(sessions, session, own_cost);
-                    { let mut limit = match last_model { Some(m) => {
-                                list_assoc_opt((string_cat(m.providerID, string_cat("/", m.id))), context_limits)
-                            }, None => { None
-                            }
-                        }; { { let _ = context_limit;
-                            };
-                            /* [context_limit] (the selected model's) is not a fallback: util/session.ts
-                               contextUsage looks the last assistant's model up and yields no percent when
-                               it is not listed */
-                            { let mut percent = match (raw_tokens, limit) {
-                                    (Some(raw_tokens), Some(limit)) => {
-                                        crate::context_usage::percent_of(raw_tokens, limit)
-                                    }, _ => { None
-                                    }
-                                }; { let mut mcp = list_map(((| mut server: crate::tui_dialogs::McpServer | {
-                                            crate::tui_sidebar::McpStatus {
-                                            name: server.name, status: (match server.status {
-                                            "connected" => {
-                                            crate::tui_sidebar::McpStatus::Connected
-                                            }, "failed" => {
-                                            crate::tui_sidebar::McpStatus::Failed
-                                            }, "disabled" => {
-                                            crate::tui_sidebar::McpStatus::Disabled
-                                            }, "needs_auth" => {
-                                            crate::tui_sidebar::McpStatus::Needs_auth
-                                            }, "pending" => {
-                                            crate::tui_sidebar::McpStatus::Pending_mcp
-                                            }, /* sidebar/mcp.tsx Switch fallback shows the raw status of a server this build does not know */ status =>
-                                            { crate::tui_sidebar::McpStatus::Other_mcp(status)
-                                            }
-                                            })
-                                            }
-                                        })), mcp_servers); {
-                                        let mut (limit_left, limit_danger) = match (usage_view, provider,
-                                            model) { (Some(view), Some(provider), Some(model)) => {
-                                        (match limit_of_usage(view, provider, model) {
-                                            Some((left, danger)) => {
-                                            (Some(left), danger)
-                                            }, None => { (None, false)
-                                            }
-                                            })
-                                        }, _ => { (None, false)
-                                        }
-                                        }; { let mut (visible, open_, locked, animations, mcp_open, todo_open,
-                                            usage_open, compaction_open, host_open, host_rows, scroll) = match previous {
-                                        Some(prev) => { (
-                                            /* host_open/locked/host_rows ride along like the other fold
-                                               states: dropping host_open here re-expanded the Host
-                                               section on the next refresh_data rebuild, so a header click
-                                               appeared to fold then spring back (user 2026-12-31) */
-                                            prev.visible, prev.open_, prev.locked, prev.animations, prev.mcp_open,
-                                            prev.todo_open, prev.usage_open, prev.compaction_open, prev.host_open,
-                                            prev.host_rows, prev.scroll)
-                                        }, None => { (true, false, false, true, crate::tui_sidebar::load_mcp_open(()),
-                                            crate::tui_sidebar::load_todo_open(()), crate::tui_sidebar::load_usage_open(()),
-                                            crate::tui_sidebar::load_compaction_open(()), true, Vec::new(),
-                                            0)
-                                        }
-                                        }; crate::tui_sidebar::create_sidebar(visible, open_, locked, animations,
-                                            mcp_open, todo_open, usage_open, compaction_open, host_open, host_rows,
-                                            usage_detail, session.id, scroll, (sidebar_title(session)), ((session.title == None)),
-                                            tokens, raw_tokens, percent, cached_percent, cold_start, cost,
-                                            subagent_cost, limit_left, limit_danger, mcp, (todos_of_session(session)),
-                                            onboarding, ({ let mut shown = crate::tui_util::abbreviate_home((/* sidebar directory abbreviates against paths.home (Global.Path.home), not $HOME alone */ crate::platform::paths::current(())).home,
-                                            directory); match crate::tui::git_branch(directory) {
-                                            Some(branch) => {
-                                            string_cat(shown, string_cat(":", branch))
-                                            }, None => { shown
-                                            }
-                                            }
-                                            }), theme, color_enabled, ())
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+pub fn sidebar_of(context_limit: Option<i64>,
+        context_limits: Vec<(String, i64)>,
+        cache_support: Vec<(String, bool)>,
+        usage_view: Option<crate::tui_dialogs::UsageView>,
+        provider: Option<String>, model: Option<String>,
+        previous: Option<crate::tui_sidebar::Sidebar>,
+        mcp_servers: Vec<crate::tui_dialogs::McpServer>,
+        onboarding: bool,
+        sessions: Vec<crate::tui_dialog::SessionEntry>,
+        directory: String, theme: crate::tui_theme::TuiTheme,
+        color_enabled: bool, session: &crate::session::Session)
+        -> crate::tui_sidebar::Sidebar {
+    let (tokens, own_cost, last_model, cached_percent, cold_start,
+            usage_detail) =
+        usage_of_session_raw(cache_support, session);
+    let raw_tokens = tokens.map(|pair| pair.1);
+    let tokens = tokens.map(|pair| pair.0);
+    let (cost, subagent_cost) = family_costs(&sessions, session, own_cost);
+    let limit = match &last_model {
+        Some(m) => list_assoc_opt(
+            format!("{}/{}", m.providerID, m.id), context_limits),
+        None => None,
+    };
+    /* [context_limit] (the selected model's) is not a fallback:
+       util/session.ts contextUsage looks the last assistant's
+       model up and yields no percent when it is not listed */
+    let _ = context_limit;
+    let percent = match (raw_tokens, limit) {
+        (Some(raw_tokens), Some(limit)) => {
+            crate::context_usage::percent_of(raw_tokens, limit)
+        }
+        _ => None,
+    };
+    let mcp = list_map(|server: crate::tui_dialogs::McpServer| {
+        crate::tui_sidebar::McpServer {
+            name: server.name,
+            status: match server.status.as_str() {
+                "connected" => crate::tui_sidebar::McpStatus::Connected,
+                "failed" => crate::tui_sidebar::McpStatus::Failed,
+                "disabled" => crate::tui_sidebar::McpStatus::Disabled,
+                "needs_auth" => crate::tui_sidebar::McpStatus::Needs_auth,
+                "pending" => crate::tui_sidebar::McpStatus::Pending_mcp,
+                /* sidebar/mcp.tsx Switch fallback shows the raw
+                   status of a server this build does not know */
+                status => crate::tui_sidebar::McpStatus::Other_mcp(
+                    status.to_string()),
+            },
+        }
+    }, mcp_servers);
+    let (limit_left, limit_danger) = match (&usage_view, &provider, &model) {
+        (Some(view), Some(provider), Some(model)) => {
+            match limit_of_usage(view, provider, model) {
+                Some((left, danger)) => (Some(left), danger),
+                None => (None, false),
             }
         }
-    }
+        _ => (None, false),
+    };
+    let (visible, open_, locked, animations, mcp_open, todo_open,
+            usage_open, compaction_open, host_open, host_rows, scroll) =
+        match previous {
+            Some(prev) => (
+                /* host_open/locked/host_rows ride along like the other
+                   fold states: dropping host_open here re-expanded the
+                   Host section on the next refresh_data rebuild, so a
+                   header click appeared to fold then spring back
+                   (user 2026-12-31) */
+                prev.visible, prev.open_, prev.locked, prev.animations,
+                prev.mcp_open, prev.todo_open, prev.usage_open,
+                prev.compaction_open, prev.host_open, prev.host_rows,
+                prev.scroll),
+            None => (true, false, false, true,
+                crate::tui_sidebar::load_mcp_open(None),
+                crate::tui_sidebar::load_todo_open(None),
+                crate::tui_sidebar::load_usage_open(None),
+                crate::tui_sidebar::load_compaction_open(None),
+                true, Vec::new(), 0),
+        };
+    let shown = crate::tui_util::abbreviate_home(
+        /* sidebar directory abbreviates against paths.home
+           (Global.Path.home), not $HOME alone */
+        &crate::platform::paths::current().home, &directory);
+    let directory_text = match crate::tui::git_branch(&directory) {
+        Some(branch) => format!("{}:{}", shown, branch),
+        None => shown,
+    };
+    crate::tui_sidebar::create_sidebar(
+        visible, open_, locked, animations,
+        sidebar_title(session), session.title == None,
+        tokens, raw_tokens, percent, cached_percent, cold_start, cost,
+        usage_detail, Some(session.id.clone()), usage_open,
+        compaction_open, None, subagent_cost, limit_left, limit_danger,
+        mcp, mcp_open, host_rows, host_open, todos_of_session(session),
+        todo_open, onboarding, scroll, Some(directory_text), false,
+        Vec::new(), theme, color_enabled)
 }
 
 // lib/tui_wiring.ml:1478-1498
 // command-palette.tsx: named palette commands from every
 // keymap layer, plugin commands included; title falls back to
 // id, category is the command group.
-pub fn palette_commands(mut plugin_commands: String /* RT-TODO: param type */) {
-    list_append(crate::tui_dialog::default_commands, list_map(((| mut c: crate::tui_plugin_js::Command | {
-            { let mut id = /* inline commands (bind only, no id) dispatch by key; palette commands require an id in the original */ option_value(c.id,
-                (string_cat("plugin.command:", c.key))); crate::tui_dialog::make_command(id, (option_value(c.title,
-                id)), (option_value(c.group, "")), Some(c.description), (option_value(c.bind, "")), c.suggested,
-                ((c.palette && (c.id != None))), c.enabled, c.bind_disabled, c.layer_mode, c.layer_priority,
-                c.layer_enabled, c.layer_target_active, (((string_length(c.key) >= 8) && (string_sub(c.key,
-                0, 8) == "binding:"))), ())
-            }
-        })), plugin_commands))
+pub fn palette_commands(
+        plugin_commands: Vec<crate::tui_plugin_js::Command>)
+        -> Vec<crate::tui_dialog::Command> {
+    list_append(crate::tui_dialog::default_commands(),
+        list_map(|c: crate::tui_plugin_js::Command| {
+            /* inline commands (bind only, no id) dispatch by key;
+               palette commands require an id in the original */
+            let id = option_value(c.id.clone(),
+                format!("plugin.command:{}", c.key));
+            crate::tui_dialog::make_command(
+                crate::tui_dialog::MakeCommand {
+                    id: id.clone(),
+                    title: option_value(c.title.clone(), id),
+                    group: option_value(c.group.clone(), String::new()),
+                    description: c.description.clone(),
+                    shortcut: option_value(c.bind.clone(), String::new()),
+                    suggested: c.suggested,
+                    palette: Some(c.palette && c.id != None),
+                    enabled: Some(c.enabled),
+                    bind_disabled: c.bind_disabled,
+                    layer_mode: Some(c.layer_mode.clone()),
+                    layer_priority: c.layer_priority,
+                    layer_enabled: Some(c.layer_enabled),
+                    layer_target_active: Some(c.layer_target_active),
+                    key_only: c.key.len() >= 8
+                        && &c.key[..8] == "binding:",
+                })
+        }, plugin_commands))
 }
 
 // lib/tui_wiring.ml:1500-1511
-pub fn tabs_scope_of(mut settings_stored: String /* RT-TODO: param type */) {
-    match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
-            (setting.path == vec!["tabs", "scope"])
-        })), crate::tui_dialogs::settings) { Some(setting) => {
-            (match settings_stored(setting) { Some(crate::tui_dialogs::SettingValue::SString("global")) => {
-                        "global"
-                    }, _ => { "cwd"
-                    }
-                })
-        }, None => { "cwd"
-        }
+pub fn tabs_scope_of(settings_stored: &std::sync::Arc<
+        dyn Fn(crate::tui_dialogs::Setting)
+            -> Option<crate::tui_dialogs::SettingValue>
+            + Send + Sync + Drop>) -> String {
+    match crate::tui_dialogs::settings().into_iter().find(|setting| {
+        setting.path == vec!["tabs".to_string(), "scope".to_string()]
+    }) {
+        Some(setting) => match settings_stored(setting) {
+            Some(crate::tui_dialogs::SettingValue::SString(value))
+                if value == "global" => "global".to_string(),
+            _ => "cwd".to_string(),
+        },
+        None => "cwd".to_string(),
     }
 }
 
 // lib/tui_wiring.ml:1513-1709
-pub fn data_of(mut commands: Option<String> /* RT-TODO: param type */, mut plugin_commands: Option<String> /* RT-TODO: param type */,
-    mut server_commands: Option<String> /* RT-TODO: param type */, mut goal_enabled: Option<String> /* RT-TODO: param type */,
-    mut automation_enabled: Option<String> /* RT-TODO: param type */, mut plugin_slot_texts: Option<String> /* RT-TODO: param type */,
-    mut plugin_panel: Option<String> /* RT-TODO: param type */, mut default_model: Option<String> /* RT-TODO: param type */,
-    mut config_model: Option<String> /* RT-TODO: param type */, mut goal: Option<String> /* RT-TODO: param type */,
-    mut workspace_name: Option<String> /* RT-TODO: param type */, mut themes: Option<String> /* RT-TODO: param type */,
-    mut theme_name: Option<String> /* RT-TODO: param type */, mut theme_mode: Option<String> /* RT-TODO: param type */,
-    mut screens: Option<String> /* RT-TODO: param type */, mut usage_lines: Option<String> /* RT-TODO: param type */,
-    mut usage_view: Option<String> /* RT-TODO: param type */, mut settings_stored: Option<String> /* RT-TODO: param type */,
-    mut integrations: Option<String> /* RT-TODO: param type */, mut mcp_servers: Option<String> /* RT-TODO: param type */,
-    mut plugin_failed: Option<String> /* RT-TODO: param type */, mut skills: Option<String> /* RT-TODO: param type */,
-    mut references: Option<String> /* RT-TODO: param type */, mut debug_entries: Option<String> /* RT-TODO: param type */,
-    mut light: Option<String> /* RT-TODO: param type */, mut project_id: Option<String> /* RT-TODO: param type */,
-    mut project_info: Option<String> /* RT-TODO: param type */, mut models_loading: Option<String> /* RT-TODO: param type */,
-    mut built_at: Option<String> /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */,
-    mut catalog: String /* RT-TODO: param type */, mut agents: String /* RT-TODO: param type */, mut store: String /* RT-TODO: param type */,
-    (): ()) { let mut plugin_commands = plugin_commands.unwrap_or(Vec::new());
-    let mut server_commands = server_commands.unwrap_or(Vec::new());
-    let mut goal_enabled = goal_enabled.unwrap_or(true); let mut automation_enabled = automation_enabled.unwrap_or(true);
-    let mut plugin_slot_texts = plugin_slot_texts.unwrap_or(Vec::new());
-    let mut usage_lines = usage_lines.unwrap_or(Vec::new());
-    let mut settings_stored = settings_stored.unwrap_or((| _: String /* RT-TODO: param type */ | {
-            None
-        })); let mut integrations = integrations.unwrap_or(Vec::new());
-    let mut mcp_servers = mcp_servers.unwrap_or(Vec::new());
-    let mut skills = skills.unwrap_or(crate::tui_dialogs::SkillLoad::Loaded(Vec::new()));
-    let mut references = references.unwrap_or(Vec::new()); let mut debug_entries = debug_entries.unwrap_or(Vec::new());
-    let mut light = light.unwrap_or(false); let mut models_loading = models_loading.unwrap_or(false);
-    { let mut setting_string = | mut path: String /* RT-TODO: param type */ | {
-            /* context/theme.tsx: active theme is config.theme.name or "opencode"; mode is
-               config.theme.mode when dark/light. The settings store carries the same cli.json values, so
-               a theme picked in /themes (or set for the original) is the theme rendered here -- default
-               opencode (assets/v2/opencode.json). */
-            match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
-                    (setting.path == path)
-                })), crate::tui_dialogs::settings) { Some(setting) => {
-                    (match settings_stored(setting) { Some(crate::tui_dialogs::SettingValue::SString(value)) if (value != "") =>
-                            { Some(value)
-                            }, _ => { None
-                            }
-                        })
-                }, None => { None
-                }
-            }
-        }; { let mut (themes, theme_discovery_ok) =
-            /* context/theme.tsx onMount syncCustomThemes: discoverThemes(configDirectories(config, cwd))
-               feeds setCustomThemes; on failure the active theme falls back to opencode. Explicit
-               [themes] (tests) skips discovery. */
-            match themes { Some(themes) => { (themes, true)
-                }, None => { crate::tui_themes::discover_registry((crate::platform::paths::current(())).config,
-                        directory)
-                }
-            }; { let mut theme_name = if (!theme_discovery_ok) {
-                    "opencode"
-                }  else { match theme_name { Some(name) => {
-                            name
-                        }, None => { option_value((setting_string(vec!["theme", "name"])), "opencode")
-                        }
-                    }
-                }; { let mut theme_mode = match theme_mode {
-                        Some(mode) => { mode
-                        }, None => { (match
-                                /* context/theme.tsx init: lock ?? renderer.themeMode ?? props.mode;
-                                   props.mode is waitForThemeMode(1000) ?? "dark" (app.tsx). The ?997
-                                   reply usually lands after data_of, so system/absent starts from the
-                                   last report or dark and the live ColorScheme event corrects it. */
-                                setting_string(vec!["theme", "mode"]) {
-                                    Some("light") => { crate::tui_theme::Mode::Light
-                                    }, Some("dark") => { crate::tui_theme::Mode::Dark
-                                    }, _ => { (match crate::tui_notty::color_scheme_mode(()) {
-                                            Some(Light) => {
-                                            crate::tui_theme::Mode::Light
-                                            }, Some(Dark) | None => {
-                                            crate::tui_theme::Mode::Dark
-                                            }
-                                        })
-                                    }
-                                })
-                        }
-                    }; { let mut t_models = unix_gettimeofday();
-                        { let mut models = models_of_catalog(workspace_name, catalog);
-                            { timing_log("data_of.models", t_models);
-                                { let mut t_sessions = unix_gettimeofday();
-                                    { let mut session_pinned = load_pinned(());
-                                        { let mut session_tabs_enabled = tabs_enabled_of(settings_stored);
-                                        { let mut sessions = /* context/local.tsx: pinned ids sync individually only while session tabs are disabled */ sessions_of_store(directory,
-                                            project_info, (if session_tabs_enabled {
-                                            Vec::new()
-                                            }  else { session_pinned
-                                            }), store); { timing_log("data_of.sessions", t_sessions);
-                                        { let mut agent_list = agents_of_registry(agents);
-                                        { let mut commands = option_value(commands, (palette_commands(plugin_commands)));
-                                        Data { models: models, models_loading: models_loading, model_pref_lists: model_pref_lists(()),
-                                        provider_integrations: provider_integrations_of(catalog), agents: agent_list,
-                                        primary_agents: primary_agents_of_registry(agents), agent_colors: agent_colors_of_registry(agents),
-                                        agent_models: agent_models_of_registry(agents), config_model: config_model,
-                                        sessions: sessions, session_all_projects: load_session_all_projects((tabs_scope_of(settings_stored))),
-                                        session_pinned: session_pinned, session_tabs_enabled: session_tabs_enabled,
-                                        candidates: ({ let mut t = unix_gettimeofday(); {
-                                            let mut result = candidates_of(((!light)), plugin_commands, server_commands,
-                                            goal_enabled, automation_enabled, project_id, (
-                                            /* FrecencyProvider mounts beside prompt history: load
-                                               state/frecency.jsonl (rewriting the retained lines) so
-                                               reference-alias ranking sees it */
-                                            list_map(((| mut entry: crate::prompt_attach::FrecencyEntry | {
-                                            (entry.frecency_path, entry.frequency, entry.last_open)
-                                            })), crate::prompt_attach::load_frecency((crate::platform::paths::current(())).state))),
-                                            directory, (match skills {
-                                            crate::tui_dialogs::SkillLoad::Loaded(loaded) => {
-                                            loaded
-                                            }, crate::tui_dialogs::SkillLoad::Loading | crate::tui_dialogs::SkillLoad::Failed(_) =>
-                                            { Vec::new()
-                                            }
-                                            }), references, (mention_agents_of_registry(agents)), commands,
-                                            ()); { timing_log("data_of.candidates", t); result
-                                            }
-                                            }
-                                            }), commands: commands, themes: themes, theme_name: theme_name,
-                                        theme_mode: theme_mode, screens: crate::tui_screens::Data {
-                                        plugin_slot_texts: plugin_slot_texts, plugin_panel: plugin_panel,
-                                        .. ((option_value(screens, crate::tui_screens::default_data))).clone()
-                                        }
-                                        /* RT-TODO: record update */, usage_lines: usage_lines, usage_view: option_value(usage_view,
-                                            (crate::tui_dialogs::UsageView::Usage_lines_view(usage_lines))),
-                                        settings_stored: settings_stored, integrations: integrations, mcp_servers: mcp_servers,
-                                        plugin_failed: (match plugin_failed {
-                                            Some(count) => {
-                                            count
-                                            }, None => { (/* home/footer.tsx Plugins: failed TUI + failed server */ match screens {
-                                            Some(screens) => {
-                                            list_length((list_filter(((| mut e: crate::tui_feature::PluginEntry | {
-                                            (e.status == "failed")
-                                            })), screens.plugin_entries)))
-                                            }, None => { 0
-                                            }
-                                            })
-                                            }
-                                            }), skills: skills, debug_entries: debug_entries, context_limits: list_concat_map(((| mut snapshot: crate::models_catalog::Snapshot | {
-                                            list_map(((| mut model: crate::models_catalog::ModelInfo | {
-                                            (string_cat(model.provider_id, string_cat("/", model.model_id)),
-                                            model.limit_context)
-                                            })), snapshot.models)
-                                            })), catalog), cache_support: list_concat_map(((| mut snapshot: crate::models_catalog::Snapshot | {
-                                            list_map(((| mut model: crate::models_catalog::ModelInfo | {
-                                            (string_cat(model.provider_id, string_cat("/", model.model_id)),
-                                            crate::context_usage::cost_tiers_price_cache(model.cost))
-                                            })), snapshot.models)
-                                            })), catalog), model_variants: list_concat_map(((| mut snapshot: crate::models_catalog::Snapshot | {
-                                            list_filter_map(((| mut model: crate::models_catalog::ModelInfo | {
-                                            if (model.variants == Vec::new()) {
-                                            None
-                                            }  else { Some((string_cat(model.provider_id, string_cat("/",
-                                            model.model_id)), list_map(((| mut v: crate::models_catalog::Variant | {
-                                            v.id
-                                            })), model.variants)))
-                                            }
-                                            })), snapshot.models)
-                                            })), catalog), plugin_commands: plugin_commands, workspace_name: workspace_name,
-                                        default_model: default_model, goal: goal, built_at: option_value(built_at,
-                                            (unix_gettimeofday()))
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+pub fn data_of(commands: Option<Vec<crate::tui_dialog::Command>>,
+        plugin_commands: Vec<crate::tui_plugin_js::Command>,
+        server_commands: Vec<(String, Option<String>)>,
+        goal_enabled: bool, automation_enabled: bool,
+        plugin_slot_texts: Vec<(String, String, String)>,
+        plugin_panel: Option<(String, String, String)>,
+        default_model: Option<(String, String)>,
+        config_model: Option<crate::model_ref::ModelRef>,
+        goal: Option<crate::tui_screens::GoalView>,
+        workspace_name: Option<String>,
+        themes: Option<crate::tui_themes::Registry>,
+        theme_name: Option<String>,
+        theme_mode: Option<crate::tui_theme::Mode>,
+        screens: Option<crate::tui_screens::Data>,
+        usage_lines: Vec<String>,
+        usage_view: Option<crate::tui_dialogs::UsageView>,
+        settings_stored: std::sync::Arc<
+            dyn Fn(crate::tui_dialogs::Setting)
+                -> Option<crate::tui_dialogs::SettingValue>
+                + Send + Sync + Drop>,
+        integrations: Vec<crate::connect::Integration>,
+        mcp_servers: Vec<crate::tui_dialogs::McpServer>,
+        plugin_failed: Option<i64>,
+        skills: crate::tui_dialogs::SkillLoad,
+        references: Vec<ReferenceCandidate>,
+        debug_entries: Vec<crate::tui_dialogs::DebugEntry>,
+        light: bool, project_id: Option<String>,
+        project_info: Option<crate::tui_data::Project_info>,
+        models_loading: bool, built_at: Option<f64>,
+        directory: String, catalog: crate::models_catalog::Catalog,
+        agents: crate::agent::Registry,
+        store: crate::session_store::SessionStore) -> Data {
+    let setting_string = |path: Vec<String>| -> Option<String> {
+        /* context/theme.tsx: active theme is config.theme.name or
+           "opencode"; mode is config.theme.mode when dark/light. The
+           settings store carries the same cli.json values, so a theme
+           picked in /themes (or set for the original) is the theme
+           rendered here -- default opencode (assets/v2/opencode.json). */
+        match crate::tui_dialogs::settings().into_iter()
+                .find(|setting| setting.path == path) {
+            Some(setting) => match settings_stored(setting) {
+                Some(crate::tui_dialogs::SettingValue::SString(value))
+                    if value != "" => Some(value),
+                _ => None,
+            },
+            None => None,
         }
+    };
+    /* context/theme.tsx onMount syncCustomThemes: discoverThemes(
+       configDirectories(config, cwd)) feeds setCustomThemes; on
+       failure the active theme falls back to opencode. Explicit
+       [themes] (tests) skips discovery. */
+    let (themes, theme_discovery_ok) = match themes {
+        Some(themes) => (themes, true),
+        None => crate::tui_themes::discover_registry(
+            crate::platform::paths::current().config, directory.clone()),
+    };
+    let theme_name = if !theme_discovery_ok {
+        "opencode".to_string()
+    } else {
+        match theme_name {
+            Some(name) => name,
+            None => option_value(
+                setting_string(vec!["theme".to_string(),
+                    "name".to_string()]),
+                "opencode".to_string()),
+        }
+    };
+    let theme_mode = match theme_mode {
+        Some(mode) => mode,
+        None => match setting_string(
+                vec!["theme".to_string(), "mode".to_string()]).as_deref() {
+            Some("light") => crate::tui_theme::Mode::Light,
+            Some("dark") => crate::tui_theme::Mode::Dark,
+            _ => match crate::tui_notty::color_scheme_mode(()) {
+                /* context/theme.tsx init: lock ?? renderer.themeMode ??
+                   props.mode; props.mode is waitForThemeMode(1000) ??
+                   "dark" (app.tsx). The ?997 reply usually lands after
+                   data_of, so system/absent starts from the last report
+                   or dark and the live ColorScheme event corrects it. */
+                Some(crate::tui_notty::ColorScheme::Light) => {
+                    crate::tui_theme::Mode::Light
+                }
+                _ => crate::tui_theme::Mode::Dark,
+            },
+        },
+    };
+    let t_models = unix_gettimeofday();
+    let models = models_of_catalog(workspace_name.clone(), &catalog);
+    timing_log("data_of.models", t_models);
+    let t_sessions = unix_gettimeofday();
+    let session_pinned = load_pinned(());
+    let session_tabs_enabled = tabs_enabled_of(&settings_stored);
+    /* context/local.tsx: pinned ids sync individually only while
+       session tabs are disabled */
+    let sessions = sessions_of_store(Some(&directory),
+        project_info.as_ref(), 500,
+        if session_tabs_enabled { Vec::new() }
+        else { session_pinned.clone() },
+        &store);
+    timing_log("data_of.sessions", t_sessions);
+    let agent_list = agents_of_registry(&agents);
+    let commands = option_value(commands,
+        palette_commands(plugin_commands.clone()));
+    let candidates = {
+        let t = unix_gettimeofday();
+        let result = candidates_of(!light,
+            match &skills {
+                crate::tui_dialogs::SkillLoad::Loaded(loaded) => {
+                    loaded.clone()
+                }
+                _ => Vec::new(),
+            },
+            references, server_commands, goal_enabled,
+            automation_enabled, project_id,
+            /* FrecencyProvider mounts beside prompt history: load
+               state/frecency.jsonl (rewriting the retained lines) so
+               reference-alias ranking sees it */
+            list_map(|entry: crate::prompt_attach::FrecencyEntry| {
+                (entry.frecency_path, entry.frequency, entry.last_open)
+            }, crate::prompt_attach::load_frecency(
+                &crate::platform::paths::current().state)),
+            plugin_commands.clone(), directory.clone(),
+            mention_agents_of_registry(&agents), commands.clone());
+        timing_log("data_of.candidates", t);
+        result
+    };
+    let mut screens_data = screens.clone()
+        .unwrap_or_else(crate::tui_screens::default_data);
+    screens_data.plugin_slot_texts = plugin_slot_texts;
+    screens_data.plugin_panel = plugin_panel;
+    Data {
+        models,
+        models_loading,
+        model_pref_lists: model_pref_lists(()),
+        provider_integrations: provider_integrations_of(&catalog),
+        agents: agent_list,
+        primary_agents: primary_agents_of_registry(&agents),
+        agent_colors: agent_colors_of_registry(&agents),
+        agent_models: agent_models_of_registry(&agents),
+        config_model,
+        sessions,
+        session_all_projects: load_session_all_projects(
+            tabs_scope_of(&settings_stored)),
+        session_pinned,
+        session_tabs_enabled,
+        candidates,
+        commands,
+        themes,
+        theme_name,
+        theme_mode,
+        screens: screens_data,
+        usage_lines: usage_lines.clone(),
+        usage_view: option_value(usage_view,
+            crate::tui_dialogs::UsageView::Usage_lines_view(usage_lines)),
+        settings_stored,
+        integrations,
+        mcp_servers,
+        plugin_failed: match plugin_failed {
+            Some(count) => count,
+            None => match &screens {
+                /* home/footer.tsx Plugins: failed TUI + failed server */
+                Some(screens) => list_length(list_filter(
+                    |e: &crate::tui_feature::PluginEntry| {
+                        e.status == "failed"
+                    }, screens.plugin_entries.clone())),
+                None => 0,
+            },
+        },
+        skills,
+        debug_entries,
+        context_limits: list_concat_map(
+            |snapshot: crate::models_catalog::Snapshot| {
+                list_map(|model: crate::models_catalog::ModelInfo| {
+                    (format!("{}/{}", model.provider_id, model.model_id),
+                        model.limit_context)
+                }, snapshot.models)
+            }, catalog.clone()),
+        cache_support: list_concat_map(
+            |snapshot: crate::models_catalog::Snapshot| {
+                list_map(|model: crate::models_catalog::ModelInfo| {
+                    (format!("{}/{}", model.provider_id, model.model_id),
+                        crate::context_usage::cost_tiers_price_cache(
+                            &model.cost))
+                }, snapshot.models)
+            }, catalog.clone()),
+        model_variants: list_concat_map(
+            |snapshot: crate::models_catalog::Snapshot| {
+                list_filter_map(|model: crate::models_catalog::ModelInfo| {
+                    if model.variants.is_empty() { None }
+                    else {
+                        Some((format!("{}/{}", model.provider_id,
+                                model.model_id),
+                            list_map(
+                                |v: crate::models_catalog::Variant| v.id,
+                                model.variants)))
+                    }
+                }, snapshot.models)
+            }, catalog),
+        plugin_commands,
+        workspace_name,
+        default_model,
+        goal,
+        built_at: option_value(built_at, unix_gettimeofday()),
     }
 }
 
 // lib/tui_wiring.ml:1713-1725
 // sidebar/footer.tsx: getting-started card while no provider is
 // connected (free models alone do not count)
-pub fn onboarding_of(mut data: String /* RT-TODO: param type */) {
-    (((!(crate::tui_sidebar::onboarding_dismissed(())))) && (!(crate::tui_sidebar::has_connected_provider((list_map(((| mut item: crate::connect::Integration | {
-            list_length(item.connections)
-        })), data.integrations)), (list_map(((| mut model: crate::tui_dialog::ModelEntry | {
-            (model.provider_id, model.deprecated)
-        })), data.models))))))
+pub fn onboarding_of(data: &Data) -> bool {
+    !crate::tui_sidebar::onboarding_dismissed(None)
+        && !crate::tui_sidebar::has_connected_provider(
+            list_map(|item: crate::connect::Integration| {
+                list_length(item.connections)
+            }, data.integrations.clone()),
+            list_map(|model: crate::tui_dialog::ModelEntry| {
+                (model.provider_id, model.deprecated)
+            }, data.models.clone()))
 }
 
 // lib/tui_wiring.ml:1729-1735
 // --- state construction ---
-pub fn plugin_menu_items_of(mut data: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut c: crate::tui_plugin_js::Command | {
-            match (c.context_menu, c.id) { (Some(title), Some(id)) => {
-                    Some((title, id))
-                }, _ => { None
-                }
-            }
-        })), data.plugin_commands)
+pub fn plugin_menu_items_of(data: &Data) -> Vec<(String, String)> {
+    list_filter_map(|c: crate::tui_plugin_js::Command| {
+        match (c.context_menu, c.id) {
+            (Some(title), Some(id)) => Some((title, id)),
+            _ => None,
+        }
+    }, data.plugin_commands.clone())
 }
 
 // lib/tui_wiring.ml:1737-1940
-pub fn create_state(mut width: Option<i64>, mut height: Option<i64>, mut agent: Option<String> /* RT-TODO: param type */,
-    mut model: Option<String> /* RT-TODO: param type */, mut provider: Option<String> /* RT-TODO: param type */,
-    mut variant: Option<String> /* RT-TODO: param type */, mut color_enabled: Option<bool>, mut auto: Option<bool>,
-    mut initial_input: Option<String> /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */,
-    mut data: Data, mut session: crate::session::Session) {
-    let mut auto = auto.unwrap_or(false); { let mut variant = match (variant, provider, model) {
-            (Some(_), _, _) => { variant
-            }, (None, Some(provider_id), Some(model_id)) => {
-                { let mut agent_id =
-                    /* context/local.tsx preferredSelection for the opening selection: saved variant, else
-                       the opening agent's configured variant, else the config model's */
-                    option_value(agent, (match data.agents {
-                            /* RT-TODO: cons pattern */ [(id, _), _ @ ..] => {
-                                id
-                            }, [] => { "build"
-                            }
-                        })); crate::model_preference::preferred_variant((crate::model_preference::load(())),
-                        (option_value((list_assoc_opt(agent_id, data.agent_models)), None)), data.config_model,
-                        crate::model_preference::Model { provider_id: provider_id, model_id: model_id
-                        })
-                }
-            }, (None, _, _) => { None
+pub fn create_state(width: Option<i64>, height: Option<i64>,
+        agent: Option<String>, model: Option<String>,
+        provider: Option<String>, variant: Option<String>,
+        color_enabled: Option<bool>, auto: bool,
+        initial_input: Option<String>, directory: String, data: Data,
+        session: crate::session::Session) -> crate::tui_app::State {
+    let first_agent = || -> String {
+        match data.agents.first() {
+            Some((id, _)) => id.clone(),
+            None => "build".to_string(),
+        }
+    };
+    let variant = match (&variant, &provider, &model) {
+        (Some(_), _, _) => variant.clone(),
+        (None, Some(provider_id), Some(model_id)) => {
+            /* context/local.tsx preferredSelection for the opening
+               selection: saved variant, else the opening agent's
+               configured variant, else the config model's */
+            let agent_id = option_value(agent.clone(), first_agent());
+            crate::model_preference::preferred_variant(
+                crate::model_preference::load(),
+                option_value(list_assoc_opt(agent_id,
+                    data.agent_models.clone()), None),
+                data.config_model.clone(),
+                crate::model_preference::Model {
+                    provider_id: provider_id.clone(),
+                    model_id: model_id.clone(),
+                })
+        }
+        _ => None,
+    };
+    let theme = match crate::tui_themes::resolve(
+            data.themes.clone(), data.theme_name.clone(),
+            data.theme_mode.clone(),
+            Some(list_assoc_opt("new-designs".to_string(),
+                data.screens.experiments_config.clone()) != Some(false))) {
+        Ok(theme) => theme,
+        Err(_) => crate::tui_theme::opencode(data.theme_mode.clone()),
+    };
+    /* promptDisplay labels from the catalog (context/local.tsx
+       parsed): model/provider display names for the metadata row */
+    let entry = match (&provider, &model) {
+        (Some(provider_id), Some(model_id)) => data.models.iter()
+            .find(|e| &e.provider_id == provider_id
+                && &e.model_id == model_id).cloned(),
+        _ => None,
+    };
+    /* context/local.tsx parsed(): a selection the catalog does not
+       carry reads "<modelID> (unavailable)"; the provider reads its
+       display name when the provider is known (any catalog entry
+       for it), else the provider id */
+    let (model_label, provider_label) = match (entry, &provider, &model) {
+        (Some(e), _, _) => (Some(e.name), Some(e.provider_name)),
+        (None, Some(provider_id), Some(model_id)) => {
+            let provider_name = match data.models.iter()
+                    .find(|e| &e.provider_id == provider_id) {
+                Some(e) => e.provider_name.clone(),
+                None => provider_id.clone(),
+            };
+            /* empty model list = catalog not loaded yet (lazy
+               catalog): absence is not proof of unavailability, so
+               the bare id shows until the catalog lands */
+            (Some(if data.models.is_empty() { model_id.clone() }
+                else { format!("{} (unavailable)", model_id) }),
+                Some(provider_name))
+        }
+        _ => (None, None),
+    };
+    /* context/local.tsx current(): no explicit choice falls back
+       to agents().at(0), i.e. the selected default (default_agent
+       config / build / first selectable), list order puts it first */
+    let agent_id = option_value(agent, first_agent());
+    let agent_index = data.agent_colors.iter()
+        .position(|(id, _)| id == &agent_id)
+        .map(|i| i as i64).unwrap_or(0);
+    let animations = match crate::tui_dialogs::settings().into_iter()
+            .find(|setting| {
+                setting.path == vec!["animations".to_string()]
+            }) {
+        Some(setting) => match (data.settings_stored)(setting) {
+            Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
+            _ => true,
+        },
+        None => true,
+    };
+    let tui = crate::tui::create(
+        Some(agent_id.clone()), model.clone(), provider.clone(),
+        model_label, provider_label, variant.clone(),
+        Some(directory.clone()), Some(theme.clone()), color_enabled,
+        Some(data.screens.session_thinking_show),
+        Some(data.screens.session_grouping_auto),
+        Some(data.screens.session_verbosity.clone()),
+        Some(data.screens.session_markdown_source),
+        Some(list_assoc_opt("compaction_fold".to_string(),
+            data.screens.experiments_config.clone()) == Some(true)),
+        Some(data.screens.session_tps),
+        Some(data.screens.debug_turn_tokens.clone()),
+        Some(animations),
+        option_value(list_assoc_opt(agent_id,
+            data.agent_colors.clone()), None),
+        Some(agent_index), Some(data.agent_colors.clone()), Some(auto),
+        match (&provider, &model) {
+            (Some(provider_id), Some(model_id)) => list_assoc_opt(
+                format!("{}/{}", provider_id, model_id),
+                data.context_limits.clone()),
+            _ => None,
+        },
+        Some(data.context_limits.clone()),
+        Some(data.cache_support.clone()),
+        match (&provider, &model) {
+            (Some(provider), Some(model)) => {
+                limit_label_of_usage(&data.usage_view, provider, model)
             }
-        }; { let mut theme = match crate::tui_themes::resolve(((list_assoc_opt("new-designs", data.screens.experiments_config) != Some(false))),
-                data.themes, data.theme_name, data.theme_mode) {
-                Ok(theme) => { theme
-                }, Error(_) => { crate::tui_theme::opencode(data.theme_mode)
-                }
-            }; { let mut entry =
-                /* promptDisplay labels from the catalog (context/local.tsx parsed): model/provider
-                   display names for the metadata row */
-                match (provider, model) { (Some(provider_id), Some(model_id)) => {
-                        list_find_opt(((| mut e: crate::tui_dialog::ModelEntry | {
-                                ((e.provider_id == provider_id) && (e.model_id == model_id))
-                            })), data.models)
-                    }, _ => { None
-                    }
-                }; { let mut (model_label, provider_label) =
-                    /* context/local.tsx parsed(): a selection the catalog does not carry reads "<modelID>
-                       (unavailable)"; the provider reads its display name when the provider is known (any
-                       catalog entry for it), else the provider id */
-                    match (entry, provider, model) { (Some(e), _, _) => {
-                            (Some(e.name), Some(e.provider_name))
-                        }, (None, Some(provider_id), Some(model_id)) => {
-                            { let mut provider_name = match list_find_opt(((| mut e: crate::tui_dialog::ModelEntry | {
-                                        (e.provider_id == provider_id)
-                                    })), data.models) { Some(e) => {
-                                        e.provider_name
-                                    }, None => { provider_id
-                                    }
-                                }; (
-                                    /* empty model list = catalog not loaded yet (lazy catalog): absence
-                                       is not proof of unavailability, so the bare id shows until the
-                                       catalog lands */
-                                    Some((if (data.models == Vec::new()) {
-                                        model_id
-                                    }  else { string_cat(model_id, " (unavailable)")
-                                    })), Some(provider_name))
-                            }
-                        }, _ => { (None, None)
-                        }
-                    }; { let mut agent_id =
-                        /* context/local.tsx current(): no explicit choice falls back to agents().at(0),
-                           i.e. the selected default (default_agent config / build / first selectable),
-                           list order puts it first */
-                        option_value(agent, (match data.agents {
-                                /* RT-TODO: cons pattern */ [(id, _), _ @ ..] => {
-                                    id
-                                }, [] => { "build"
-                                }
-                            })); { let mut agent_index = { fn go(mut i: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut agent_id: String /* RT-TODO: param type */) {
-                                    match __arg {
-                                            [] => { 0
-                                            }, /* RT-TODO: cons pattern */ [(id, _), _ @ ..] if (id == agent_id) =>
-                                            { i
-                                            }, /* RT-TODO: cons pattern */ [_, rest @ ..] => {
-                                            go(((i + 1)), rest, agent_id)
-                                            }
-                                        }
-                                }
-                                
-                                go(0, data.agent_colors, agent_id)
-                            }; { let mut tui = crate::tui::create(agent_id, model, provider, Some((option_value((list_assoc_opt(agent_id,
-                                    data.agent_colors)), None))), agent_index, data.agent_colors, model_label,
-                                    provider_label, variant, directory, theme, color_enabled, auto, Some((match (provider,
-                                    model) { (Some(provider_id), Some(model_id)) => {
-                                            list_assoc_opt((string_cat(provider_id, string_cat("/", model_id))),
-                                            data.context_limits)
-                                        }, _ => { None
-                                        }
-                                    })), data.screens.session_thinking_show, data.screens.session_grouping_auto,
-                                    data.screens.session_verbosity, data.screens.session_markdown_source,
-                                    ((list_assoc_opt("compaction_fold", data.screens.experiments_config) == Some(true))),
-                                    data.context_limits, data.cache_support, Some((match (provider, model) {
-                                        (Some(provider), Some(model)) => {
-                                            limit_label_of_usage(data.usage_view, provider, model)
-                                        }, _ => { None
-                                        }
-                                    })), data.screens.session_tps, data.screens.debug_turn_tokens, (match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
-                                        (setting.path == vec!["animations"])
-                                    })), crate::tui_dialogs::settings) {
-                                        Some(setting) => { (match data.settings_stored(setting) {
-                                            Some(crate::tui_dialogs::SettingValue::SBool(value)) => {
-                                            value
-                                            }, _ => { true
-                                            }
-                                            })
-                                        }, None => { true
-                                        }
-                                    }), session); { let mut sidebar = sidebar_of(data.sessions, Some(tui.context_limit),
-                                        data.context_limits, data.cache_support, data.usage_view, provider,
-                                        model, data.mcp_servers, (onboarding_of(data)), directory, theme,
-                                        tui.color_enabled, session);
-                                    { let mut tabs = { let mut stored = crate::tui_sidebar::load_stored_tabs((tabs_scope_of(data.settings_stored)),
-                                            directory, ());
-                                        { let mut session_id = crate::session::id(session);
-                                        { let mut tabs = if list_exists(((| mut tab: crate::tui_sidebar::Tab | {
-                                            (tab.session_id == session_id)
-                                            })), stored) { stored
-                                        }  else { if (crate::session::history(session) == Vec::new()) {
-                                        list_append(stored, vec![crate::tui_sidebar::make_tab(crate::tui_sidebar::new_session_tab_title,
-                                            true, session_id)])
-                                        }  else { list_append(stored, vec![crate::tui_sidebar::make_tab(Some(session.title),
-                                            session_id)])
-                                        }
-                                        }; crate::tui_sidebar::create_tabs(theme, tui.color_enabled, tabs,
-                                            session_id)
-                                        }
-                                        }
-                                        }; (| mut state: String /* RT-TODO: param type */ | {
-                                            { let mut state = crate::tui_app::set_plugin_menu_items(state,
-                                            (plugin_menu_items_of(data))); match
-                                            /* startup prompt (args.tsx takePrompt): fills the first
-                                               composer, cursor at the end; auto-submit is the run loop's
-                                               job */
-                                            initial_input {
-                                            None | Some("") => {
-                                            state
-                                            }, Some(text) => {
-                                            crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
-                                            input: crate::tui_input::State {
-                                            text: text, cursor: string_length(text), .. (state.input).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (state).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }
-                                            }
-                                            }
-                                            })(crate::tui_app::create(width, height, sidebar, tabs, data.candidates,
-                                            data.commands, data.models, data.agents, data.primary_agents,
-                                            data.agent_colors, data.agent_models, Some(data.config_model),
-                                            data.sessions, data.session_all_projects, data.session_pinned,
-                                            data.session_tabs_enabled, data.integrations, data.mcp_servers,
-                                            data.plugin_failed, data.skills, data.settings_stored, data.usage_lines,
-                                            data.usage_view, data.debug_entries, data.screens, (match (provider,
-                                            model) { (Some(provider_id), Some(model_id)) => {
-                                            option_value((list_assoc_opt((string_cat(provider_id, string_cat("/",
-                                            model_id))), data.model_variants)), Vec::new())
-                                            }, _ => { Vec::new()
-                                            }
-                                            }), Some(variant), data.model_variants, data.themes, data.theme_name,
-                                            data.theme_mode, (crate::tui_sidebar::load_layout(())), tui))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            _ => None,
+        },
+        None,
+        session.clone());
+    let sidebar = sidebar_of(tui.context_limit,
+        data.context_limits.clone(), data.cache_support.clone(),
+        Some(data.usage_view.clone()), provider.clone(), model.clone(),
+        None, data.mcp_servers.clone(), onboarding_of(&data),
+        data.sessions.clone(), directory.clone(), theme.clone(),
+        tui.color_enabled, &session);
+    let tabs = {
+        let stored = crate::tui_sidebar::load_stored_tabs(None,
+            tabs_scope_of(&data.settings_stored), directory.clone());
+        let session_id = crate::session::id(&session);
+        let tabs = if stored.iter().any(|tab| tab.session_id == session_id) {
+            stored
+        } else if session.messages_rev.is_empty() {
+            list_append(stored, vec![crate::tui_sidebar::make_tab(
+                Some(crate::tui_sidebar::new_session_tab_title()),
+                String::new(), None, false, None, true,
+                session_id.clone())])
+        } else {
+            list_append(stored, vec![crate::tui_sidebar::make_tab(
+                session.title.clone(), String::new(), None, false, None,
+                false, session_id.clone())])
+        };
+        crate::tui_sidebar::create_tabs(theme, tui.color_enabled, tabs,
+            session_id)
+    };
+    let state = crate::tui_app::create(
+        width, height, Some(sidebar), Some(tabs), None,
+        Some(data.candidates.clone()), Some(data.commands.clone()),
+        Some(data.models.clone()), Some(data.agents.clone()),
+        Some(data.primary_agents.clone()),
+        Some(data.agent_colors.clone()),
+        Some(data.agent_models.clone()), data.config_model.clone(),
+        Some(data.sessions.clone()), Some(data.session_all_projects),
+        Some(data.session_pinned.clone()),
+        Some(data.session_tabs_enabled),
+        Some(data.integrations.clone()),
+        Some(match (&provider, &model) {
+            (Some(provider_id), Some(model_id)) => option_value(
+                list_assoc_opt(format!("{}/{}", provider_id, model_id),
+                    data.model_variants.clone()), Vec::new()),
+            _ => Vec::new(),
+        }),
+        variant, Some(data.model_variants.clone()),
+        Some(data.mcp_servers.clone()), Some(data.plugin_failed),
+        Some(data.skills.clone()), Some(data.settings_stored.clone()),
+        Some(data.usage_lines.clone()), Some(data.usage_view.clone()),
+        Some(data.debug_entries.clone()), Some(data.screens.clone()),
+        Some(data.themes.clone()), Some(data.theme_name.clone()),
+        Some(data.theme_mode.clone()),
+        Some(crate::tui_sidebar::load_layout(None)), tui);
+    let mut state = crate::tui_app::set_plugin_menu_items(state,
+        plugin_menu_items_of(&data));
+    /* startup prompt (args.tsx takePrompt): fills the first
+       composer, cursor at the end; auto-submit is the run loop's
+       job */
+    match initial_input {
+        None => state,
+        Some(text) if text == "" => state,
+        Some(text) => {
+            state.input.cursor = text.len() as i64;
+            state.input.text = text;
+            state
         }
     }
 }
@@ -516,42 +577,82 @@ pub fn create_state(mut width: Option<i64>, mut height: Option<i64>, mut agent: 
 // mid-turn, not only when the turn settles. The drive ticker
 // calls this on its tick; unchanged usage returns the same
 // state so the draw skip still applies.
-pub fn refresh_sidebar_usage(mut state: String /* RT-TODO: param type */, mut data: String /* RT-TODO: param type */) {
-    { let mut tui = crate::tui_app::tui(state); { let mut (tokens, own_cost, last_model, cached_percent, cold_start,
-                usage_detail) = usage_of_session_raw(data.cache_support, tui.session);
-            { let mut raw_tokens = option_map(snd_pair, tokens);
-                { let mut tokens = option_map(fst_pair, tokens);
-                    { let mut (cost, subagent_cost) = family_costs(data.sessions, tui.session, own_cost);
-                        { let mut limit = match last_model {
-                                Some(m) => { list_assoc_opt((string_cat(m.providerID, string_cat("/", m.id))),
-                                        data.context_limits)
-                                }, None => { None
-                                }
-                            }; { let mut percent = /* no selected-model fallback, as in sidebar_of */ match (raw_tokens,
-                                    limit) { (Some(raw_tokens), Some(limit)) => {
-                                        crate::context_usage::percent_of(raw_tokens, limit)
-                                    }, _ => { None
-                                    }
-                                }; { let mut sidebar = state.sidebar;
-                                    if (((((((((sidebar.tokens == tokens) && (sidebar.raw_tokens == raw_tokens)) && (sidebar.percent == percent)) && (sidebar.cached_percent == cached_percent)) && (sidebar.cold_start == cold_start)) && (sidebar.cost == cost)) && (sidebar.subagent_cost == subagent_cost)) && (sidebar.usage_detail == usage_detail)) && (sidebar.session_id == Some(tui.session.id))) {
-                                        state
-                                    }  else { crate::tui_app::AutomationAction {
-                                        sidebar: crate::tui_sidebar::HostLevel {
-                                        tokens: tokens, raw_tokens: raw_tokens, percent: percent, cached_percent: cached_percent,
-                                        cold_start: cold_start, cost: cost, subagent_cost: subagent_cost,
-                                        usage_detail: usage_detail, session_id: Some(tui.session.id), .. (sidebar).clone()
-                                        }
-                                        /* RT-TODO: record update */, .. (state).clone()
-                                        }
-                                        /* RT-TODO: record update */
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+pub fn refresh_sidebar_usage(mut state: crate::tui_app::State,
+        data: &Data) -> crate::tui_app::State {
+    let tui = crate::tui_app::tui(state.clone());
+    let (tokens, own_cost, last_model, cached_percent, cold_start,
+            usage_detail) =
+        usage_of_session_raw(data.cache_support.clone(), &tui.session);
+    let raw_tokens = tokens.map(|pair| pair.1);
+    let tokens = tokens.map(|pair| pair.0);
+    let (cost, subagent_cost) =
+        family_costs(&data.sessions, &tui.session, own_cost);
+    let limit = match &last_model {
+        Some(m) => list_assoc_opt(format!("{}/{}", m.providerID, m.id),
+            data.context_limits.clone()),
+        None => None,
+    };
+    /* no selected-model fallback, as in sidebar_of */
+    let percent = match (raw_tokens, limit) {
+        (Some(raw_tokens), Some(limit)) => {
+            crate::context_usage::percent_of(raw_tokens, limit)
         }
+        _ => None,
+    };
+    let sidebar = &state.sidebar;
+    if sidebar.tokens == tokens && sidebar.raw_tokens == raw_tokens
+            && sidebar.percent == percent
+            && sidebar.cached_percent == cached_percent
+            && sidebar.cold_start == cold_start
+            && sidebar.cost == cost
+            && sidebar.subagent_cost == subagent_cost
+            && usage_detail_eq(&sidebar.usage_detail, &usage_detail)
+            && sidebar.session_id == Some(tui.session.id.clone()) {
+        state
+    } else {
+        state.sidebar.tokens = tokens;
+        state.sidebar.raw_tokens = raw_tokens;
+        state.sidebar.percent = percent;
+        state.sidebar.cached_percent = cached_percent;
+        state.sidebar.cold_start = cold_start;
+        state.sidebar.cost = cost;
+        state.sidebar.subagent_cost = subagent_cost;
+        state.sidebar.usage_detail = usage_detail;
+        state.sidebar.session_id = Some(tui.session.id.clone());
+        state
+    }
+}
+
+
+// UsageDetail has no PartialEq derive in tui_sidebar; compare
+// field-wise for the unchanged-usage draw skip above.
+pub fn usage_detail_eq(a: &Option<crate::tui_sidebar::UsageDetail>,
+        b: &Option<crate::tui_sidebar::UsageDetail>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.u_thoughts == b.u_thoughts && a.u_tools == b.u_tools
+                && a.u_edits == b.u_edits && a.u_turns == b.u_turns
+                && a.u_input == b.u_input && a.u_output == b.u_output
+                && a.u_reasoning == b.u_reasoning
+                && a.u_cache_read == b.u_cache_read
+                && a.u_cache_write == b.u_cache_write
+                && a.u_cost == b.u_cost && a.u_costs == b.u_costs
+                && a.u_compactions == b.u_compactions
+                && a.u_models.len() == b.u_models.len()
+                && a.u_models.iter().zip(b.u_models.iter()).all(|(x, y)| {
+                    x.model_name == y.model_name && x.steps == y.steps
+                        && x.model_cost == y.model_cost
+                        && x.model_currency == y.model_currency
+                        && x.model_priced == y.model_priced
+                        && x.m_input == y.m_input
+                        && x.m_output == y.m_output
+                        && x.m_reasoning == y.m_reasoning
+                        && x.m_cache_read == y.m_cache_read
+                        && x.m_cache_write == y.m_cache_write
+                })
+        }
+        _ => false,
     }
 }
 
@@ -565,52 +666,57 @@ pub fn refresh_sidebar_usage(mut state: String /* RT-TODO: param type */, mut da
 // The row already carries limitLabel's verdict: no label is
 // plenty (or unlimited), "Limit reached" is reached, a "$X left"
 // label is low/out.
-// RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn usage_warned() -> &'static std::sync::Mutex<Vec<String >> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Vec<String >>> = std::sync::OnceLock::new();
+pub fn usage_warned() -> &'static std::sync::Mutex<Vec<String>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> =
+        std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
 // lib/tui_wiring.ml:2005-2040
-pub fn usage_alert_state(mut state: String /* RT-TODO: param type */) {
-    { let mut tui = crate::tui_app::tui(state); { let mut provider_id = tui.provider;
-            let mut model_id = tui.model; match state.usage_view {
-                crate::tui_dialogs::UsageView::Usage_limits_view {
-                    rows, _
-                }
-                => { ({ let mut value = string_cat(provider_id, string_cat("/", model_id)); match list_find_opt(((| mut row: crate::tui_dialogs::UsageRow | {
-                                (row.usage_value == value)
-                            })), rows) { Some(row) => { (match (row.usage_label, row.usage_detail) {
-                                        (Some((text, danger)), Some {
-                                            left: Some(left), resets: Some(resets), _
-                                        }) => { { let mut level = if (text == "Limit reached") {
-                                            crate::tui_screens::UsageLevel::Usage_reached
-                                            }  else { if danger {
-                                            crate::tui_screens::UsageLevel::Usage_out
-                                            }  else { crate::tui_screens::UsageLevel::Usage_low
-                                            }
-                                            }; { let mut (warned, toast) = crate::tui_screens::usage_alert((usage_warned(provider_id,
-                                            model_id, row.usage_title, level, left, resets)).clone() /* deref */); {
-                                            *usage_warned().lock() = warned; (match toast {
-                                            Some(toast) => {
-                                            crate::tui_app::show_toast(state, toast)
-                                            }, None => { state
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                        }, _ => { state
-                                        }
-                                    })
-                                }, None => { state
+pub fn usage_alert_state(state: crate::tui_app::State)
+        -> crate::tui_app::State {
+    let tui = crate::tui_app::tui(state.clone());
+    let provider_id = tui.provider.clone();
+    let model_id = tui.model.clone();
+    match &state.usage_view {
+        crate::tui_dialogs::UsageView::Usage_limits_view { rows, .. } => {
+            let value = format!("{}/{}", provider_id, model_id);
+            match rows.iter().find(|row| row.usage_value == value) {
+                Some(row) => match (&row.usage_label, &row.usage_detail) {
+                    (Some((text, danger)), Some(detail)) => {
+                        match (&detail.left, &detail.resets) {
+                            (Some(left), Some(resets)) => {
+                                let level = if text == "Limit reached" {
+                                    crate::tui_screens::UsageLevel::Usage_reached
+                                } else if *danger {
+                                    crate::tui_screens::UsageLevel::Usage_out
+                                } else {
+                                    crate::tui_screens::UsageLevel::Usage_low
+                                };
+                                let (warned, toast) =
+                                    crate::tui_screens::usage_alert(
+                                        usage_warned().lock().clone(),
+                                        provider_id, model_id,
+                                        row.usage_title.clone(), level,
+                                        left.clone(), resets.clone());
+                                *usage_warned().lock() = warned;
+                                match toast {
+                                    Some(toast) => {
+                                        crate::tui_app::show_toast(
+                                            None, state, toast)
+                                    }
+                                    None => state,
                                 }
                             }
-                        })
-                }, _ => { state
-                }
+                            _ => state,
+                        }
+                    }
+                    _ => state,
+                },
+                None => state,
             }
         }
+        _ => state,
     }
 }
 
@@ -622,246 +728,214 @@ pub fn usage_alert_state(mut state: String /* RT-TODO: param type */) {
 // diff of its own, and an open panel is rebuilt from the fresh
 // data (open_panel's guards keep diff expansion, plugin
 // selection and stats scroll).
-pub fn refresh_data(mut state: String /* RT-TODO: param type */, mut data: String /* RT-TODO: param type */) {
-    { let mut old_update_state = state.screens.update_state;
-        { let mut screens = { let mut fresh = data.screens;
-                let mut old = state.screens; crate::tui_screens::Data {
-                    diff_base: (match fresh.diff_base { base @ Some(_) => {
-                                base
-                            }, None => { old.diff_base
-                            }
-                        }), diff_source: (if ((fresh.diff_files == Vec::new()) || (old.diff_source != fresh.diff_source)) {
-                            old.diff_source
-                        }  else { fresh.diff_source
-                        }), diff_source_detail: (if ((fresh.diff_files == Vec::new()) || (old.diff_source != fresh.diff_source)) {
-                            old.diff_source_detail
-                        }  else { fresh.diff_source_detail
-                        }), diff_files: (if ((fresh.diff_files == Vec::new()) || (old.diff_source != fresh.diff_source)) {
-                            old.diff_files
-                        }  else { fresh.diff_files
-                        }), diff_loading: (fresh.diff_loading && (old.diff_files == Vec::new())), stats_input: (match fresh.stats_input {
-                            /* diff-viewer.tsx memory.source: a source the user switched to is remembered
-                               over the config-seeded fresh snapshot, so only a same-source fresh load
-                               replaces the shown files */
-                            /* stats land on their own lane; a full refresh carries no stats scan and must not blank the landed poster */ input @ Some(_) =>
-                            { input
-                            }, None => { old.stats_input
-                            }
-                        }), stats_lines: (if (fresh.stats_lines == Vec::new()) {
-                            old.stats_lines
-                        }  else { fresh.stats_lines
-                        }), update_state: (match old.update_state {
-                            /* an install in flight / finished / failed in the dialog is not clobbered by the async check landing again */ crate::tui_screens::UpdateState::Update_installing(_) | crate::tui_screens::UpdateState::Update_installed | crate::tui_screens::UpdateState::Update_installed_version(_) | crate::tui_screens::UpdateState::Update_failed(_) =>
-                            { old.update_state
-                            }, _ => { fresh.update_state
-                            }
-                        }), .. (fresh).clone()
-                }
-                /* RT-TODO: record update */
-            }; { let mut state = { let mut tui = crate::tui_app::tui(state);
-                    { let mut (provider, model) = if (tui.model != "") {
-                            (tui.provider, tui.model)
-                        }  else { match data.default_model {
-                                Some((provider, model)) => {
-                                    (provider, model)
-                                }, None => { (tui.provider, tui.model)
-                                }
-                            }
-                        }; match list_find_opt(((| mut e: crate::tui_dialog::ModelEntry | {
-                                ((e.provider_id == provider) && (e.model_id == model))
-                            })), data.models) { Some(entry) => {
-                                crate::tui_app::set_model_labels(state, provider, model, entry.name, entry.provider_name,
-                                    (list_assoc_opt((string_cat(provider, string_cat("/", model))), data.context_limits)))
-                            }, None => { state
-                            }
-                        }
-                    }
-                }; { let mut state = (| mut s: String /* RT-TODO: param type */ | {
-                            (| mut s: String /* RT-TODO: param type */ | {
-                                (| mut s: String /* RT-TODO: param type */ | {
-                                    (| mut s: String /* RT-TODO: param type */ | {
-                                        (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            { let mut (s, cleared) =
-                                            /* frame/mod.rs follow_sidebar_setting: an external config
-                                               edit landing in this refresh clears the toggle's layout
-                                               override (and closes the explicit open), exactly as a
-                                               settings-dialog change does */
-                                            crate::tui_app::follow_sidebar_setting(s, data.settings_stored); if cleared {
-                                            { crate::tui_sidebar::save_layout_value("sidebar", Json::Null); (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            (| mut s: String /* RT-TODO: param type */ | {
-                                            { let mut tui =
-                                            /* catalog landing after first frame must also sync the
-                                               current model's variant list, or ctrl+t stays a no-op while
-                                               the palette already shows Switch model variant */
-                                            crate::tui_app::tui(s); {
-                                            let mut variants = option_value((list_assoc_opt((string_cat(tui.provider,
-                                            string_cat("/", tui.model))), data.model_variants)), Vec::new()); (| mut s: String /* RT-TODO: param type */ | {
-                                            { let mut tui = crate::tui_app::tui(s); {
-                                            let mut session =
-                                            /* session tab follows the live session: draft becomes real
-                                               once it has history, title tracks title generation */
-                                            tui.session; { let mut session_id = crate::session::id(session); {
-                                            let mut has_history = (crate::session::history(session) != Vec::new()); {
-                                            let mut tabs = list_map(((| mut tab: crate::tui_sidebar::Tab | {
-                                            if (tab.session_id != session_id) {
-                                            tab
-                                            }  else { if has_history {
-                                            crate::tui_sidebar::Attention {
-                                            draft: false, title: (match session.title {
-                                            title @ Some(_) => {
-                                            title
-                                            }, None => { if tab.draft {
-                                            None
-                                            }  else { tab.title
-                                            }
-                                            }
-                                            }), .. (tab).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }  else { tab
-                                            }
-                                            }
-                                            })), s.tabs.tabs); {
-                                            let mut tabs = if (has_history && (!(list_exists(((| mut tab: crate::tui_sidebar::Tab | {
-                                            (tab.session_id == session_id)
-                                            })), tabs)))) {
-                                            list_append(tabs, vec![crate::tui_sidebar::make_tab(Some(session.title),
-                                            session_id)])
-                                            }  else { tabs
-                                            }; { let mut tabs = crate::tui_sidebar::dedupe_tabs(tabs); {
-                                            crate::tui_sidebar::save_stored_tabs((tabs_scope_of(data.settings_stored)),
-                                            tui.directory, tabs); {
-                                            let mut s = { let mut tui = crate::tui_app::tui(s); {
-                                            let mut tui = crate::tui::Mode {
-                                            limit_label: limit_label_of_usage(data.usage_view, tui.provider,
-                                            tui.model), .. (tui).clone()
-                                            }
-                                            /* RT-TODO: record update */; crate::plugin_sdk::FrontendFrame /* RT-TODO: record type inferred (ambiguous) */ {
-                                            live: crate::tui_program_status::Record /* RT-TODO: record type inferred (ambiguous) */ {
-                                            app: crate::plugin::Features /* RT-TODO: record type inferred (ambiguous) */ {
-                                            tui: tui, .. (s.live.app).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (s.live).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (s).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }
-                                            }; crate::tui_app::AutomationAction {
-                                            tabs: crate::browser_rpc::State /* RT-TODO: record type inferred (ambiguous) */ {
-                                            tabs: tabs, .. (s.tabs).clone()
-                                            }
-                                            /* RT-TODO: record update */, sidebar: sidebar_of(data.sessions,
-                                            Some(tui.context_limit), data.context_limits, data.cache_support,
-                                            data.usage_view, tui.provider, tui.model, s.sidebar, data.mcp_servers,
-                                            (onboarding_of(data)), tui.directory, tui.theme, tui.color_enabled,
-                                            tui.session), .. (s).clone()
-                                            }
-                                            /* RT-TODO: record update */
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })(crate::tui_app::set_variants(Data /* RT-TODO: record type inferred (ambiguous) */ {
-                                            model_variants: data.model_variants, .. (s).clone()
-                                            }
-                                            /* RT-TODO: record update */, variants, tui.variant))
-                                            }
-                                            }
-                                            })(crate::tui_app::set_plugin_menu_items(s, (plugin_menu_items_of(data))))
-                                            })(crate::tui_app::set_context_catalog(s, data.context_limits,
-                                            data.cache_support))
-                                            })(crate::tui_app::set_goal(s, data.goal))
-                                            })(crate::tui_app::set_debug_entries(s, data.debug_entries))
-                                            })(crate::tui_app::set_skills(s, data.skills))
-                                            })(crate::tui_app::set_plugin_failed(s, data.plugin_failed))
-                                            })(crate::tui_app::set_mcp_servers(s, data.mcp_servers))
-                                            })(crate::tui_app::set_integrations(s, data.integrations))
-                                            })(crate::tui_app::set_settings_stored(s, data.settings_stored))
-                                            };
-                                            }
-                                            }
-                                            })(crate::tui_app::set_usage_view(s, data.usage_view))
-                                            })(crate::tui_app::set_usage_lines(s, data.usage_lines))
-                                            })(crate::tui_app::set_screens(s, screens))
-                                            })(crate::tui_app::set_themes(s, data.themes))
-                                            })(crate::tui_app::set_commands(s, data.commands))
-                                            })(crate::tui_app::set_candidates(s, data.candidates))
-                                            })(crate::tui_app::set_session_prefs(s, data.session_pinned, data.session_tabs_enabled))
-                                            })(crate::tui_app::set_sessions(s, data.sessions))
-                                            })(crate::tui_app::set_preferred_models(s, data.agent_models,
-                                            data.config_model))
-                                            })(crate::tui_app::set_agent_colors(s, data.agent_colors))
-                                            })(crate::tui_app::set_primary_agents(s, data.primary_agents))
-                                            })(crate::tui_app::set_agents(s, data.agents))
-                                        })(crate::tui_app::set_provider_integrations(s, data.provider_integrations))
-                                    })(crate::tui_app::set_model_pref_lists(s, (fst_pair(data.model_pref_lists)),
-                                    (snd_pair(data.model_pref_lists))))
-                                })(crate::tui_app::set_models_loading(s, data.models_loading))
-                            })(crate::tui_app::set_models(s, (
-                            /* a stale/empty snapshot landing while the catalog is still loading never
-                               clobbers rows already shown (cached/free seed); the landed catalog replaces
-                               them */
-                            if ((data.models == Vec::new()) && data.models_loading) {
-                                s.models
-                            }  else { data.models
-                            })))
-                        })(state); { let mut state = match state.panel {
-                            Some((kind, _)) => { crate::tui_app::open_panel(state, kind)
-                            }, None => { (match
-                                    /* reactive DialogModel/DialogIntegration: fresh model and integration
-                                       snapshots rebuild the open dialog in place (ui/select.rs
-                                       options_changed, see Tui_app.refresh_model_connect_dialog) */
-                                    state.dialog { Some((crate::tui_app::DialogKind::Palette, _)) => {
-                                            crate::tui_app::rebuild_palette_dialog(state)
-                                        }, Some((crate::tui_app::DialogKind::Models, _)) | Some((crate::tui_app::DialogKind::Connect,
-                                        _)) => { crate::tui_app::refresh_model_connect_dialog(state)
-                                        }, _ => { (match /* build_manage subscribes even though the accounts view replaced the connect list (dialog is None here) */ state.connect_view {
-                                            Some(crate::tui_app::ConnectView::Connect_accounts(_)) => {
-                                            crate::tui_app::refresh_model_connect_dialog(state)
-                                            }, _ => { state
-                                            }
-                                            })
-                                        }
-                                    })
-                            }
-                        }; { let mut state =
-                            /* dialogs/update.rs draw(): a check landing under the open update dialog
-                               rebuilds the button row on its last button */
-                            crate::tui_app::AutomationAction {
-                                update_active: crate::tui_screens::update_active_on_change(old_update_state,
-                                    screens.update_state, state.update_active), .. (state).clone()
-                            }
-                            /* RT-TODO: record update */; usage_alert_state(state)
-                        }
-                    }
-                }
+pub fn refresh_data(mut state: crate::tui_app::State, data: Data)
+        -> crate::tui_app::State {
+    let old_update_state = state.screens.update_state.clone();
+    let mut screens = data.screens.clone();
+    {
+        let fresh = data.screens.clone();
+        let old = state.screens.clone();
+        screens.diff_base = match fresh.diff_base.clone() {
+            base @ Some(_) => base,
+            None => old.diff_base.clone(),
+        };
+        /* diff-viewer.tsx memory.source: a source the user switched
+           to is remembered over the config-seeded fresh snapshot, so
+           only a same-source fresh load replaces the shown files */
+        if fresh.diff_files.is_empty()
+                || old.diff_source != fresh.diff_source {
+            screens.diff_source = old.diff_source.clone();
+            screens.diff_source_detail = old.diff_source_detail.clone();
+            screens.diff_files = old.diff_files.clone();
+        }
+        screens.diff_loading = fresh.diff_loading
+            && old.diff_files.is_empty();
+        /* stats land on their own lane; a full refresh carries no
+           stats scan and must not blank the landed poster */
+        screens.stats_input = match fresh.stats_input.clone() {
+            input @ Some(_) => input,
+            None => old.stats_input.clone(),
+        };
+        if fresh.stats_lines.is_empty() {
+            screens.stats_lines = old.stats_lines.clone();
+        }
+        /* an install in flight / finished / failed in the dialog is
+           not clobbered by the async check landing again */
+        screens.update_state = match &old.update_state {
+            crate::tui_screens::UpdateState::Update_installing(_)
+            | crate::tui_screens::UpdateState::Update_installed
+            | crate::tui_screens::UpdateState::Update_installed_version(_)
+            | crate::tui_screens::UpdateState::Update_failed(_) => {
+                old.update_state.clone()
             }
+            _ => fresh.update_state.clone(),
+        };
+    }
+    {
+        let tui = crate::tui_app::tui(state.clone());
+        let (provider, model) = if tui.model != "" {
+            (tui.provider.clone(), tui.model.clone())
+        } else {
+            match &data.default_model {
+                Some((provider, model)) => (provider.clone(), model.clone()),
+                None => (tui.provider.clone(), tui.model.clone()),
+            }
+        };
+        if let Some(entry) = data.models.iter().find(|e| {
+            e.provider_id == provider && e.model_id == model
+        }) {
+            state = crate::tui_app::set_model_labels(state,
+                provider.clone(), model.clone(), entry.name.clone(),
+                entry.provider_name.clone(),
+                list_assoc_opt(format!("{}/{}", provider, model),
+                    data.context_limits.clone()));
         }
     }
+    /* a stale/empty snapshot landing while the catalog is still
+       loading never clobbers rows already shown (cached/free seed);
+       the landed catalog replaces them */
+    let models = if data.models.is_empty() && data.models_loading {
+        state.models.clone()
+    } else {
+        data.models.clone()
+    };
+    state = crate::tui_app::set_models(state, models);
+    state = crate::tui_app::set_models_loading(state, data.models_loading);
+    state = crate::tui_app::set_model_pref_lists(state,
+        data.model_pref_lists.0.clone(), data.model_pref_lists.1.clone());
+    state = crate::tui_app::set_provider_integrations(state,
+        data.provider_integrations.clone());
+    state = crate::tui_app::set_agents(state, data.agents.clone());
+    state = crate::tui_app::set_primary_agents(state,
+        data.primary_agents.clone());
+    state = crate::tui_app::set_agent_colors(state,
+        data.agent_colors.clone());
+    state = crate::tui_app::set_preferred_models(state,
+        data.agent_models.clone(), data.config_model.clone());
+    state = crate::tui_app::set_sessions(state, data.sessions.clone());
+    state = crate::tui_app::set_session_prefs(state,
+        data.session_pinned.clone(), data.session_tabs_enabled);
+    state = crate::tui_app::set_candidates(state, data.candidates.clone());
+    state = crate::tui_app::set_commands(state, data.commands.clone());
+    state = crate::tui_app::set_themes(state, data.themes.clone());
+    state = crate::tui_app::set_screens(state, screens.clone());
+    state = crate::tui_app::set_usage_lines(state,
+        data.usage_lines.clone());
+    state = crate::tui_app::set_usage_view(state, data.usage_view.clone());
+    {
+        /* frame/mod.rs follow_sidebar_setting: an external config
+           edit landing in this refresh clears the toggle's layout
+           override (and closes the explicit open), exactly as a
+           settings-dialog change does */
+        let (next, cleared) = crate::tui_app::follow_sidebar_setting(
+            state, data.settings_stored.clone());
+        state = next;
+        if cleared {
+            crate::tui_sidebar::save_layout_value(None,
+                "sidebar".to_string(), Json::Null);
+        }
+    }
+    state = crate::tui_app::set_settings_stored(state,
+        data.settings_stored.clone());
+    state = crate::tui_app::set_integrations(state,
+        data.integrations.clone());
+    state = crate::tui_app::set_mcp_servers(state,
+        data.mcp_servers.clone());
+    state = crate::tui_app::set_plugin_failed(state, data.plugin_failed);
+    state = crate::tui_app::set_skills(state, data.skills.clone());
+    state = crate::tui_app::set_debug_entries(state,
+        data.debug_entries.clone());
+    state = crate::tui_app::set_goal(state, data.goal.clone());
+    state = crate::tui_app::set_context_catalog(state,
+        data.context_limits.clone(), data.cache_support.clone());
+    state = crate::tui_app::set_plugin_menu_items(state,
+        plugin_menu_items_of(&data));
+    {
+        /* catalog landing after first frame must also sync the
+           current model's variant list, or ctrl+t stays a no-op while
+           the palette already shows Switch model variant */
+        let tui = crate::tui_app::tui(state.clone());
+        let variants = option_value(list_assoc_opt(
+            format!("{}/{}", tui.provider, tui.model),
+            data.model_variants.clone()), Vec::new());
+        state.model_variants = data.model_variants.clone();
+        state = crate::tui_app::set_variants(state, variants, tui.variant);
+    }
+    {
+        let tui = crate::tui_app::tui(state.clone());
+        /* session tab follows the live session: draft becomes real
+           once it has history, title tracks title generation */
+        let session = tui.session.clone();
+        let session_id = crate::session::id(&session);
+        let has_history = !session.messages_rev.is_empty();
+        let mut tabs = list_map(|mut tab: crate::tui_sidebar::Tab| {
+            if tab.session_id != session_id {
+                tab
+            } else if has_history {
+                tab.draft = false;
+                tab.title = match &session.title {
+                    title @ Some(_) => title.clone(),
+                    None => if tab.draft { None } else { tab.title.clone() },
+                };
+                tab
+            } else {
+                tab
+            }
+        }, state.tabs.tabs.clone());
+        if has_history && !tabs.iter().any(|tab| {
+            tab.session_id == session_id
+        }) {
+            tabs = list_append(tabs, vec![crate::tui_sidebar::make_tab(
+                session.title.clone(), String::new(), None, false, None,
+                false, session_id.clone())]);
+        }
+        let tabs = crate::tui_sidebar::dedupe_tabs(tabs);
+        crate::tui_sidebar::save_stored_tabs(None,
+            tabs_scope_of(&data.settings_stored), tui.directory.clone(),
+            tabs.clone());
+        state.live.app.tui.limit_label = limit_label_of_usage(
+            &data.usage_view, &tui.provider, &tui.model);
+        state.tabs.tabs = tabs;
+        state.sidebar = sidebar_of(tui.context_limit,
+            data.context_limits.clone(), data.cache_support.clone(),
+            Some(data.usage_view.clone()), Some(tui.provider.clone()),
+            Some(tui.model.clone()), Some(state.sidebar.clone()),
+            data.mcp_servers.clone(), onboarding_of(&data),
+            data.sessions.clone(), tui.directory.clone(),
+            tui.theme.clone(), tui.color_enabled, &tui.session);
+    }
+    state = match &state.panel {
+        Some((kind, _)) => {
+            let kind = kind.clone();
+            crate::tui_app::open_panel(state, kind)
+        }
+        None => match &state.dialog {
+            /* reactive DialogModel/DialogIntegration: fresh model and
+               integration snapshots rebuild the open dialog in place
+               (ui/select.rs options_changed, see
+               Tui_app.refresh_model_connect_dialog) */
+            Some((crate::tui_app::DialogKind::Palette, _)) => {
+                crate::tui_app::rebuild_palette_dialog(state)
+            }
+            Some((crate::tui_app::DialogKind::Models, _))
+            | Some((crate::tui_app::DialogKind::Connect, _)) => {
+                crate::tui_app::refresh_model_connect_dialog(state)
+            }
+            _ => match &state.connect_view {
+                /* build_manage subscribes even though the accounts
+                   view replaced the connect list (dialog is None here) */
+                Some(crate::tui_app::ConnectView::Connect_accounts {
+                        .. }) => {
+                    crate::tui_app::refresh_model_connect_dialog(state)
+                }
+                _ => state,
+            },
+        },
+    };
+    /* dialogs/update.rs draw(): a check landing under the open
+       update dialog rebuilds the button row on its last button */
+    state.update_active = crate::tui_screens::update_active_on_change(
+        old_update_state, screens.update_state.clone(),
+        state.update_active);
+    usage_alert_state(state)
 }
-

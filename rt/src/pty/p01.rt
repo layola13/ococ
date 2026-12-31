@@ -462,7 +462,7 @@ pub fn replay_from(proc: &Proc, cursor: Option<i64>) -> (String, i64, i64) {
 pub fn meta_frame(cursor: i64) -> String {
     format!(
         "\u{0}{}",
-        crate::json::to_string(crate::json::Json::Object(vec![(
+        crate::json::to_string(&crate::json::Json::Object(vec![(
             "cursor".to_string(),
             crate::json::Json::Number(cursor.to_string()),
         )]))

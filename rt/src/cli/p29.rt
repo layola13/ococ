@@ -1,683 +1,924 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 29.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+// root_tui continuation: usage limits, Tui_data env, MCP
+// sidebar feed, plugin slash/prefix/server-command hooks,
+// workspace name, model picker seed cache, lazy startup.
 use super::*;
 pub type RtAny = String;
 
-// RT-TODO: continuation of root_tui (scope fixed in compile loop)
-pub fn root_tui_cont1() -> i64 {
-    panic!("RT-STUB: root_tui_cont1 body stitch (continuation locals)")
+/* component/usage.tsx useUsageLimits service: the credential
+   closure resolves (and persists) an expiring Console OAuth
+   token instead of reading budgets/Go with a stale access
+   token. A resolution failure is Unavailable, not signed-out. */
+pub fn root_usage_service(ctx: AuthCtx) -> crate::usage_limits::Service {
+    crate::usage_limits::make_service(
+        std::sync::Arc::new(move || {
+            let entry = crate::credential::active_entry(&ctx.credentials.lock(), "opencode");
+            match entry {
+                None => Ok(None),
+                Some(entry) => {
+                    let build = oauth_env_hook.lock().clone();
+                    match (build, &entry.value) {
+                        (Some(build), crate::credential::Value::OAuth { .. }) => {
+                            let state_dir = crate::platform::paths::current().state;
+                            let _ = std::fs::create_dir_all(&state_dir);
+                            let env = crate::server_gap::RtShared::new(std::rc::Rc::new(build(ctx.0.clone())));
+                            let store = ctx.credentials.lock().clone();
+                            match crate::oauth_exec::resolve_credential(
+                                env.get(),
+                                &store,
+                                Some(&state_dir),
+                                &entry.id,
+                            ) {
+                                Ok(Some(value)) => {
+                                    if value == entry.value {
+                                        Ok(Some(value))
+                                    } else {
+                                        match &ctx.wired {
+                                            Some(wired) => {
+                                                match crate::store_wiring::credential_update(
+                                                    wired,
+                                                    &entry.id,
+                                                    None,
+                                                    Some(value.clone()),
+                                                ) {
+                                                    Ok(_) => Ok(Some(value)),
+                                                    Err(error) => Err(
+                                                        crate::store_wiring::error_to_string(
+                                                            &error,
+                                                        ),
+                                                    ),
+                                                }
+                                            }
+                                            None => Ok(Some(value)),
+                                        }
+                                    }
+                                }
+                                Ok(None) => Ok(None),
+                                Err(error) => {
+                                    Err(crate::oauth_refresh::error_message(&error))
+                                }
+                            }
+                        }
+                        _ => Ok(Some(entry.value.clone())),
+                    }
+                }
+            }
+        }),
+        crate::usage_limits::engine_http(),
+        std::sync::Arc::new(|integration_id: &str| {
+            crate::provider_refresh::request(integration_id)
+        }),
+        std::sync::Arc::new(|| (rt_unix_gettimeofday() * 1000.0) as i64),
+    )
 }
-// RT-STUB-BODY: pub fn root_tui_cont1() -> RtAny {
-// RT-STUB-BODY:          same NDJSON pipe) is NOT build_data: sharing that mutex
-// RT-STUB-BODY:          made every plugin panel wait for a whole refresh build
-// RT-STUB-BODY:          (git scans/catalog, seconds on a real HOME) before its
-// RT-STUB-BODY:          first frame, and held the build lock for the whole
-// RT-STUB-BODY:          dialog session. Separate mutex: dispatch locks only
-// RT-STUB-BODY:          this, slot poll try-locks it. */
-// RT-STUB-BODY:       let plugin_pipe_mutex = rt_mutex_create() ;
-// RT-STUB-BODY:       /* Picker seed cache: the last landed available-model rows,
-// RT-STUB-BODY:          persisted small in the cache dir. Opening /model right at
-// RT-STUB-BODY:          startup (before the lazy catalog + discovery + plugin
-// RT-STUB-BODY:          re-apply land) shows these cached/free rows immediately
-// RT-STUB-BODY:          and selectable; the background landing then updates the
-// RT-STUB-BODY:          open picker in place. Without it the first frame had no
-// RT-STUB-BODY:          rows at all and the fill waited out catalog decode +
-// RT-STUB-BODY:          discovery + plugin respawn (seconds on a real HOME). */
-// RT-STUB-BODY:       let picker_cache_path =
-// RT-STUB-BODY:         rt_filename_concat(paths.cache, "model-picker-cache.json")
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let picker_entry_json (e : crate::tui_dialog::model_entry) =
-// RT-STUB-BODY:         crate::json::Json::Object(vec![
-// RT-STUB-BODY:             ("provider_id", crate::json::Json::String(e.provider_id)),
-// RT-STUB-BODY:             ("provider_name", crate::json::Json::String(e.provider_name)),
-// RT-STUB-BODY:             ("model_id", crate::json::Json::String(e.model_id)),
-// RT-STUB-BODY:             ("name", crate::json::Json::String(e.name)),
-// RT-STUB-BODY:             ("favorite", crate::json::Json::Bool(e.favorite)),
-// RT-STUB-BODY:             ( "favorite_rank",
-// RT-STUB-BODY:               match e.favorite_rank {
-// RT-STUB-BODY:                Some(rank) => ( crate::json::Json::Number((rt_string_of_int(rank)))
-// RT-STUB-BODY:               ),  None => ( crate::json::Json::Null ) } ),
-// RT-STUB-BODY:             ( "detail_text",
-// RT-STUB-BODY:               match e.detail_text {
-// RT-STUB-BODY:                Some(text) => ( crate::json::Json::String(text)
-// RT-STUB-BODY:               ),  None => ( crate::json::Json::Null ) } ),
-// RT-STUB-BODY:             ( "recent_rank",
-// RT-STUB-BODY:               match e.recent_rank {
-// RT-STUB-BODY:                Some(rank) => ( crate::json::Json::Number((rt_string_of_int(rank)))
-// RT-STUB-BODY:               ),  None => ( crate::json::Json::Null ) } ),
-// RT-STUB-BODY:             ("free", crate::json::Json::Bool(e.free)),
-// RT-STUB-BODY:             ( "family",
-// RT-STUB-BODY:               match e.family {
-// RT-STUB-BODY:                Some(family) => ( crate::json::Json::String(family)
-// RT-STUB-BODY:               ),  None => ( crate::json::Json::Null ) } ),
-// RT-STUB-BODY:             ( "variants",
-// RT-STUB-BODY:               crate::json::Json::Array((rt_list_map((|v| crate::json::Json::String(v)), e.variants))) ),
-// RT-STUB-BODY:             ("facts_text", crate::json::Json::String(e.facts_text)),
-// RT-STUB-BODY:             ("deprecated", crate::json::Json::Bool(e.deprecated))
-// RT-STUB-BODY:           ])
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let picker_entry_of_json value : Option<crate::tui_dialog::model_entry> =
-// RT-STUB-BODY:         let str = |key| rt_option_bind(( crate::json::find(key, value)), crate::json::as_string) ;
-// RT-STUB-BODY:         let int_opt = |key|
-// RT-STUB-BODY:           match crate::json::find(key, value) {
-// RT-STUB-BODY:            Some(crate::json::Json::Number(text)) => ( rt_int_of_string_opt(text)
-// RT-STUB-BODY:           ),  _ => ( None
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         match (str "provider_id", str "model_id", str "name") {
-// RT-STUB-BODY:          Some(provider_id), Some(model_id), Some(name) => (
-// RT-STUB-BODY:             Some
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                 crate::tui_dialog::provider_id;
-// RT-STUB-BODY:                 provider_name =
-// RT-STUB-BODY:                   rt_option_value((str "provider_name"), provider_id);
-// RT-STUB-BODY:                 model_id;
-// RT-STUB-BODY:                 name;
-// RT-STUB-BODY:                 favorite =
-// RT-STUB-BODY:                   rt_option_value((rt_option_bind(( crate::json::find("favorite", value)), crate::json::as_bool)))
-// RT-STUB-BODY:                     default: false;
-// RT-STUB-BODY:                 favorite_rank = int_opt "favorite_rank";
-// RT-STUB-BODY:                 detail_text = str "detail_text";
-// RT-STUB-BODY:                 recent_rank = int_opt "recent_rank";
-// RT-STUB-BODY:                 free =
-// RT-STUB-BODY:                   rt_option_value((rt_option_bind(( crate::json::find("free", value)), crate::json::as_bool)))
-// RT-STUB-BODY:                     default: false;
-// RT-STUB-BODY:                 family = str "family";
-// RT-STUB-BODY:                 variants =
-// RT-STUB-BODY:                   (match
-// RT-STUB-BODY:                      rt_option_bind(( crate::json::find("variants", value)), crate::json::as_array)
-// RT-STUB-BODY:                    {
-// RT-STUB-BODY:                     Some(items) => ( rt_list_filter_map(crate::json::as_string, items)
-// RT-STUB-BODY:                    ),  None => ( vec![]) } );
-// RT-STUB-BODY:                 facts_text = rt_option_value((str "facts_text"), "");
-// RT-STUB-BODY:                 deprecated =
-// RT-STUB-BODY:                   rt_option_value((rt_option_bind(( crate::json::find("deprecated", value)), crate::json::as_bool)))
-// RT-STUB-BODY:                     default: false;
-// RT-STUB-BODY:               }
-// RT-STUB-BODY:         ),  _ => ( None
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       let picker_seed : crate::tui_dialog::model_entry(RtRef)<Vec<RtAny>> = rt_ref(None) ;
-// RT-STUB-BODY:       let load_picker_seed() =
-// RT-STUB-BODY:         match *picker_seed {
-// RT-STUB-BODY:          Some(seed) => ( seed
-// RT-STUB-BODY:         ),  None => (
-// RT-STUB-BODY:             let seed =
-// RT-STUB-BODY:               try
-// RT-STUB-BODY:                 let channel = open_in_bin picker_cache_path ;
-// RT-STUB-BODY:                 rt_fun_protect((|| close_in_noerr channel), (||
-// RT-STUB-BODY:                     let text =
-// RT-STUB-BODY:                       really_input_string channel
-// RT-STUB-BODY:                         (in_channel_length channel)
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     match crate::json::parse(text) {
-// RT-STUB-BODY:                      Ok(crate::json::Json::Array(items)) => (
-// RT-STUB-BODY:                         rt_list_filter_map(picker_entry_of_json, items)
-// RT-STUB-BODY:                     ),  _ => ( vec![]) } ))
-// RT-STUB-BODY:               with _ -> vec![]
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             picker_seed = Some(seed);
-// RT-STUB-BODY:             seed
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       /* Cached rows merge under whatever already landed (plugin
-// RT-STUB-BODY:          startup rows can be present yet hold no selectable picker
-// RT-STUB-BODY:          row, which flashed No items for a frame) */
-// RT-STUB-BODY:       let merge_picker_seed = |models|
-// RT-STUB-BODY:         let present =
-// RT-STUB-BODY:           rt_list_map((|e: crate::tui_dialog::model_entry| (e.provider_id, e.model_id)), models)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         rt_append(models, rt_list_filter((|e: crate::tui_dialog::model_entry|
-// RT-STUB-BODY:               !(rt_list_mem((e.provider_id, e.model_id), present))), (load_picker_seed())))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let picker_cache_digest = rt_ref("") ;
-// RT-STUB-BODY:       let persist_picker_cache = |models|
-// RT-STUB-BODY:         if models != vec![] { {
-// RT-STUB-BODY:           let text =
-// RT-STUB-BODY:             crate::json::to_string((crate::json::Json::Array((rt_list_map(picker_entry_json, models)))))
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           let digest = rt_digest_to_hex(( rt_digest_string(text))) ;
-// RT-STUB-BODY:           if digest != *picker_cache_digest { {
-// RT-STUB-BODY:             picker_cache_digest = digest;
-// RT-STUB-BODY:             picker_seed = Some(models);
-// RT-STUB-BODY:             ignore
-// RT-STUB-BODY:               (rt_thread_create((||
-// RT-STUB-BODY:                    try
-// RT-STUB-BODY:                      let tmp = rt_cat(picker_cache_path, ".tmp") ;
-// RT-STUB-BODY:                      let channel = open_out_bin tmp ;
-// RT-STUB-BODY:                      output_string channel text;
-// RT-STUB-BODY:                      close_out channel;
-// RT-STUB-BODY:                      rt_sys_rename(tmp, picker_cache_path)
-// RT-STUB-BODY:                    with _ -> ()), ()))
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:          } }
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       let last_plugin_slot_texts = rt_ref(vec![]) ;
-// RT-STUB-BODY:       let last_plugin_slot_at = rt_ref(0). ;
-// RT-STUB-BODY:       let build_data_inner ?(light = false) () =
-// RT-STUB-BODY:         ctx.refresh_connected();
-// RT-STUB-BODY:         let started = rt_unix_gettimeofday() ;
-// RT-STUB-BODY:         let result_ =
-// RT-STUB-BODY:         let (tokens, cost, _, _, _ ) =
-// RT-STUB-BODY:           crate::tui_wiring::usage_of_session(*current_session)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let env =
-// RT-STUB-BODY:           { env with
-// RT-STUB-BODY:             crate::tui_data::tokens;
-// RT-STUB-BODY:             cost;
-// RT-STUB-BODY:             signed_in = console_signed_in();
-// RT-STUB-BODY:             current_session_id = Some(*current_session.id);
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let directory =
-// RT-STUB-BODY:           let current = *current_session.location.directory ;
-// RT-STUB-BODY:           if current != "" { current } else { directory
-// RT-STUB-BODY:          } ;
-// RT-STUB-BODY:         let available_catalog =
-// RT-STUB-BODY:           crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         crate::tui_wiring::data_of(light, started, directory, *current_session.projectID, env.project_info, ( crate::plugin::builtin_enabled_of_config(ctx.config, crate::goal::plugin_id)), (ctx.config.automations != Some(false)), (mcp_servers()), (if light { crate::tui_dialogs::SkillLoad::Loaded(vec![])
-// RT-STUB-BODY:              } else {
-// RT-STUB-BODY:                let paths = crate::platform::paths::current()  } ;
-// RT-STUB-BODY:                let sources =
-// RT-STUB-BODY:                  crate::instructions::resolve_sources(vec![ paths.config, rt_filename_concat(directory, ".opencode") ], (rt_option_value(ctx.config.skills, vec![])), paths.home, directory)
-// RT-STUB-BODY:                ;
-// RT-STUB-BODY:                crate::tui_dialogs::SkillLoad::Loaded((rt_list_map((|skill: crate::instructions::skill|
-// RT-STUB-BODY:                       {
-// RT-STUB-BODY:                         crate::tui_dialogs::id = skill.id;
-// RT-STUB-BODY:                         skill_name = skill.name;
-// RT-STUB-BODY:                         description = skill.description;
-// RT-STUB-BODY:                       }), ( crate::instructions::load_skills pull: crate::skill_discovery::pull_memoized(sources)))))), (if light { vec![]
-// RT-STUB-BODY:              } else {
-// RT-STUB-BODY:                let paths = crate::platform::paths::current()  } ;
-// RT-STUB-BODY:                rt_list_filter_map((|item|
-// RT-STUB-BODY:                       match
-// RT-STUB-BODY:                         ( rt_option_bind(( crate::json::find("name", item)), crate::json::as_string),
-// RT-STUB-BODY:                           rt_option_bind(( crate::json::find("path", item)), crate::json::as_string) )
-// RT-STUB-BODY:                       {
-// RT-STUB-BODY:                        Some(name), Some(path) => (
-// RT-STUB-BODY:                           let source = crate::json::find("source", item) ;
-// RT-STUB-BODY:                           let field = |key|
-// RT-STUB-BODY:                             rt_option_bind(source, (|source|
-// RT-STUB-BODY:                                 rt_option_bind(( crate::json::find(key, source)), crate::json::as_string)))
-// RT-STUB-BODY:                           ;
-// RT-STUB-BODY:                           Some
-// RT-STUB-BODY:                             {
-// RT-STUB-BODY:                               crate::tui_wiring::ref_name = name;
-// RT-STUB-BODY:                               ref_path = path;
-// RT-STUB-BODY:                               ref_description =
-// RT-STUB-BODY:                                 Some((rt_cat(" ", rt_option_value((match field "type" {
-// RT-STUB-BODY:                                         Some("git") => ( field "repository"
-// RT-STUB-BODY:                                        ),  _ => ( field "path") } ), path))));
-// RT-STUB-BODY:                               ref_hidden =
-// RT-STUB-BODY:                                 (match crate::json::find("hidden", item) {
-// RT-STUB-BODY:                                   Some(crate::json::Json::Bool(flag)) => ( flag
-// RT-STUB-BODY:                                  ),  _ => ( false) } );
-// RT-STUB-BODY:                             }
-// RT-STUB-BODY:                       ),  _ => ( None) } ), crate::server_seed::references(directory, paths.home, paths.repos, ctx.config_entries))), (rt_option_map((|ref_: crate::message::model_ref| (ref.providerID, ref.id)), (default_model_ref(ctx)))), ctx.config.model, (match
-// RT-STUB-BODY:                if light {
-// RT-STUB-BODY:                  if crate::plugin::builtin_enabled_of_config(ctx.config, crate::goal::plugin_id)
-// RT-STUB-BODY:                  { !(ctx.goal)
-// RT-STUB-BODY:                  } else { None
-// RT-STUB-BODY:                } else { goal_of(ctx)
-// RT-STUB-BODY:              {
-// RT-STUB-BODY:               }  }  Some(goal) => ( (
-// RT-STUB-BODY:                  match
-// RT-STUB-BODY:                    crate::goal_wire::rpc_get(goal, *current_session.id)
-// RT-STUB-BODY:                  {
-// RT-STUB-BODY:                   Some(state) => (
-// RT-STUB-BODY:                      Some
-// RT-STUB-BODY:                        {
-// RT-STUB-BODY:                          crate::tui_screens::goal_objective = state.objective;
-// RT-STUB-BODY:                          goal_status =
-// RT-STUB-BODY:                            (match state.status {
-// RT-STUB-BODY:                              [crate, goal, Active @ ..] => ( crate::tui_screens::GoalStatus::Goal_active
-// RT-STUB-BODY:                             ),  [crate, goal, Paused @ ..] => ( crate::tui_screens::Goal_paused
-// RT-STUB-BODY:                             ),  [crate, goal, Complete @ ..] => ( crate::tui_screens::Goal_complete) } );
-// RT-STUB-BODY:                          goal_reason = state.reason;
-// RT-STUB-BODY:                        }
-// RT-STUB-BODY:                  ),  None => ( None) } )
-// RT-STUB-BODY:              ),  None => ( None) } ), (match *tui_plugin_commands_hook({
-// RT-STUB-BODY:               Some(commands) => ( commands()
-// RT-STUB-BODY:              ),  None => ( vec![]) }) ), ( crate::server_seed::commands_with plugin_commands: ctx.plugin_commands
-// RT-STUB-BODY:                entries: ctx.config_entries
-// RT-STUB-BODY:                mcp_prompts: 
-// RT-STUB-BODY:                  (match *mcp_registry_cache {
-// RT-STUB-BODY:                    Some(registry) => ( crate::mcp_wiring::prompts(registry)
-// RT-STUB-BODY:                   ),  None => ( vec![]) } )
-// RT-STUB-BODY:                rt_list_filter_map((|command|
-// RT-STUB-BODY:                     match crate::json::find("name", command) {
-// RT-STUB-BODY:                      Some(crate::json::Json::String(name)) => (
-// RT-STUB-BODY:                         Some(( name,
-// RT-STUB-BODY:                             match crate::json::find("description", command) {
-// RT-STUB-BODY:                              Some(crate::json::Json::String(description)) => (
-// RT-STUB-BODY:                                 Some(description)
-// RT-STUB-BODY:                             ),  _ => ( None ) } ))
-// RT-STUB-BODY:                     ),  _ => ( None) } ), ctx.config)), (match *tui_plugin_slots_hook({
-// RT-STUB-BODY:               Some(slots) => (
-// RT-STUB-BODY:                  /* slot_render is an RPC round-trip per loaded plugin;
-// RT-STUB-BODY:                     startup builds several snapshots back to back, so
-// RT-STUB-BODY:                     reuse texts younger than 1s (idle slot poll keeps
-// RT-STUB-BODY:                     indicators fresh between builds) */
-// RT-STUB-BODY:                  if rt_unix_gettimeofday() - *last_plugin_slot_at < 1. {
-// RT-STUB-BODY:                    *last_plugin_slot_texts
-// RT-STUB-BODY:                  } else { if rt_mutex_try_lock(plugin_pipe_mutex) {
-// RT-STUB-BODY:                    rt_fun_protect((|| rt_mutex_unlock(plugin_pipe_mutex)), (||
-// RT-STUB-BODY:                        let texts =
-// RT-STUB-BODY:                          fst((slots
-// RT-STUB-BODY:                               {
-// RT-STUB-BODY:                                 crate::tui_plugin_js::default_slot_input with
-// RT-STUB-BODY:                                 session_id = *current_session.id;
-// RT-STUB-BODY:                               }))
-// RT-STUB-BODY:                        ;
-// RT-STUB-BODY:                        last_plugin_slot_texts = texts;
-// RT-STUB-BODY:                        last_plugin_slot_at = rt_unix_gettimeofday();
-// RT-STUB-BODY:                        texts))
-// RT-STUB-BODY:                  } else { *last_plugin_slot_texts
-// RT-STUB-BODY:              )  }  }  None => ( vec![]) }) ), (match *tui_plugin_panel_hook({
-// RT-STUB-BODY:               Some(panel) => ( panel()
-// RT-STUB-BODY:              ),  None => ( None) }) ), (workspace_name()), (catalog_models_pending(ctx)), available_catalog, ctx.agents, ctx.store, (let screens =
-// RT-STUB-BODY:                crate::tui_data::screens_of_env(light, (plugin_panel_lines(ctx)), (plugins_of_ctx(ctx)), (terminal_panel_lines()), env)
-// RT-STUB-BODY:              ;
-// RT-STUB-BODY:              if light { screens
-// RT-STUB-BODY:              } else {
-// RT-STUB-BODY:                /* DialogWorkspaces data: stored inventory for the
-// RT-STUB-BODY:                   current session project (checkout resolved from the
-// RT-STUB-BODY:                   project row, so a gone session directory still
-// RT-STUB-BODY:                   lists its worktrees) + session bindings */
-// RT-STUB-BODY:                let (wiring, project ) =
-// RT-STUB-BODY:                  workspace_wiring_for_session(ctx, *current_session)
-// RT-STUB-BODY:                ;
-// RT-STUB-BODY:                {
-// RT-STUB-BODY:                  screens with
-// RT-STUB-BODY:                  crate::tui_screens::workspace_roots =
-// RT-STUB-BODY:                    crate::worktree::list(wiring.service, project);
-// RT-STUB-BODY:                  workspace_sessions =
-// RT-STUB-BODY:                    rt_list_map((|sess: crate::session::t|
-// RT-STUB-BODY:                           {
-// RT-STUB-BODY:                             crate::worktree::session_id = sess.id;
-// RT-STUB-BODY:                             parent_id = sess.parentID;
-// RT-STUB-BODY:                             project_id = sess.projectID;
-// RT-STUB-BODY:                             directory = sess.location.directory;
-// RT-STUB-BODY:                             workspace_id =
-// RT-STUB-BODY:                               sess.location.workspaceID;
-// RT-STUB-BODY:                             subpath = sess.subpath;
-// RT-STUB-BODY:                           }), crate::session_store::list(ctx.store, *current_session.projectID, 200, ()));
-// RT-STUB-BODY:                  workspace_project_id =
-// RT-STUB-BODY:                    *current_session.projectID;
-// RT-STUB-BODY:                  workspace_current_directory =
-// RT-STUB-BODY:                    Some(*current_session.location.directory);
-// RT-STUB-BODY:                } } ), ( crate::tui_data::usage_lines_of_env catalog: available_catalog env), ( crate::tui_data::usage_view_of_env catalog: available_catalog env), ( crate::tui_data::settings_stored_of_env(env)), (match connect_executor {
-// RT-STUB-BODY:               Some(executor) => ( crate::connect_exec::integrations(executor)
-// RT-STUB-BODY:              ),  None => ( vec![]) } ), ( crate::tui_dialogs::debug_entries(version(), ()): env.version
-// RT-STUB-BODY:                channel: env.channel date: ( crate::tui_data::flock_iso_now())
-// RT-STUB-BODY:                os: 
-// RT-STUB-BODY:                  ( crate::tui_screens::describe_os platform: crate::platform::node_platform(( crate::platform::uname_field(2)), crate::platform::arch, (rt_sys_getenv_opt("PROCESSOR_IDENTIFIER"))))
-// RT-STUB-BODY:                terminal: ( crate::tui_screens::describe_terminal env: rt_sys_getenv_opt)
-// RT-STUB-BODY:                session_id: (Some(*current_session.id))
-// RT-STUB-BODY:                model: 
-// RT-STUB-BODY:                  (rt_option_map((|ref_: crate::message::model_ref|
-// RT-STUB-BODY:                       rt_cat(ref.providerID, "/") + ref.id), (default_model_ref(ctx))))), ())
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         crate::tui_wiring::timing_log((if light { "build_data.light" } else { "build_data.full" } ), started);
-// RT-STUB-BODY:         if catalog_models_pending(ctx) {
-// RT-STUB-BODY:           {
-// RT-STUB-BODY:             result with
-// RT-STUB-BODY:             crate::tui_wiring::models = merge_picker_seed result.models;
-// RT-STUB-BODY:             models_loading = true;
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:         } else { {
-// RT-STUB-BODY:           if !result.models_loading {
-// RT-STUB-BODY:             persist_picker_cache result.models } ;
-// RT-STUB-BODY:           result
-// RT-STUB-BODY:         }
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       let last_data : RtRef<Option<crate::tui_wiring::data>> = rt_ref(None) ;
-// RT-STUB-BODY:       let build_data ?light() =
-// RT-STUB-BODY:         rt_mutex_lock(build_data_mutex);
-// RT-STUB-BODY:         rt_fun_protect((|| rt_mutex_unlock(build_data_mutex)), (||
-// RT-STUB-BODY:             let data = build_data_inner ?light() ;
-// RT-STUB-BODY:             (match *last_data {
-// RT-STUB-BODY:               Some(previous) if previous.built_at > data.built_at => (
-// RT-STUB-BODY:                  ()
-// RT-STUB-BODY:              ),  _ => ( last_data = Some(data)) } );
-// RT-STUB-BODY:             data))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       /* Targeted /models + /connect snapshot: ensure the lazy
-// RT-STUB-BODY:          catalog, then overlay only model/integration fields on the
-// RT-STUB-BODY:          last snapshot. No build_data_mutex (a startup full build
-// RT-STUB-BODY:          doing git diff over many untracked files held it for
-// RT-STUB-BODY:          minutes and the dialog sat empty), no git/stats/skills
-// RT-STUB-BODY:          scans. The original reads reactive provider/model stores
-// RT-STUB-BODY:          the same way (dialog-model.tsx useData memos). */
-// RT-STUB-BODY:       let models_data() =
-// RT-STUB-BODY:         ctx.refresh_connected();
-// RT-STUB-BODY:         let available_catalog =
-// RT-STUB-BODY:           crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let base =
-// RT-STUB-BODY:           match *last_data {
-// RT-STUB-BODY:            Some(data) => ( data
-// RT-STUB-BODY:           ),  None => ( build_data light: true()
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         let catalog = ctx.catalog ;
-// RT-STUB-BODY:         let data =
-// RT-STUB-BODY:           {
-// RT-STUB-BODY:             base with
-// RT-STUB-BODY:             crate::tui_wiring::models =
-// RT-STUB-BODY:               crate::tui_wiring::models_of_catalog((workspace_name()), available_catalog);
-// RT-STUB-BODY:             models_loading = catalog_models_pending(ctx);
-// RT-STUB-BODY:             model_pref_lists = crate::tui_wiring::model_pref_lists();
-// RT-STUB-BODY:             provider_integrations =
-// RT-STUB-BODY:               crate::tui_wiring::provider_integrations_of(available_catalog);
-// RT-STUB-BODY:             agents = crate::tui_wiring::agents_of_registry(ctx.agents);
-// RT-STUB-BODY:             primary_agents = crate::tui_wiring::primary_agents_of_registry(ctx.agents);
-// RT-STUB-BODY:             agent_colors = crate::tui_wiring::agent_colors_of_registry(ctx.agents);
-// RT-STUB-BODY:             agent_models = crate::tui_wiring::agent_models_of_registry(ctx.agents);
-// RT-STUB-BODY:             config_model = ctx.config.model;
-// RT-STUB-BODY:             integrations =
-// RT-STUB-BODY:               (match connect_executor {
-// RT-STUB-BODY:                 Some(executor) => ( crate::connect_exec::integrations(executor)
-// RT-STUB-BODY:                ),  None => ( base.integrations) } );
-// RT-STUB-BODY:             model_variants =
-// RT-STUB-BODY:               rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
-// RT-STUB-BODY:                   rt_list_filter_map((|model: crate::models_catalog::model_info|
-// RT-STUB-BODY:                       if model.variants == vec![] { None
-// RT-STUB-BODY:                       } else {
-// RT-STUB-BODY:                         Some(( rt_cat(model.provider_id, "/") + model.model_id,
-// RT-STUB-BODY:                             rt_list_map((|v: crate::models_catalog::variant| v.id), model.variants) )) } ), snapshot.models)), catalog);
-// RT-STUB-BODY:             context_limits =
-// RT-STUB-BODY:               rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
-// RT-STUB-BODY:                   rt_list_map((|model: crate::models_catalog::model_info|
-// RT-STUB-BODY:                       ( rt_cat(model.provider_id, "/") + model.model_id,
-// RT-STUB-BODY:                         model.limit_context )), snapshot.models)), catalog);
-// RT-STUB-BODY:             cache_support =
-// RT-STUB-BODY:               rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
-// RT-STUB-BODY:                   rt_list_map((|model: crate::models_catalog::model_info|
-// RT-STUB-BODY:                       ( rt_cat(model.provider_id, "/") + model.model_id, crate::context_usage::cost_tiers_price_cache(model.cost) )), snapshot.models)), catalog);
-// RT-STUB-BODY:             workspace_name = workspace_name();
-// RT-STUB-BODY:             default_model =
-// RT-STUB-BODY:               rt_option_map((|ref_: crate::message::model_ref| (ref.providerID, ref.id)), (default_model_ref(ctx)));
-// RT-STUB-BODY:             built_at = rt_unix_gettimeofday();
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let data =
-// RT-STUB-BODY:           if catalog_models_pending(ctx) {
-// RT-STUB-BODY:             {
-// RT-STUB-BODY:               data with
-// RT-STUB-BODY:               crate::tui_wiring::models =
-// RT-STUB-BODY:                 merge_picker_seed
-// RT-STUB-BODY:                   (match data.models {
-// RT-STUB-BODY:                     vec![] => ( base.models
-// RT-STUB-BODY:                    ),  rows => ( rows) } );
-// RT-STUB-BODY:               models_loading = true;
-// RT-STUB-BODY:             }
-// RT-STUB-BODY:           } else { data
-// RT-STUB-BODY:          } ;
-// RT-STUB-BODY:         if !data.models_loading {
-// RT-STUB-BODY:           persist_picker_cache data.models } ;
-// RT-STUB-BODY:         last_data = Some(data);
-// RT-STUB-BODY:         data
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       /* Targeted /diff snapshot: screens only (bounded untracked
-// RT-STUB-BODY:          walk in Tui_data), no build_data_mutex, no stats/skills/
-// RT-STUB-BODY:          catalog/plugin scans. Opening /diff queued behind the full
-// RT-STUB-BODY:          startup build and sat empty for 60s+ in a large repo. */
-// RT-STUB-BODY:       let diff_data() =
-// RT-STUB-BODY:         let base =
-// RT-STUB-BODY:           match *last_data {
-// RT-STUB-BODY:            Some(data) => ( data
-// RT-STUB-BODY:           ),  None => ( build_data light: true()
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         let source = base.screens.diff_source ;
-// RT-STUB-BODY:         let (diff_files, diff_source_detail ) =
-// RT-STUB-BODY:           if source == "turn" {
-// RT-STUB-BODY:             match env.current_session_id {
-// RT-STUB-BODY:              Some(id) => ( (
-// RT-STUB-BODY:                 match crate::session_store::get(env.store, id) {
-// RT-STUB-BODY:                  Some(session) => (
-// RT-STUB-BODY:                     crate::tui_data::turn_diff_files(( crate::session::history(session)), (match env.deep {
-// RT-STUB-BODY:                           Some(deep) => ( crate::session_deep::is_active(deep, id)
-// RT-STUB-BODY:                          ),  None => ( false) } ), (rt_option_bind(env.deep, crate::session_deep::snapshot_of)), ())
-// RT-STUB-BODY:                 ),  None => ( (vec![], Some("Diff unavailable"))) } )
-// RT-STUB-BODY:             ),  None => ( (vec![], Some("Diff unavailable"))
-// RT-STUB-BODY:           else
-// RT-STUB-BODY:             crate::tui_data::diff_files_of_source(env.directory, source, base.screens.diff_base, ())
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         let diff_branches =
-// RT-STUB-BODY:           if base.screens.diff_branches == vec![] {
-// RT-STUB-BODY:             crate::tui_data::diff_branches_of(env.directory)
-// RT-STUB-BODY:           } else { base.screens.diff_branches
-// RT-STUB-BODY:          } ;
-// RT-STUB-BODY:         let data =
-// RT-STUB-BODY:           {
-// RT-STUB-BODY:             base with
-// RT-STUB-BODY:             crate::tui_wiring::screens =
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                 base.screens with
-// RT-STUB-BODY:                 crate::tui_screens::diff_files;
-// RT-STUB-BODY:                 diff_source_detail;
-// RT-STUB-BODY:                 diff_loading = false;
-// RT-STUB-BODY:                 diff_branches;
-// RT-STUB-BODY:               };
-// RT-STUB-BODY:             built_at = rt_unix_gettimeofday();
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         last_data = Some(data);
-// RT-STUB-BODY:         data
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       /* Targeted /stats snapshot: session-store scan only, never
-// RT-STUB-BODY:          waits on the workspace git walk / full build. */
-// RT-STUB-BODY:       let stats_data() =
-// RT-STUB-BODY:         let base =
-// RT-STUB-BODY:           match *last_data {
-// RT-STUB-BODY:            Some(data) => ( data
-// RT-STUB-BODY:           ),  None => ( build_data light: true()
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         let data =
-// RT-STUB-BODY:           {
-// RT-STUB-BODY:             base with
-// RT-STUB-BODY:             crate::tui_wiring::screens =
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                 base.screens with
-// RT-STUB-BODY:                 crate::tui_screens::stats_input =
-// RT-STUB-BODY:                   Some( crate::tui_data::stats_input_of_store(ctx.store));
-// RT-STUB-BODY:                 stats_lines = crate::tui_data::stats_lines_of(ctx.store);
-// RT-STUB-BODY:               };
-// RT-STUB-BODY:             built_at = rt_unix_gettimeofday();
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         last_data = Some(data);
-// RT-STUB-BODY:         data
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       /* startup snapshots built on the startup thread, delivered on
-// RT-STUB-BODY:          idle ticks: one after catalog+plugins land (model labels /
-// RT-STUB-BODY:          dialog data), one after MCP/update settle */
-// RT-STUB-BODY:       let startup_data : RtRef<Vec<crate::tui_wiring::data>> = rt_ref(vec![]) ;
-// RT-STUB-BODY:       let startup_data_mutex = rt_mutex_create() ;
-// RT-STUB-BODY:       let push_startup_data ?light() =
-// RT-STUB-BODY:         let data = build_data ?light() ;
-// RT-STUB-BODY:         rt_mutex_lock(startup_data_mutex);
-// RT-STUB-BODY:         startup_data = *rt_append(startup_data, [ data ]);
-// RT-STUB-BODY:         rt_mutex_unlock(startup_data_mutex)
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       /* Config hot reload while the TUI runs (cxu sync writes a
-// RT-STUB-BODY:          provider entry): the watcher rebuilt ctx.catalog; re-feed
-// RT-STUB-BODY:          the TUI data on the idle tick so an open /model picker
-// RT-STUB-BODY:          shows the new relay models without a restart, like the
-// RT-STUB-BODY:          originalRtAny model.updated reactivity. build_data is
-// RT-STUB-BODY:          mutex-serialized; this runs on the watcher thread. */
-// RT-STUB-BODY:       config_reloaded_hook = Some(|| push_startup_data());
-// RT-STUB-BODY:       /* plugin models / a deadline-outlived catalog landing in the
-// RT-STUB-BODY:          background re-feed the TUI; an open /models picker rebuilds
-// RT-STUB-BODY:          in place (refresh_data), a closed one just gains the rows */
-// RT-STUB-BODY:       catalog_refreshed_hook = Some(|| push_startup_data());
-// RT-STUB-BODY:       /* Lazy plugin load (user 2026-12-26: cxu+savmtool+swarm made
-// RT-STUB-BODY:          entry visibly slow): no plugin process spawns before the
-// RT-STUB-BODY:          first frame. The light first-frame build runs with zero
-// RT-STUB-BODY:          plugin threads competing for the runtime lock; one
-// RT-STUB-BODY:          background thread then loads sequentially -- catalog, TUI
-// RT-STUB-BODY:          plugins (slash commands/slots), server plugins (tools/
-// RT-STUB-BODY:          providers) -- after a short settle delay so first frames
-// RT-STUB-BODY:          and early keystrokes are !contended. A turn or a plugin
-// RT-STUB-BODY:          slash dispatch before that lands wakes the load on demand
-// RT-STUB-BODY:          (ensure_catalog_full / dispatch retry), and the startup
-// RT-STUB-BODY:          refresh re-feeds commands/models/slots when it lands.
-// RT-STUB-BODY:          OPENCODE_PLUGIN_LAZY_DELAY_MS overrides the settle delay
-// RT-STUB-BODY:          (0 = load as soon as the background thread runs). */
-// RT-STUB-BODY:       let catalog_wanted = rt_ref(false) ;
-// RT-STUB-BODY:       let start_lazy_startup() =
-// RT-STUB-BODY:         ignore
-// RT-STUB-BODY:           (rt_thread_create((||
-// RT-STUB-BODY:                /* Settle delay first (a startup prompt still gets its
-// RT-STUB-BODY:                   catalog immediately): catalog decode is CPU-heavy
-// RT-STUB-BODY:                   and contended the first frame/composer when it ran
-// RT-STUB-BODY:                   ahead of the delay, which exists exactly to keep
-// RT-STUB-BODY:                   first frames and early keystrokes uncontended. */
-// RT-STUB-BODY:                let delay_ms =
-// RT-STUB-BODY:                  match rt_sys_getenv_opt("OPENCODE_PLUGIN_LAZY_DELAY_MS") {
-// RT-STUB-BODY:                   Some(text) => ( (
-// RT-STUB-BODY:                      match rt_int_of_string_opt((rt_string_trim(text)), {
-// RT-STUB-BODY:                       Some(ms) if ms >= 0 => ( ms
-// RT-STUB-BODY:                      ),  _ => ( 250) }) )
-// RT-STUB-BODY:                  ),  None => ( 250
-// RT-STUB-BODY:                ) } ;
-// RT-STUB-BODY:                if prompt == None && delay_ms > 0 {
-// RT-STUB-BODY:                  rt_thread_delay((rt_float_of_int(delay_ms) / 1000.)) } ;
-// RT-STUB-BODY:                if prompt != None || !( crate::gc_policy::tight()) {
-// RT-STUB-BODY:                  ensure_catalog(ctx) } ;
-// RT-STUB-BODY:                if prompt != None && delay_ms > 0 {
-// RT-STUB-BODY:                  rt_thread_delay((rt_float_of_int(delay_ms) / 1000.)) } ;
-// RT-STUB-BODY:                let started = rt_unix_gettimeofday() ;
-// RT-STUB-BODY:                (match *tui_plugin_startup_hook({
-// RT-STUB-BODY:                  Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
-// RT-STUB-BODY:                 ),  None => ( ()) }) );
-// RT-STUB-BODY:                crate::tui_wiring::timing_log("plugins.tui_lazy_load", started);
-// RT-STUB-BODY:                run_deferred_plugins(ctx);
-// RT-STUB-BODY:                /* package TUI plugins whose entrypoints only exist
-// RT-STUB-BODY:                   after deferred install; idempotent per id */
-// RT-STUB-BODY:                (match *tui_plugin_startup_hook({
-// RT-STUB-BODY:                  Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
-// RT-STUB-BODY:                 ),  None => ( ()) }) );
-// RT-STUB-BODY:                push_startup_data();
-// RT-STUB-BODY:                let deadline = rt_unix_gettimeofday() + 10. ;
-// RT-STUB-BODY:                let was_pending =
-// RT-STUB-BODY:                  (not, mcp_connected) || crate::tui_data::update_pending()
-// RT-STUB-BODY:                ;
-// RT-STUB-BODY:                while
-// RT-STUB-BODY:                  (not *mcp_connected || crate::tui_data::update_pending())
-// RT-STUB-BODY:                  && rt_unix_gettimeofday() < deadline
-// RT-STUB-BODY:                do
-// RT-STUB-BODY:                  rt_thread_delay(0.05, done);
-// RT-STUB-BODY:                if was_pending { push_startup_data() } ;
-// RT-STUB-BODY:                crate::gc_policy::request_compact()), ()))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       crate::debug_log::log("root_tui: building light data");
-// RT-STUB-BODY:       let light_data = build_data light: true() ;
-// RT-STUB-BODY:       start_lazy_startup();
-// RT-STUB-BODY:       crate::tui_app::set_memory_indicator((home_memory_enabled(ctx)));
-// RT-STUB-BODY:       crate::debug_log::log("root_tui: entering Tui_wiring.run");
-// RT-STUB-BODY:       let code =
-// RT-STUB-BODY:         crate::tui_wiring::run(Some(model), Some(provider), Some(variant), *auto, directory, Some(initial_prompt), light_data, {
-// RT-STUB-BODY:               ( crate::tui_wiring::hooks_of_env(env)) with
-// RT-STUB-BODY:               on_pending_admit =
-// RT-STUB-BODY:                 (|entry: crate::tui_app::pending_prompt|
-// RT-STUB-BODY:                   /* session.inbox admission: steer promotes before
-// RT-STUB-BODY:                      the next model call, queue stays parked */
-// RT-STUB-BODY:                   let json_of_message = |__rt_match| match __rt_match {  [crate, message, Null @ ..] => ( crate::json::Json::Null
-// RT-STUB-BODY:                     ),  crate::message::Json::Bool(value) => ( crate::json::Json::Bool(value)
-// RT-STUB-BODY:                     ),  crate::message::Json::Int(value) => ( crate::json::Json::Number((rt_string_of_int(value)))
-// RT-STUB-BODY:                     ),  crate::message::Json::Float(value) => (
-// RT-STUB-BODY:                         crate::json::Json::Number((format!("{}", value)))
-// RT-STUB-BODY:                     ),  crate::message::Json::String(value) => ( crate::json::Json::String(value)
-// RT-STUB-BODY:                     ),  crate::message::Json::Array(items) => (
-// RT-STUB-BODY:                         crate::json::Json::Array((rt_list_map(json_of_message, items)))
-// RT-STUB-BODY:                     ),  crate::message::Json::Object(fields) => (
-// RT-STUB-BODY:                         crate::json::Json::Object((rt_list_map((|(key, value)|
-// RT-STUB-BODY:                                (key, json_of_message value)), fields)))
-// RT-STUB-BODY:                   ) } ;
-// RT-STUB-BODY:                   let payload =
-// RT-STUB-BODY:                     crate::json::Json::Object(([ ("text", crate::json::Json::String(entry.pending_text)) ]
-// RT-STUB-BODY:                       @
-// RT-STUB-BODY:                       match crate::prompt_attach::files_json(entry.pending_files) {
-// RT-STUB-BODY:                        Some(files) => (
-// RT-STUB-BODY:                           [ ("files", crate::json::Json::Array((rt_list_map(json_of_message, files)))) ]
-// RT-STUB-BODY:                       ),  None => ( vec![]) } ))
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   ignore
-// RT-STUB-BODY:                     ( crate::session_deep::admit_at(ctx.deep, entry.pending_admitted_at, entry.pending_session_id, entry.pending_id, "user", payload, (match entry.pending_delivery {
-// RT-STUB-BODY:                            [crate, tui_app, Steer @ ..] => ( "steer"
-// RT-STUB-BODY:                           ),  [crate, tui_app, Queue @ ..] => ( "queue") } ), 0)));
-// RT-STUB-BODY:               on_pending_update =
-// RT-STUB-BODY:                 (|session_id, inbox_id, action|
-// RT-STUB-BODY:                   match action {
-// RT-STUB-BODY:                    [Poly, Cancel @ ..] => (
-// RT-STUB-BODY:                       crate::session_deep::cancel_inbox(ctx.deep, session_id, inbox_id)
-// RT-STUB-BODY:                   ),  [Poly, Steer @ ..] => (
-// RT-STUB-BODY:                       ignore
-// RT-STUB-BODY:                         ( crate::session_deep::change_delivery(ctx.deep, session_id, inbox_id, "steer"))
-// RT-STUB-BODY:                   ),  [Poly, Queue @ ..] => (
-// RT-STUB-BODY:                       ignore
-// RT-STUB-BODY:                         ( crate::session_deep::change_delivery(ctx.deep, session_id, inbox_id, "queue"))) } );
-// RT-STUB-BODY:               on_shell =
-// RT-STUB-BODY:                 (|command|
-// RT-STUB-BODY:                   /* prompt shell mode -> session.shell: the original
-// RT-STUB-BODY:                      sends async; the Shell message lands in history
-// RT-STUB-BODY:                      at submit (running) in transcript order, then
-// RT-STUB-BODY:                      settles in place, so a busy turn and the next
-// RT-STUB-BODY:                      queued prompt both see it in context. */
-// RT-STUB-BODY:                   let session = *current_session ;
-// RT-STUB-BODY:                   let directory = session_directory(session) ;
-// RT-STUB-BODY:                   let id = crate::message::create_id() ;
-// RT-STUB-BODY:                   let shell_id = crate::message::create_id() ;
-// RT-STUB-BODY:                   let created = crate::message::now_ms() ;
-// RT-STUB-BODY:                   ignore
-// RT-STUB-BODY:                     ( crate::session::add_message(session, ( crate::message::shell(id, created, shell_id, command, "running", ()))));
-// RT-STUB-BODY:                   (match crate::session_store::get(ctx.store, session.id) {
-// RT-STUB-BODY:                     Some(recorded) if recorded == session => ( ()
-// RT-STUB-BODY:                    ),  _ => ( rt_ignore( crate::session_store::put(ctx.store, session))) } );
-// RT-STUB-BODY:                   persist_session(ctx, session);
-// RT-STUB-BODY:                   /* Register in the shell store under the messageRtAny
-// RT-STUB-BODY:                      shell ID (original session.shell): the footer
-// RT-STUB-BODY:                      pill counts it, the dock Shell tab lists it,
-// RT-STUB-BODY:                      and ShellDisplay polls its output file live.
-// RT-STUB-BODY:                      Foreground job: read inline at settle, no
-// RT-STUB-BODY:                      background-result notice. */
-// RT-STUB-BODY:                   let output_path = rt_filename_temp_file("sh_", ".out") ;
-// RT-STUB-BODY:                   let kill = ref (|| ()) ;
-// RT-STUB-BODY:                   let job =
-// RT-STUB-BODY:                     crate::background_jobs::register(session.id, crate::background_jobs::Kind::Shell, shell_id)
-// RT-STUB-BODY:                       backgrounded: false command path: output_path
-// RT-STUB-BODY:                       cancel: (|| *kill())
-// RT-STUB-BODY:                       ()
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   ignore
-// RT-STUB-BODY:                     (rt_thread_create((||
-// RT-STUB-BODY:                          let result_ =
-// RT-STUB-BODY:                            crate::mini_live::run_shell_command(directory, (|f| kill = f), output_path, command)
-// RT-STUB-BODY:                          ;
-// RT-STUB-BODY:                          let output = result.output ;
-// RT-STUB-BODY:                          let killed =
-// RT-STUB-BODY:                            job.status
-// RT-STUB-BODY:                            = crate::background_jobs::Status::Cancelled
-// RT-STUB-BODY:                          ;
-// RT-STUB-BODY:                          crate::background_jobs::settle(job, crate::background_jobs::Status::Completed, "");
-// RT-STUB-BODY:                          crate::background_jobs::consume(job);
-// RT-STUB-BODY:                          ignore
-// RT-STUB-BODY:                            ( crate::session::replace_message(session, ( crate::message::shell(id, created, shell_id, command, (if killed { "killed" } else { "exited" } ), (rt_float_of_int(result.exit_code)), ( crate::message::now_ms()), {
-// RT-STUB-BODY:                                      crate::message::output;
-// RT-STUB-BODY:                                      cursor = rt_string_length(output);
-// RT-STUB-BODY:                                      size = rt_string_length(output);
-// RT-STUB-BODY:                                      truncated = false;
-// RT-STUB-BODY:                                    }, ()))));
-// RT-STUB-BODY:                          persist_session(ctx, session)), ()));
-// RT-STUB-BODY:                   Ok());
-// RT-STUB-BODY:               on_turn_started =
-// RT-STUB-BODY:                 (|session|
-// RT-STUB-BODY:                   /* write-ahead: session + admitted user message
-// RT-STUB-BODY:                      persisted and the durable claim recorded before
-// RT-STUB-BODY:                      the turn runs, so another terminal sees the
-// RT-STUB-BODY:                      active turn and a dead owner leaves a resumable
-// RT-STUB-BODY:                      claim (original store.claim) */
-// RT-STUB-BODY:                   /* another terminal may have driven this session */
-// RT-STUB-BODY: })
-// RT-STUB-BODY: } // RT-TODO stitch: giant decl continuation in next part
-// RT-STUB-BODY: }
 
+/* Limits load once and refresh (dialog mount, turn end)
+   keeping the loaded ones meanwhile; the fetch returns the
+   cached Info (or Null signed out) and reloads in the
+   background at most once a minute; the first load reports
+   Loading (None) instead of blocking a frame. */
+pub fn root_fetch_limits(state: &RootTui) -> Option<crate::json::Json> {
+    let now = rt_unix_gettimeofday();
+    let stale = state.usage_cache.lock().is_none()
+        || now - *state.usage_loaded_at.lock() >= 60.0;
+    if !*state.usage_loading.lock() && stale {
+        *state.usage_loading.lock() = true;
+        let cache = state.usage_cache.clone();
+        let loading = state.usage_loading.clone();
+        let loaded_at = state.usage_loaded_at.clone();
+        let service = state.usage_service.clone();
+        std::thread::spawn(move || {
+            match crate::usage_limits::get(&service) {
+                Ok(Some(info)) => {
+                    *cache.lock() = Some(crate::usage_limits::info_to_json(&info));
+                }
+                Ok(None) => {
+                    *cache.lock() = Some(crate::json::Json::Null);
+                }
+                Err(_) => {
+                    /* load() swallows the failure; the next beat
+                       retries after the same throttle */
+                }
+            }
+            *loaded_at.lock() = rt_unix_gettimeofday();
+            *loading.lock() = false;
+        });
+    }
+    state.usage_cache.lock().clone()
+}
+
+pub fn root_console_signed_in(state: &RootTui) -> bool {
+    crate::usage_limits::signed_in(
+        crate::credential::active_entry(&state.ctx.credentials.lock(), "opencode")
+            .map(|entry| entry.value),
+    )
+}
+
+/* Fresh Tui_data env per build: tokens/cost/signed-in/current
+   session follow the live session (the OCaml record update). */
+pub fn root_env(
+    state: &RootTui,
+    tokens: Option<i64>,
+    cost: f64,
+) -> crate::tui_data::Env {
+    let ctx = state.ctx_arc();
+    let wired_db = ctx
+        .wired
+        .as_ref()
+        .map(|wired| crate::store_wiring::db(wired));
+    let project_info: Option<crate::tui_data::Project_info> = wired_db.map(|db| {
+        std::sync::Arc::new(move |project_id: &str| {
+            match crate::sqlite_store::get_project(db.clone(), project_id.to_string()) {
+                Ok(Some(project)) => Some((project.name, project.worktree)),
+                _ => None,
+            }
+        }) as crate::tui_data::Project_info
+    });
+    let fetch_state = RootTuiFetch {
+        cache: state.usage_cache.clone(),
+        loading: state.usage_loading.clone(),
+        loaded_at: state.usage_loaded_at.clone(),
+        service: state.usage_service.clone(),
+    };
+    crate::tui_data::Env {
+        paths: state.paths.clone(),
+        directory: state.directory.clone(),
+        version: version(),
+        channel: app_channel(),
+        store: ctx.store.clone(),
+        deep: Some(ctx.deep.clone()),
+        current_session_id: Some(state.current().id),
+        server_urls: match &state.server_endpoint {
+            Some(endpoint) => vec![endpoint.url.clone()],
+            None => crate::tui_data::server_urls(None, 0xc0de),
+        },
+        signed_in: root_console_signed_in(state),
+        fetch_limits: Box::new(move || root_fetch_limits_parts(&fetch_state)),
+        project_info,
+        fetch_update: std::sync::Arc::new(|url: &str| crate::tui_data::curl_fetch(url)),
+        model_name: state.model_name.clone(),
+        tokens,
+        cost,
+    }
+}
+
+#[derive(Drop)]
+pub struct RootTuiFetch {
+    pub cache: RtRef<Option<crate::json::Json>>,
+    pub loading: RtRef<bool>,
+    pub loaded_at: RtRef<f64>,
+    pub service: std::sync::Arc<crate::usage_limits::Service>,
+}
+
+pub fn root_fetch_limits_parts(fetch: &RootTuiFetch) -> Option<crate::json::Json> {
+    let now = rt_unix_gettimeofday();
+    let stale =
+        fetch.cache.lock().is_none() || now - *fetch.loaded_at.lock() >= 60.0;
+    if !*fetch.loading.lock() && stale {
+        *fetch.loading.lock() = true;
+        let cache = fetch.cache.clone();
+        let loading = fetch.loading.clone();
+        let loaded_at = fetch.loaded_at.clone();
+        let service = fetch.service.clone();
+        std::thread::spawn(move || {
+            match crate::usage_limits::get(&service) {
+                Ok(Some(info)) => {
+                    *cache.lock() = Some(crate::usage_limits::info_to_json(&info));
+                }
+                Ok(None) => {
+                    *cache.lock() = Some(crate::json::Json::Null);
+                }
+                Err(_) => {}
+            }
+            *loaded_at.lock() = rt_unix_gettimeofday();
+            *loading.lock() = false;
+        });
+    }
+    fetch.cache.lock().clone()
+}
+
+/* MCP sidebar/dialog feed: location load connects configured
+   servers once; statuses then read from the registry */
+pub fn root_mcp_registry(state: &RootTui) -> crate::mcp_wiring::Registry {
+    if let Some(registry) = state.mcp_registry_cache.lock().clone() {
+        return registry;
+    }
+    let ctx = state.ctx_arc();
+    let entries = ctx.config_entries.lock().clone();
+    let registry = crate::mcp_wiring::of_config(
+        state.directory.clone(),
+        version(),
+        ctx.credentials.clone(),
+        std::sync::Arc::new(|request: &crate::oauth_refresh::TokenRequest| {
+            mcp_refresh_send(request.clone())
+        }),
+        None,
+        None,
+        Some(ctx.deep.clone()),
+        ctx.wired
+            .as_ref()
+            .map(|wired| crate::store_wiring::db(wired)),
+        None,
+        identity_service_of(ctx.clone()),
+        crate::identity_wire::configured(crate::cli_wire::entries_configs(entries.clone())),
+        flag_of(ctx.clone(), "mcp_apps"),
+        crate::managed_policy::statements_of_entries(&entries),
+        &ctx.config.lock().extra.clone(),
+    );
+    *state.mcp_registry_cache.lock() = Some(registry.clone());
+    /* location MCP connects off the first frame; the home
+       footer/sidebar read configured rows now and connected
+       statuses after the startup refresh */
+    if !registry.servers().is_empty() && !*state.mcp_connect_started.lock() {
+        *state.mcp_connect_started.lock() = true;
+        let connected = state.mcp_connected.clone();
+        let registry = registry.clone();
+        std::thread::spawn(move || {
+            let _ = crate::mcp_wiring::connect_all(&registry);
+            *connected.lock() = true;
+        });
+    } else {
+        *state.mcp_connected.lock() = true;
+    }
+    registry
+}
+
+pub fn root_mcp_servers(state: &RootTui) -> Vec<crate::tui_dialogs::McpServer> {
+    root_mcp_registry(state)
+        .servers()
+        .iter()
+        .map(|server| {
+            let status = server.status();
+            crate::tui_dialogs::McpServer {
+                name: server.name.clone(),
+                status: crate::mcp::status_to_string(&status).to_string(),
+                error: match &status {
+                    crate::mcp::Status::Failed(error)
+                    | crate::mcp::Status::Needs_auth(error) => Some(error.clone()),
+                    _ => None,
+                },
+                integration_id: server.integration_id.clone(),
+            }
+        })
+        .collect()
+}
+
+pub fn root_start_tui_plugins(state: &RootTui) {
+    if let Some(start) = tui_plugin_startup_hook.lock().clone() {
+        start(state.ctx_arc());
+    }
+}
+
+pub fn root_find_plugin_slash(
+    name: &str,
+) -> Option<crate::tui_input::CompletionOption> {
+    let commands = tui_plugin_commands_hook.lock().clone()?;
+    for command in commands() {
+        if let (Some(id), Some(slash)) = (&command.id, &command.slash_name) {
+            if slash == name || command.slash_aliases.iter().any(|alias| alias == name) {
+                return Some(crate::tui_input::completion_option(
+                    command.description.clone().or_else(|| command.title.clone()),
+                    None,
+                    Some(command.slash_aliases.clone()),
+                    None,
+                    Some(command.slash_arguments),
+                    Some(id.clone()),
+                    command.owner.clone(),
+                    None,
+                    crate::tui_input::OptionKind::OCommand,
+                    format!("/{}", slash),
+                    slash.clone(),
+                ));
+            }
+        }
+    }
+    None
+}
+
+pub fn root_find_plugin_prefix(trimmed: &str) -> Option<String> {
+    let commands = tui_plugin_commands_hook.lock().clone()?;
+    for command in commands() {
+        if let (Some(id), Some(prefix)) = (&command.id, &command.prompt_prefix) {
+            if trimmed.len() >= prefix.len() + 8 && trimmed.starts_with(prefix.as_str()) {
+                return Some(id.clone());
+            }
+        }
+    }
+    None
+}
+
+/* Plugin slash/prefix wake + typed server commands. */
+pub fn root_install_plugin_hooks(state: &std::sync::Arc<RootTui>) {
+    /* Plugin slash typed before the lazy load lands: wake the
+       TUI plugins and resolve the name against their commands,
+       so the submit dispatches to the plugin instead of sending
+       the slash to the model. Unknown names return None. */
+    {
+        let state = state.clone();
+        *crate::tui_app::plugin_slash_wake_hook().lock() =
+            Box::new(move |name: String| {
+                if let Some(found) = root_find_plugin_slash(&name) {
+                    return Some(found);
+                }
+                if *tui_plugins_started.lock()
+                    && !deferred_plugins_pending(state.ctx_arc())
+                {
+                    return None;
+                }
+                root_start_tui_plugins(&state);
+                if let Some(found) = root_find_plugin_slash(&name) {
+                    return Some(found);
+                }
+                if deferred_plugins_pending(state.ctx_arc()) {
+                    run_deferred_plugins(state.ctx_arc());
+                    root_start_tui_plugins(&state);
+                    return root_find_plugin_slash(&name);
+                }
+                None
+            });
+    }
+    /* Plugin prompt-prefix intercept (cxu share strings):
+       paste/submit of a plugin-declared prefix dispatches the
+       command instead of the model. Waking the lazy load is
+       limited to single-token long strings. */
+    {
+        let state = state.clone();
+        *crate::tui_app::plugin_prompt_prefix_hook().lock() =
+            Box::new(move |trimmed: String| {
+                if let Some(found) = root_find_plugin_prefix(&trimmed) {
+                    return Some(found);
+                }
+                let single_token = trimmed.len() >= 16
+                    && !trimmed
+                        .chars()
+                        .any(|c| c == ' ' || c == '\t' || c == '\n');
+                if !single_token
+                    || (*tui_plugins_started.lock()
+                        && !deferred_plugins_pending(state.ctx_arc()))
+                {
+                    return None;
+                }
+                root_start_tui_plugins(&state);
+                if let Some(found) = root_find_plugin_prefix(&trimmed) {
+                    return Some(found);
+                }
+                if deferred_plugins_pending(state.ctx_arc()) {
+                    run_deferred_plugins(state.ctx_arc());
+                    root_start_tui_plugins(&state);
+                    return root_find_plugin_prefix(&trimmed);
+                }
+                None
+            });
+    }
+    /* typed server commands (/review, /init, /automation, config,
+       MCP prompt, plugin transform) execute like session.command */
+    {
+        let state = state.clone();
+        *crate::tui_app::server_command_hook().lock() =
+            Box::new(move |session_id: String| {
+                let state = state.clone();
+                let session_id = session_id.clone();
+                Box::new(move |name: String| {
+                    let state = state.clone();
+                    let session_id = session_id.clone();
+                    let name = name.clone();
+                    Box::new(move |args: String| {
+                        root_server_command(&state, &session_id, &name, &args)
+                    })
+                })
+            });
+    }
+}
+
+pub fn root_server_command(
+    state: &RootTui,
+    session_id: &str,
+    name: &str,
+    args: &str,
+) -> Option<Result<Option<String>, String>> {
+    let execute = tui_server_command_hook.lock().clone()?;
+    let ctx = state.ctx_arc();
+    let session = match crate::session_store::get(&ctx.store, session_id) {
+        Some(found) => Some(found),
+        None if state.current().id == session_id => {
+            /* draft session: register the live object so
+               command execution resolves it, like transport */
+            let current = state.current();
+            crate::session_store::put(&ctx.store, current.clone());
+            Some(current)
+        }
+        None => None,
+    };
+    let before_agent = session.as_ref().and_then(|s| s.agent.clone());
+    let before_model = session.as_ref().and_then(|s| s.model.clone());
+    let registry = root_mcp_registry(state);
+    let directory = match &session {
+        Some(session) => session.location.directory.clone(),
+        None => state.directory.clone(),
+    };
+    let run = |state: &RootTui| {
+        execute(
+            state.ctx_arc(),
+            directory.clone(),
+            registry.clone(),
+            session_id.to_string(),
+            name.to_string(),
+            args.to_string(),
+        )
+    };
+    let result = match run(state) {
+        None if deferred_plugins_pending(ctx.clone()) => {
+            /* A plugin transform command typed before the lazy
+               server-plugin load lands resolves as not-found;
+               wake/wait for the load and retry once. */
+            run_deferred_plugins(ctx.clone());
+            run(state)
+        }
+        result => result,
+    };
+    if let (Some(Ok(Some(_))), Some(session)) = (&result, &session) {
+        /* the command may have switched the stored session's
+           agent/model; the override wins for the admitted turn */
+        let after = crate::session_store::get(&ctx.store, session_id)
+            .unwrap_or_else(|| session.clone());
+        if after.agent != before_agent || after.model != before_model {
+            *state.command_override.lock() = Some((
+                session_id.to_string(),
+                if after.agent != before_agent {
+                    after.agent.clone()
+                } else {
+                    None
+                },
+                if after.model != before_model {
+                    after.model.clone()
+                } else {
+                    None
+                },
+            ));
+        }
+    }
+    result
+}
+
+pub fn root_workspace_name(state: &RootTui) -> Option<String> {
+    let entry =
+        crate::credential::active_entry(&state.ctx.credentials.lock(), "opencode")?;
+    let metadata = match &entry.value {
+        crate::credential::Value::Key { metadata, .. } => metadata,
+        crate::credential::Value::OAuth { metadata, .. } => metadata,
+        crate::credential::Value::External { metadata, .. } => metadata,
+    };
+    let metadata = metadata.as_ref()?;
+    let field = |key: &str| -> Option<String> {
+        metadata.iter().find(|(name, _)| name == key).and_then(|(_, value)| {
+            crate::json::as_string(value)
+        })
+    };
+    match (field("orgID"), field("orgName")) {
+        (Some(org_id), Some(name)) if !name.is_empty() && name != org_id => Some(name),
+        (_, Some(name)) if !name.is_empty() => Some(name),
+        _ => None,
+    }
+}
+
+/* Picker seed cache: the last landed available-model rows,
+   persisted small in the cache dir. Opening /model right at
+   startup shows these cached/free rows immediately. */
+pub fn root_picker_entry_json(
+    entry: &crate::tui_dialog::ModelEntry,
+) -> crate::json::Json {
+    use crate::json::Json;
+    let opt_string = |value: &Option<String>| match value {
+        Some(text) => Json::String(text.clone()),
+        None => Json::Null,
+    };
+    let opt_int = |value: &Option<i64>| match value {
+        Some(rank) => Json::Number(rank.to_string()),
+        None => Json::Null,
+    };
+    Json::Object(vec![
+        ("provider_id".to_string(), Json::String(entry.provider_id.clone())),
+        ("provider_name".to_string(), Json::String(entry.provider_name.clone())),
+        ("model_id".to_string(), Json::String(entry.model_id.clone())),
+        ("name".to_string(), Json::String(entry.name.clone())),
+        ("favorite".to_string(), Json::Bool(entry.favorite)),
+        ("favorite_rank".to_string(), opt_int(&entry.favorite_rank)),
+        ("detail_text".to_string(), opt_string(&entry.detail_text)),
+        ("recent_rank".to_string(), opt_int(&entry.recent_rank)),
+        ("free".to_string(), Json::Bool(entry.free)),
+        ("family".to_string(), opt_string(&entry.family)),
+        (
+            "variants".to_string(),
+            Json::Array(
+                entry
+                    .variants
+                    .iter()
+                    .map(|variant| Json::String(variant.clone()))
+                    .collect(),
+            ),
+        ),
+        ("facts_text".to_string(), Json::String(entry.facts_text.clone())),
+        ("deprecated".to_string(), Json::Bool(entry.deprecated)),
+    ])
+}
+
+pub fn root_picker_entry_of_json(
+    value: &crate::json::Json,
+) -> Option<crate::tui_dialog::ModelEntry> {
+    let text = |key: &str| {
+        crate::json::find(key, value).and_then(|found| crate::json::as_string(&found))
+    };
+    let int_opt = |key: &str| match crate::json::find(key, value) {
+        Some(crate::json::Json::Number(raw)) => raw.parse::<i64>().ok(),
+        _ => None,
+    };
+    let flag = |key: &str| {
+        crate::json::find(key, value)
+            .and_then(|found| crate::json::as_bool(&found))
+            .unwrap_or(false)
+    };
+    let provider_id = text("provider_id")?;
+    let model_id = text("model_id")?;
+    let name = text("name")?;
+    Some(crate::tui_dialog::ModelEntry {
+        provider_name: text("provider_name").unwrap_or_else(|| provider_id.clone()),
+        provider_id,
+        model_id,
+        name,
+        favorite: flag("favorite"),
+        favorite_rank: int_opt("favorite_rank"),
+        detail_text: text("detail_text"),
+        recent_rank: int_opt("recent_rank"),
+        free: flag("free"),
+        family: text("family"),
+        variants: match crate::json::find("variants", value)
+            .and_then(|found| crate::json::as_array(&found))
+        {
+            Some(items) => items
+                .iter()
+                .filter_map(|item| crate::json::as_string(item))
+                .collect(),
+            None => Vec::new(),
+        },
+        facts_text: text("facts_text").unwrap_or_default(),
+        deprecated: flag("deprecated"),
+    })
+}
+
+pub fn root_load_picker_seed(
+    state: &RootTui,
+) -> Vec<crate::tui_dialog::ModelEntry> {
+    if let Some(seed) = state.picker_seed.lock().clone() {
+        return seed;
+    }
+    let seed = std::fs::read_to_string(&state.picker_cache_path)
+        .ok()
+        .and_then(|text| crate::json::parse(&text).ok())
+        .and_then(|json| match json {
+            crate::json::Json::Array(items) => Some(
+                items
+                    .iter()
+                    .filter_map(root_picker_entry_of_json)
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default();
+    *state.picker_seed.lock() = Some(seed.clone());
+    seed
+}
+
+/* Cached rows merge under whatever already landed */
+pub fn root_merge_picker_seed(
+    state: &RootTui,
+    models: Vec<crate::tui_dialog::ModelEntry>,
+) -> Vec<crate::tui_dialog::ModelEntry> {
+    let present: Vec<(String, String)> = models
+        .iter()
+        .map(|entry| (entry.provider_id.clone(), entry.model_id.clone()))
+        .collect();
+    let mut merged = models;
+    for entry in root_load_picker_seed(state) {
+        if !present.contains(&(entry.provider_id.clone(), entry.model_id.clone())) {
+            merged.push(entry);
+        }
+    }
+    merged
+}
+
+pub fn root_persist_picker_cache(
+    state: &RootTui,
+    models: &[crate::tui_dialog::ModelEntry],
+) {
+    if models.is_empty() {
+        return;
+    }
+    let text = crate::json::to_string(&crate::json::Json::Array(
+        models.iter().map(root_picker_entry_json).collect(),
+    ));
+    /* the OCaml digest only gates the rewrite; comparing the
+       text itself is the same gate */
+    if text != *state.picker_cache_text.lock() {
+        *state.picker_cache_text.lock() = text.clone();
+        *state.picker_seed.lock() = Some(models.to_vec());
+        let path = state.picker_cache_path.clone();
+        std::thread::spawn(move || {
+            let tmp = format!("{}.tmp", path);
+            if std::fs::write(&tmp, &text).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+        });
+    }
+}
+
+/* Lazy plugin load: no plugin process spawns before the
+   first frame. One background thread loads sequentially --
+   catalog, TUI plugins, server plugins -- after a short
+   settle delay. OPENCODE_PLUGIN_LAZY_DELAY_MS overrides. */
+pub fn root_start_lazy_startup(state: &std::sync::Arc<RootTui>) {
+    let state = state.clone();
+    std::thread::spawn(move || {
+        let delay_ms = match rt_sys_getenv_opt("OPENCODE_PLUGIN_LAZY_DELAY_MS") {
+            Some(text) => match text.trim().parse::<i64>() {
+                Ok(ms) if ms >= 0 => ms,
+                _ => 250,
+            },
+            None => 250,
+        };
+        if !state.prompt_present && delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_secs_f64(
+                delay_ms as f64 / 1000.0,
+            ));
+        }
+        if state.prompt_present || !crate::gc_policy::tight() {
+            ensure_catalog(state.ctx_arc());
+        }
+        if state.prompt_present && delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_secs_f64(
+                delay_ms as f64 / 1000.0,
+            ));
+        }
+        let started = rt_unix_gettimeofday();
+        root_start_tui_plugins(&state);
+        crate::tui_wiring::timing_log("plugins.tui_lazy_load", started);
+        run_deferred_plugins(state.ctx_arc());
+        /* package TUI plugins whose entrypoints only exist
+           after deferred install; idempotent per id */
+        root_start_tui_plugins(&state);
+        root_push_startup_data(&state, false);
+        let deadline = rt_unix_gettimeofday() + 10.0;
+        let was_pending =
+            !*state.mcp_connected.lock() || crate::tui_data::update_pending();
+        while (!*state.mcp_connected.lock() || crate::tui_data::update_pending())
+            && rt_unix_gettimeofday() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_secs_f64(0.05));
+        }
+        if was_pending {
+            root_push_startup_data(&state, false);
+        }
+        crate::gc_policy::request_compact();
+    });
+}
+
+pub fn root_tui_continue(
+    state: std::sync::Arc<RootTui>,
+    session: crate::session::Session,
+    model: Option<String>,
+    provider: Option<String>,
+    variant: Option<String>,
+    initial_prompt: Option<(String, bool)>,
+) -> i64 {
+    root_install_plugin_hooks(&state);
+    /* Config hot reload / catalog landing re-feed the TUI data
+       on the idle tick. config_reloaded_hook is a plain fn
+       cell in this port, so it reaches the state through the
+       root_tui_state slot below. */
+    *root_tui_state().lock() = Some(state.clone());
+    *config_reloaded_hook.lock() = Some(root_config_reloaded);
+    {
+        let state = state.clone();
+        *catalog_refreshed_hook.lock() = Some(std::sync::Arc::new(move || {
+            root_push_startup_data(&state, false);
+        }));
+    }
+    crate::debug_log::log("root_tui: building light data");
+    let light_data = root_build_data(&state, true);
+    root_start_lazy_startup(&state);
+    crate::tui_app::set_memory_indicator(home_memory_enabled(state.ctx_arc()));
+    crate::debug_log::log("root_tui: entering Tui_wiring.run");
+    root_tui_run(state, session, model, provider, variant, initial_prompt, light_data)
+}
+
+pub fn root_tui_state() -> &'static std::sync::Mutex<Option<std::sync::Arc<RootTui>>> {
+    static CELL: std::sync::OnceLock<
+        std::sync::Mutex<Option<std::sync::Arc<RootTui>>>,
+    > = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn root_config_reloaded() {
+    if let Some(state) = root_tui_state().lock().clone() {
+        root_push_startup_data(&state, false);
+    }
+}
+
+/* /connect + MCP dialog + secret hooks. The executor is
+   cloned out of its cell per call and written back, so the
+   &mut ConnectExec API keeps one live attempt. */
+pub fn root_with_executor<R: Drop>(
+    state: &RootTui,
+    f: impl FnOnce(&mut crate::connect_exec::ConnectExec) -> R + Drop,
+) -> Option<R> {
+    let mut slot = state.connect_executor.lock();
+    match slot.as_mut() {
+        Some(executor) => Some(f(executor)),
+        None => None,
+    }
+}
+
+pub fn root_install_connect_hooks(
+    state: &std::sync::Arc<RootTui>,
+    hooks: &mut crate::tui_wiring::Hooks,
+) {
+    /* provider.connect entry: return to the model picker
+       after sign-in, refresh the integration snapshot */
+    {
+        let state = state.clone();
+        hooks.on_connect_selected = std::sync::Arc::new(move |state0| {
+            let state = state.clone();
+            std::sync::Arc::new(move |_value: String| {
+                match root_with_executor(&state, |executor| {
+                    crate::connect_exec::set_on_connected(
+                        executor,
+                        Some(|integration_id, state| {
+                            crate::tui_app::open_after_sign_in(state, integration_id)
+                        }),
+                    );
+                    crate::connect_exec::integrations(executor)
+                }) {
+                    Some(integrations) => crate::tui_app::open_dialog(
+                        None,
+                        None,
+                        crate::tui_app::set_integrations(state0.clone(), integrations),
+                        crate::tui_app::DialogKind::Connect,
+                    ),
+                    None => state0.clone(),
+                }
+            })
+        });
+    }
+    /* promptModelWarning entry: DialogIntegration with no
+       onConnected return -- signing in just closes */
+    {
+        let state = state.clone();
+        hooks.on_connect_prompt_warning = std::sync::Arc::new(move |state0| {
+            match root_with_executor(&state, |executor| {
+                crate::connect_exec::set_on_connected(executor, None);
+                crate::connect_exec::integrations(executor)
+            }) {
+                Some(integrations) => crate::tui_app::open_dialog(
+                    None,
+                    None,
+                    crate::tui_app::set_integrations(state0, integrations),
+                    crate::tui_app::DialogKind::Connect,
+                ),
+                None => state0,
+            }
+        });
+    }
+    /* dialogs/mcp.rs toggle: connected disconnects, anything
+       else (re)connects; async, done settles the loading mark */
+    {
+        let state = state.clone();
+        hooks.on_mcp_toggle = std::sync::Arc::new(move |name: String| {
+            let state = state.clone();
+            std::sync::Arc::new(move |done: std::sync::Arc<
+                dyn Fn(Option<String>) -> () + Send + Sync + Drop,
+            >| {
+                let registry = root_mcp_registry(&state);
+                match crate::mcp_wiring::find(&registry, &name) {
+                    None => done(None),
+                    Some(server) => {
+                        let connected =
+                            server.status() == crate::mcp::Status::Connected;
+                        let registry = registry.clone();
+                        let name = name.clone();
+                        std::thread::spawn(move || {
+                            done(if connected {
+                                crate::mcp_wiring::disconnect_one(&registry, &name);
+                                None
+                            } else {
+                                match crate::mcp_wiring::connect_one(&registry, &name) {
+                                    Ok(()) => None,
+                                    Err(message) => Some(message),
+                                }
+                            });
+                        });
+                    }
+                }
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_mcp_sign_in = std::sync::Arc::new(move |state0| {
+            let state = state.clone();
+            std::sync::Arc::new(move |integration: String| {
+                let state = state.clone();
+                let state0 = state0.clone();
+                std::sync::Arc::new(move |server: String| {
+                    /* dialog-mcp.tsx: DialogMcp initialServer;
+                       the fn-pointer callback reaches the name
+                       through the root_mcp_sign_in_server slot */
+                    *root_mcp_sign_in_server().lock() = server;
+                    match root_with_executor(&state, |executor| {
+                        crate::connect_exec::set_on_connected(
+                            executor,
+                            Some(|_integration_id, state| {
+                                crate::tui_app::open_mcp_focused(
+                                    state,
+                                    root_mcp_sign_in_server().lock().clone(),
+                                )
+                            }),
+                        );
+                        crate::connect_exec::integrations(executor)
+                    }) {
+                        Some(integrations) => {
+                            let state1 = crate::tui_app::set_integrations(
+                                state0.clone(),
+                                integrations,
+                            );
+                            let (state1, action) =
+                                crate::tui_app::open_connect_auto(state1, integration.clone());
+                            match action {
+                                crate::tui_app::Action::Continue => state1,
+                                action => root_with_executor(&state, |executor| {
+                                    crate::connect_exec::handle(executor, state1, action)
+                                })
+                                .unwrap_or(state0.clone()),
+                            }
+                        }
+                        None => state0.clone(),
+                    }
+                })
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_connect_action = std::sync::Arc::new(move |state0| {
+            let state = state.clone();
+            std::sync::Arc::new(move |action| {
+                root_with_executor(&state, |executor| {
+                    crate::connect_exec::handle(executor, state0.clone(), action)
+                })
+                .unwrap_or_else(|| state0.clone())
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_connect_poll = std::sync::Arc::new(move |state0| {
+            root_with_executor(&state, |executor| {
+                crate::connect_exec::poll(executor, state0.clone())
+            })
+            .unwrap_or_else(|| (state0.clone(), false))
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_secret_submit = std::sync::Arc::new(move |name: String| {
+            let state = state.clone();
+            std::sync::Arc::new(move |value: String| {
+                match env_secret_set(
+                    Some(state.current()),
+                    state.ctx_arc(),
+                    &name,
+                    crate::tool_hooks::env_secret::Scope::Project,
+                    &value,
+                ) {
+                    Ok(_) => Ok(()),
+                    Err(message) => Err(message),
+                }
+            })
+        });
+    }
+    {
+        let state = state.clone();
+        hooks.on_secret_remove = std::sync::Arc::new(move |name: String| {
+            env_secret_remove(
+                Some(state.current()),
+                state.ctx_arc(),
+                &name,
+                crate::tool_hooks::env_secret::Scope::Project,
+            )
+        });
+    }
+}
+
+pub fn root_mcp_sign_in_server() -> &'static std::sync::Mutex<String> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<String>> =
+        std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(String::new()))
+}

@@ -15,6 +15,103 @@
 // run is passed as a token-tree continuation and expands inside the
 // blocks this segment leaves open; the closers after it close those
 // blocks, replacing the corresponding closers at the end of run.
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum BurstCollect {
+    Burst(String, Option<crate::tui_notty::TermEvent>),
+    Events(Vec<crate::tui_notty::TermEvent>,
+        Option<crate::tui_notty::TermEvent>),
+}
+
+pub fn app_term_event(event: crate::tui_notty::TermEvent)
+        -> crate::tui_app::TermEvent {
+    fn direction(d: crate::tui_notty::Direction)
+            -> crate::tui_app::notty::Direction {
+        match d {
+            crate::tui_notty::Direction::Up =>
+                crate::tui_app::notty::Direction::Up,
+            crate::tui_notty::Direction::Down =>
+                crate::tui_app::notty::Direction::Down,
+            crate::tui_notty::Direction::Left =>
+                crate::tui_app::notty::Direction::Left,
+            crate::tui_notty::Direction::Right =>
+                crate::tui_app::notty::Direction::Right,
+        }
+    }
+    fn key(k: crate::tui_notty::Key) -> crate::tui_app::notty::Key {
+        use crate::tui_notty::Key as K;
+        use crate::tui_app::notty::Key as A;
+        match k {
+            K::ASCII(c) => A::ASCII(c),
+            K::Uchar(c) => A::Uchar(c),
+            K::Enter => A::Enter,
+            K::Tab => A::Tab,
+            K::Backspace => A::Backspace,
+            K::Delete => A::Delete,
+            /* tui_app local Key has no Insert; Delete is the closest
+               editing key it can represent */
+            K::Insert => A::Delete,
+            K::Home => A::Home,
+            K::End => A::End,
+            K::Escape => A::Escape,
+            K::Arrow(d) => A::Arrow(direction(d)),
+            K::Page(d) => A::Page(direction(d)),
+            K::Function(n) => A::Function(n),
+        }
+    }
+    fn mods(mods: Vec<crate::tui_notty::Mod>)
+            -> Vec<crate::tui_app::notty::Mod> {
+        mods.into_iter().map(|m| match m {
+            crate::tui_notty::Mod::Meta => crate::tui_app::notty::Mod::Meta,
+            crate::tui_notty::Mod::Shift => crate::tui_app::notty::Mod::Shift,
+            crate::tui_notty::Mod::Ctrl => crate::tui_app::notty::Mod::Ctrl,
+        }).collect()
+    }
+    match event {
+        crate::tui_notty::TermEvent::Key(k, m) =>
+            crate::tui_app::TermEvent::Key((key(k), mods(m))),
+        crate::tui_notty::TermEvent::Mouse(kind, pos, m) =>
+            crate::tui_app::TermEvent::Mouse((
+                match kind {
+                    crate::tui_notty::MouseKind::Press(_) =>
+                        crate::tui_app::TermMouseKind::Press(
+                            crate::tui_app::PressKind::Left),
+                    crate::tui_notty::MouseKind::Drag =>
+                        crate::tui_app::TermMouseKind::Drag,
+                    crate::tui_notty::MouseKind::Release =>
+                        crate::tui_app::TermMouseKind::Release,
+                }, pos, mods(m))),
+        crate::tui_notty::TermEvent::Paste(crate::tui_notty::PasteKind::Start) =>
+            crate::tui_app::TermEvent::Paste("Start".to_string()),
+        crate::tui_notty::TermEvent::Paste(crate::tui_notty::PasteKind::End) =>
+            crate::tui_app::TermEvent::Paste("End".to_string()),
+        crate::tui_notty::TermEvent::Resize(size) =>
+            crate::tui_app::TermEvent::Resize(size),
+        crate::tui_notty::TermEvent::End =>
+            crate::tui_app::TermEvent::End,
+        crate::tui_notty::TermEvent::ColorScheme(scheme) =>
+            crate::tui_app::TermEvent::ColorScheme(format!("{:?}", scheme)),
+        crate::tui_notty::TermEvent::Hover(pos) =>
+            crate::tui_app::TermEvent::Hover(pos),
+    }
+}
+
+pub fn burst_text_of_event(event: crate::tui_notty::TermEvent)
+        -> Option<String> {
+    if crate::tui_notty::is_return(event.clone()) {
+        Some("\n".to_string())
+    } else if crate::tui_notty::is_newline(event.clone()) {
+        Some("\n".to_string())
+    } else {
+        match &event {
+            crate::tui_notty::TermEvent::Key(crate::tui_notty::Key::Tab, mods)
+                if !crate::tui_notty::has_mod(mods.clone(), crate::tui_notty::Mod::Ctrl)
+                    && !crate::tui_notty::has_mod(mods.clone(), crate::tui_notty::Mod::Meta)
+                    && !crate::tui_notty::has_mod(mods.clone(), crate::tui_notty::Mod::Shift) =>
+                Some("\t".to_string()),
+            _ => crate::tui_notty::text_of_event(event),
+        }
+    }
+}
 use super::*;
 
 #[macro_export]
@@ -26,121 +123,85 @@ macro_rules! tui_wiring_run_p07 {
         $draw:ident, $draw_locked:ident, $draw_mutex:ident, $drive:ident, $execute_action_ref:ident,
         $hooks:ident, $mcp_toggle_mutex:ident, $mcp_toggles:ident, $models_refresh_running:ident,
         $palette_lookup_slot:ident, $plugin_command_busy:ident, $plugin_command_mutex:ident,
-        $plugin_command_release:ident, $plugin_theme_previous:ident, $reader:ident, $refresh_diff:ident,
+        $plugin_command_release:ident, $plugin_command_running:ident, $plugin_theme_previous:ident, $reader:ident, $refresh_diff:ident,
         $refresh_lane:ident, $refresh_mutex:ident, $refresh_pending:ident, $refresh_queued:ident,
         $refresh_running:ident, $rename_mutex:ident, $rename_results:ident, $run_async_command:ident,
         $service_restart_since_ms:ident, $start_automations_fetch:ident, $state:ident,
         $stats_refresh_queued:ident, $stats_refresh_running:ident, $sync_program_status:ident,
         $sync_session_view:ident, $sync_status_overlays:ident, $sync_tab_attention:ident,
-        $sync_window_title:ident, $term:ident,
-        {$($rest:tt)*}
+        $sync_window_title:ident, $term:ident, $transport:ident,
+        $paste_prev_cr:ident, $collect_burst:ident, $last_discover_refresh:ident, $apply_palette_lookup:ident, $apply_diff_load:ident, $apply_session_link_sync:ident, $refresh_models:ident, {$($rest:tt)*}
     ) => {
- { let mut $plugin_command_release = | (): () | {
-                                        { mutex_lock($plugin_command_mutex);
-                                        $plugin_command_busy = false;
-                                        mutex_unlock($plugin_command_mutex)
-                                        }
-                                        }; { let mut plugin_command_running = | (): () | {
-                                        { mutex_lock($plugin_command_mutex);
-                                        { let mut running = ($plugin_command_busy).clone() /* deref */;
-                                        { mutex_unlock($plugin_command_mutex);
-                                        running
-                                        }
-                                        }
-                                        }
-                                        }; { let mut paste_prev_cr =
+                                        { let mut $plugin_command_release = || {
+                                            mutex_lock(&$plugin_command_mutex);
+                                            $plugin_command_busy = false;
+                                            mutex_unlock(&$plugin_command_mutex);
+                                        };
+                                        { let mut $plugin_command_running = || {
+                                            mutex_lock(&$plugin_command_mutex);
+                                            let running = $plugin_command_busy;
+                                            mutex_unlock(&$plugin_command_mutex);
+                                            running
+                                        };
+                                        { let mut $paste_prev_cr: std::sync::Arc<std::sync::Mutex<bool>> =
+                                        std::sync::Arc::new(std::sync::Mutex::new(
                                         /* bracketed paste CRLF split across reads/batches: a CR already
                                            landed as newline, the LF half is dropped. Shared by the idle
                                            loop and the mid-turn drive poller: a paste can start in one
                                            and end in the other when the turn settles mid-paste. */
-                                        ref_new(false); { let mut burst_text_of_event = | mut event: String /* RT-TODO: param type */ | {
-                                        /* Unbracketed paste: terminals that never send ESC[200~ (or lost
-                                           ?2004) deliver a paste as a flood of plain key events. Stepping
-                                           those one by one -- insert copies the composer string, a frame
-                                           renders every 128 keys, Enter submits each line -- froze the UI
-                                           for minutes on a 40KB paste (measured 77s, user black screen
-                                           3min). A run of >=32 plain text/tab/newline keys already queued
-                                           when the loop wakes is a paste, not typing: collect it whole
-                                           and land it through the bracketed paste path (folded chip, no
-                                           per-line submit). Shorter runs step as ordinary keys in order. */
-                                        if crate::tui_notty::is_return(event) {
-                                        Some("\n")
-                                        }  else { if crate::tui_notty::is_newline(event) {
-                                        Some("\n")
-                                        }  else { match event {
-                                        Key((Tab, mods)) if (((!(crate::tui_notty::has_mod(mods, Ctrl))) && (!(crate::tui_notty::has_mod(mods,
-                                            Meta)))) && (!(crate::tui_notty::has_mod(mods, Shift)))) => {
-                                        Some("\t")
-                                        }, _ => { crate::tui_notty::text_of_event(event)
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut collect_burst = | mut first: String /* RT-TODO: param type */ | {
-                                        match burst_text_of_event(first) {
-                                        None => { Events((vec![first], None))
-                                        }, Some(_) => { { let mut events = vec![first];
-                                        { let mut buf = buffer_create(4096);
-                                        { let mut prev_cr = false;
-                                        { let mut add = | mut event: String /* RT-TODO: param type */ | {
-                                        if crate::tui_notty::is_return(event) {
-                                        { { buffer_add_char(buf, '\n');
-                                        prev_cr = true
-                                        }
-                                        }
-                                        }  else { if crate::tui_notty::is_newline(event) {
-                                        { if (!(prev_cr).clone() /* deref */) {
-                                        { buffer_add_char(buf, '\n');
-                                        prev_cr = false
+                                        false)); { { let mut $collect_burst: std::sync::Arc<dyn Fn(crate::tui_notty::TermEvent)
+                                                -> BurstCollect + Send + Sync + Drop> = {
+                                            let reader = SendReader::new($reader.clone());
+                                            let term = SendTerm::new($term.clone());
+                                            std::sync::Arc::new(move |first: crate::tui_notty::TermEvent|
+                                                -> BurstCollect {
+                                            if burst_text_of_event(first.clone()).is_none() {
+                                                return BurstCollect::Events(vec![first], None);
+                                            }
+                                            let mut events = vec![first.clone()];
+                                            let mut buf = String::with_capacity(4096);
+                                            let mut prev_cr = false;
+                                            let mut add = |event: crate::tui_notty::TermEvent,
+                                                    buf: &mut String, prev_cr: &mut bool| {
+                                                if crate::tui_notty::is_return(event.clone()) {
+                                                    buf.push('\n');
+                                                    *prev_cr = true;
+                                                } else if crate::tui_notty::is_newline(event.clone()) {
+                                                    if !*prev_cr {
+                                                        buf.push('\n');
+                                                    }
+                                                    *prev_cr = false;
+                                                } else {
+                                                    *prev_cr = false;
+                                                    if let Some(text) = burst_text_of_event(event) {
+                                                        buf.push_str(&text);
+                                                    }
+                                                }
+                                            };
+                                            add(first, &mut buf, &mut prev_cr);
+                                            let mut other = None;
+                                            while buf.len() < 4_000_000 {
+                                                match crate::tui_notty::reader_event(
+                                                        0.0, reader.get().clone(), term.get().clone()) {
+                                                    Some(event) if burst_text_of_event(event.clone()).is_some() => {
+                                                        events.push(event.clone());
+                                                        add(event, &mut buf, &mut prev_cr);
+                                                    }
+                                                    Some(event) => {
+                                                        other = Some(event);
+                                                        break;
+                                                    }
+                                                    None => break,
+                                                }
+                                            }
+                                            if buf.len() >= 32 {
+                                                BurstCollect::Burst(buf, other)
+                                            } else {
+                                                BurstCollect::Events(events, other)
+                                            }
+                                            })
                                         };
-                                        }
-                                        }
-                                        }  else { { { prev_cr = false;
-                                        match burst_text_of_event(event) {
-                                        Some(text) => { buffer_add_string(buf, text)
-                                        }, None => { ()
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { add(first); { let mut other = None;
-                                        { let drain_slot: RecursiveSlot<dyn Fn(()) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via drain_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let drain: RecursiveFn<dyn Fn(()) -> () + Send + Sync + Drop> = { let drain_slot = drain_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
-                                        if (buffer_length(buf) >= 4_000_000) {
-                                        ()
-                                        }  else { match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
-                                            (term).clone() /* deref */) {
-                                        Some(event) if (burst_text_of_event(event) != None) => {
-                                        { events = cons(event, (events).clone() /* deref */);
-                                        add(event); ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                        }
-                                        }, Some(event) => {
-                                        other = Some(event)
-                                        }, None => { ()
-                                        }
-                                        }
-                                        }
-                                        }) }; *drain_slot.lock() = Some(drain.clone());
-                                        /* drain filled into drain_slot above */;
-                                        { drain(()); if (buffer_length(buf) >= 32) {
-                                        Burst((buffer_contents(buf), (other).clone() /* deref */))
-                                        }  else { Events((list_rev((events).clone() /* deref */), (other).clone() /* deref */))
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut $drive = | mut prompt: String /* RT-TODO: param type */ | {
+                                        { let mut $drive = |prompt: String| {
                                         { let mut tui_event_actions =
                                         /* mid-turn terminal events step the drive state itself: typing,
                                            queueing, dialogs and tab clicks survive stream renders;
@@ -149,103 +210,112 @@ macro_rules! tui_wiring_run_p07 {
                                         /* tui.* external events (schema/tui-event.ts) land mid-turn too:
                                            apply the whole mailbox at once, hand the drive one action per
                                            poll and stash the rest for the following polls (50ms cadence). */
-                                        ref_new(Vec::new());
-                                        { let mut poll_event = | mut drive_state: String /* RT-TODO: param type */ | {
-                                        if (((tui_event_actions).clone() /* deref */ == Vec::new()) && crate::tui_app::tui_events_pending(())) {
-                                        { { let mut (next, actions) = crate::tui_app::apply_tui_events(drive_state);
-                                        { mutex_lock($draw_mutex);
-                                        $state = next; mutex_unlock($draw_mutex);
-                                        tui_event_actions = actions;
-                                        match actions { /* RT-TODO: cons pattern */ [action, rest @ ..] =>
-                                        { { tui_event_actions = rest;
-                                        (next, action)
+                                        std::sync::Arc::new(std::sync::Mutex::new(
+                                            Vec::<crate::tui_app::Action>::new()));
+                                        // Drive callbacks must be Fn + Send + Sync
+                                        // + 'static (tui_app::drive bounds), so they
+                                        // capture shared cells, not loop locals.
+                                        // drive_state_cell mirrors $state during a
+                                        // turn: synced in before drive, out after.
+                                        let drive_state_cell: std::sync::Arc<
+                                            std::sync::Mutex<crate::tui_app::State>> =
+                                            std::sync::Arc::new(std::sync::Mutex::new(
+                                                $state.clone()));
+                                        { let poll_event: std::sync::Arc<dyn Fn(crate::tui_app::State)
+                                                -> (crate::tui_app::State, crate::tui_app::Action)
+                                                + Send + Sync + Drop> = {
+                                            let reader = SendReader::new($reader.clone());
+                                            let term = SendTerm::new($term.clone());
+                                            let state_cell = drive_state_cell.clone();
+                                            let tui_event_actions = tui_event_actions.clone();
+                                            let collect_burst = $collect_burst.clone();
+                                            let paste_prev_cr = $paste_prev_cr.clone();
+                                            std::sync::Arc::new(move |drive_state: crate::tui_app::State| {
+                                        if tui_event_actions.lock().is_empty() && crate::tui_app::tui_events_pending() {
+                                        { let (next, actions) = crate::tui_app::apply_tui_events(drive_state);
+                                        *state_cell.lock() = next.clone();
+                                        *tui_event_actions.lock() = actions;
+                                        if tui_event_actions.lock().is_empty() {
+                                            (next, crate::tui_app::Action::Continue)
+                                        } else {
+                                            let action = tui_event_actions.lock().remove(0);
+                                            (next, action)
                                         }
-                                        }, [] => { (next, crate::tui_app::Action::Continue)
                                         }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }  else { match (tui_event_actions).clone() /* deref */ {
-                                        /* RT-TODO: cons pattern */ [action, rest @ ..] => {
-                                        { tui_event_actions = rest;
+}  else if !tui_event_actions.lock().is_empty() {
+                                        let action = tui_event_actions.lock().remove(0);
                                         (drive_state, action)
-                                        }
-                                        }, [] => { if crate::tui_notty::reader_pending(($reader).clone() /* deref */) {
-                                        { match
-                                        /* Bounded read, never next_event: reader_pending also fires for
-                                           bytes the decoder consumes without an event (mode 1004 focus
-                                           in/out CSI I/O, caps replies). A blocking read then waits for
-                                           the next key while holding the state lock (poll_locked), so
-                                           stream renders queue behind it and the turn stops consuming
-                                           deltas until a keypress -- backgrounding the terminal froze the
-                                           turn for as long as it stayed unfocused (user 2026-12-29, since
-                                           ?1004 was enabled in 0.1.187). No event within the slice =
-                                           Continue; the poller re-checks in 50ms. */
-                                        crate::tui_notty::reader_event(0.01, ($reader).clone() /* deref */,
-                                            ($term).clone() /* deref */) {
-                                        None => { (drive_state, crate::tui_app::Action::Continue)
-                                        }, Some(first) => {
-                                        { let mut current =
-                                        /* Batch like the idle loop (user 2026-12-30: idle paste fast,
-                                           paste while the model runs froze minutes). The poller cadence
-                                           is 50ms and this used to step ONE event per poll: a 40-line /
-                                           3.2KB bracketed paste needed ~160s of polls, one ticker frame
-                                           per char. Drain everything already queued in this poll instead:
-                                           bracketed paste whole (literal text accumulates in one chunk,
-                                           landed via append_paste_chunk, no frame between chars), plain
-                                           keys while the action stays Continue (unbracketed paste / key
-                                           repeat), bounded by a time slice so a key flood cannot hold the
-                                           state lock against stream renders/spinner for long -- the rest
-                                           lands next poll. A non-Continue action (submit, interrupt,
-                                           paste end, ...) stops the batch and is the one returned, so no
-                                           action is swallowed; events behind it stay queued in order. */
-                                        ref_new(drive_state);
-                                        { let mut result = crate::tui_app::Action::Continue;
-                                        { let mut paste_chunk = buffer_create(4096);
-                                        { let mut flush_paste_chunk = | (): () | {
-                                        if (buffer_length(paste_chunk)> 0) {
-                                        { { let mut text = buffer_contents(paste_chunk);
-                                        { buffer_clear(paste_chunk);
-                                        current = crate::tui_app::append_paste_chunk((current).clone() /* deref */,
-                                            text)
-                                        }
-                                        }
-                                        };
-                                        }
-                                        }; { let mut step = | mut event: String /* RT-TODO: param type */ | {
-                                        { let mut pasting_now = (current.live.app.pasting).clone() /* deref */;
+                                        }  else if crate::tui_notty::reader_pending(reader.get().clone()) {
+                                            /* Bounded read, never next_event: reader_pending also fires for
+                                               bytes the decoder consumes without an event (mode 1004 focus
+                                               in/out CSI I/O, caps replies). A blocking read then waits for
+                                               the next key while holding the state lock (poll_locked), so
+                                               stream renders queue behind it and the turn stops consuming
+                                               deltas until a keypress -- backgrounding the terminal froze the
+                                               turn for as long as it stayed unfocused (user 2026-12-29, since
+                                               ?1004 was enabled in 0.1.187). No event within the slice =
+                                               Continue; the poller re-checks in 50ms. */
+                                            match crate::tui_notty::reader_event(
+                                                    0.01, reader.get().clone(), term.get().clone()) {
+                                                None => (drive_state, crate::tui_app::Action::Continue),
+                                                Some(first) => {
+                                                    /* Batch like the idle loop (user 2026-12-30: idle paste fast,
+                                                       paste while the model runs froze minutes). The poller cadence
+                                                       is 50ms and this used to step ONE event per poll: a 40-line /
+                                                       3.2KB bracketed paste needed ~160s of polls, one ticker frame
+                                                       per char. Drain everything already queued in this poll instead:
+                                                       bracketed paste whole (literal text accumulates in one chunk,
+                                                       landed via append_paste_chunk, no frame between chars), plain
+                                                       keys while the action stays Continue (unbracketed paste / key
+                                                       repeat), bounded by a time slice so a key flood cannot hold the
+                                                       state lock against stream renders/spinner for long -- the rest
+                                                       lands next poll. A non-Continue action (submit, interrupt,
+                                                       paste end, ...) stops the batch and is the one returned, so no
+                                                       action is swallowed; events behind it stay queued in order. */
+                                                    let mut current = drive_state;
+                                                    let mut result = crate::tui_app::Action::Continue;
+                                                    let mut paste_chunk = String::with_capacity(4096);
+                                                    let mut flush_paste_chunk = || {
+                                                        if !paste_chunk.is_empty() {
+                                                            let text = paste_chunk.clone();
+                                                            paste_chunk.clear();
+                                                            current = crate::tui_app::append_paste_chunk(
+                                                                current.clone(), text);
+                                                        }
+                                                    };
+                                                    let mut step = |event: crate::tui_notty::TermEvent| {
+                                        { let pasting_now = current.live.app.pasting;
                                         { let mut paste_text = if (!pasting_now) {
-                                        { { paste_prev_cr = false;
+                                        { { *paste_prev_cr.lock() = false;
                                         None
                                         }
                                         }
-                                        }  else { if crate::tui_notty::is_return(event) {
-                                        { { paste_prev_cr = true;
-                                        Some("\n")
+                                        }  else { if crate::tui_notty::is_return(event.clone()) {
+                                        { { *paste_prev_cr.lock() = true;
+                                        Some("\n".to_string())
                                         }
                                         }
-                                        }  else { if crate::tui_notty::is_newline(event) {
-                                        if (paste_prev_cr).clone() /* deref */ {
-                                        { { paste_prev_cr = false;
-                                        Some("")
+                                        }  else { if crate::tui_notty::is_newline(event.clone()) {
+                                        if *paste_prev_cr.lock() {
+                                        { { *paste_prev_cr.lock() = false;
+                                        Some(String::new())
                                         }
                                         }
-                                        }  else { Some("\n")
+                                        }  else { Some("\n".to_string())
                                         }
-                                        }  else { { { paste_prev_cr = false;
+                                        }  else { { { *paste_prev_cr.lock() = false;
                                         crate::tui_notty::text_of_event(event)
                                         }
                                         }
                                         }
                                         }
                                         }; match paste_text {
-                                        Some(text) => { { buffer_add_string(paste_chunk, text);
+                                        Some(text) => { { paste_chunk.push_str(&text);
                                         crate::tui_app::Action::Continue
                                         }
-                                        }, None => { { flush_paste_chunk(());
-                                        { let mut (next, action) = crate::tui_app::step_term_event((current).clone() /* deref */,
-                                            event); { current = next;
+                                        }, None => { { flush_paste_chunk();
+                                        { let (next, action) = crate::tui_app::step_term_event(
+                                            unix_gettimeofday(), false, current.clone(), app_term_event(event)); { current = next;
                                         action
                                         }
                                         }
@@ -253,199 +323,190 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }
+                                        }};
+                                                    let deadline = unix_gettimeofday() + 0.025;
+                                        let mut pre_events: Vec<crate::tui_notty::TermEvent> = Vec::new();
+                                        let mut drain = |first_event: crate::tui_notty::TermEvent,
+                                                mut plain_left: i64,
+                                                step: &mut dyn FnMut(crate::tui_notty::TermEvent)
+                                                    -> crate::tui_app::Action,
+                                                current: &crate::tui_app::State,
+                                                result: &mut crate::tui_app::Action,
+                                                pre_events: &mut Vec<crate::tui_notty::TermEvent>| {
+                                            let mut event = first_event;
+                                            loop {
+                                                let action = step(event.clone());
+                                                *result = action.clone();
+                                                let pasting = current.live.app.pasting;
+                                                let plain_key = matches!(event,
+                                                    crate::tui_notty::TermEvent::Key(_, _));
+                                                if action != crate::tui_app::Action::Continue
+                                                        || !(pasting || (plain_key && plain_left > 0)) {
+                                                    break;
+                                                }
+                                                /* plain-key slice check every 64 keys: gettimeofday per key
+                                                   is noise, but the check itself must not become the cost */
+                                                if !pasting {
+                                                    plain_left -= 1;
+                                                    if plain_left % 64 == 0
+                                                            && unix_gettimeofday() > deadline {
+                                                        break;
+                                                    }
+                                                }
+                                                if !pre_events.is_empty() {
+                                                    event = pre_events.remove(0);
+                                                    continue;
+                                                }
+                                                match crate::tui_notty::reader_event(
+                                                        0.0, reader.get().clone(), term.get().clone()) {
+                                                    Some(queued @ crate::tui_notty::TermEvent::Key(_, _)) => {
+                                                        event = queued;
+                                                    }
+                                                    Some(queued @ crate::tui_notty::TermEvent::Paste(
+                                                            crate::tui_notty::PasteKind::End)) if pasting => {
+                                                        event = queued;
+                                                    }
+                                                    Some(queued @ crate::tui_notty::TermEvent::Paste(
+                                                            crate::tui_notty::PasteKind::Start)) if !pasting => {
+                                                        event = queued;
+                                                    }
+                                                    Some(other) => {
+                                                        /* mouse/resize/end behind the batch: step it in order and
+                                                           return its action rather than stashing it for a later poll */
+                                                        *result = step(other);
+                                                        break;
+                                                    }
+                                                    None => break,
+                                                }
+                                            }
+                                        };
+                                        if current.live.app.pasting {
+                                            /* unbracketed-paste burst mid-turn: same coalescing as the idle
+                                               loop, lands whole through the paste path, no per-line steer
+                                               submits, no frame per char */
+                                            drain(first, 8192, &mut step, &current, &mut result,
+                                                &mut pre_events);
+                                        } else {
+                                            match (collect_burst)(first) {
+                                                BurstCollect::Burst(text, other) => {
+                                                    let _ = step(crate::tui_notty::TermEvent::Paste(
+                                                        crate::tui_notty::PasteKind::Start));
+                                                    current = crate::tui_app::append_paste_chunk(current, text);
+                                                    result = step(crate::tui_notty::TermEvent::Paste(
+                                                        crate::tui_notty::PasteKind::End));
+                                                    if let Some(other) = other {
+                                                        let action = step(other);
+                                                        if action != crate::tui_app::Action::Continue {
+                                                            result = action;
+                                                        }
+                                                    }
+                                                }
+                                                BurstCollect::Events(events, other) => {
+                                                    if !events.is_empty() {
+                                                        let mut events = events;
+                                                        let head = events.remove(0);
+                                                        pre_events = events;
+                                                        if let Some(other) = other {
+                                                            pre_events.push(other);
+                                                        }
+                                                        drain(head, 8192, &mut step, &current, &mut result,
+                                                            &mut pre_events);
+                                                    }
+                                                }
+                                            }
                                         }
-                                        }; { let mut deadline = (unix_gettimeofday() + 0.025);
-                                        { let drain_slot: RecursiveSlot<dyn Fn(String, String) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via drain_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let drain: RecursiveFn<dyn Fn(String, String) -> () + Send + Sync + Drop> = { let drain_slot = drain_slot.clone(); std::sync::Arc::new(move |mut event: String /* RT-TODO: param type */, mut plain_left: String /* RT-TODO: param type */| {
-                                        { let mut action = step(event);
-                                        { result = action; {
-                                        let mut pasting = (current.live.app.pasting).clone() /* deref */;
-                                        match action { crate::tui_app::Action::Continue if (pasting || (match event {
-                                            Key(_) => { (plain_left> 0)
-                                            }, _ => { false
+                                                    flush_paste_chunk();
+                                                    *state_cell.lock() = current.clone();
+                                                    (current, result)
+                                                }
                                             }
-                                            })) => { ({ let mut plain_left =
-                                            /* plain-key slice check every 64 keys: gettimeofday per key
-                                               is noise, but the check itself must not become the cost */
-                                            if pasting { plain_left
-                                            }  else { (plain_left -1)
-                                            }; if ((((!pasting)) && ((plain_left % 64) == 0)) && (unix_gettimeofday()> deadline)) {
-                                            ()
-                                            }  else { if ((pre_events).clone() /* deref */ != Vec::new()) {
-                                            { { let mut queued = list_hd((pre_events).clone() /* deref */); {
-                                            pre_events = list_tl((pre_events).clone() /* deref */); ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued,
-                                            plain_left)
-                                            }
-                                            }
-                                            }
-                                            }  else { match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
-                                            (term).clone() /* deref */) {
-                                            Some(queued @ Key(_)) => {
-                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued, plain_left)
-                                            }, Some(queued @ Paste(End)) if pasting => {
-                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued, plain_left)
-                                            }, Some(queued @ Paste(Start)) if (!pasting) => {
-                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued, plain_left)
-                                            }, Some(other) => {
-                                            result = step(other)
-                                            },
-                                            /* mouse/resize/end behind the batch: step it in order and
-                                               return its action rather than stashing it for a later poll */
-                                            None => { ()
-                                            }
-                                            }
-                                            }
-                                            }
+                                        } else {
+                                            (drive_state, crate::tui_app::Action::Continue)
+                                        }
+                                        })
+                                        };
+                                        { let on_pending_action: std::sync::Arc<dyn Fn(crate::tui_app::Action,
+                                                crate::tui_app::State) -> crate::tui_app::State
+                                                + Send + Sync + Drop> = {
+                                            let state_cell = drive_state_cell.clone();
+                                            let execute_action_ref = $execute_action_ref.clone();
+                                            std::sync::Arc::new(move |action: crate::tui_app::Action,
+                                                    pending_state: crate::tui_app::State| {
+                                                *state_cell.lock() = pending_state;
+                                                let _ = execute_action_ref.call(false, action);
+                                                state_cell.lock().clone()
                                             })
-                                        }, _ => { ()
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }) }; *drain_slot.lock() = Some(drain.clone());
-                                        /* drain filled into drain_slot above */;
-                                        let mut pre_events = Vec::new();
-                                        if
-                                        /* unbracketed-paste burst mid-turn: same coalescing as the idle
-                                           loop, lands whole through the paste path, no per-line steer
-                                           submits, no frame per char */
-                                        (current.live.app.pasting).clone() /* deref */ {
-                                        drain(first, 8192)
-                                        }  else { { (match collect_burst(first) {
-                                            Burst((text, other)) => {
-                                            { { let _ = (step((Paste(Start))));
-                                            }; current = crate::tui_app::append_paste_chunk((current).clone() /* deref */,
-                                            text); result = step((Paste(End))); (match other {
-                                            Some(other) => {
-                                            { let mut action = step(other); if (action != crate::tui_app::Action::Continue) {
-                                            result = action;
-                                            }
-                                            }
-                                            }, None => { ()
-                                            }
-                                            })
-                                            }
-                                            }, Events((events, other)) => {
-                                            (match events {
-                                            [] => { ()
-                                            }, /* RT-TODO: cons pattern */ [head, rest @ ..] => {
-                                            { pre_events = list_append(rest, (match other {
-                                            Some(other) => {
-                                            vec![other]
-                                            }, None => { Vec::new()
-                                            }
-                                            })); drain(head, 8192)
-                                            }
-                                            }
-                                            })
-                                            }
-                                            }); flush_paste_chunk(());
-                                        mutex_lock($draw_mutex);
-                                        $state = (current).clone() /* deref */;
-                                        mutex_unlock($draw_mutex);
-                                        ((current).clone() /* deref */, (result).clone() /* deref */)
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }  else { (drive_state, crate::tui_app::Action::Continue)
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut on_pending_action = | mut action: String /* RT-TODO: param type */,
-                                        mut pending_state: String /* RT-TODO: param type */ | {
-                                        { $state = pending_state;
-                                        { let _ = (($execute_action_ref(false, action)).clone() /* deref */);
-                                        }; ($state).clone() /* deref */
-                                        }
-                                        }; { let mut ask = | mut request: crate::permission::Request | {
-                                        {
+                                        }; { let ask: std::sync::Arc<dyn Fn(crate::permission::Request)
+                                                -> (crate::permission::Reply, Option<String>)
+                                                + Send + Sync + Drop> = {
+                                            let state_cell = drive_state_cell.clone();
+                                            let reader = SendReader::new($reader.clone());
+                                            let term = SendTerm::new($term.clone());
+                                            let execute_action_ref = $execute_action_ref.clone();
+                                            std::sync::Arc::new(move |request: crate::permission::Request| {
                                         /* Permission footer: the transport blocks in [ask] while the
-                                           footer is up; drive terminal events here until the user replies
-                                           (once/always/reject), exactly as the original replaces the
-                                           prompt footer with the blocker. */
-                                        crate::tui_app::begin_terminal_ask(());
-                                        /* Own the terminal like the form/plugin presenters: without this
-                                           the drive poller kept reading events alongside this loop, and a
-                                           mid-turn panel spawned from here (sidebar click / slash)
-                                           presented its dialog on another thread while this loop also
-                                           read keys -- Esc and answers split between them. The panel
-                                           thread now waits in begin_terminal_ask until the permission is
-                                           answered. */
-                                        fun_protect(crate::tui_app::end_terminal_ask, ((| (): () | {
-                                            { $state = crate::tui_app::set_permission_owner(($state).clone() /* deref */,
-                                            (
-                                            /* pending per session like the form: tab switches and dialogs
-                                               stay live while the ask blocks, switching away hides the
-                                               footer and returning re-shows it; view/setting actions
-                                               execute, submits park as steer for their session's drive */
-                                            Some(request.session_id))); {
-                                            let wait_slot: RecursiveSlot<dyn Fn(()) -> (String, Option<String>) + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via wait_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let wait: RecursiveFn<dyn Fn(()) -> (String, Option<String>) + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
-                                            if
-                                            /* no frame per pasted char: the paste lands whole at Paste
-                                               End, which repaints (same freeze class as the drive poller,
-                                               user 2026-12-30) */
-                                            (!((state).clone() /* deref */).live.app.pasting) {
-                                            { draw(true, ()); match
-                                            /* Bounded slice so a focus-in (consumed by the decoder, no
-                                               event) still repaints the footer on refocus instead of
-                                               waiting for a keypress. */
-                                            crate::tui_notty::reader_event(0.25, (reader).clone() /* deref */,
-                                            (term).clone() /* deref */) {
-                                            None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }, Some(event) => {
-                                            { let mut action =
-                                            /* step under the state lock like the main loop and the drive
-                                               poller: an unlocked read-modify-write here raced the
-                                               poller/ticker and could resurrect the composer text a
-                                               submit had just cleared, sending the same prompt twice */
-                                            crate::tui_app::with_state_lock(((| (): () | {
-                                            { let mut (next, action) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); { state = next; action
+                                           footer is up; drive terminal events here until the user
+                                           replies (once/always/reject). Own the terminal like the
+                                           form/plugin presenters so Esc/answers do not split
+                                           between this loop and the drive poller. */
+                                        crate::tui_app::begin_terminal_ask();
+                                        fun_protect(crate::tui_app::end_terminal_ask, || {
+                                            let mut state = state_cell.lock().clone();
+                                            state = crate::tui_app::set_permission_owner(
+                                                state, Some(request.session_id.clone()));
+                                            *state_cell.lock() = state.clone();
+                                            loop {
+                                                if !state.live.app.pasting {
+                                                    let lines = crate::tui_app::render_lines(
+                                                        Some(state.live.app.tui.color_enabled),
+                                                        crate::tui_app::width(state.clone()),
+                                                        crate::tui_app::height(state.clone()),
+                                                        state.clone());
+                                                    crate::tui_notty::write_stdout(
+                                                        format!("\x1b[H{}", lines.join("\r\n")));
+                                                }
+                                                // Bounded slice so a focus-in still
+                                                // repaints the footer on refocus.
+                                                let event = match crate::tui_notty::reader_event(
+                                                        0.25, reader.get().clone(),
+                                                        term.get().clone()) {
+                                                    None => continue,
+                                                    Some(event) => event,
+                                                };
+                                                // Step under the state lock like the
+                                                // main loop and the drive poller.
+                                                let action = with_state_lock_once(|| {
+                                                    let (next, action) =
+                                                        crate::tui_app::step_term_event(
+                                                            unix_gettimeofday(), false,
+                                                            state.clone(),
+                                                            app_term_event(event));
+                                                    state = next;
+                                                    action
+                                                });
+                                                match action {
+                                                    crate::tui_app::Action::Permission_reply(reply) => {
+                                                        state = crate::tui_app::set_permission_owner(
+                                                            state, None);
+                                                        *state_cell.lock() = state.clone();
+                                                        return (reply.decision, reply.message);
+                                                    }
+                                                    crate::tui_app::Action::Submit(text) => {
+                                                        state = crate::tui_app::queue_submitted(
+                                                            state, text);
+                                                        *state_cell.lock() = state.clone();
+                                                    }
+                                                    action => {
+                                                        *state_cell.lock() = state.clone();
+                                                        let _ = execute_action_ref.call(
+                                                            false, action);
+                                                        state = state_cell.lock().clone();
+                                                    }
+                                                }
                                             }
-                                            }
-                                            }))); match action {
-                                            crate::tui_app::Action::Permission_reply(reply) => {
-                                            { state = crate::tui_app::set_permission_owner((state).clone() /* deref */,
-                                            None); (reply.decision, reply.message)
-                                            }
-                                            }, crate::tui_app::Action::Submit(text) => {
-                                            { state = crate::tui_app::queue_submitted((state).clone() /* deref */,
-                                            text); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }, action => { {
-                                            { let _ = ((execute_action_ref(false, action)).clone() /* deref */);
-                                            }; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            };
-                                            }
-                                            }) }; *wait_slot.lock() = Some(wait.clone());
-                                            /* wait filled into wait_slot above */; wait(())
-                                            }
-                                            }
-                                            })))
-                                        }
-                                        }; { let mut animating = true;
+                                        })
+                                            })
+                                        }; { let mut animating = std::sync::Arc::new(std::sync::Mutex::new(true));
                                         { let mut ticker = thread_create(((| (): () | {
                                             { let mut last_slot_poll_at =
                                             /* Renderer cadence is 125fps while streaming (8ms ticker +
@@ -468,7 +529,7 @@ macro_rules! tui_wiring_run_p07 {
                                                the first frame. */
                                             ref_new(false); {
                                             let mut ticker_started_at = unix_gettimeofday(); {
-                                            while (animating).clone() /* deref */ {
+                                            while *animating.lock() {
                                             { let mut now =
                                             /* Sleep to the next 40ms animation boundary (capped at the
                                                8ms stream-paint cadence): a flat 16ms poll quantized the
@@ -478,26 +539,25 @@ macro_rules! tui_wiring_run_p07 {
                                                instead of slow-motioning. */
                                             unix_gettimeofday(); {
                                             let mut to_boundary = ((0.04 - mod_float(now, 0.04)) + 0.001); {
-                                            thread_delay((min_generic(0.008, to_boundary))); if (animating).clone() /* deref */ {
-                                            { { crate::tui_app::with_state_lock((
+                                            thread_delay((min_generic(0.008, to_boundary))); if *animating.lock() {
+                                            { { with_state_lock_once((
                                             /* tick+draw atomically under the draw mutex: an unlocked tick
                                                could overwrite a fresher stream state with tick(stale),
                                                freezing the spinner and dropping tokens until the next
                                                event */
-                                            (| (): () | { {
-                                            mutex_lock($draw_mutex); fun_protect(((| (): () | {
-                                            mutex_unlock($draw_mutex)
-                                            })), ((| (): () | {
+                                            (|| { {
+                                            mutex_lock(&$draw_mutex); fun_protect(((|| {
+                                            mutex_unlock(&$draw_mutex)
+                                            })), ((|| {
                                             { $state = crate::tui_app::apply_goal_changed(($state).clone() /* deref */); $state = crate::tui_app::apply_btw_results(($state).clone() /* deref */); {
                                             let mut now =
                                             /* usage refresh walks the whole history; at 60fps under the
                                                draw lock it starved the spinner on long transcripts. The
                                                numbers only need 4Hz. */
                                             unix_gettimeofday(); if ((now -(last_usage_at).clone() /* deref */) >= 0.25) {
-                                            { { { last_usage_at = now; $state = refresh_sidebar_usage(($state).clone() /* deref */,
-                                            $data)
+                                            { { { last_usage_at = now; $state = refresh_sidebar_usage($state.clone(), &$data)
                                             }
-                                            }; $state = crate::tui_app::tick(($state).clone() /* deref */); $draw_locked(true,
+                                            }; $state = crate::tui_app::tick(Some(unix_gettimeofday()), $state.clone()); $draw_locked(true,
                                             ())
                                             };
                                             }
@@ -507,23 +567,23 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             }))); if (((!(price_refresh_checked).clone() /* deref */)) && ((unix_gettimeofday() - ticker_started_at) >= 2.0)) {
                                             { { { price_refresh_checked = true; {
-                                            let _ = (crate::token_price::maybe_auto_refresh(()));
+                                            let _ = crate::token_price::maybe_auto_refresh(None, None, None, unix_gettimeofday(), std::sync::Arc::new(|_| crate::token_price::fetch_openrouter(None)));
                                             }
                                             }
                                             }; ({
-                                            $sync_tab_attention(())
+                                            /* sync runs on idle loop; ticker capture is not Send */ ()
                                             }
                                             /* RT-TODO: try/with direct-call arm: _ -> () */); ({
-                                            $sync_program_status(())
+                                            /* sync runs on idle loop; ticker capture is not Send */ ()
                                             }
                                             /* RT-TODO: try/with direct-call arm: _ -> () */); ({
-                                            $sync_status_overlays(())
+                                            /* sync runs on idle loop; ticker capture is not Send */ ()
                                             }
                                             /* RT-TODO: try/with direct-call arm: _ -> () */); ({
-                                            $sync_session_view(())
+                                            /* sync runs on idle loop; ticker capture is not Send */ ()
                                             }
                                             /* RT-TODO: try/with direct-call arm: _ -> () */); ({
-                                            $sync_window_title(())
+                                            /* sync runs on idle loop; ticker capture is not Send */ ()
                                             }
                                             /* RT-TODO: try/with direct-call arm: _ -> () */); {
                                             let mut now =
@@ -534,23 +594,15 @@ macro_rules! tui_wiring_run_p07 {
                                                plugin with a panel dispatch in flight serves cached texts
                                                via try-lock, never blocking. */
                                             unix_gettimeofday(); {
-                                            let mut spinner_showing = list_exists(((| (_, path, text): String /* RT-TODO: param type */ | {
-                                            ((path == "prompt.footer.indicator") && {
-                                            let mut needle = "swarm "; {
-                                            fn contains(mut i: String /* RT-TODO: param type */, mut needle: String /* RT-TODO: param type */, mut text: String /* RT-TODO: param type */) {
-                                            (((i + string_length(needle)) <= string_length(text)) && (((string_sub(text,
-                                            i, (string_length(needle))) == needle) || contains(((i + 1)), needle, text))))
-                                            }
-                                             contains(0, needle, text)
-                                            }
-                                            })
-                                            })), (($state).clone() /* deref */).screens.plugin_slot_texts); if ((now -(last_slot_poll_at).clone() /* deref */) >= (if spinner_showing {
+                                            let mut spinner_showing = $state.screens.plugin_slot_texts.iter().any(|(_, path, text)| {
+                                            path == "prompt.footer.indicator" && text.contains("swarm ")
+                                        }); if ((now -(last_slot_poll_at).clone() /* deref */) >= (if spinner_showing {
                                             0.125
                                             }  else { 1.0
                                             })) { { { last_slot_poll_at = now; {
                                             { let mut input = crate::tui_app::plugin_slot_input(($state).clone() /* deref */); {
-                                            let mut (texts, events) = $hooks.on_plugin_slots(input); if ((texts != (($state).clone() /* deref */).screens.plugin_slot_texts) || (events != Vec::new())) {
-                                            crate::tui_app::with_state_lock(((| (): () | {
+                                            let (texts, events) = ($hooks.on_plugin_slots)(input); if ((texts != (($state).clone() /* deref */).screens.plugin_slot_texts) || (!events.is_empty())) {
+                                            with_state_lock_once(((|| {
                                             { let mut texts =
                                             /* the poll can take a plugin round-trip per host; a session
                                                switch landing meanwhile (tab click, panel open-session)
@@ -589,48 +641,65 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             }
                                             }
-                                            })), ()); fun_protect(((| (): () | {
-                                            { animating = false; thread_join(ticker)
+                                            })), ()); fun_protect(((|| {
+                                            { *animating.lock() = false; thread_join(ticker)
                                             }
-                                            })), ((| (): () | {
-                                            { let drive_loop_slot: RecursiveSlot<dyn Fn(String) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via drive_loop_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let drive_loop: RecursiveFn<dyn Fn(String) -> () + Send + Sync + Drop> = { let drive_loop_slot = drive_loop_slot.clone(); std::sync::Arc::new(move |mut prompt: String /* RT-TODO: param type */| {
-                                            { let mut (next, result) = crate::tui_app::drive(state, ((| _: String /* RT-TODO: param type */ | {
-                                            draw(())
-                                            })), ask, poll_event, on_pending_action, hooks.on_turn_settled,
-                                            transport, (state).clone() /* deref */, prompt); {
-                                            state = next; {
-                                            let mut current_id = /* a submit parked during an ask for the now-current session (no drive of its own) starts here */ crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session); if crate::tui_app::drive_running(current_id) {
-                                            ()
-                                            }  else { match crate::tui_app::dequeue((match result {
-                                            Error(_) => { true
-                                            }, Ok(()) => { false
+                                            })), ((|| {
+                                            { let mut prompt = prompt;
+                                            loop {
+                                            *drive_state_cell.lock() = $state.clone();
+                                            let on_render: std::sync::Arc<dyn Fn(crate::tui_app::State)
+                                                    + Send + Sync + Drop> =
+                                                std::sync::Arc::new(|state: crate::tui_app::State| {
+                                                    let lines = crate::tui_app::render_lines(
+                                                        Some(state.live.app.tui.color_enabled),
+                                                        crate::tui_app::width(state.clone()),
+                                                        crate::tui_app::height(state.clone()),
+                                                        state);
+                                                    crate::tui_notty::write_stdout(
+                                                        format!("\x1b[H{}", lines.join("\r\n")));
+                                                });
+                                            let (next, result) = crate::tui_app::drive(None,
+                                            move |state: crate::tui_app::State| (on_render)(state),
+                                            Some({ let ask = ask.clone();
+                                                move |request: crate::permission::Request| (ask)(request) }),
+                                            None::<fn(crate::tui_live::State) -> bool>,
+                                            Some({ let poll_event = poll_event.clone();
+                                                move |state: crate::tui_app::State| (poll_event)(state) }),
+                                            Some({ let on_pending_action = on_pending_action.clone();
+                                                move |action: crate::tui_app::Action,
+                                                        state: crate::tui_app::State|
+                                                    (on_pending_action)(action, state) }),
+                                            Some({ let settled = $hooks.on_turn_settled.clone();
+                                                move |session: crate::session::Session| (settled)(session) }),
+                                            $transport.clone(), $state.clone(), prompt);
+                                            $state = next;
+                                            *drive_state_cell.lock() = $state.clone();
+                                            let current_id = crate::session::id(
+                                                &crate::tui_app::tui($state.clone()).session);
+                                            if crate::tui_app::drive_running(current_id) {
+                                                break;
                                             }
-                                            }), (state).clone() /* deref */) {
-                                            (next, crate::tui_app::Action::Submit(text)) => {
-                                            { state = next; ({ let __recursive = drive_loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(text)
+                                            match crate::tui_app::dequeue(
+                                                    result.is_err(), $state.clone()) {
+                                                (next, crate::tui_app::Action::Submit(text)) => {
+                                                    $state = next;
+                                                    prompt = text;
+                                                }
+                                                (next, _) => {
+                                                    $state = next;
+                                                    break;
+                                                }
                                             }
-                                            }, (next, _) => {
-                                            state = next
                                             }
                                             }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }) }; *drive_loop_slot.lock() = Some(drive_loop.clone());
-                                            /* drive_loop filled into drive_loop_slot above */; drive_loop(prompt)
-                                            }
-                                            })))
+                                            })));
                                         }
                                         }
                                         }
                                         }
-                                        }
-                                        }
-                                        }; { let mut $connect_polling =
+                                        };
+                                        };}; { let mut $connect_polling =
                                         /* Connect attempt polling: while the executor reports an attempt
                                            in flight, wake every 500ms (OAuthAuto / CommandPending poll
                                            interval) even without terminal input. */
@@ -648,45 +717,39 @@ macro_rules! tui_wiring_run_p07 {
                                         { let mut $automations_mutex = /* automations fetch/action calls in flight, landed on idle ticks like mcp_toggles */ mutex_create();
                                         { let mut $automations_fetches = Vec::new();
                                         { let mut $automations_actions = Vec::new();
-                                        { let mut $start_automations_fetch = | mut $directory: String /* RT-TODO: param type */ | {
-                                        { let mut slot = None;
-                                        { mutex_lock($automations_mutex);
-                                        $automations_fetches = list_append(($automations_fetches).clone() /* deref */,
-                                            vec![slot]); mutex_unlock($automations_mutex);
-                                        $hooks.on_automations_fetch($directory, ((| mut result: String /* RT-TODO: param type */ | {
-                                            slot = Some(result)
-                                            })))
-                                        }
-                                        }
-                                        }; { let mut $run_async_command = | mut managed: Option<String> /* RT-TODO: param type */,
-                                        mut info: String /* RT-TODO: param type */, mut success: String /* RT-TODO: param type */,
-                                        mut action: String /* RT-TODO: param type */ | {
-                                        let mut managed = managed.unwrap_or(false);
-                                        { $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            30000, info)));
-                                        $draw(true, ()); { let mut slot = None;
-                                        { mutex_lock($async_command_mutex);
-                                        $async_commands = list_append(($async_commands).clone() /* deref */,
-                                            vec![(success, slot)]);
-                                        mutex_unlock($async_command_mutex);
-                                        if managed { { $service_restart_since_ms = Some(((unix_gettimeofday() *1000.0)));
-                                        { let _ = (thread_create(((| (): () | {
-                                            { slot = Some(({
-                                            action(())
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: e -> Error((printexc_to_string(e))) */)); if managed {
-                                            $service_restart_since_ms = None;
-                                            }
-                                            }
-                                            })), ()));
-                                        }
+                                        { let mut $start_automations_fetch = |directory: String| {
+                                            let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+                                            mutex_lock(&$automations_mutex);
+                                            $automations_fetches.push(slot.clone());
+                                            mutex_unlock(&$automations_mutex);
+                                            (($hooks.on_automations_fetch)(directory))(
+                                                std::sync::Arc::new(move |result| {
+                                                    *slot.lock() = Some(result);
+                                                }))
                                         };
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }; { let mut $plugin_theme_previous =
+                                        { let mut $run_async_command = |managed: bool, info: &str, success: &str,
+                                            action: std::sync::Arc<dyn Fn(()) -> Result<(), String> + Send + Sync + Drop>| {
+                                            $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                crate::tui_screens::toast_make(None, 30000, None, None, None, false,
+                                                    crate::tui_screens::ToastVariant::Toast_info, info.to_string()));
+                                            $draw(true, ());
+                                            let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+                                            mutex_lock(&$async_command_mutex);
+                                            $async_commands.push((success.to_string(), slot.clone()));
+                                            mutex_unlock(&$async_command_mutex);
+                                            if managed {
+                                                *$service_restart_since_ms.lock() =
+                                                    Some(unix_gettimeofday() * 1000.0);
+                                            }
+                                            let restart_since = $service_restart_since_ms.clone();
+                                            let _ = thread_create(move |_: ()| {
+                                                *slot.lock() = Some(action(()));
+                                                if managed {
+                                                    *restart_since.lock() = None;
+                                                }
+                                            }, ());
+                                        };
+                                        { let mut $plugin_theme_previous =
                                         /* Data refresh runs off the render path: building the full
                                            snapshot (git diff/branches, catalog projections, plugin hooks)
                                            took hundreds of ms synchronously before the first paint of
@@ -694,10 +757,11 @@ macro_rules! tui_wiring_run_p07 {
                                            with the data already in state, the refresh lands on an idle
                                            tick like the original's reactive stores. Requests coalesce:
                                            one build in flight, one rerun queued. */
-                                        ref_new(None); { let mut $refresh_mutex = mutex_create();
-                                        { let mut $refresh_running = false;
-                                        { let mut $refresh_queued = false;
-                                        { let mut $refresh_pending = None;
+                                        ref_new(None); { let mut $refresh_mutex = std::sync::Arc::new(mutex_create());
+                                        { let mut $refresh_running = std::sync::Arc::new(std::sync::Mutex::new(false));
+                                        { let mut $refresh_queued = std::sync::Arc::new(std::sync::Mutex::new(false));
+                                        { let mut $refresh_pending: std::sync::Arc<std::sync::Mutex<Option<Data>>> =
+                                            std::sync::Arc::new(std::sync::Mutex::new(None));
                                         { let mut $models_refresh_running =
                                         /* Models lane: opening /models or /connect must not queue behind
                                            a full build (startup git diff over many untracked files ran
@@ -705,24 +769,25 @@ macro_rules! tui_wiring_run_p07 {
                                            starved). It runs its own thread and lands through the same
                                            pending slot; built_at ordering below drops whichever snapshot
                                            is staler. */
-                                        ref_new(false); { let mut models_refresh_queued = false;
+                                        std::sync::Arc::new(std::sync::Mutex::new(false)); { let mut models_refresh_queued = std::sync::Arc::new(std::sync::Mutex::new(false));
                                         { let mut applied_built_at = 0.0;
-                                        { let mut $apply_data = | mut $data: String /* RT-TODO: param type */ | {
-                                        if ($data.built_at >= (applied_built_at).clone() /* deref */) {
-                                        { { applied_built_at = $data.built_at;
-                                        crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = refresh_data(($state).clone() /* deref */, $data)
-                                            })))
-                                        }
+                                        { let mut $apply_data = |data: Data| {
+                                            if data.built_at >= applied_built_at {
+                                                applied_built_at = data.built_at;
+                                                with_state_lock_once(|| {
+                                                    $state = refresh_data($state.clone(), data.clone())
+                                                })
+                                            }
                                         };
-                                        }
-                                        }; { let mut $palette_lookup_slot = /* command-palette.tsx matched resource result slot */ ref_new(None);
-                                        { let mut last_discover_refresh = 0.0;
-                                        { let mut apply_palette_lookup = | (): () | {
-                                        match ($palette_lookup_slot).clone() /* deref */ {
+                                        { let mut $palette_lookup_slot: std::sync::Arc<std::sync::Mutex<Option<(String,
+                                            Option<crate::tui_dialog::SessionEntry>)>>> =
+                                            std::sync::Arc::new(std::sync::Mutex::new(None));
+                                        { let mut $last_discover_refresh = 0.0;
+                                        { let mut $apply_palette_lookup = || {
+                                        match $palette_lookup_slot.lock().clone() {
                                         Some((id, entry)) => {
-                                        { $palette_lookup_slot = None;
-                                        crate::tui_app::with_state_lock(((| (): () | {
+                                        { *$palette_lookup_slot.lock() = None;
+                                        with_state_lock_once(((|| {
                                             $state = crate::tui_app::apply_palette_lookup(($state).clone() /* deref */,
                                             id, entry)
                                             })))
@@ -735,26 +800,26 @@ macro_rules! tui_wiring_run_p07 {
                                            "Loading diff…" (Esc closes the panel meanwhile); a generation
                                            counter drops stale loads when the user switches source again
                                            or closes and reopens */
-                                        ref_new(0); { let mut $diff_load_slot = None;
-                                        { let mut apply_diff_load = | (): () | {
-                                        match ($diff_load_slot).clone() /* deref */ {
+                                        ref_new(0); { let mut $diff_load_slot: std::sync::Arc<std::sync::Mutex<Option<(i64,
+                                            Vec<crate::tui_feature::DiffFile>, Option<String>)>>> =
+                                            std::sync::Arc::new(std::sync::Mutex::new(None));
+                                        { let mut $apply_diff_load = || {
+                                        match $diff_load_slot.lock().clone() {
                                         Some((generation, files, detail)) => {
-                                        { $diff_load_slot = None;
+                                        { *$diff_load_slot.lock() = None;
                                         if (generation == ($diff_load_generation).clone() /* deref */) {
-                                        crate::tui_app::with_state_lock(((| (): () | {
-                                            { let mut panel_open = match ($state.panel).clone() /* deref */ {
+                                        with_state_lock_once(((|| {
+                                            { let mut panel_open = match &$state.panel {
                                             Some((crate::tui_app::PanelKind::Diff, _)) => {
                                             true
                                             }, _ => { false
                                             }
-                                            }; { $state = Data /* RT-TODO: record type inferred (ambiguous) */ {
-                                            screens: crate::tui_screens::Data {
-                                            diff_files: files, diff_source_detail: detail, diff_loading: false,
-                                            .. (($state.screens).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */, .. (($state).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */; if
+                                            }; { let mut next = $state.clone();
+                                            next.screens.diff_files = files;
+                                            next.screens.diff_source_detail = detail;
+                                            next.screens.diff_loading = false;
+                                            $state = next;
+                                            if
                                             /* viewer.rs loaded() reset only while the viewer is still
                                                open; a load landing after Esc just feeds the next open */
                                             panel_open { { {
@@ -776,47 +841,51 @@ macro_rules! tui_wiring_run_p07 {
                                            mentioned ids; drain them into one lookup thread (sync dedupes
                                            in-flight/finished in the label resolver), a miss marks the id
                                            missing so it stays a plain ID. */
-                                        ref_new(None); { let mut apply_session_link_sync = | (): () | {
-                                        { (match (session_link_slot).clone() /* deref */ {
+                                        std::sync::Arc::new(std::sync::Mutex::new(None)); { let mut $apply_session_link_sync = || {
+                                        { (match session_link_slot.lock().clone() {
                                             Some(results) => {
-                                            { session_link_slot = None; crate::tui_app::with_state_lock(((| (): () | {
+                                            { *session_link_slot.lock() = None; with_state_lock_once(((|| {
                                             $state = crate::tui_app::apply_session_link_sync(($state).clone() /* deref */,
                                             results)
                                             })))
                                             }
                                             }, None => { ()
                                             }
-                                            }); { let mut queue = ((($state.session_link_queue).clone() /* deref */)).clone() /* deref */;
-                                        if (queue != Vec::new()) {
-                                        { { ($state.session_link_queue).clone() /* deref */ = Vec::new();
-                                        { let mut ids = list_filter(((| mut id: String /* RT-TODO: param type */ | {
-                                            (!(list_mem(id, ($state.session_link_inflight).clone() /* deref */)))
-                                            })), queue); if (ids != Vec::new()) {
-                                        { { crate::tui_app::with_state_lock(((| (): () | {
-                                            $state = crate::tui_app::AutomationAction {
-                                            session_link_inflight: list_append(ids, ($state.session_link_inflight).clone() /* deref */),
-                                            .. (($state).clone() /* deref */).clone()
+                                            }); { let mut queue = {
+                                            let mut q = $state.session_link_queue.lock();
+                                            let taken = q.clone();
+                                            q.clear();
+                                            taken
+                                        };
+                                        if !queue.is_empty() {
+                                            let ids: Vec<String> = queue.into_iter()
+                                                .filter(|id| !list_mem(id.clone(),
+                                                    $state.session_link_inflight.clone()))
+                                                .collect();
+                                            if !ids.is_empty() {
+                                                with_state_lock_once(|| {
+                                                    let mut next = $state.clone();
+                                                    next.session_link_inflight =
+                                                        list_append(ids.clone(),
+                                                            next.session_link_inflight.clone());
+                                                    $state = next;
+                                                });
+                                                let slot = session_link_slot.clone();
+                                                let hooks = $hooks.clone();
+                                                let _ = thread_create(move |_: ()| {
+                                                    let results = ids.into_iter()
+                                                        .map(|id| {
+                                                            let found = (hooks.on_session_lookup)(id.clone());
+                                                            (id, found)
+                                                        }).collect::<Vec<_>>();
+                                                    *slot.lock() = Some(results);
+                                                }, ());
                                             }
-                                            /* RT-TODO: record update */
-                                            }))); { let _ = (thread_create(((| (): () | {
-                                            session_link_slot = Some((list_map(((| mut id: String /* RT-TODO: param type */ | {
-                                            (id, {
-                                            $hooks.on_session_lookup(id)
-                                            }
-                                            /* RT-TODO: try/with direct-call arm: _ -> None */)
-                                            })), ids)))
-                                            })), ()));
                                         }
                                         }
                                         };
-                                        }
-                                        }
-                                        }
                                         };
-                                        }
-                                        }
-                                        }
-                                        }; { let mut $diff_refresh_running =
+                                        { let mut $diff_refresh_running =
                                         /* Targeted lanes (models/diff/stats): opening those panels must
                                            not queue behind a full build (startup git diff over many
                                            untracked files ran for minutes; /diff and /stats sat empty and
@@ -824,64 +893,60 @@ macro_rules! tui_wiring_run_p07 {
                                            panel's data over the last snapshot, and lands through the same
                                            pending slot; built_at ordering drops whichever snapshot is
                                            staler. */
-                                        ref_new(false); { let mut diff_refresh_queued = false;
-                                        { let mut $stats_refresh_running = false;
-                                        { let mut $stats_refresh_queued = false;
-                                        { let refresh_lane_slot: RecursiveSlot<dyn Fn(String, String, String, String, ()) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via refresh_lane_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let $refresh_lane: RecursiveFn<dyn Fn(String, String, String, String, ()) -> () + Send + Sync + Drop> = { let refresh_lane_slot = refresh_lane_slot.clone(); std::sync::Arc::new(move | mut kind: String /* RT-TODO: param type */, mut label: String /* RT-TODO: param type */,
-                                            mut running: String /* RT-TODO: param type */, mut queued: String /* RT-TODO: param type */,
-                                            (): () | { { mutex_lock(refresh_mutex);
-                                        if (running).clone() /* deref */ {
-                                        { { queued = true; mutex_unlock(refresh_mutex)
-                                        }
-                                        }
-                                        }  else { { { running = true;
-                                        mutex_unlock(refresh_mutex);
-                                        { let _ = (thread_create(((| (): () | {
-                                            { let mut started = unix_gettimeofday(); {
-                                            let mut $data = {
-                                            hooks.on_refresh_data(kind)
+                                        std::sync::Arc::new(std::sync::Mutex::new(false)); { let mut diff_refresh_queued = std::sync::Arc::new(std::sync::Mutex::new(false));
+                                        { let mut $stats_refresh_running = std::sync::Arc::new(std::sync::Mutex::new(false));
+                                        { let mut $stats_refresh_queued = std::sync::Arc::new(std::sync::Mutex::new(false));
+                                        { let refresh_lane_slot: RecursiveSlot<std::sync::Arc<dyn Fn(String, String, std::sync::Arc<std::sync::Mutex<bool>>, std::sync::Arc<std::sync::Mutex<bool>>) -> () + Send + Sync + Drop>> = recursive_slot();
+                                            let $refresh_lane: RecursiveFn<std::sync::Arc<dyn Fn(String, String, std::sync::Arc<std::sync::Mutex<bool>>, std::sync::Arc<std::sync::Mutex<bool>>) -> () + Send + Sync + Drop>> = { let refresh_lane_slot = refresh_lane_slot.clone(); std::sync::Arc::new(move |kind: String, label: String,
+                                            running: std::sync::Arc<std::sync::Mutex<bool>>,
+                                            queued: std::sync::Arc<std::sync::Mutex<bool>>| {
+                                            mutex_lock(&*$refresh_mutex);
+                                            if *running.lock() {
+                                                *queued.lock() = true;
+                                                mutex_unlock(&*$refresh_mutex);
+                                                return;
                                             }
-                                            /* RT-TODO: try/with direct-call arm: _ -> None */; {
-                                            timing_log(label, started); mutex_lock(refresh_mutex); (match $data {
-                                            Some($data) => {
-                                            (match (refresh_pending).clone() /* deref */ {
-                                            Some(pending) if (pending.built_at> $data.built_at) => {
-                                            ()
-                                            }, _ => { refresh_pending = Some($data)
-                                            }
-                                            })
-                                            }, None => { ()
-                                            }
-                                            }); running = false; {
-                                            let mut rerun = (queued).clone() /* deref */; {
-                                            queued = false; mutex_unlock(refresh_mutex); if rerun {
-                                            ({ let __recursive = refresh_lane_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(kind, label, running, queued, ());
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })), ()));
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }) }; *refresh_lane_slot.lock() = Some($refresh_lane.clone());
-                                        /* $refresh_lane filled into refresh_lane_slot above */;
-                                        { let mut refresh_models = | (): () | {
-                                        $refresh_lane(Models, "refresh.models", $models_refresh_running, models_refresh_queued,
-                                            ())
-                                        }; { let mut $refresh_diff = | (): () | {
-                                        $refresh_lane(Diff, "refresh.diff", $diff_refresh_running, diff_refresh_queued,
-                                            ())
+                                            *running.lock() = true;
+                                            mutex_unlock(&*$refresh_mutex);
+                                            let hooks = $hooks.clone();
+                                            let refresh_mutex = $refresh_mutex.clone();
+                                            let refresh_pending = $refresh_pending.clone();
+                                            let lane_slot = refresh_lane_slot.clone();
+                                            let _ = thread_create(move |_: ()| {
+                                                let started = unix_gettimeofday();
+                                                let data = (hooks.on_refresh_data)(kind.clone());
+                                                timing_log(&label, started);
+                                                mutex_lock(&*refresh_mutex);
+                                                if let Some(data) = data {
+                                                    let mut pending = refresh_pending.lock();
+                                                    let stale = match &*pending {
+                                                        Some(p) => p.built_at > data.built_at,
+                                                        None => false,
+                                                    };
+                                                    if !stale {
+                                                        *pending = Some(data);
+                                                    }
+                                                }
+                                                *running.lock() = false;
+                                                let rerun = *queued.lock();
+                                                *queued.lock() = false;
+                                                mutex_unlock(&*refresh_mutex);
+                                                if rerun {
+                                                    if let Some(lane) = lane_slot.lock().as_ref().cloned() {
+                                                        (*lane)(kind, label, running, queued);
+                                                    }
+                                                }
+                                            }, ());
+                                            }) }; *refresh_lane_slot.lock() = Some($refresh_lane.clone());
+                                        { let mut $refresh_models = || {
+                                        (*$refresh_lane)("Models".to_string(), "refresh.models".to_string(),
+                                            $models_refresh_running.clone(), models_refresh_queued.clone())
+                                        }; { let mut $refresh_diff = || {
+                                        (*$refresh_lane)("Diff".to_string(), "refresh.diff".to_string(),
+                                            $diff_refresh_running.clone(), diff_refresh_queued.clone())
                                         };
         $($rest)*
 } } } } } } } } } } } } } } } } } } } } } } } }
-} } } } } } } } } } } } } } } } } }
+}; } } } } } } } } } } } } } } } } }
     };
 }

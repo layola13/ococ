@@ -30,25 +30,11 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 || !had_panel && !state.terminal_active && !super::diff_panel_open(state.clone())
                 && (layout.sidebar_width > 0 || layout.sidebar_overlay);
             let next = if shown { "hide".to_string() } else { "auto".to_string() };
-            let state = super::State {
-                layout_sidebar: Some(next.clone()),
-                sidebar_floating: false,
-                screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens.clone() },
-                plugin_panel_focused: false,
-                sidebar: crate::tui_sidebar::Sidebar { visible: !shown, open_: !shown, ..state.sidebar.clone() },
-                ..state
-            };
+            let state = ({ let __rt_f0 = Some(next.clone()); let __rt_f1 = false; let __rt_f2 = ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.plugin_panel = __rt_f0; __rt_upd }); let __rt_f3 = false; let __rt_f4 = ({ let __rt_f0 = !shown; let __rt_f1 = !shown; let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.visible = __rt_f0; __rt_upd.open_ = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.layout_sidebar = __rt_f0; __rt_upd.sidebar_floating = __rt_f1; __rt_upd.screens = __rt_f2; __rt_upd.plugin_panel_focused = __rt_f3; __rt_upd.sidebar = __rt_f4; __rt_upd });
             let state = if shown {
                 state
             } else {
-                super::State {
-                    terminal_active: false,
-                    terminal_focused: false,
-                    terminal_id: None,
-                    terminal_screen: None,
-                    terminal_failure: None,
-                    ..state
-                }
+                ({ let __rt_f0 = false; let __rt_f1 = false; let __rt_f2 = None; let __rt_f3 = None; let __rt_f4 = None; let mut __rt_upd: super::State = state; __rt_upd.terminal_active = __rt_f0; __rt_upd.terminal_focused = __rt_f1; __rt_upd.terminal_id = __rt_f2; __rt_upd.terminal_screen = __rt_f3; __rt_upd.terminal_failure = __rt_f4; __rt_upd })
             };
             (
                 super::close_dialog(state),
@@ -69,7 +55,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 (state, super::Action::Continue)
             } else {
                 (
-                    super::State { plugin_panel_focused: false, terminal_focused: false, diff_focused: false, ..state },
+                    ({ let __rt_f0 = false; let __rt_f1 = false; let __rt_f2 = false; let mut __rt_upd: super::State = state; __rt_upd.plugin_panel_focused = __rt_f0; __rt_upd.terminal_focused = __rt_f1; __rt_upd.diff_focused = __rt_f2; __rt_upd }),
                     super::Action::Continue,
                 )
             },
@@ -78,13 +64,13 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 (state, super::Action::Continue)
             } else {
                 let closed =
-                    super::State { composer: crate::tui_sidebar::Composer { open_: false, ..state.composer.clone() }, ..state.clone() };
+                    ({ let __rt_f0 = ({ let __rt_f0 = false; let mut __rt_upd: crate::tui_sidebar::Composer = state.composer.clone(); __rt_upd.open_ = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.composer = __rt_f0; __rt_upd });
                 if state.screens.plugin_panel != None {
-                    (super::State { plugin_panel_focused: true, ..closed }, super::Action::Continue)
+                    (({ let __rt_f0 = true; let mut __rt_upd: super::State = closed; __rt_upd.plugin_panel_focused = __rt_f0; __rt_upd }), super::Action::Continue)
                 } else if super::diff_docked_at(super::width(state.clone()), state.clone()) {
-                    (super::State { diff_focused: true, ..closed }, super::Action::Continue)
+                    (({ let __rt_f0 = true; let mut __rt_upd: super::State = closed; __rt_upd.diff_focused = __rt_f0; __rt_upd }), super::Action::Continue)
                 } else if state.terminal_active {
-                    (super::State { terminal_focused: true, ..closed }, super::Action::Continue)
+                    (({ let __rt_f0 = true; let mut __rt_upd: super::State = closed; __rt_upd.terminal_focused = __rt_f0; __rt_upd }), super::Action::Continue)
                 } else {
                     (state, super::Action::Continue)
                 }
@@ -98,10 +84,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             },
         "composer.toggle" =>
             (
-                super::State {
-                    composer: crate::tui_sidebar::Composer { open_: !state.composer.open_, ..state.composer.clone() },
-                    ..state
-                },
+                ({ let __rt_f0 = ({ let __rt_f0 = !state.composer.open_; let mut __rt_upd: crate::tui_sidebar::Composer = state.composer.clone(); __rt_upd.open_ = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.composer = __rt_f0; __rt_upd }),
                 super::Action::Continue,
             ),
         "agent.cycle" => super::cycle_agent(state),
@@ -111,10 +94,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             (*super::editor_clear_hook().lock())(());
             (
                 super::close_dialog(
-                    super::State {
-                    editor_context: crate::editor_context::dismiss(state.editor_context.clone(), super::editor_context_enabled(state.clone())),
-                    ..state
-                },
+                    ({ let __rt_f0 = crate::editor_context::dismiss(state.editor_context.clone(), super::editor_context_enabled(state.clone())); let mut __rt_upd: super::State = state; __rt_upd.editor_context = __rt_f0; __rt_upd }),
                 ),
                 super::Action::Continue,
             )
@@ -129,7 +109,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                     (previous)(candidate)
                 };
             (
-                super::close_dialog(super::State { settings_stored: std::sync::Arc::new(settings_stored), ..state }),
+                super::close_dialog(({ let __rt_f0 = std::sync::Arc::new(settings_stored); let mut __rt_upd: super::State = state; __rt_upd.settings_stored = __rt_f0; __rt_upd })),
                 super::Action::Setting_changed("diffs.wrap".to_string(), crate::tui_dialogs::SettingValue::SString(next)),
             )
         }
@@ -137,7 +117,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             let next = !state.screens.session_scrollbar;
             (
                 super::close_dialog(
-                    super::State { screens: crate::tui_screens::Data { session_scrollbar: next, ..state.screens.clone() }, ..state },
+                    ({ let __rt_f0 = ({ let __rt_f0 = next; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_scrollbar = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd }),
                 ),
                 super::Action::Setting_changed("session.scrollbar".to_string(), crate::tui_dialogs::SettingValue::SBool(next)),
             )
@@ -145,14 +125,10 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
         "session.toggle.thinking" => {
             let next = !state.screens.session_thinking_show;
             let app = state.live.app.clone();
-            let tui = crate::tui::State { thinking_show: next, ..app.tui.clone() };
+            let tui = ({ let __rt_f0 = next; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.thinking_show = __rt_f0; __rt_upd });
             (
                 super::close_dialog(
-                    super::State {
-                    screens: crate::tui_screens::Data { session_thinking_show: next, ..state.screens.clone() },
-                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
-                    ..state
-                },
+                    ({ let __rt_f0 = ({ let __rt_f0 = next; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_thinking_show = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd }),
                 ),
                 super::Action::Setting_changed(
                     "session.thinking".to_string(),
@@ -163,14 +139,10 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
         "session.toggle.exploration_grouping" => {
             let next = !state.screens.session_grouping_auto;
             let app = state.live.app.clone();
-            let tui = crate::tui::State { session_grouping_auto: next, ..app.tui.clone() };
+            let tui = ({ let __rt_f0 = next; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session_grouping_auto = __rt_f0; __rt_upd });
             (
                 super::close_dialog(
-                    super::State {
-                    screens: crate::tui_screens::Data { session_grouping_auto: next, ..state.screens.clone() },
-                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
-                    ..state
-                },
+                    ({ let __rt_f0 = ({ let __rt_f0 = next; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_grouping_auto = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd }),
                 ),
                 super::Action::Setting_changed(
                     "session.grouping".to_string(),
@@ -185,17 +157,9 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 _ => "low".to_string(),
             };
             let app = state.live.app.clone();
-            let tui = crate::tui::State { session_verbosity: next.clone(), ..app.tui.clone() };
+            let tui = ({ let __rt_f0 = next.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session_verbosity = __rt_f0; __rt_upd });
             let after = super::close_dialog(
-                super::State {
-                screens: crate::tui_screens::Data { session_verbosity: next.clone(), ..state.screens.clone() },
-                live: crate::tui_live::State {
-                    app: crate::tui_notty::App { tui: tui, ..app },
-                    expanded_reasoning_groups: super::retranslate_group_choices(super::verbosity_high(next.clone()), state.live.expanded_reasoning_groups.clone()),
-                    ..state.live.clone()
-                },
-                ..state.clone()
-            },
+                ({ let __rt_f0 = ({ let __rt_f0 = next.clone(); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_verbosity = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let __rt_f1 = super::retranslate_group_choices(super::verbosity_high(next.clone()), state.live.expanded_reasoning_groups.clone()); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd.expanded_reasoning_groups = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd }),
             );
             (
                 super::anchor_after_auto_fold(state.clone(), after.clone(), None),
@@ -273,10 +237,7 @@ pub fn dispatch_command(state: super::State, command: String) -> (super::State, 
     if (command.len() as i64) > 8 && command[0 as usize..(0 + 8) as usize].to_string() == "setting:" {
         (
             super::open_dialog(None, None,
-                super::State {
-                settings_current: Some(command[8 as usize..(8 + (command.len() as i64) - 8) as usize].to_string()),
-                ..state
-            },
+                ({ let __rt_f0 = Some(command[8 as usize..(8 + (command.len() as i64) - 8) as usize].to_string()); let mut __rt_upd: super::State = state; __rt_upd.settings_current = __rt_f0; __rt_upd }),
                 super::DialogKind::Settings,
             ),
             super::Action::Continue,
@@ -319,11 +280,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                     if setting.opens_picker && direction == 0 && super::new_designs(state.clone()) {
                         (
                             super::open_dialog(None, None,
-                                super::State {
-                                themes_return_settings: true,
-                                settings_current: Some("theme.name".to_string()),
-                                ..state
-                            },
+                                ({ let __rt_f0 = true; let __rt_f1 = Some("theme.name".to_string()); let mut __rt_upd: super::State = state; __rt_upd.themes_return_settings = __rt_f0; __rt_upd.settings_current = __rt_f1; __rt_upd }),
                                 super::DialogKind::Themes,
                             ),
                             super::Action::Setting_open_picker(crate::tui_dialogs::setting_id(&setting)),
@@ -356,7 +313,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                         (previous)(candidate)
                                     };
                                 let settings_stored: super::SettingsStored = std::sync::Arc::new(settings_stored);
-                                let state = super::State { settings_stored: settings_stored.clone(), ..state };
+                                let state = ({ let __rt_f0 = settings_stored.clone(); let mut __rt_upd: super::State = state; __rt_upd.settings_stored = __rt_f0; __rt_upd });
                                 let state = match (crate::tui_dialogs::setting_id(&setting).as_str(), next.clone()) {
                                     ("theme.name", crate::tui_dialogs::SettingValue::SString(value)) => super::set_theme(state, value).0,
                                     ("theme.mode", crate::tui_dialogs::SettingValue::SString(v)) if v == "dark" => super::set_theme_mode(state, crate::tui_theme::Mode::Dark).0,
@@ -365,80 +322,37 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     ("animations", crate::tui_dialogs::SettingValue::SBool(value)) => super::apply_animations(state, value),
                                     ("session.tps", crate::tui_dialogs::SettingValue::SBool(value)) => {
                                         let app = state.live.app.clone();
-                                        let tui = crate::tui::State { tps_show: value, ..app.tui.clone() };
-                                        super::State {
-                                            screens: crate::tui_screens::Data { session_tps: value, ..state.screens.clone() },
-                                            live: crate::tui_live::State {
-                                                app: crate::tui_notty::App { tui: tui, ..app },
-                                                ..state.live
-                                            },
-                                            ..state
-                                        }
+                                        let tui = ({ let __rt_f0 = value; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.tps_show = __rt_f0; __rt_upd });
+                                        ({ let __rt_f0 = ({ let __rt_f0 = value; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_tps = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd })
                                     }
                                     ("session.thinking", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let show = value == "show";
                                         let app = state.live.app.clone();
-                                        let tui = crate::tui::State { thinking_show: show, ..app.tui.clone() };
-                                        super::State {
-                                            screens: crate::tui_screens::Data { session_thinking_show: show, ..state.screens.clone() },
-                                            live: crate::tui_live::State {
-                                                app: crate::tui_notty::App { tui: tui, ..app },
-                                                ..state.live
-                                            },
-                                            ..state
-                                        }
+                                        let tui = ({ let __rt_f0 = show; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.thinking_show = __rt_f0; __rt_upd });
+                                        ({ let __rt_f0 = ({ let __rt_f0 = show; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_thinking_show = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd })
                                     }
                                     ("session.grouping", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let auto = value != "none";
                                         let app = state.live.app.clone();
-                                        let tui = crate::tui::State { session_grouping_auto: auto, ..app.tui.clone() };
-                                        super::State {
-                                            screens: crate::tui_screens::Data { session_grouping_auto: auto, ..state.screens.clone() },
-                                            live: crate::tui_live::State {
-                                                app: crate::tui_notty::App { tui: tui, ..app },
-                                                ..state.live
-                                            },
-                                            ..state
-                                        }
+                                        let tui = ({ let __rt_f0 = auto; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session_grouping_auto = __rt_f0; __rt_upd });
+                                        ({ let __rt_f0 = ({ let __rt_f0 = auto; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_grouping_auto = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd })
                                     }
                                     ("session.verbosity", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let app = state.live.app.clone();
-                                        let tui = crate::tui::State { session_verbosity: value.clone(), ..app.tui.clone() };
-                                        super::State {
-                                            screens: crate::tui_screens::Data { session_verbosity: value.clone(), ..state.screens.clone() },
-                                            live: crate::tui_live::State {
-                                                app: crate::tui_notty::App { tui: tui, ..app },
-                                                expanded_reasoning_groups: super::retranslate_group_choices(
+                                        let tui = ({ let __rt_f0 = value.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session_verbosity = __rt_f0; __rt_upd });
+                                        ({ let __rt_f0 = ({ let __rt_f0 = value.clone(); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_verbosity = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let __rt_f1 = super::retranslate_group_choices(
                                                     super::verbosity_high(value.clone()),
                                                     state.live.expanded_reasoning_groups.clone(),
-                                                ),
-                                                ..state.live
-                                            },
-                                            ..state
-                                        }
+                                                ); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd.expanded_reasoning_groups = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd })
                                     }
                                     ("session.markdown", crate::tui_dialogs::SettingValue::SString(value)) => {
                                         let source = value == "source";
                                         let app = state.live.app.clone();
-                                        let tui = crate::tui::State { session_markdown_source: source, ..app.tui.clone() };
-                                        super::State {
-                                            screens: crate::tui_screens::Data {
-                                                session_markdown_source: source,
-                                                ..state.screens
-                                            },
-                                            live: crate::tui_live::State {
-                                                app: crate::tui_notty::App { tui: tui, ..app },
-                                                ..state.live
-                                            },
-                                            ..state
-                                        }
+                                        let tui = ({ let __rt_f0 = source; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session_markdown_source = __rt_f0; __rt_upd });
+                                        ({ let __rt_f0 = ({ let __rt_f0 = source; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.session_markdown_source = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd })
                                     }
                                     ("session.sidebar", crate::tui_dialogs::SettingValue::SString(_)) =>
-                                        super::State {
-                                            layout_sidebar: None,
-                                            sidebar: crate::tui_sidebar::Sidebar { open_: false, ..state.sidebar.clone() },
-                                            ..state
-                                        },
+                                        ({ let __rt_f0 = None; let __rt_f1 = ({ let __rt_f0 = false; let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.open_ = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.layout_sidebar = __rt_f0; __rt_upd.sidebar = __rt_f1; __rt_upd }),
                                     ("tabs.scope", crate::tui_dialogs::SettingValue::SString(scope)) => {
                                         let directory = super::tui(state.clone()).directory;
                                         let stored = crate::tui_sidebar::load_stored_tabs(None, scope, directory);
@@ -450,14 +364,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                         } else {
                                             super::rt_append(stored, vec![crate::tui_sidebar::make_tab(session.title.clone(), "".to_string(), None, false, None, false, session_id.clone())])
                                         };
-                                        super::State {
-                                            tabs: crate::tui_sidebar::TabsState {
-                                                tabs: tabs,
-                                                active: session_id,
-                                                ..state.tabs.clone()
-                                            },
-                                            ..state
-                                        }
+                                        ({ let __rt_f0 = ({ let __rt_f0 = tabs; let __rt_f1 = session_id; let mut __rt_upd: crate::tui_sidebar::TabsState = state.tabs.clone(); __rt_upd.tabs = __rt_f0; __rt_upd.active = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.tabs = __rt_f0; __rt_upd })
                                     }
                                     _ => state,
                                 };
@@ -473,17 +380,9 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     Some(&state.theme_name),
                                     &stored_fn,
                                 );
-                                let dialog = crate::tui_dialog::State {
-                                    filter: dialog.filter.clone(),
-                                    selected: dialog.selected,
-                                    navigated: dialog.navigated,
-                                    scroll_offset: dialog.scroll_offset,
-                                    scroll_reveal: dialog.scroll_reveal,
-                                    scroll_center: dialog.scroll_center,
-                                    ..fresh
-                                };
+                                let dialog = ({ let __rt_f0 = dialog.filter.clone(); let __rt_f1 = dialog.selected; let __rt_f2 = dialog.navigated; let __rt_f3 = dialog.scroll_offset; let __rt_f4 = dialog.scroll_reveal; let __rt_f5 = dialog.scroll_center; let mut __rt_upd: crate::tui_dialog::State = fresh; __rt_upd.filter = __rt_f0; __rt_upd.selected = __rt_f1; __rt_upd.navigated = __rt_f2; __rt_upd.scroll_offset = __rt_f3; __rt_upd.scroll_reveal = __rt_f4; __rt_upd.scroll_center = __rt_f5; __rt_upd });
                                 (
-                                    super::State { dialog: Some((super::DialogKind::Settings, dialog)), ..state },
+                                    ({ let __rt_f0 = Some((super::DialogKind::Settings, dialog)); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd }),
                                     super::Action::Setting_changed(crate::tui_dialogs::setting_id(&setting), next),
                                 )
                             }
@@ -501,11 +400,11 @@ pub fn connect_integration(state: &super::State, id: String) -> Option<crate::co
 }
 
 pub fn close_connect(state: super::State) -> super::State {
-    super::State { connect_view: None, connect_snapshot: None, ..state }
+    ({ let __rt_f0 = None; let __rt_f1 = None; let mut __rt_upd: super::State = state; __rt_upd.connect_view = __rt_f0; __rt_upd.connect_snapshot = __rt_f1; __rt_upd })
 }
 
 pub fn set_connect_view(state: super::State, view: Option<super::ConnectView>) -> super::State {
-    super::State { connect_view: view, ..state }
+    ({ let __rt_f0 = view; let mut __rt_upd: super::State = state; __rt_upd.connect_view = __rt_f0; __rt_upd })
 }
 
 // Executor feeds: OAuth attempt arrived (auto/code/paste),
@@ -564,13 +463,7 @@ pub fn set_connect_external_opened(state: super::State, opened: bool) -> super::
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_form(super::ConnectForm {
-                cf_opened: form.cf_opened || opened,
-                cf_opening: false,
-                cf_filter: "".to_string(),
-                cf_selected: 0,
-                ..form.clone()
-            }),
+                super::ConnectView::Connect_form(({ let __rt_f0 = form.cf_opened || opened; let __rt_f1 = false; let __rt_f2 = "".to_string(); let __rt_f3 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_opened = __rt_f0; __rt_upd.cf_opening = __rt_f1; __rt_upd.cf_filter = __rt_f2; __rt_upd.cf_selected = __rt_f3; __rt_upd })),
             ),
             ),
         // externalAnswer rebuilds the DialogSelect after
@@ -584,20 +477,20 @@ pub fn set_connect_error(state: super::State, error: String) -> super::State {
         Some(super::ConnectView::Connect_key(prompt)) =>
             super::set_connect_view(
                 state,
-                Some(super::ConnectView::Connect_key(super::ConnectPrompt { cp_error: Some(error), ..prompt.clone() })),
+                Some(super::ConnectView::Connect_key(({ let __rt_f0 = Some(error); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_error = __rt_f0; __rt_upd }))),
             ),
         Some(super::ConnectView::Connect_oauth_code(prompt, attempt)) =>
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_oauth_code(super::ConnectPrompt { cp_error: Some(error), ..prompt.clone() }, attempt),
+                super::ConnectView::Connect_oauth_code(({ let __rt_f0 = Some(error); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_error = __rt_f0; __rt_upd }), attempt),
             ),
             ),
         Some(super::ConnectView::Connect_oauth_paste(prompt, attempt)) =>
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_oauth_paste(super::ConnectPrompt { cp_error: Some(error), ..prompt.clone() }, attempt),
+                super::ConnectView::Connect_oauth_paste(({ let __rt_f0 = Some(error); let mut __rt_upd: super::ConnectPrompt = prompt.clone(); __rt_upd.cp_error = __rt_f0; __rt_upd }), attempt),
             ),
             ),
         _ => state,
@@ -649,7 +542,7 @@ pub fn connect_form_advance(form: super::ConnectForm) -> super::ConnectForm {
             }
         }
     }
-    super::ConnectForm { cf_answers: answers, cf_done: done_, ..form }
+    ({ let __rt_f0 = answers; let __rt_f1 = done_; let mut __rt_upd: super::ConnectForm = form; __rt_upd.cf_answers = __rt_f0; __rt_upd.cf_done = __rt_f1; __rt_upd })
 }
 
 pub fn connect_form_current_index(form: super::ConnectForm) -> Option<(i64, crate::auth_login::FormField)> {
@@ -695,19 +588,7 @@ pub fn connect_form_init(form: super::ConnectForm) -> super::ConnectForm {
             } else {
                 crate::connect::form_text_initial(field.clone())
             };
-            super::ConnectForm {
-                cf_selected: crate::connect::form_selected_initial(field.clone()),
-                cf_editing: false,
-                cf_text: text.clone(),
-                cf_cursor: (text.len() as i64),
-                cf_error: None,
-                cf_opened: false,
-                cf_opening: false,
-                cf_multi: crate::connect::form_multi_initial(field.clone()),
-                cf_filter: "".to_string(),
-                cf_scroll: None,
-                ..form
-            }
+            ({ let __rt_f0 = crate::connect::form_selected_initial(field.clone()); let __rt_f1 = false; let __rt_f2 = text.clone(); let __rt_f3 = (text.len() as i64); let __rt_f4 = None; let __rt_f5 = false; let __rt_f6 = false; let __rt_f7 = crate::connect::form_multi_initial(field.clone()); let __rt_f8 = "".to_string(); let __rt_f9 = None; let mut __rt_upd: super::ConnectForm = form; __rt_upd.cf_selected = __rt_f0; __rt_upd.cf_editing = __rt_f1; __rt_upd.cf_text = __rt_f2; __rt_upd.cf_cursor = __rt_f3; __rt_upd.cf_error = __rt_f4; __rt_upd.cf_opened = __rt_f5; __rt_upd.cf_opening = __rt_f6; __rt_upd.cf_multi = __rt_f7; __rt_upd.cf_filter = __rt_f8; __rt_upd.cf_scroll = __rt_f9; __rt_upd })
         }
     }
 }
@@ -728,7 +609,7 @@ pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) 
     //     integration: the connected toast's baseline stands from
     //     here, through the form and the key prompt, however the
     //     catalog moves meanwhile
-    let state = super::State { connect_snapshot: Some(crate::connect::snapshot_of(integration.clone())), ..state };
+    let state = ({ let __rt_f0 = Some(crate::connect::snapshot_of(integration.clone())); let mut __rt_upd: super::State = state; __rt_upd.connect_snapshot = __rt_f0; __rt_upd });
     let method_ = choice.method_.clone();
     let form = match method_.clone() {
         crate::auth_login::Method::Key_method { form, .. } | crate::auth_login::Method::OAuth_method { form, .. } | crate::auth_login::Method::External_method { form, .. } => form,

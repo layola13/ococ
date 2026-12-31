@@ -53,9 +53,16 @@ pub fn discover(env: &Env, identity: &Oidc) -> Result<Metadata, String> {
             headers: vec![("Accept".to_string(), "application/json".to_string())],
             body: String::new(),
         });
-        if let Ok(response) = response {
-            if response.status >= 200 && response.status < 300 {
-                if let Ok(json) = crate::json::parse(&response.body) {
+        // oauth_exec::HttpResponse derives no Drop, so it is
+        // destructured here rather than lost at scope end.
+        if let Ok(oauth_exec::HttpResponse {
+            status,
+            headers: _,
+            body,
+        }) = response
+        {
+            if status >= 200 && status < 300 {
+                if let Ok(json) = crate::json::parse(&body) {
                     if let Some(metadata) =
                         mcp_remote::decode_server_metadata(&json)
                     {
@@ -83,7 +90,7 @@ pub fn discover(env: &Env, identity: &Oidc) -> Result<Metadata, String> {
 
 // --- token response -> credential (oidc.ts toCredential) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Tokens {
     pub access_token: String,
     pub refresh_token: Option<String>,
@@ -197,7 +204,7 @@ pub fn to_credential(
 
 // --- refresh (oidc.ts refresh) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum RefreshError {
     Refresh_rejected(String),
     Refresh_failed(String),
@@ -299,8 +306,12 @@ pub fn refresh(
     ];
     match post_token(env, &url, &metadata, identity, &fields) {
         Err(message) => Err(RefreshError::Refresh_failed(message)),
-        Ok(response) if response.status >= 200 && response.status < 300 => {
-            match decode_tokens(&response.body) {
+        Ok(oauth_exec::HttpResponse {
+            status,
+            headers: _,
+            body,
+        }) if status >= 200 && status < 300 => {
+            match decode_tokens(&body) {
                 Err(message) => Err(RefreshError::Refresh_failed(message)),
                 Ok(tokens) => {
                     let renewed = to_credential(
@@ -326,8 +337,12 @@ pub fn refresh(
                 }
             }
         }
-        Ok(response) => {
-            let error = mcp_remote::parse_oauth_error(&response.body);
+        Ok(oauth_exec::HttpResponse {
+            status: _,
+            headers: _,
+            body,
+        }) => {
+            let error = mcp_remote::parse_oauth_error(&body);
             if rejections.contains(&error.code.as_str()) {
                 Err(RefreshError::Refresh_rejected(error.message))
             } else {

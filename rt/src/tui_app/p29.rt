@@ -265,7 +265,7 @@ pub fn reveal_diff_tree(state: super::State) -> super::State {
                     let scroll = if index < scroll {
                         index
                     } else if index >= scroll + visible { index - visible + 1 } else { scroll };
-                    super::State { diff_tree_scroll: super::rt_max(0, scroll), ..state.clone() }
+                    ({ let __rt_f0 = super::rt_max(0, scroll); let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_tree_scroll = __rt_f0; __rt_upd })
                 }
             }
         }
@@ -298,17 +298,13 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                     ),
             };
             let reviewed = state.diff_reviewed.clone().contains(&file.file.clone());
-            let state = super::State {
-                diff_menu: None,
-                diff_reviewed: if reviewed {
+            let state = ({ let __rt_f0 = None; let __rt_f1 = if reviewed {
                     state.diff_reviewed.clone()
                     .into_iter().filter(|__rt_x| { let name = __rt_x.clone(); name != file.file.clone() })
                         .collect::<Vec<_>>()
                 } else {
                     super::rt_cons(file.file.clone(), state.diff_reviewed.clone())
-                },
-                ..state.clone()
-            };
+                }; let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_menu = __rt_f0; __rt_upd.diff_reviewed = __rt_f1; __rt_upd });
             let (body, anchors, _) = super::diff_body(width, state.clone());
             let view = super::rt_max(1, super::height(state.clone()) - 1);
             let max_scroll = super::rt_max(0, (body.len() as i64) - view);
@@ -326,10 +322,7 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                     (Some(before), Some(after)) => after - before,
                     _ => 0,
                 };
-                super::State {
-                    diff_scroll: if state.diff_single { state.diff_scroll } else { clamp_scroll(state.diff_scroll + delta) },
-                    ..state.clone()
-                }
+                ({ let __rt_f0 = if state.diff_single { state.diff_scroll } else { clamp_scroll(state.diff_scroll + delta) }; let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_scroll = __rt_f0; __rt_upd })
             } else {
                 let (next, exhausted) = if state.diff_single && !reviewed {
                     match crate::tui_feature::move_patch_file_index(ordered.clone(), Some(index), 1) {
@@ -341,12 +334,7 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                 };
                 let tree = crate::tui_feature::build_file_tree(files.clone());
                 super::reveal_diff_tree(
-                    super::State {
-                    diff_selected: Some(next),
-                    diff_exhausted: exhausted,
-                    diff_hunk: None,
-                    diff_expanded: { let mut __rt_v = super::rt_append(state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), next)); __rt_v.sort_by(|__a, __b| match (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v.dedup_by(|__a, __b| (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) == 0); __rt_v },
-                    diff_scroll: if state.diff_single {
+                    ({ let __rt_f0 = Some(next); let __rt_f1 = exhausted; let __rt_f2 = None; let __rt_f3 = { let mut __rt_v = super::rt_append(state.diff_expanded.clone(), crate::tui_feature::file_parent_directories(tree.clone(), next)); __rt_v.sort_by(|__a, __b| match (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v.dedup_by(|__a, __b| (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) == 0); __rt_v }; let __rt_f4 = if state.diff_single {
                         0
                     } else {
                         match anchors.iter()
@@ -355,9 +343,7 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                             Some(line) => clamp_scroll(if line > 0 { line - 1 } else { 0 }),
                             None => state.diff_scroll,
                         }
-                    },
-                    ..state.clone()
-                },
+                    }; let mut __rt_upd: super::State = state.clone(); __rt_upd.diff_selected = __rt_f0; __rt_upd.diff_exhausted = __rt_f1; __rt_upd.diff_hunk = __rt_f2; __rt_upd.diff_expanded = __rt_f3; __rt_upd.diff_scroll = __rt_f4; __rt_upd }),
                 )
             }
         }

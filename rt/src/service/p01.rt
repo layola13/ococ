@@ -592,7 +592,7 @@ pub fn read_config_file(path: &str) -> Result<Config, String> {
             Err(parse_error) => Err(format!(
                 "Invalid service config at {}: {}",
                 path,
-                crate::json::error_to_string(parse_error)
+                crate::json::error_to_string(&parse_error)
             )),
             Ok(json) => match config_of_json(&json) {
                 Err(issue) => Err(format!(

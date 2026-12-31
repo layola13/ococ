@@ -36,8 +36,8 @@ pub fn system_parts_for(directory: Option<String>, session: Option<crate::sessio
         vec![crate::instructions::render_guidance(&skills)]
     } else { Vec::new() };
     let discovery = {
-        let options = crate::instructions::Options { claude: claude_prompt_enabled(()), ..crate::instructions::default_options };
-        let configured = ctx.config.instructions.clone().unwrap_or_default();
+        let options = crate::instructions::Options { claude: claude_prompt_enabled(), ..crate::instructions::default_options };
+        let configured = ctx.config.lock().instructions.clone().unwrap_or_default();
         match crate::instructions::load(options, &configured, &|_| None, &paths, &directory, &directory) {
             Ok(files) if !files.is_empty() => vec![crate::instructions::render(&files)],
             _ => Vec::new(),
@@ -63,7 +63,7 @@ pub fn system_parts_for(directory: Option<String>, session: Option<crate::sessio
        2026-12-21, legacy codex prompt state). A plugin returning
        the event unchanged is fine; any rewrite is rejected with
        an error and never reaches the model. See Prompt_guard. */
-    if let Some(wiring) = &ctx.plugin_wiring {
+    if let Some(wiring) = &*ctx.plugin_wiring.lock() {
         if crate::plugin_wiring::has_hook_point(wiring, "session", "context") {
             let tools: Vec<(String, String)> = crate::tool_loop::registry().into_iter().map(|definition| (definition.name, definition.description)).collect();
             let event = crate::json::Json::Object(vec![
@@ -107,14 +107,14 @@ pub static codemode_warmup_started: std::sync::Mutex<bool> = std::sync::Mutex::n
 /* repl.ts forget: session projector (fork/revert) drops warm
    bindings in every cached codemode host. */
 pub fn rt_init_repl_cancel() {
-    crate::session_deep::set_repl_forget_hook(std::rc::Rc::new(|session_id: String| {
+    crate::session_deep::set_repl_forget_hook(std::sync::Arc::new(|session_id: String| {
         let hosts: Vec<std::sync::Arc<std::sync::Mutex<crate::codemode_exec::Host>>> =
             codemode_hosts().lock().values().cloned().collect();
         for host in hosts {
             crate::codemode_exec::repl_forget(&host.lock(), &session_id);
         }
     }));
-    crate::session_deep::set_repl_cancel_hook(std::rc::Rc::new(|session_id: String| {
+    crate::session_deep::set_repl_cancel_hook(std::sync::Arc::new(|session_id: String| {
         crate::codemode_exec::cancel_session_jobs(&session_id);
     }));
 }
@@ -182,7 +182,7 @@ pub static compaction_resume_hook: std::sync::Mutex<Option<std::sync::Arc<dyn Fn
    shell injection and output scrubbing. */
 
 pub fn flag_of(ctx: std::sync::Arc<Context>, key: &str) -> bool {
-    crate::server_seed::resolve_flags(&|name: &str| rt_sys_getenv_opt(name), &app_channel(), &ctx.config_entries)
+    crate::server_seed::resolve_flags(&|name: &str| rt_sys_getenv_opt(name), &app_channel(), &ctx.config_entries.lock())
         .into_iter().find(|(name, _)| name == key).map(|(_, state)| state.enabled).unwrap_or(false)
 }
 
@@ -192,7 +192,7 @@ pub fn flag_of(ctx: std::sync::Arc<Context>, key: &str) -> bool {
    depth check runs. */
 pub fn subagent_depth_limit(ctx: std::sync::Arc<Context>) -> i64 {
     let mut experimental: Option<crate::json::Json> = None;
-    for entry in &ctx.config_entries {
+    for entry in ctx.config_entries.lock().iter() {
         let info = match entry {
             crate::config_load::Entry::Document { info, .. } => Some(info),
             crate::config_load::Entry::Integration { info, .. } => Some(info),
@@ -591,7 +591,7 @@ pub fn rt_init_elicitation_present() {
     })));
 }
 
-pub fn question_ask_of(ctx: std::sync::Arc<Context>) -> Box<dyn Fn(&crate::tool_task::question::FormRequest) -> crate::tool_task::question::FormState + Drop> {
+pub fn question_ask_of(ctx: std::sync::Arc<Context>) -> Box<dyn Fn(&crate::tool_task::question::FormRequest) -> crate::tool_task::question::FormState + Drop + Send + Sync> {
     Box::new(move |request: &crate::tool_task::question::FormRequest| {
         let fields: Vec<crate::form_present::Field> = request.fields.iter().map(|field| {
             /* question.ts toField: not required, may submit unanswered */

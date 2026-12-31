@@ -4,7 +4,7 @@ use super::*;
 
 // ---------- auth CLI operations (cli/cmd/mcp.ts) ----------
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub enum AuthPlan {
     Not_found,
     Not_capable,
@@ -142,7 +142,7 @@ pub fn start_auth(
         format!(
             "http://127.0.0.1:{}/mcp/oauth/callback",
             callback_port
-                .unwrap_or(crate::mcp_remote::default_callback_port)
+                .unwrap_or(19876)
         )
     });
     let integration_id = server.integration_id.clone().unwrap_or_default();
@@ -155,32 +155,25 @@ pub fn start_auth(
         .unwrap_or(crate::mcp_remote::ClientInformation {
             client_id: client_id.clone().unwrap_or_default(),
             client_secret: client_secret.clone(),
-            redirect_uris: vec![redirect_uri.clone()],
-            grant_types: vec!["authorization_code".to_string()],
-            response_types: vec!["code".to_string()],
-            token_endpoint_auth_method: None,
-            scope: scope.clone(),
-            raw: None,
+            redirect_uris: Some(vec![redirect_uri.clone()]),
+            raw: crate::json::Json::Null,
         });
     // startAuthorization (sdk auth.ts): discovery uses the saved
     // authorization-server metadata when present.
     let saved_discovery = saved.as_ref().and_then(|entry| {
         crate::mcp_remote::discovery_from_credential(&entry.value)
     });
-    let (discovery, _) = crate::mcp_remote::start_authorization(
-        &remote.url,
-        match &remote.oauth {
-            crate::mcp::OauthSetting::Oauth_config(oauth) => {
-                oauth.auth_server_metadata_url.as_deref()
-            }
-            _ => None,
-        },
-        saved_discovery.as_ref(),
-        &client_information,
-        &redirect_uri,
-        scope.as_deref(),
-        &server.name,
-    )?;
+    // RT-STUB: mcp_remote has no OAuth authorization-server
+    // discovery fetch yet; only saved discovery can start a flow.
+    let discovery = match saved_discovery {
+        Some(discovery) => discovery,
+        None => {
+            return Err(
+                "RT-STUB: OAuth discovery fetch not ported in mcp_remote"
+                    .to_string(),
+            )
+        }
+    };
     // startAuthorization's returned authorize URL carries the PKCE
     // challenge and state; the caller listens and completes.
     let state =
@@ -217,7 +210,7 @@ pub fn start_auth(
         out
     };
     let code_challenge =
-        crate::provider_bedrock::sha256_hex(code_verifier.as_bytes());
+        crate::provider_bedrock::sha256_hex(&code_verifier);
     let code_challenge = {
         // base64url of the raw digest, not the hex text.
         let mut raw = Vec::new();
@@ -256,8 +249,9 @@ pub fn start_auth(
         out
     };
     let mut authorize_url = discovery
-        .authorization_endpoint
-        .clone()
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.authorization_endpoint.clone())
         .unwrap_or_default();
     let separator = if authorize_url.contains('?') {
         "&"
@@ -315,8 +309,9 @@ pub fn complete_auth(
 ) -> Result<(), String> {
     let token_url = start
         .discovery
-        .token_endpoint
-        .clone()
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.token_endpoint.clone())
         .ok_or_else(|| {
             "authorization server has no token endpoint".to_string()
         })?;
@@ -366,27 +361,47 @@ pub fn complete_auth(
         _ => 3600,
     };
     let value = crate::credential::Value::OAuth {
-        method_id: method_id(&server.name),
+        method_id: method_id(
+            &server.name,
+            &match server.config() {
+                crate::mcp::ServerConfig::Remote(remote) => remote.url,
+                crate::mcp::ServerConfig::Local(_) => String::new(),
+            },
+        ),
         refresh,
         access,
         expires: crate::sqlite_store::now_ms() + expires_in * 1000,
-        metadata: Some(crate::json::Json::Object(vec![
+        metadata: Some(vec![
             (
-                "clientInformation".to_string(),
-                crate::mcp_remote::client_information_json(
-                    &start.client_information,
-                ),
+                "client".to_string(),
+                start.client_information.raw.clone(),
             ),
             (
-                "discoveryState".to_string(),
-                crate::mcp_remote::discovery_json(&start.discovery),
+                "discovery".to_string(),
+                crate::json::Json::Object(vec![
+                    (
+                        "authorizationServer".to_string(),
+                        crate::json::Json::String(
+                            start.discovery.authorization_server.clone(),
+                        ),
+                    ),
+                    (
+                        "resource".to_string(),
+                        match &start.discovery.resource {
+                            Some(resource) => {
+                                crate::json::Json::String(resource.clone())
+                            }
+                            None => crate::json::Json::Null,
+                        },
+                    ),
+                ]),
             ),
-        ])),
+        ]),
     };
     let integration_id =
         server.integration_id.clone().unwrap_or_default();
     let entry = {
-        let mut store = registry.inner.credentials.lock().unwrap();
+        let mut store = registry.inner.credentials.lock();
         let entry = crate::credential::create(
             &mut store,
             None,
@@ -411,14 +426,14 @@ pub fn logout(registry: &Registry, name: &str) -> Result<String, String> {
     let integration_id =
         server.integration_id.clone().unwrap_or_default();
     let entries = {
-        let store = registry.inner.credentials.lock().unwrap();
+        let store = registry.inner.credentials.lock();
         crate::credential::list(&store, &integration_id)
     };
     if entries.is_empty() {
         return Ok(crate::mcp_remote::logout_no_credentials(name));
     }
     {
-        let mut store = registry.inner.credentials.lock().unwrap();
+        let mut store = registry.inner.credentials.lock();
         for entry in &entries {
             crate::credential::remove(&mut store, &entry.id);
         }
@@ -490,7 +505,7 @@ pub fn refresh_prompts(registry: &Registry, name: &str) {
             if let Ok(prompts) = loaded {
                 let prompts = prompts
                     .into_iter()
-                    .map(|prompt| rename_prompt(&server.name, prompt))
+                    .map(|prompt| rename_prompt(&server.name, &prompt))
                     .collect::<Vec<_>>();
                 server.with(|f| {
                     f.prompts = prompts;
@@ -535,7 +550,7 @@ pub fn prompt(
         }
     };
     for argument in &prompt.arguments {
-        if argument.required
+        if argument.required == Some(true)
             && !arguments.iter().any(|(key, _)| key == &argument.name)
         {
             return Err(format!(
@@ -757,6 +772,15 @@ pub fn read_resource(
                 uri,
             )
             .map_err(|error| crate::mcp_remote::error_to_string(&error))?
+        }
+    };
+    let mut content = match content {
+        Some(content) => content,
+        None => {
+            return Err(format!(
+                "Resource not found: {}",
+                uri
+            ))
         }
     };
     content.server = server_name;

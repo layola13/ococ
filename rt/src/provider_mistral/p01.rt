@@ -45,7 +45,7 @@ pub enum UserPart {
   Text(String),
   Media(Media),
 }
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, Drop)]
 pub enum AssistantPart {
   AText(String),
   AReasoning { text: String, native_thinking: Option<crate::message::Json> },
@@ -100,7 +100,7 @@ pub fn default_options() -> Options {
     prompt_cache_key: None,
   }
 }
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, Drop)]
 pub struct Request {
   pub provider: String,
   pub model: String,
@@ -477,7 +477,7 @@ pub fn lower_tool_call(
         ("name".to_string(), str(call.name.clone())),
         (
           "arguments".to_string(),
-          str(crate::provider_openai::json_to_string(call.input.clone())),
+          str(crate::provider_openai::json_to_string(&call.input)),
         ),
       ]),
     ),
@@ -558,7 +558,7 @@ pub fn lower_tool_results(
     };
     match &result.result {
       ToolResultContent::Json(value) => {
-        out.push(base(str(crate::provider_openai::json_to_string(value.clone()))));
+        out.push(base(str(crate::provider_openai::json_to_string(value))));
       }
       ToolResultContent::Content(items) => {
         let content = map_result(

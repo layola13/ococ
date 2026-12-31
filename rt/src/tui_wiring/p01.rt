@@ -12,23 +12,23 @@ pub use crate::json::Json;
 // Recursive closure slot: the closure is stored in the slot
 // after definition and self-calls clone it out of the slot
 // before calling (never call while holding the lock).
-pub type RecursiveFn<F> = std::sync::Arc<F>;
+pub type RecursiveFn<F> = F;
 pub type RecursiveSlot<F> =
     std::sync::Arc<std::sync::Mutex<Option<RecursiveFn<F>>>>;
-pub fn recursive_slot<F>() -> RecursiveSlot<F> {
+pub fn recursive_slot<F: Drop>() -> RecursiveSlot<F> {
     std::sync::Arc::new(std::sync::Mutex::new(None))
 }
-pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.append(&mut tail); v }
-pub fn list_append<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> { a.append(&mut b); a }
+pub fn cons<T: Drop>(head: T, mut tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.append(&mut tail); v }
+pub fn list_append<T: Drop>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> { a.append(&mut b); a }
 pub fn string_cat(a: String, b: String) -> String { a + &b }
-pub fn ref_new<T>(v: T) -> T { v } // RT-TODO: ref cell -> let mut / Mutex at site
+pub fn ref_new<T: Drop>(v: T) -> T { v } // RT-TODO: ref cell -> let mut / Mutex at site
 pub fn incr_ref(v: &mut i64) { *v += 1; }
 pub fn decr_ref(v: &mut i64) { *v -= 1; }
-pub fn fst_pair<A, B>(p: (A, B)) -> A { p.0 }
-pub fn snd_pair<A, B>(p: (A, B)) -> B { p.1 }
-pub fn min_generic<T: PartialOrd>(a: T, b: T) -> T { if a <= b { a } else { b } }
-pub fn max_generic<T: PartialOrd>(a: T, b: T) -> T { if a >= b { a } else { b } }
-pub fn compare_generic<T: PartialOrd>(a: T, b: T) -> i64 {
+pub fn fst_pair<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd_pair<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+pub fn min_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn max_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn compare_generic<T: PartialOrd + Drop>(a: T, b: T) -> i64 {
     if a < b { -1 } else if a > b { 1 } else { 0 }
 }
 pub fn float_of_int(v: i64) -> f64 { v as f64 }
@@ -44,77 +44,77 @@ pub fn int64_to_int(v: i64) -> i64 { v }
 pub fn int64_of_float(v: f64) -> i64 { v as i64 }
 pub fn int64_to_float(v: i64) -> f64 { v as f64 }
 pub fn int64_div(a: i64, b: i64) -> i64 { a / b }
-pub fn list_map<A, B, F: FnMut(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
-pub fn list_mapi<A, B, F: FnMut(i64, A) -> B>(mut f: F, xs: Vec<A>) -> Vec<B> {
+pub fn list_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn list_mapi<A: Drop, B: Drop, F: FnMut(i64, A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
     xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect()
 }
-pub fn list_filter<A, F: FnMut(&A) -> bool>(mut f: F, xs: Vec<A>) -> Vec<A> {
+pub fn list_filter<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
     xs.into_iter().filter(|x| f(x)).collect()
 }
-pub fn list_filteri<A, F: FnMut(i64, &A) -> bool>(mut f: F, xs: Vec<A>) -> Vec<A> {
+pub fn list_filteri<A: Drop, F: FnMut(i64, &A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
     xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect()
 }
-pub fn list_filter_map<A, B, F: FnMut(A) -> Option<B>>(f: F, xs: Vec<A>) -> Vec<B> {
+pub fn list_filter_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> {
     xs.into_iter().filter_map(f).collect()
 }
-pub fn list_concat_map<A, B, F: FnMut(A) -> Vec<B>>(f: F, xs: Vec<A>) -> Vec<B> {
+pub fn list_concat_map<A: Drop, B: Drop, F: FnMut(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> {
     xs.into_iter().flat_map(f).collect()
 }
-pub fn list_fold_left<A, B, F: FnMut(B, A) -> B>(f: F, init: B, xs: Vec<A>) -> B {
+pub fn list_fold_left<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B {
     xs.into_iter().fold(init, f)
 }
-pub fn list_iter<A, F: FnMut(A)>(f: F, xs: Vec<A>) { xs.into_iter().for_each(f); }
-pub fn list_iteri<A, F: FnMut(i64, A)>(mut f: F, xs: Vec<A>) {
+pub fn list_iter<A: Drop, F: FnMut(A) + Drop>(f: F, xs: Vec<A>) { xs.into_iter().for_each(f); }
+pub fn list_iteri<A: Drop, F: FnMut(i64, A) + Drop>(mut f: F, xs: Vec<A>) {
     xs.into_iter().enumerate().for_each(|(i, x)| f(i as i64, x));
 }
-pub fn list_length<A>(xs: Vec<A>) -> i64 { xs.len() as i64 }
-pub fn list_rev<A>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
-pub fn list_mem<A: PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
-pub fn list_exists<A, F: FnMut(&A) -> bool>(mut f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
-pub fn list_for_all<A, F: FnMut(&A) -> bool>(mut f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
-pub fn list_find_opt<A, F: FnMut(&A) -> bool>(mut f: F, xs: Vec<A>) -> Option<A> {
+pub fn list_length<A: Drop>(xs: Vec<A>) -> i64 { xs.len() as i64 }
+pub fn list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn list_exists<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn list_for_all<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn list_find_opt<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Option<A> {
     xs.into_iter().find(|x| f(x))
 }
-pub fn list_find_map<A, B, F: FnMut(A) -> Option<B>>(f: F, xs: Vec<A>) -> Option<B> {
+pub fn list_find_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> {
     xs.into_iter().find_map(f)
 }
-pub fn list_assoc_opt<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Option<V> {
+pub fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> {
     xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v)
 }
-pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool {
+pub fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool {
     xs.iter().any(|(key, _)| *key == k)
 }
-pub fn list_hd<A>(mut xs: Vec<A>) -> A {
+pub fn list_hd<A: Drop>(mut xs: Vec<A>) -> A {
     if xs.is_empty() { panic!("hd") } xs.remove(0)
 }
-pub fn list_tl<A>(mut xs: Vec<A>) -> Vec<A> {
+pub fn list_tl<A: Drop>(mut xs: Vec<A>) -> Vec<A> {
     if xs.is_empty() { panic!("tl") } xs.remove(0); xs
 }
-pub fn list_nth<A>(xs: Vec<A>, n: i64) -> A {
+pub fn list_nth<A: Drop>(xs: Vec<A>, n: i64) -> A {
     xs.into_iter().nth(n as usize).unwrap_or_else(|| panic!("nth"))
 }
-pub fn list_nth_opt<A>(xs: Vec<A>, n: i64) -> Option<A> { xs.into_iter().nth(n as usize) }
-pub fn list_init<A, F: FnMut(i64) -> A>(n: i64, mut f: F) -> Vec<A> { (0..n).map(|i| f(i)).collect() }
-pub fn list_partition<A, F: FnMut(&A) -> bool>(mut f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) {
+pub fn list_nth_opt<A: Drop>(xs: Vec<A>, n: i64) -> Option<A> { xs.into_iter().nth(n as usize) }
+pub fn list_init<A: Drop, F: FnMut(i64) -> A + Drop>(n: i64, mut f: F) -> Vec<A> { (0..n).map(|i| f(i)).collect() }
+pub fn list_partition<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) {
     xs.into_iter().partition(|x| f(x))
 }
-pub fn list_sort<A, F: FnMut(&A, &A) -> i64>(mut cmp: F, mut xs: Vec<A>) -> Vec<A> {
+pub fn list_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut cmp: F, mut xs: Vec<A>) -> Vec<A> {
     xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs
 }
-pub fn list_stable_sort<A, F: FnMut(&A, &A) -> i64>(mut cmp: F, mut xs: Vec<A>) -> Vec<A> {
+pub fn list_stable_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut cmp: F, mut xs: Vec<A>) -> Vec<A> {
     xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs
 }
-pub fn array_of_list<A>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn array_to_list<A>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn array_length<A>(xs: Vec<A>) -> i64 { xs.len() as i64 }
-pub fn array_iter<A, F: FnMut(A)>(f: F, xs: Vec<A>) { xs.into_iter().for_each(f); }
-pub fn array_sort<A, F: FnMut(&A, &A) -> i64>(mut cmp: F, xs: &mut Vec<A>) {
+pub fn array_of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn array_to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn array_length<A: Drop>(xs: Vec<A>) -> i64 { xs.len() as i64 }
+pub fn array_iter<A: Drop, F: FnMut(A) + Drop>(f: F, xs: Vec<A>) { xs.into_iter().for_each(f); }
+pub fn array_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut cmp: F, xs: &mut Vec<A>) {
     xs.sort_by(|a, b| cmp(a, b).cmp(&0));
 }
-pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
-pub fn option_map<A, B, F: FnMut(A) -> B>(f: F, opt: Option<A>) -> Option<B> { opt.map(f) }
-pub fn option_bind<A, B, F: FnMut(A) -> Option<B>>(opt: Option<A>, f: F) -> Option<B> { opt.and_then(f) }
-pub fn option_get<T>(opt: Option<T>) -> T {
+pub fn option_value<T: Drop>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+pub fn option_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(f: F, opt: Option<A>) -> Option<B> { opt.map(f) }
+pub fn option_bind<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(opt: Option<A>, f: F) -> Option<B> { opt.and_then(f) }
+pub fn option_get<T: Drop>(opt: Option<T>) -> T {
     opt.unwrap_or_else(|| panic!("option is None"))
 }
 pub fn string_length(s: String) -> i64 { s.len() as i64 }
@@ -135,7 +135,7 @@ pub fn string_get(s: String, i: i64) -> u8 { s.as_bytes()[i as usize] }
 pub fn string_index_opt(s: String, c: u8) -> Option<i64> {
     s.bytes().position(|x| x == c).map(|i| i as i64)
 }
-pub fn string_map<F: FnMut(u8) -> u8>(mut f: F, s: String) -> String {
+pub fn string_map<F: FnMut(u8) -> u8 + Drop>(mut f: F, s: String) -> String {
     s.bytes().map(|c| f(c) as char).collect()
 }
 pub fn buffer_create(_n: i64) -> String { String::new() }
@@ -147,25 +147,25 @@ pub fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
 pub fn buffer_add_utf_8_uchar(b: &mut String, c: u32) {
     if let Some(ch) = char::from_u32(c) { b.push(ch); }
 }
-pub fn hashtbl_create<K: Eq + std::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> {
+pub fn hashtbl_create<K: Eq + std::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> {
     std::collections::HashMap::new()
 }
-pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(
+pub fn hashtbl_replace<K: Eq + std::hash::Hash + Drop, V: Drop>(
     t: &mut std::collections::HashMap<K, V>, k: K, v: V,
 ) { t.insert(k, v); }
-pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(
+pub fn hashtbl_find_opt<K: Eq + std::hash::Hash + Drop, V: Clone + Drop>(
     t: &std::collections::HashMap<K, V>, k: K,
 ) -> Option<V> { t.get(&k).cloned() }
-pub fn hashtbl_mem<K: Eq + std::hash::Hash, V>(
+pub fn hashtbl_mem<K: Eq + std::hash::Hash + Drop, V: Drop>(
     t: &std::collections::HashMap<K, V>, k: K,
 ) -> bool { t.contains_key(&k) }
-pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(
+pub fn hashtbl_remove<K: Eq + std::hash::Hash + Drop, V: Drop>(
     t: &mut std::collections::HashMap<K, V>, k: K,
 ) { t.remove(&k); }
-pub fn hashtbl_iter<K: Eq + std::hash::Hash, V, F: FnMut(&K, &V)>(mut f: F, t: &std::collections::HashMap<K, V>) {
+pub fn hashtbl_iter<K: Eq + std::hash::Hash + Drop, V: Drop, F: FnMut(&K, &V) + Drop>(mut f: F, t: &std::collections::HashMap<K, V>) {
     for (k, v) in t { f(k, v); }
 }
-pub fn hashtbl_fold<K: Eq + std::hash::Hash, V, A, F: FnMut(&K, &V, A) -> A>(
+pub fn hashtbl_fold<K: Eq + std::hash::Hash + Drop, V: Drop, A: Drop, F: FnMut(&K, &V, A) -> A + Drop>(
     mut f: F, t: &std::collections::HashMap<K, V>, init: A,
 ) -> A {
     let mut acc = init;
@@ -249,7 +249,7 @@ pub fn unix_isatty(fd: i64) -> bool {
 pub fn unix_mkdir(p: String, _perm: i64) {
     std::fs::create_dir(&p).unwrap_or_else(|e| panic!("Unix_error: {}", e));
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct UnixStats { pub st_kind: String }
 pub fn unix_lstat(p: String) -> UnixStats {
     // Unix.lstat + st_kind (S_LNK/S_REG/S_DIR/... as text tags)
@@ -269,11 +269,11 @@ pub fn mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
 // RT-TODO: Mutex lock/unlock split (70 sites): OCaml Mutex.t guard is
 // not a value; lock leaks the guard, unlock is a no-op placeholder
 // until compile phase restructures to scoped guards.
-pub fn mutex_lock<T>(m: &std::sync::Mutex<T>) {
+pub fn mutex_lock<T: Drop>(m: &std::sync::Mutex<T>) {
     std::mem::forget(m.lock());
 }
-pub fn mutex_unlock<T>(_m: &std::sync::Mutex<T>) {}
-pub fn thread_create<A: Send + 'static, F: FnOnce(A) + Send + 'static>(
+pub fn mutex_unlock<T: Drop>(_m: &std::sync::Mutex<T>) {}
+pub fn thread_create<A: Send + 'static + Drop, F: FnOnce(A) + Send + 'static + Drop>(
     f: F, arg: A,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || f(arg))
@@ -284,7 +284,7 @@ pub fn thread_join(h: std::thread::JoinHandle<()>) {
 pub fn thread_delay(secs: f64) {
     std::thread::sleep(std::time::Duration::from_secs_f64(secs.max(0.0)));
 }
-pub fn fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A {
+pub fn fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A {
     // Rattle panic is abort (no unwinding to catch): direct call, then
     // finally on the normal/Err-value path; a panic aborts the process.
     let r = f();
@@ -345,7 +345,7 @@ pub fn flush_stub(c: &mut std::io::BufWriter<std::fs::File>) {
     use std::io::Write;
     let _ = c.flush();
 }
-pub fn printexc_to_string<T: std::fmt::Debug>(e: T) -> String {
+pub fn printexc_to_string<T: std::fmt::Debug + Drop>(e: T) -> String {
     // RT-TODO: Printexc.to_string exception rendering
     format!("{:?}", e)
 }
@@ -375,7 +375,7 @@ pub use crate::tui_util::timing_log as timing_log;
 // then unwinds the loop
 // RT-TODO: exception Exit_loop -> Result<_, String> in compile phase;
 // raise/catch sites keep the name verbatim below.
-#[derive(Clone, Debug)] pub struct Exit_loop;
+#[derive(Clone, Debug, Drop)] pub struct Exit_loop;
 // RT-STUB: OCaml exception Exit_loop
 
 // lib/tui_wiring.ml:27-27
@@ -392,10 +392,11 @@ pub fn pending_mode() -> &'static std::sync::Mutex<Option<(String, Option<Json>)
 }
 
 // lib/tui_wiring.ml:29-32
-pub fn take_pending_mode(_unit: ()) { { let mut mode = pending_mode().lock().clone();
-        { *pending_mode().lock() = None; mode
-        }
-    }
+pub fn take_pending_mode(_unit: ()) -> Option<(String, Option<Json>)> {
+    let mut guard = pending_mode().lock();
+    let mode = (*guard).clone();
+    *guard = None;
+    mode
 }
 
 // lib/tui_wiring.ml:38-40
@@ -410,10 +411,11 @@ pub fn epilogue_result() -> &'static std::sync::Mutex<Option<(Option<(String, St
 }
 
 // lib/tui_wiring.ml:42-45
-pub fn take_epilogue(_unit: ()) { { let mut result = epilogue_result().lock().clone();
-        { *epilogue_result().lock() = None; result
-        }
-    }
+pub fn take_epilogue(_unit: ()) -> Option<(Option<(String, String)>, Option<String>)> {
+    let mut guard = epilogue_result().lock();
+    let result = (*guard).clone();
+    *guard = None;
+    result
 }
 
 // lib/tui_wiring.ml:51-53
@@ -423,14 +425,14 @@ pub fn take_epilogue(_unit: ()) { { let mut result = epilogue_result().lock().cl
 // failed state wording.
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
 pub fn update_apply_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
-String> + Send + Sync >>> { static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
-    String> + Send + Sync >> >> = std::sync::OnceLock::new();
+String> + Send + Sync + Drop >>> { static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
+    String> + Send + Sync + Drop >> >> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
 // lib/tui_wiring.ml:57-101
 // --- snapshot data fed to Tui_app ---
-#[derive(Clone)] /* RT-TODO: Fn fields not Debug */ pub struct Data {
+#[derive(Clone, Drop)] /* RT-TODO: Fn fields not Debug */ pub struct Data {
     pub models: Vec<crate::tui_dialog::ModelEntry>, pub models_loading: bool,
     // catalog/plugin models still landing in the background;
     // the picker shows cached/free rows now and updates in
@@ -442,7 +444,7 @@ String> + Send + Sync >>> { static CELL: std::sync::OnceLock<std::sync::Mutex<Op
     pub session_tabs_enabled: bool, pub candidates: crate::tui_input::Candidates, pub commands: Vec<crate::tui_dialog::Command>,
     pub themes: crate::tui_themes::Registry, pub theme_name: String, pub theme_mode: crate::tui_theme::Mode,
     pub screens: crate::tui_screens::Data, pub usage_lines: Vec<String>, pub usage_view: crate::tui_dialogs::UsageView,
-    pub settings_stored: std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send + Sync>,
+    pub settings_stored: std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send + Sync + Drop>,
     pub integrations: Vec<crate::connect::Integration>, pub mcp_servers: Vec<crate::tui_dialogs::McpServer>,
     pub plugin_failed: i64, pub skills: crate::tui_dialogs::SkillLoad, pub debug_entries: Vec<crate::tui_dialogs::DebugEntry>,
     pub model_variants: Vec<(String, Vec<String>)>, pub context_limits: Vec<(String, i64)>, pub cache_support: Vec<(String,
@@ -461,12 +463,10 @@ String> + Send + Sync >>> { static CELL: std::sync::OnceLock<std::sync::Mutex<Op
 pub fn empty_data() -> Data { Data { models: Vec::new(), models_loading: false, model_pref_lists: (Vec::new(),
             Vec::new()), provider_integrations: Vec::new(), agents: Vec::new(), primary_agents: Vec::new(),
         agent_colors: Vec::new(), agent_models: Vec::new(), config_model: None, sessions: Vec::new(), session_all_projects: false,
-        session_pinned: Vec::new(), session_tabs_enabled: true, candidates: crate::tui_input::no_candidates,
-        commands: crate::tui_dialog::default_commands, themes: crate::tui_themes::empty_registry, theme_name: "opencode",
-        theme_mode: crate::tui_theme::Mode::Dark, screens: crate::tui_screens::default_data, usage_lines: Vec::new(),
-        usage_view: crate::tui_dialogs::UsageView::Usage_lines_view(Vec::new()), settings_stored: ((| _: String /* RT-TODO: param type */ | {
-                None
-            })), integrations: Vec::new(), mcp_servers: Vec::new(), plugin_failed: 0, skills: crate::tui_dialogs::SkillLoad::Loaded(Vec::new()),
+        session_pinned: Vec::new(), session_tabs_enabled: true, candidates: crate::tui_input::no_candidates(),
+        commands: crate::tui_dialog::default_commands(), themes: crate::tui_themes::empty_registry(), theme_name: "opencode".to_string(),
+        theme_mode: crate::tui_theme::Mode::Dark, screens: crate::tui_screens::default_data(), usage_lines: Vec::new(),
+        usage_view: crate::tui_dialogs::UsageView::Usage_lines_view(Vec::new()), settings_stored: std::sync::Arc::new(|_: crate::tui_dialogs::Setting| None), integrations: Vec::new(), mcp_servers: Vec::new(), plugin_failed: 0, skills: crate::tui_dialogs::SkillLoad::Loaded(Vec::new()),
         debug_entries: Vec::new(), model_variants: Vec::new(), context_limits: Vec::new(), cache_support: Vec::new(),
         plugin_commands: Vec::new(), workspace_name: None, default_model: None, goal: None, built_at: 0.0
     }
@@ -483,45 +483,49 @@ pub fn empty_data() -> Data { Data { models: Vec::new(), models_loading: false, 
 // whole million reads "1M", not "1.0M"; the scaled value prints
 // with Rust f64 Display, keeping every digit of a huge context
 // instead of wrapping through int
-pub fn model_tokens(mut value: String /* RT-TODO: param type */) {
-    if (value >= 1_000_000) { string_cat(crate::connect::form_number_text(((float_round(((float_of_int(value) / 100_000.0))) / 10.0))),
-            "M")
-    }  else { if (value >= 1_000) { string_cat(crate::connect::form_number_text((float_round(((float_of_int(value) / 1000.0))))),
-                "K")
-        }  else { string_of_int(value)
-        }
+pub fn model_tokens(value: i64) -> String {
+    if value >= 1_000_000 {
+        string_cat(crate::connect::form_number_text(
+            float_round(float_of_int(value) / 100_000.0) / 10.0),
+            "M".to_string())
+    } else if value >= 1_000 {
+        string_cat(crate::connect::form_number_text(
+            float_round(float_of_int(value) / 1000.0)),
+            "K".to_string())
+    } else {
+        string_of_int(value)
     }
 }
 
 // lib/tui_wiring.ml:163-188
-pub fn model_detail(mut model: crate::models_catalog::ModelInfo) {
-    { let mut tokens = model_tokens; { let mut modality = | mut value: String /* RT-TODO: param type */ | {
-                /* dialogs/model.rs modality: "pdf" reads PDF, else the first character uppercases with
-                   Rust char::to_uppercase (Unicode, expanding: sharp s reads SS), the rest untouched */
-                if (value == "pdf") { "PDF"
-                }  else { match crate::fuzzy::codepoints(value) {
-                        [] => { ""
-                        }, /* RT-TODO: cons pattern */ [first, rest @ ..] => {
-                            { let mut buf = buffer_create((string_length(value)));
-                                { list_iter((crate::fuzzy::encode_cp(buf)), (list_append(crate::fuzzy::uppercase_cp(first),
-                                        rest))); buffer_contents(buf)
-                                }
-                            }
-                        }
-                    }
+pub fn model_detail(model: &crate::models_catalog::ModelInfo) -> Option<String> {
+    let modality = |value: String| -> String {
+        /* dialogs/model.rs modality: "pdf" reads PDF, else the first character uppercases with
+           Rust char::to_uppercase (Unicode, expanding: sharp s reads SS), the rest untouched */
+        if value == "pdf" {
+            "PDF".to_string()
+        } else {
+            let cps = crate::fuzzy::codepoints(value);
+            if cps.is_empty() {
+                String::new()
+            } else {
+                let mut buf = String::new();
+                for cp in list_append(crate::fuzzy::uppercase_cp(cps[0]),
+                        cps[1..].to_vec()) {
+                    crate::fuzzy::encode_cp(&mut buf, cp);
                 }
-            }; { let mut facts = list_filter(((| mut fact: String /* RT-TODO: param type */ | {
-                        (fact != "")
-                    })), vec![string_concat(", ", (list_map(modality, model.capabilities.input))), tokens(model.limit_context),
-                    (if (model.variants != Vec::new()) { "Reasoning"
-                    }  else { ""
-                    })]); match facts { [] => { None
-                    }, _ => { Some((string_concat(" · ", facts)))
-                    }
-                }
+                buf
             }
         }
-    }
+    };
+    let facts = list_filter(|fact: &String| fact != "",
+        vec![string_concat(", ".to_string(),
+                list_map(modality, model.capabilities.input.clone())),
+            model_tokens(model.limit_context),
+            if !model.variants.is_empty() { "Reasoning".to_string() }
+            else { String::new() }]);
+    if facts.is_empty() { None }
+    else { Some(string_concat(" \u{00b7} ".to_string(), facts)) }
 }
 
 // lib/tui_wiring.ml:194-282
@@ -529,84 +533,66 @@ pub fn model_detail(mut model: crate::models_catalog::ModelInfo) {
 // list for the highlighted model, each part only when the model
 // has it: context window, price per 1M tokens or Free, release
 // month (UTC), beta/alpha status.
-pub fn model_facts(mut model: crate::models_catalog::ModelInfo) {
-    { let mut tokens = model_tokens; { let mut free = ((model.cost != Vec::new()) && list_for_all(((| cost: &crate::models_catalog::Cost | {
-                    (cost.input == 0.0)
-                })), model.cost)); { let mut dollars = | mut value: String /* RT-TODO: param type */ | {
-                    /* dialogs/model.rs dollars: format!("{}", (value * 100.0) .round() / 100.0) -- Rust
-                       f64 Display, so inf reads "inf" and a huge price keeps every digit, never an
-                       exponent */
-                    crate::connect::form_number_text(((float_round(((value *100.0))) / 100.0)))
-                }; { let mut context = if (model.limit_context> 0) {
-                        Some((string_cat(tokens(model.limit_context), " context")))
-                    }  else { None
-                    }; { let mut price = if free { Some("Free")
-                        }  else { match model.cost { /* RT-TODO: cons pattern */ [cost, _ @ ..] => {
-                                    Some((format!("${}/${} per 1M tokens", (dollars(cost.input)), (dollars(cost.output)))))
-                                }, [] => { None
-                                }
-                            }
-                        }; { let mut released = { let mut released_ms =
-                                /* dialogs/model.rs facts: released as i64 (truncating, and saturating
-                                   past the i64 range, NaN reading 0), shown only when that is positive --
-                                   a sub-millisecond release shows nothing -- and the month from
-                                   Date::from_days(released div_euclid 86_400_000), arithmetic in UTC
-                                   however far out the date sits */
-                                if float_is_nan(model.released) {
-                                    0
-                                }  else { if (model.released >= 9223372036854775808.0) {
-                                        crate::int64::max_int
-                                    }  else { if (model.released <= (-9223372036854775809.0)) {
-                                        crate::int64::min_int
-                                        }  else { int64_of_float(model.released)
-                                        }
-                                    }
-                                }; if (released_ms> 0) { { let mut days = int64_to_int((int64_div(released_ms,
-                                            86_400_000))); {
-                                        let mut shifted = /* util/time.rs Date::from_days (Hinnant civil-from-days) */ (days + 719_468);
-                                        { let mut era = if (shifted >= 0) {
-                                        (shifted / 146_097)
-                                        }  else { (((shifted -146_096)) / 146_097)
-                                        }; { let mut day_of_era = (shifted -((era *146_097)));
-                                        { let mut year_of_era = (((((day_of_era -((day_of_era / 1460))) + ((day_of_era / 36_524))) -((day_of_era / 146_096)))) / 365);
-                                        { let mut day_of_year = (day_of_era -(((((365 *year_of_era)) + ((year_of_era / 4))) -((year_of_era / 100)))));
-                                        { let mut month_shifted = (((((5 *day_of_year)) + 2)) / 153);
-                                        { let mut month = if (month_shifted<10) {
-                                        (month_shifted + 3)
-                                        }  else { (month_shifted -9)
-                                        }; { let mut year = ((year_of_era + ((era *400))) + if (month <= 2) {
-                                            1
-                                            }  else { 0
-                                            }); { let mut month_name = vec!["Jan", "Feb", "Mar", "Apr", "May",
-                                        "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][((month -1)) as usize].clone();
-                                        Some((format!("{} {}", month_name, year)))
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                        }
-                                    }
-                                }  else { None
-                                }
-                            }; { let mut tag = match model.status {
-                                    "beta" => { Some("beta")
-                                    }, "alpha" => { Some("alpha")
-                                    }, _ => { None
-                                    }
-                                }; string_concat(" · ", list_filter_map(((| mut part: String /* RT-TODO: param type */ | {
-                                        part
-                                    })), vec![context, price, released, tag]))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+pub fn model_facts(model: &crate::models_catalog::ModelInfo) -> String {
+    let free = !model.cost.is_empty()
+        && list_for_all(|cost: &crate::models_catalog::Cost| cost.input == 0.0,
+            model.cost.clone());
+    let dollars = |value: f64| -> String {
+        /* dialogs/model.rs dollars: format!("{}", (value * 100.0) .round() / 100.0) -- Rust
+           f64 Display, so inf reads "inf" and a huge price keeps every digit, never an
+           exponent */
+        crate::connect::form_number_text(float_round(value * 100.0) / 100.0)
+    };
+    let context = if model.limit_context > 0 {
+        Some(string_cat(model_tokens(model.limit_context),
+            " context".to_string()))
+    } else { None };
+    let price = if free {
+        Some("Free".to_string())
+    } else if let Some(cost) = model.cost.first() {
+        Some(format!("${}/${} per 1M tokens",
+            dollars(cost.input), dollars(cost.output)))
+    } else { None };
+    let released = {
+        /* dialogs/model.rs facts: released as i64 (truncating, and saturating
+           past the i64 range, NaN reading 0), shown only when that is positive --
+           a sub-millisecond release shows nothing -- and the month from
+           Date::from_days(released div_euclid 86_400_000), arithmetic in UTC
+           however far out the date sits */
+        let released_ms = if float_is_nan(model.released) { 0 }
+            else if model.released >= 9223372036854775808.0 { i64::MAX }
+            else if model.released <= -9223372036854775809.0 { i64::MIN }
+            else { int64_of_float(model.released) };
+        if released_ms > 0 {
+            let days = int64_div(released_ms, 86_400_000);
+            /* util/time.rs Date::from_days (Hinnant civil-from-days) */
+            let shifted = days + 719_468;
+            let era = if shifted >= 0 { shifted / 146_097 }
+                else { (shifted - 146_096) / 146_097 };
+            let day_of_era = shifted - era * 146_097;
+            let year_of_era = (day_of_era - day_of_era / 1460
+                + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+            let day_of_year = day_of_era
+                - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+            let month_shifted = (5 * day_of_year + 2) / 153;
+            let month = if month_shifted < 10 { month_shifted + 3 }
+                else { month_shifted - 9 };
+            let year = year_of_era + era * 400
+                + if month <= 2 { 1 } else { 0 };
+            let month_name = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                [(month - 1) as usize];
+            Some(format!("{} {}", month_name, year))
+        } else { None }
+    };
+    let tag = match model.status.as_str() {
+        "beta" => Some("beta".to_string()),
+        "alpha" => Some("alpha".to_string()),
+        _ => None,
+    };
+    string_concat(" \u{00b7} ".to_string(),
+        list_filter_map(|part: Option<String>| part,
+            vec![context, price, released, tag]))
 }
 
 // lib/tui_wiring.ml:288-294
@@ -614,154 +600,156 @@ pub fn model_facts(mut model: crate::models_catalog::ModelInfo) {
 // in the list, zero-model ones included -- a provider without
 // an integration_id maps to itself, so existence alone answers
 // whether some provider serves an integration
-pub fn provider_integrations_of(mut catalog: crate::models_catalog::Catalog) {
-    list_map(((| mut snapshot: crate::models_catalog::Snapshot | {
-            (snapshot.provider.id, option_value(snapshot.provider.integration_id, snapshot.provider.id))
-        })), catalog)
+pub fn provider_integrations_of(catalog: &crate::models_catalog::Catalog)
+        -> Vec<(String, String)> {
+    list_map(|snapshot: crate::models_catalog::Snapshot| {
+        let id = snapshot.provider.id.clone();
+        (id.clone(),
+            option_value(snapshot.provider.integration_id, id))
+    }, catalog.clone())
 }
 
 // lib/tui_wiring.ml:298-306
 // The decoded model.json lists themselves, duplicates included:
 // dialogs/model.rs Favorites/Recent sections map them directly
-pub fn model_pref_lists(_unit: ()) { { let mut preference = crate::model_preference::load(());
-        { let mut identities = | mut models: String /* RT-TODO: param type */ | {
-                list_map(((| mut model: crate::model_preference::Model | {
-                        (model.provider_id, model.model_id)
-                    })), models)
-            }; (identities(preference.favorite), identities(preference.recent))
-        }
-    }
+pub fn model_pref_lists(_unit: ())
+        -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let preference = crate::model_preference::load();
+    let identities = |models: Vec<crate::model_preference::Model>| {
+        list_map(|model: crate::model_preference::Model| {
+            (model.provider_id, model.model_id)
+        }, models)
+    };
+    (identities(preference.favorite), identities(preference.recent))
 }
 
 // lib/tui_wiring.ml:308-382
-pub fn models_of_catalog(mut workspace_name: Option<String> /* RT-TODO: param type */, mut catalog: crate::models_catalog::Catalog) {
-    { let mut preference = crate::model_preference::load(());
-        { let mut favorite_rank = | mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */ | {
-                { fn go(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */) {
-                        match __arg { [] => { None
-                                }, /* RT-TODO: cons pattern */ [item, rest @ ..] => {
-                                    if ((item.provider_id == provider_id) && (item.model_id == model_id)) {
-                                        Some(index)
-                                    }  else { go(((index + 1)), rest, provider_id, model_id)
-                                    }
-                                }
-                            }
+pub fn models_of_catalog(workspace_name: Option<String>,
+        catalog: &crate::models_catalog::Catalog)
+        -> Vec<crate::tui_dialog::ModelEntry> {
+    let preference = crate::model_preference::load();
+    let rank = |models: &Vec<crate::model_preference::Model>,
+            provider_id: &str, model_id: &str| -> Option<i64> {
+        models.iter().position(|item| {
+            item.provider_id == provider_id && item.model_id == model_id
+        }).map(|index| index as i64)
+    };
+    let provider_name_of = |provider_id: String| -> String {
+        /* Model.available order: enabled chat models, newest release first (preferred
+           free first when only free models are available); dialog-model drops deprecated
+           models. The catalog here is already restricted to available providers by the
+           caller (build_data), like the server's model.list. */
+        match catalog.iter().find(|snapshot| {
+            snapshot.provider.id == provider_id
+        }) {
+            Some(snapshot) => {
+                match &workspace_name {
+                    Some(workspace)
+                        if snapshot.provider.id == "opencode"
+                            && snapshot.provider.name == "OpenCode"
+                            && workspace != "" => {
+                        string_cat(workspace.clone(),
+                            " / OpenCode".to_string())
                     }
-                     go(0, preference.favorite, provider_id, model_id)
-                }
-            }; { let mut recent_rank = | mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */ | {
-                    { fn go(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */) {
-                            match __arg { [] => {
-                                        None
-                                    }, /* RT-TODO: cons pattern */ [item, rest @ ..] => {
-                                        if ((item.provider_id == provider_id) && (item.model_id == model_id)) {
-                                            Some(index)
-                                        }  else { go(((index + 1)), rest, provider_id, model_id)
-                                        }
-                                    }
-                                }
-                        }
-                         go(0, preference.recent, provider_id, model_id)
-                    }
-                }; { let mut provider_name_of = | mut provider_id: String /* RT-TODO: param type */ | {
-                        /* Model.available order: enabled chat models, newest release first (preferred
-                           free first when only free models are available); dialog-model drops deprecated
-                           models. The catalog here is already restricted to available providers by the
-                           caller (build_data), like the server's model.list. */
-                        match list_find_opt(((| snapshot: &crate::models_catalog::Snapshot | {
-                                (snapshot.provider.id == provider_id)
-                            })), catalog) { Some(snapshot) => {
-                                (match workspace_name { Some(workspace) if (((snapshot.provider.id == "opencode") && (snapshot.provider.name == "OpenCode")) && (workspace != "")) =>
-                                        { string_cat(workspace, " / OpenCode")
-                                        }, _ => { snapshot.provider.name
-                                        }
-                                    })
-                            }, None => { provider_id
-                            }
-                        }
-                    }; list_map((
-                        /* model.list is Model.available: deprecated models stay in the list -- only the
-                           picker rows drop them (dialogs/model.rs Catalog, dialog-model.tsx).
-                           isModelValid, the sign-in preset, and the current model's label/variants read
-                           the full list, so a deprecated model keeps its entry here whether or not it is
-                           favorited or recent. */
-                        (| mut model: crate::models_catalog::ModelInfo | {
-                            crate::tui_dialog::ModelEntry {
-                                provider_id: model.provider_id, provider_name: provider_name_of(model.provider_id),
-                                model_id: model.model_id, name: model.name, favorite: (favorite_rank(model.provider_id,
-                                model.model_id) != None), favorite_rank: favorite_rank(model.provider_id,
-                                model.model_id), detail_text: model_detail(model), recent_rank: recent_rank(model.provider_id,
-                                model.model_id), free: ((model.cost != Vec::new()) && list_for_all(((| cost: &crate::models_catalog::Cost | {
-                                    (cost.input == 0.0)
-                                })), model.cost)), family: model.family, variants: list_map(((| mut variant: crate::models_catalog::Variant | {
-                                    variant.id
-                                })), model.variants), facts_text: model_facts(model), deprecated: (model.status == "deprecated")
-                            }
-                        })), crate::models_catalog::available_models(&catalog))
+                    _ => snapshot.provider.name.clone(),
                 }
             }
+            None => provider_id,
         }
-    }
+    };
+    /* model.list is Model.available: deprecated models stay in the list -- only the
+       picker rows drop them (dialogs/model.rs Catalog, dialog-model.tsx).
+       isModelValid, the sign-in preset, and the current model's label/variants read
+       the full list, so a deprecated model keeps its entry here whether or not it is
+       favorited or recent. */
+    list_map(|model: crate::models_catalog::ModelInfo| {
+        let favorite_rank = rank(&preference.favorite,
+            &model.provider_id, &model.model_id);
+        crate::tui_dialog::ModelEntry {
+            provider_id: model.provider_id.clone(),
+            provider_name: provider_name_of(model.provider_id.clone()),
+            model_id: model.model_id.clone(),
+            name: model.name.clone(),
+            favorite: favorite_rank != None,
+            favorite_rank,
+            detail_text: model_detail(&model),
+            recent_rank: rank(&preference.recent,
+                &model.provider_id, &model.model_id),
+            free: !model.cost.is_empty()
+                && list_for_all(
+                    |cost: &crate::models_catalog::Cost| cost.input == 0.0,
+                    model.cost.clone()),
+            family: model.family.clone(),
+            variants: list_map(
+                |variant: crate::models_catalog::Variant| variant.id,
+                model.variants.clone()),
+            facts_text: model_facts(&model),
+            deprecated: model.status == "deprecated",
+        }
+    }, crate::models_catalog::available_models(catalog))
 }
 
 // lib/tui_wiring.ml:386-391
 // Agent dialog / cycle list: selectable agents only (primary,
 // not hidden), selected default first (Agent.list order).
-pub fn agents_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut agent: crate::agent::Info | { match crate::agent::selectable((Some(agent))) {
-                None => { None
-                }, Some(agent) => { Some((agent.id, agent.description))
-                }
-            }
-        })), crate::agent::list(registry))
+pub fn agents_of_registry(registry: &crate::agent::Registry)
+        -> Vec<(String, Option<String>)> {
+    list_filter_map(|agent: crate::agent::Info| {
+        match crate::agent::selectable(Some(agent)) {
+            None => None,
+            Some(agent) => Some((agent.id, agent.description)),
+        }
+    }, crate::agent::list(registry))
 }
 
 // lib/tui_wiring.ml:395-398
 // local.rs primary(): mode is not Subagent, hidden included;
 // agent() keeps a hidden primary in use outside the list
-pub fn primary_agents_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut agent: crate::agent::Info | { if (agent.mode == crate::agent::Mode::Subagent) {
-                None
-            }  else { Some(agent.id)
-            }
-        })), crate::agent::list(registry))
+pub fn primary_agents_of_registry(registry: &crate::agent::Registry)
+        -> Vec<String> {
+    list_filter_map(|agent: crate::agent::Info| {
+        if agent.mode == crate::agent::Mode::Subagent { None }
+        else { Some(agent.id) }
+    }, crate::agent::list(registry))
 }
 
 // lib/tui_wiring.ml:402-405
 // context/local.tsx visible agents (!hidden, subagents included)
 // with config color overrides; color index is into this list
-pub fn agent_colors_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut agent: crate::agent::Info | { if agent.hidden {
-                None
-            }  else { Some((agent.id, agent.color))
-            }
-        })), crate::agent::list(registry))
+pub fn agent_colors_of_registry(registry: &crate::agent::Registry)
+        -> Vec<(String, Option<String>)> {
+    list_filter_map(|agent: crate::agent::Info| {
+        if agent.hidden { None }
+        else { Some((agent.id, agent.color)) }
+    }, crate::agent::list(registry))
 }
 
 // lib/tui_wiring.ml:409-411
 // context/local.tsx preferredSelection: every agent's configured
 // model (agent.current() may be a hidden primary)
-pub fn agent_models_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_map(((| mut agent: crate::agent::Info | { (agent.id, agent.model)
-        })), crate::agent::list(registry))
+pub fn agent_models_of_registry(registry: &crate::agent::Registry)
+        -> Vec<(String, Option<crate::model_ref::ModelRef>)> {
+    list_map(|agent: crate::agent::Info| (agent.id, agent.model),
+        crate::agent::list(registry))
 }
 
 // lib/tui_wiring.ml:415-419
 // autocomplete.tsx @agent candidates: subagent + all agents
 // (!hidden && mode !== "primary"), shown as @id, no description
-pub fn mention_agents_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut agent: crate::agent::Info | { if (agent.hidden || (agent.mode == crate::agent::Mode::Primary)) {
-                None
-            }  else { Some((agent.id, None))
-            }
-        })), crate::agent::list(registry))
+pub fn mention_agents_of_registry(registry: &crate::agent::Registry)
+        -> Vec<(String, Option<String>)> {
+    list_filter_map(|agent: crate::agent::Info| {
+        if agent.hidden || agent.mode == crate::agent::Mode::Primary {
+            None
+        } else { Some((agent.id, None)) }
+    }, crate::agent::list(registry))
 }
 
 // lib/tui_wiring.ml:424-425
 // util/session-title-fallback withTimestampedFallback: the one
 // implementation lives in Session (empty parentID reads as a
 // root, empty title is kept).
-pub fn session_title_fallback(mut session: crate::session::Session) {
+pub fn session_title_fallback(session: &crate::session::Session) -> String {
     crate::session::with_timestamped_fallback(session)
 }
 
@@ -770,26 +758,28 @@ pub fn session_title_fallback(mut session: crate::session::Session) {
 // assistant step costs plus compaction request costs, matching
 // the server usage aggregation; the stored column can lag a
 // live session, so take the larger of the two.
-pub fn cost_of_session(mut session: crate::session::Session) {
-    { let mut summed = list_fold_left(((| mut acc: String /* RT-TODO: param type */, mut message: String /* RT-TODO: param type */ | {
-                (acc + (match message { crate::message::Message::Assistant {
-                        cost, _
-                    }
-                    => { option_value(cost, 0.0)
-                    }, crate::message::Message::Compaction {
-                        status: crate::message::Message::Compaction_completed {
-                            cost, _
-                        }
-                        | crate::message::Message::Compaction_failed {
-                            cost, _
-                        }, _
-                    }
-                    => { option_value(cost, 0.0)
-                    }, _ => { 0.0
-                    }
-                }))
-            })), 0.0, (crate::session::history(session))); max_generic(session.cost, summed)
-    }
+pub fn cost_of_session(session: &crate::session::Session) -> f64 {
+    // Session.history order does not matter for a sum; read the
+    // stored messages directly (history() needs &mut for its cache).
+    let summed = list_fold_left(|acc: f64, message: crate::message::Message| {
+        acc + match message {
+            crate::message::Message::Assistant { cost, .. } => {
+                option_value(cost, 0.0)
+            }
+            crate::message::Message::Compaction { status, .. } => {
+                match status {
+                    crate::message::CompactionStatus::Compaction_completed {
+                        cost, .. } => option_value(cost, 0.0),
+                    crate::message::CompactionStatus::Compaction_failed {
+                        cost, .. } => option_value(cost, 0.0),
+                    crate::message::CompactionStatus::Compaction_running {
+                        .. } => 0.0,
+                }
+            }
+            _ => 0.0,
+        }
+    }, 0.0, session.messages_rev.clone());
+    max_generic(session.cost, summed)
 }
 
 // lib/tui_wiring.ml:465-536
@@ -806,64 +796,95 @@ pub fn cost_of_session(mut session: crate::session::Session) {
 // and a session with no project row carries none. Without a
 // project lookup (hand-built snapshots) the old current-
 // directory approximation stands.
-pub fn session_entry_of(mut directory: Option<String> /* RT-TODO: param type */, mut project_info: Option<String> /* RT-TODO: param type */,
-    mut session: crate::session::Session) { { let mut footer = match directory {
-            Some(current) if (session.location.directory != "") => {
-                { let mut root = match session.subpath { Some(subpath) if (subpath != "") => {
-                            { let mut ups =
-                                /* path.resolve(directory, ...subpath.split("/") .map(() => "..")): every
-                                   segment, empty or "." included, climbs one level */
-                                list_map(((| _: String /* RT-TODO: param type */ | {
-                                        ".."
-                                    })), (string_split_on_char('/', subpath)));
-                                crate::codemode_path::resolve(crate::codemode_path::Flavor::Posix, current,
-                                    (cons(session.location.directory, ups)))
-                            }
-                        }, _ => { session.location.directory
+pub fn session_entry_of(directory: Option<&str>,
+        project_info: Option<&crate::tui_data::Project_info>,
+        session: &crate::session::Session)
+        -> crate::tui_dialog::SessionEntry {
+    let footer = match directory {
+        Some(current) if session.location.directory != "" => {
+            let root = match &session.subpath {
+                Some(subpath) if subpath != "" => {
+                    /* path.resolve(directory, ...subpath.split("/") .map(() => "..")): every
+                       segment, empty or "." included, climbs one level */
+                    let ups = list_map(|_: String| "..".to_string(),
+                        string_split_on_char(b'/', subpath.clone()));
+                    crate::codemode_path::resolve(
+                        crate::codemode_path::Flavor::Posix,
+                        current.to_string(),
+                        cons(session.location.directory.clone(), ups))
+                }
+                _ => session.location.directory.clone(),
+            };
+            match project_info {
+                Some(lookup) => {
+                    match lookup(&session.projectID) {
+                        None => None,
+                        Some((_, canonical)) => {
+                            let relative = crate::codemode_path::relative(
+                                crate::codemode_path::Flavor::Posix,
+                                current.to_string(), canonical, root);
+                            if (string_length(relative.clone()) >= 2
+                                    && string_sub(relative.clone(), 0, 2)
+                                        == "..")
+                                || crate::codemode_path::is_absolute(
+                                    crate::codemode_path::Flavor::Posix,
+                                    relative.clone()) {
+                                /* Locale.truncate counts UTF-16 units; a byte cut split CJK basenames mid-character */
+                                Some(crate::tui_dialog::truncate_chars(25,
+                                    crate::codemode_path::basename(
+                                        crate::codemode_path::Flavor::Posix,
+                                        None, relative)))
+                            } else { None }
                         }
-                    }; (match project_info { Some(lookup) => {
-                                (match lookup(session.projectID) {
-                                    None => { None
-                                    }, Some((_, canonical)) => {
-                                        { let mut relative = crate::codemode_path::relative(crate::codemode_path::Flavor::Posix,
-                                            current, canonical, root); if ((((string_length(relative) >= 2) && (string_sub(relative,
-                                            0, 2) == ".."))) || crate::codemode_path::is_absolute(crate::codemode_path::Flavor::Posix,
-                                            relative)) { Some((/* Locale.truncate counts UTF-16 units; a byte cut split CJK basenames mid-character */ crate::tui_dialog::truncate_chars(25,
-                                            (crate::codemode_path::basename(crate::codemode_path::Flavor::Posix,
-                                            relative)))))
-                                            }  else { None
-                                            }
-                                        }
-                                    }
-                                })
-                            }, None => { { let mut within = | mut ancestor: String /* RT-TODO: param type */,
-                                    mut path: String /* RT-TODO: param type */ | {
-                                        ((path == ancestor) || (((string_length(path)> string_length(ancestor)) && (string_sub(path,
-                                        0, ((string_length(ancestor) + 1))) == string_cat(ancestor, "/")))))
-                                    }; if (within(root, current) || within(current, root)) {
-                                        None
-                                    }  else { Some((crate::tui_dialog::truncate_chars(25, (filename_basename(root)))))
-                                    }
-                                }
-                            }
-                        })
+                    }
                 }
-            }, _ => { None
+                None => {
+                    let within = |ancestor: &str, path: &str| -> bool {
+                        path == ancestor
+                            || (path.len() > ancestor.len()
+                                && string_sub(path.to_string(), 0,
+                                    ancestor.len() as i64 + 1)
+                                    == string_cat(ancestor.to_string(),
+                                        "/".to_string()))
+                    };
+                    if within(&root, current) || within(current, &root) {
+                        None
+                    } else {
+                        Some(crate::tui_dialog::truncate_chars(25,
+                            filename_basename(root)))
+                    }
+                }
             }
-        }; { let mut gutter = if list_exists(((| mut request: String /* RT-TODO: param type */ | {
-                    (request.session_id == session.id)
-                })), (crate::permission::pending_requests(()))) {
-                Some("!")
-            }  else { if crate::session_execution::is_active(session.id) {
-                    Some("◐")
-                }  else { None
-                }
-            }; crate::tui_dialog::make_session_entry(session.id, (session_title_fallback(session)), session.location.directory,
-                session.projectID, Some(session.subpath), Some(session.parentID), ((session.time_archived != None)),
-                session.time_created, session.time_updated, footer, gutter, (cost_of_session(session)), Some(session.time_idle),
-                Some(session.time_viewed), Some(session.outcome), Some(session.agent), ())
         }
-    }
+        _ => None,
+    };
+    let gutter = if list_exists(
+            |request: &crate::permission::Request| {
+                request.session_id == session.id
+            }, crate::permission::pending_requests()) {
+        Some("!".to_string())
+    } else if crate::session_execution::is_active(&session.id) {
+        Some("\u{25d0}".to_string())
+    } else { None };
+    crate::tui_dialog::make_session_entry(
+        crate::tui_dialog::MakeSessionEntry {
+            id: session.id.clone(),
+            title: session_title_fallback(session),
+            directory: session.location.directory.clone(),
+            project_id: session.projectID.clone(),
+            subpath: session.subpath.clone(),
+            parent_id: session.parentID.clone(),
+            archived: session.time_archived != None,
+            created_ms: session.time_created,
+            updated_ms: session.time_updated,
+            footer,
+            gutter,
+            cost: cost_of_session(session),
+            idle_ms: session.time_idle,
+            viewed_ms: session.time_viewed,
+            outcome: session.outcome.clone(),
+            agent: session.agent.clone(),
+        })
 }
 
 // lib/tui_wiring.ml:547-563
@@ -876,33 +897,36 @@ pub fn session_entry_of(mut directory: Option<String> /* RT-TODO: param type */,
 // appended; the dialog still excludes child/archived pins and
 // applies search. Unknown ids stay absent, as a failed sync
 // leaves them missing in the original.
-pub fn sessions_of_store(mut directory: Option<String> /* RT-TODO: param type */, mut project_info: Option<String> /* RT-TODO: param type */,
-    mut limit: Option<String> /* RT-TODO: param type */, mut pinned: Option<String> /* RT-TODO: param type */,
-    mut store: String /* RT-TODO: param type */) { let mut limit = limit.unwrap_or(500);
-    let mut pinned = pinned.unwrap_or(Vec::new()); { let mut listed = crate::session_store::list(store, limit,
-            ()); { let mut listed_ids = list_map(((| mut s: crate::session::Session | {
-                    s.id
-                })), listed); { let mut seen = listed_ids; {
-                    let mut pinned_sessions = list_filter_map(((| mut id: String /* RT-TODO: param type */ | {
-                            if list_mem(id, (seen).clone() /* deref */) {
-                                None
-                            }  else { { { seen = cons(id, (seen).clone() /* deref */); crate::session_store::get_metadata(store,
-                                        id)
-                                    }
-                                }
-                            }
-                        })), pinned); list_map((session_entry_of(directory, project_info)), (list_append(listed,
-                        pinned_sessions)))
-                }
+pub fn sessions_of_store(directory: Option<&str>,
+        project_info: Option<&crate::tui_data::Project_info>,
+        limit: i64, pinned: Vec<String>,
+        store: &crate::session_store::SessionStore)
+        -> Vec<crate::tui_dialog::SessionEntry> {
+    // OCaml Session_store.list defaults: desc by time.updated,
+    // any parent, archived included (list_all shape).
+    let listed = crate::session_store::list_all(store, limit);
+    let mut seen: Vec<String> = list_map(
+        |s: crate::session::Session| s.id, listed.clone());
+    let mut pinned_sessions: Vec<crate::session::Session> = Vec::new();
+    for id in pinned {
+        if !seen.contains(&id) {
+            seen = cons(id.clone(), seen);
+            if let Some(session) =
+                    crate::session_store::get_metadata(store, &id) {
+                pinned_sessions.push(session);
             }
         }
     }
+    list_map(|session: crate::session::Session| {
+        session_entry_of(directory, project_info, &session)
+    }, list_append(listed, pinned_sessions))
 }
 
 // lib/tui_wiring.ml:568-571
 // context/storage.tsx session-list prefs + context/local.tsx
 // pinned sessions: state/latest/tui/session-list.json
 // {"allProjects":bool}, state/session.json {"pinned":[...]}
-pub fn session_list_path(_unit: ()) { filename_concat((crate::platform::paths::current(())).state, "latest/tui/session-list.json")
+pub fn session_list_path(_unit: ()) -> String {
+    filename_concat(crate::platform::paths::current().state,
+        "latest/tui/session-list.json".to_string())
 }
-

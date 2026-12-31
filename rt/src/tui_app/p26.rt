@@ -155,10 +155,7 @@ pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state:
 //   (maxHeight max(6, height/3), component/prompt), metadata row,
 //   bottomLeft ╹. Same border/padding/background as Tui.prompt_lines.
 pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super::State) -> Vec<String> {
-    let state = super::State {
-        input: crate::tui_input::State {
-            tips: crate::tui::tips_enabled(),
-            hint_state: super::rt_append(match state.goal_view.clone() {
+    let state = ({ let __rt_f0 = ({ let __rt_f0 = crate::tui::tips_enabled(); let __rt_f1 = super::rt_append(match state.goal_view.clone() {
                 Some(g) =>
                     match g.goal_status {
                         crate::tui_screens::GoalStatus::Goal_paused => vec!["goal:paused".to_string()],
@@ -166,11 +163,7 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
                         crate::tui_screens::GoalStatus::Goal_complete => vec![],
                     },
                 None => vec![],
-            }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }),
-            ..state.input.clone()
-        },
-        ..state.clone()
-    };
+            }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }); let mut __rt_upd: crate::tui_input::State = state.input.clone(); __rt_upd.tips = __rt_f0; __rt_upd.hint_state = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.input = __rt_f0; __rt_upd });
     let tui = super::tui(state.clone());
     let theme = tui.theme.clone();
     let padding = super::narrow_pad(state.live.app.width);
@@ -307,7 +300,7 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
         }
         _ => None,
     };
-    crate::tui::State { limit_label: label.clone(), ..tui.clone() }
+    ({ let __rt_f0 = label.clone(); let mut __rt_upd: crate::tui::State = tui.clone(); __rt_upd.limit_label = __rt_f0; __rt_upd })
 };
     let metadata_layout = crate::tui::metadata_layout(inner, state.live.app.width, &tui);
     let metadata_visible = crate::tui::truncate(inner, &crate::tui::metadata_layout_text(&metadata_layout));
@@ -696,20 +689,16 @@ pub fn plugin_slot_input(state: super::State) -> crate::tui_plugin_js::TuiPlugin
 //   input callbacks (focus/close/toggleFullscreen).
 pub fn apply_plugin_slots(state: super::State, texts: Vec<(String, String, String)>, events: Vec<crate::tui_plugin_js::PanelEvent>) -> super::State {
     let state =
-        super::State { screens: crate::tui_screens::Data { plugin_slot_texts: texts.clone(), ..state.screens.clone() }, ..state.clone() };
+        ({ let __rt_f0 = ({ let __rt_f0 = texts.clone(); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.plugin_slot_texts = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.screens = __rt_f0; __rt_upd });
     events.clone().into_iter().fold(state.clone(), |state, event| match event.clone() {
             crate::tui_plugin_js::PanelEvent::Panel_focus =>
                 if state.screens.plugin_panel != None {
-                    super::State { plugin_panel_focused: true, ..state.clone() }
+                    ({ let __rt_f0 = true; let mut __rt_upd: super::State = state.clone(); __rt_upd.plugin_panel_focused = __rt_f0; __rt_upd })
                 } else {
                     state
                 },
             crate::tui_plugin_js::PanelEvent::Panel_close =>
-                super::State {
-                    screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens.clone() },
-                    plugin_panel_focused: false,
-                    ..state.clone()
-                },
+                ({ let __rt_f0 = ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.plugin_panel = __rt_f0; __rt_upd }); let __rt_f1 = false; let mut __rt_upd: super::State = state.clone(); __rt_upd.screens = __rt_f0; __rt_upd.plugin_panel_focused = __rt_f1; __rt_upd }),
             crate::tui_plugin_js::PanelEvent::Panel_toggle(presentation) => {
                 // context/panel.tsx toggleFullscreen: no-op when the
                 //             frame cannot split
@@ -723,13 +712,7 @@ pub fn apply_plugin_slots(state: super::State, texts: Vec<(String, String, Strin
                 } else {
                     match state.screens.plugin_panel.clone() {
                         Some((plugin, name, _)) =>
-                            super::State {
-                                screens: crate::tui_screens::Data {
-                                    plugin_panel: Some((plugin.clone(), name.clone(), presentation.clone())),
-                                    ..state.screens.clone()
-                                },
-                                ..state.clone()
-                            },
+                            ({ let __rt_f0 = ({ let __rt_f0 = Some((plugin.clone(), name.clone(), presentation.clone())); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.plugin_panel = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state.clone(); __rt_upd.screens = __rt_f0; __rt_upd }),
                         None => state.clone(),
                     }
                 }

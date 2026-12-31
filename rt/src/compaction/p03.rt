@@ -402,7 +402,7 @@ pub fn flatten_and_drop_oldest(
 
 // ---------- overflow and trigger planning ----------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum TriggerReason {
     Auto_trigger,
     Overflow_trigger,
@@ -428,7 +428,7 @@ pub fn next_shrink_target(rejections: i64, rejected: i64) -> Option<i64> {
         .map(|step| (rejected as f64 * step).floor() as i64)
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Plan {
     Skipped, // only auto/overflow skip: fits, or automatic is off
     Proceed {
@@ -555,7 +555,7 @@ pub fn window_entries(history: &[crate::message::T]) -> Vec<Entry> {
                     let before: Vec<&Entry> = entries
                         .iter()
                         .enumerate()
-                        .filter(|(i, _)| *i as i64 < latest)
+                        .filter(|(i, _)| (*i as i64) < latest)
                         .map(|(_, e)| e)
                         .collect();
                     let start = before.iter().position(|e| entry_id(e) == keep);

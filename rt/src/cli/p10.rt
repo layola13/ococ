@@ -113,8 +113,8 @@ pub fn subagent_handler_of(
     ask: Option<std::sync::Arc<dyn Fn(&crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop>>,
     saved: Option<RtRef<Vec<(String, String)>>>,
     on_save: Option<std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + Drop>>,
-) -> Box<dyn Fn(&crate::message::Json, &dyn Fn(Vec<(String, crate::message::Json)>)) -> crate::tool_loop::HostedResult + Drop> {
-    Box::new(move |input: &crate::message::Json, progress: &dyn Fn(Vec<(String, crate::message::Json)>)| {
+) -> Box<dyn Fn(&crate::message::Json, &dyn Fn(Vec<(String, crate::message::Json)>) + Sync) -> crate::tool_loop::HostedResult + Drop + Send + Sync> {
+    Box::new(move |input: &crate::message::Json, progress: &dyn Fn(Vec<(String, crate::message::Json)>) + Sync| {
         let json = crate::tool_loop::json_of_message(input);
         let tool_input = match crate::tool_task::subagent::validate(&json) {
             Err(issues) => return Err(crate::tool_loop::host_failure(None, None, &crate::tool_loop::invalid_arguments(None, "subagent", &issues, input))),
@@ -125,14 +125,14 @@ pub fn subagent_handler_of(
             let ctx = ctx.clone();
             let policy = policy.clone();
             let session_id = session.id.clone();
-            let scope = project_id_of(&session_directory(session.clone()));
+            let scope = project_id_of(&session_directory(&session));
             let tool_input_json = input.clone();
             let ask = ask.clone();
             let saved = saved.clone();
             let on_save = on_save.clone();
             move |request: &crate::tool_task::PermissionRequest| -> bool {
                 let ctx = ctx.clone();
-                match authorize_subagent(&policy, Vec::new(), Some(std::sync::Arc::new(move || crate::managed_policy::statements_of_entries(&ctx.config_entries))), &session_id, scope.clone(), Some(tool_input_json.clone()), ask.clone(), saved.clone(), on_save.clone(), request) {
+                match authorize_subagent(&policy, Vec::new(), Some(std::sync::Arc::new(move || crate::managed_policy::statements_of_entries(&ctx.config_entries.lock()))), &session_id, Some(scope.clone()), Some(tool_input_json.clone()), ask.clone(), saved.clone(), on_save.clone(), request) {
                     Ok(allowed) => allowed,
                     // OCaml raises Blocked/Corrected/Declined; the leaf
                     // settles deny/reject as "Subagent denied: <id>".
@@ -223,7 +223,7 @@ pub fn subagent_handler_of(
                     }
                     acp_child_status(ctx.clone(), &recovery.child_session_id, match &outcome { Ok(()) => "completed".to_string(), Err(_) => "failed".to_string() }, match &outcome { Ok(()) => None, Err(message) => Some(("unknown".to_string(), message.clone())) });
                     if let Some(child) = crate::session_store::get(&ctx.store, &recovery.child_session_id) {
-                        persist_session(ctx.clone(), child);
+                        persist_session(ctx.clone(), &child);
                     }
                     if deliver {
                         if let Some(job) = &job_snapshot {
@@ -255,7 +255,7 @@ pub fn subagent_handler_of(
             join: Some(join),
             resolve_model: Some(Box::new({
                 let catalog = ctx.catalog.clone();
-                move |input: &str| crate::models_catalog::resolve_ref(&catalog, input).map(|reference| crate::tool_task::subagent::model_ref_of_agent(&reference))
+                move |input: &str| crate::models_catalog::resolve_ref(&catalog.lock(), input).map(|reference| crate::tool_task::subagent::model_ref_of_agent(&reference))
             })),
             is_running: Some(Box::new(move |child_id: &str| is_running(child_id))),
             on_progress: Some(Box::new(move |child_id: &str| {
@@ -269,12 +269,12 @@ pub fn subagent_handler_of(
             switch: None,
             create_child: None,
         };
-        match crate::tool_task::subagent::execute_typed(&store_ops, &ctx.agents, &authorize, &session.id, &options, tool_input) {
+        match crate::tool_task::subagent::execute_typed(&store_ops, &ctx.agents.lock(), &authorize, &session.id, &options, tool_input) {
             Err(failure) => Err(crate::tool_loop::host_failure(Some(&failure.type_), None, &failure.message)),
             Ok(result) => {
                 rt_ignore(&emit);
                 if let Some(child) = crate::session_store::get(&ctx.store, &result.output.session_id) {
-                    persist_session(ctx.clone(), child);
+                    persist_session(ctx.clone(), &child);
                 }
                 Ok((
                     result.content,
@@ -386,22 +386,22 @@ pub fn http_method_transport(method_: &str, url: &str, headers: &[(String, Strin
 }
 
 pub fn websearch_service(ctx: std::sync::Arc<Context>) -> crate::tool_hooks::websearch::Service {
-    let configured = ctx.config.extra.iter().find(|(key, _)| key == "websearch").and_then(|(_, value)| crate::tool_hooks::websearch::selection_of_config(value));
+    let configured = ctx.config.lock().extra.iter().find(|(key, _)| key == "websearch").and_then(|(_, value)| crate::tool_hooks::websearch::selection_of_config(value));
     let db = ctx.wired.as_ref().map(|wired| crate::store_wiring::db(wired));
     let kv_get = {
         let db = db.clone();
-        std::rc::Rc::new(move || match &db {
+        std::sync::Arc::new(move || match &db {
             Some(db) => crate::kv::get(db.clone(), crate::tool_hooks::websearch::provider_key()),
             None => None,
         })
     };
     let kv_set = {
         let db = db.clone();
-        std::rc::Rc::new(move |value: crate::json::Json| {
+        std::sync::Arc::new(move |value: crate::json::Json| {
             if let Some(db) = &db { crate::kv::set(db.clone(), crate::tool_hooks::websearch::provider_key(), value); }
         })
     };
-    let kv_remove = std::rc::Rc::new(move || {
+    let kv_remove = std::sync::Arc::new(move || {
         if let Some(db) = &db { crate::kv::remove(db.clone(), crate::tool_hooks::websearch::provider_key()); }
     });
     /* Integration connection resolution: the active credential
@@ -409,7 +409,7 @@ pub fn websearch_service(ctx: std::sync::Arc<Context>) -> crate::tool_hooks::web
     let credential = {
         let ctx = ctx.clone();
         move |provider: &crate::tool_hooks::websearch::Provider| -> Option<crate::credential::Value> {
-            match crate::credential::active_entry(&ctx.credentials, &provider.id) {
+            match crate::credential::active_entry(&ctx.credentials.lock(), &provider.id) {
                 Some(entry) => Some(entry.value),
                 None => rt_sys_getenv_opt(&provider.env).map(|key| crate::credential::Value::Key { key, metadata: None }),
             }
@@ -421,7 +421,7 @@ pub fn websearch_service(ctx: std::sync::Arc<Context>) -> crate::tool_hooks::web
        an active non-external opencode credential are that signal
        here. */
     let hosted = configured == Some(crate::tool_hooks::websearch::Selection::Provider("opencode".to_string()))
-        && match crate::credential::active_entry(&ctx.credentials, "opencode") {
+        && match crate::credential::active_entry(&ctx.credentials.lock(), "opencode") {
             Some(entry) => !matches!(entry.value, crate::credential::Value::External { .. }),
             None => rt_sys_getenv_opt("OPENCODE_API_KEY").is_some(),
         };
@@ -429,17 +429,17 @@ pub fn websearch_service(ctx: std::sync::Arc<Context>) -> crate::tool_hooks::web
        integration is connected (claude-agent/websearch.ts); the
        selection reload on credential switch is the service cache
        below, rebuilt per context. */
-    let claude_connected = crate::credential::active_entry(&ctx.credentials, crate::claude_agent::provider_id).is_some();
+    let claude_connected = crate::credential::active_entry(&ctx.credentials.lock(), crate::claude_agent::provider_id).is_some();
     let providers = {
         let mut all = crate::tool_hooks::websearch::providers();
         if hosted { all.push(crate::tool_hooks::websearch::hosted_provider()); }
         if claude_connected { all.push(crate::tool_hooks::websearch::claude_provider()); }
         /* config/plugin/policy.ts: websearch.use / integration.use deny
            removes the provider (every builtin shares its integration). */
-        let statements = crate::managed_policy::statements_of_entries(&ctx.config_entries);
+        let statements = crate::managed_policy::statements_of_entries(&ctx.config_entries.lock());
         all.into_iter().filter(|provider| {
             !crate::managed_policy::denied(&statements, "websearch.use", &provider.id)
-                && !crate::managed_policy::integration_denied(&statements, &ctx.credentials, &provider.id)
+                && !crate::managed_policy::integration_denied(&statements, &ctx.credentials.lock(), &provider.id)
         }).collect::<Vec<_>>()
     };
     let execute_ctx = ctx.clone();
@@ -448,14 +448,14 @@ pub fn websearch_service(ctx: std::sync::Arc<Context>) -> crate::tool_hooks::web
         kv_get,
         kv_set,
         kv_remove,
-        std::rc::Rc::new(move |provider: &crate::tool_hooks::websearch::Provider, query: &str| {
+        std::sync::Arc::new(move |provider: &crate::tool_hooks::websearch::Provider, query: &str| {
             if provider.id == crate::claude_agent::provider_id {
                 /* Searches go through the same connection as chats, on
                    the account folder chats used last when it is still in
                    the configured pool. */
-                let snapshot = execute_ctx.catalog.iter().find(|snap| snap.provider.id == crate::claude_agent::provider_id);
-                let settings = snapshot.and_then(|snap| snap.provider.settings.clone());
-                let connection = match snapshot {
+                let snapshot = execute_ctx.catalog.lock().iter().find(|snap| snap.provider.id == crate::claude_agent::provider_id).cloned();
+                let settings = snapshot.as_ref().and_then(|snap| snap.provider.settings.clone());
+                let connection = match &snapshot {
                     Some(snapshot) => crate::claude_agent_proc::connection_env(&|name: &str| rt_sys_getenv_opt(name), &snapshot.provider.settings, &snapshot.provider.headers, &snapshot.provider.body),
                     None => Vec::new(),
                 };
@@ -497,13 +497,13 @@ pub fn websearch_service(ctx: std::sync::Arc<Context>) -> crate::tool_hooks::web
     )
 }
 
-pub static websearch_services: std::sync::Mutex<Vec<(std::sync::Arc<Context>, std::rc::Rc<crate::tool_hooks::websearch::Service>)>> = std::sync::Mutex::new(Vec::new());
+pub static websearch_services: std::sync::Mutex<Vec<(std::sync::Arc<Context>, std::sync::Arc<crate::tool_hooks::websearch::Service>)>> = std::sync::Mutex::new(Vec::new());
 
-pub fn websearch_service_of(ctx: std::sync::Arc<Context>) -> std::rc::Rc<crate::tool_hooks::websearch::Service> {
+pub fn websearch_service_of(ctx: std::sync::Arc<Context>) -> std::sync::Arc<crate::tool_hooks::websearch::Service> {
     if let Some(service) = websearch_services.lock().iter().find(|(cached, _)| std::sync::Arc::ptr_eq(cached, &ctx)).map(|(_, service)| service.clone()) {
         return service;
     }
-    let service = std::rc::Rc::new(websearch_service(ctx.clone()));
+    let service = std::sync::Arc::new(websearch_service(ctx.clone()));
     websearch_services.lock().insert(0, (ctx, service.clone()));
     service
 }
@@ -525,8 +525,8 @@ pub fn websearch_select_provider(ctx: std::sync::Arc<Context>, session_id: &str)
     let remaining_ms = || std::cmp::max(0, ((deadline - rt_unix_gettimeofday()) * 1000.0) as i64);
     let guard = loop {
         match websearch_consent_lock.try_lock() {
-            Some(guard) => break Some(guard),
-            None => {
+            Ok(guard) => break Some(guard),
+            Err(_) => {
                 if rt_unix_gettimeofday() >= deadline { break None; }
                 rt_thread_delay(0.01);
             }
@@ -590,8 +590,8 @@ pub fn websearch_select_provider(ctx: std::sync::Arc<Context>, session_id: &str)
     }
 }
 
-pub fn websearch_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session, agent: crate::agent::Info) -> Box<dyn Fn(&crate::message::Json, &dyn Fn(Vec<(String, crate::message::Json)>)) -> crate::tool_loop::HostedResult + Drop> {
-    Box::new(move |input: &crate::message::Json, progress: &dyn Fn(Vec<(String, crate::message::Json)>)| {
+pub fn websearch_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session, agent: crate::agent::Info) -> Box<dyn Fn(&crate::message::Json, &dyn Fn(Vec<(String, crate::message::Json)>) + Sync) -> crate::tool_loop::HostedResult + Drop + Send + Sync> {
+    Box::new(move |input: &crate::message::Json, progress: &dyn Fn(Vec<(String, crate::message::Json)>) + Sync| {
         let query = match input {
             crate::message::Json::Object(fields) => match fields.iter().find(|(key, _)| key == "query").map(|(_, value)| value) {
                 Some(crate::message::Json::String(query)) => query.clone(),
@@ -721,9 +721,9 @@ pub fn websearch_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
     })
 }
 
-pub fn skill_resolve_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop> {
+pub fn skill_resolve_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop + Send + Sync> {
     Box::new(move |id: &str| {
-        let directory = session_directory(session.clone());
+        let directory = session_directory(&session);
         if let Some(found) = skills_of(Some(directory), ctx.clone()).into_iter().find(|skill| skill.id == id) {
             return Ok(Some(found));
         }
@@ -750,9 +750,9 @@ pub fn instruction_discover_claimed() -> &'static std::sync::Mutex<std::collecti
     CLAIMED.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-pub fn instruction_discover_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Drop> {
+pub fn instruction_discover_of(ctx: std::sync::Arc<Context>, session: crate::session::Session) -> Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Drop + Send + Sync> {
     Box::new(move |info: &crate::tool_read::DiscoverInfo| {
-        let directory = session_directory(session.clone());
+        let directory = session_directory(&session);
         let mut session = session.clone();
         let mut already_injected: Vec<String> = Vec::new();
         for message in crate::session::history(&mut session) {
@@ -775,7 +775,7 @@ pub fn instruction_discover_of(ctx: std::sync::Arc<Context>, session: crate::ses
         let claimed = instruction_discover_claimed().lock().get(&session.id).cloned().unwrap_or_default();
         let mut injected = already_injected;
         injected.extend(claimed.iter().cloned());
-        let names = crate::instructions::filenames(claude_prompt_enabled(()));
+        let names = crate::instructions::filenames(claude_prompt_enabled());
         let files = crate::instructions::discover_after_read(&directory, &directory, &info.absolute, info.is_directory, info.external_, &names, &injected);
         if !files.is_empty() {
             let mut next_claimed = claimed;

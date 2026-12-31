@@ -113,7 +113,7 @@ pub fn build_goal(ctx: std::sync::Arc<Context>) -> std::sync::Arc<crate::goal_wi
         });
     let persist_ctx = ctx.clone();
     let persist: crate::cli_wire::PersistFn = std::sync::Arc::new(move |session: &crate::session::Session| {
-        persist_session(persist_ctx.clone(), session.clone());
+        persist_session(persist_ctx.clone(), session);
     });
     let compact_ctx = ctx.clone();
     let compact: Box<dyn Fn(&str) + Send + Sync + Drop> = Box::new(move |session_id: &str| {
@@ -157,7 +157,7 @@ pub fn known_provider_ids() -> Vec<String> {
 }
 
 pub fn configured_providers(ctx: &Context) -> Vec<(String, crate::config::Provider)> {
-    ctx.config.providers.clone().unwrap_or_default()
+    ctx.config.lock().providers.clone().unwrap_or_default()
 }
 
 pub fn provider_env_names(ctx: &Context, provider_id: &str) -> Vec<String> {
@@ -170,26 +170,26 @@ pub fn provider_env_names(ctx: &Context, provider_id: &str) -> Vec<String> {
 pub fn integrations(ctx: std::sync::Arc<Context>) -> Vec<crate::auth_models::Integration> {
     let mut ids = known_provider_ids();
     ids.extend(configured_providers(&ctx).into_iter().map(|(id, _)| id));
-    ids.extend(crate::credential::all(&ctx.credentials).into_iter().map(|entry| entry.integration_id));
+    ids.extend(crate::credential::all(&ctx.credentials.lock().clone()).into_iter().map(|entry| entry.integration_id));
     ids.sort();
     ids.dedup();
     let getenv = |name: &str| rt_sys_getenv_opt(name);
     ids.into_iter().map(|id| {
         let name = match configured_providers(&ctx).into_iter().find(|(provider_id, _)| *provider_id == id) {
             Some((_, provider)) if provider.name.is_some() => provider.name.unwrap(),
-            _ => match ctx.catalog.iter().find(|snapshot| snapshot.provider.id == id) {
+            _ => match ctx.catalog.lock().clone().iter().find(|snapshot| snapshot.provider.id == id) {
                 Some(snapshot) => snapshot.provider.name.clone(),
                 None => id.clone(),
             },
         };
         crate::auth_models::integration_of_store(
-            &ctx.credentials,
+            &ctx.credentials.lock().clone(),
             id.clone(),
             name,
             provider_env_names(&ctx, &id),
             &getenv,
             Some(crate::identity_wire::shared_groups(
-                crate::cli_wire::entries_configs(ctx.config_entries.clone()),
+                crate::cli_wire::entries_configs(ctx.config_entries.lock().clone()),
                 &id,
             )),
         )
@@ -337,7 +337,7 @@ pub fn worktree_wiring(ctx: std::sync::Arc<Context>, directory: &str) -> (crate:
                 paths.data,
                 resolve_project,
                 (),
-                crate::worktree_wire::config_of(&ctx.config),
+                crate::worktree_wire::config_of(&ctx.config.lock().clone()),
                 None,
                 None,
                 None,
@@ -347,7 +347,7 @@ pub fn worktree_wiring(ctx: std::sync::Arc<Context>, directory: &str) -> (crate:
             paths.data,
             resolve_project,
             (),
-            crate::worktree_wire::config_of(&ctx.config),
+            crate::worktree_wire::config_of(&ctx.config.lock().clone()),
             None,
             None,
             None,
@@ -424,7 +424,7 @@ pub fn workspace_wiring_for_session(ctx: std::sync::Arc<Context>, session: &crat
                 paths.data,
                 resolve_project,
                 (),
-                crate::worktree_wire::config_of(&ctx.config),
+                crate::worktree_wire::config_of(&ctx.config.lock().clone()),
                 None,
                 None,
                 None,
@@ -434,7 +434,7 @@ pub fn workspace_wiring_for_session(ctx: std::sync::Arc<Context>, session: &crat
             paths.data,
             resolve_project,
             (),
-            crate::worktree_wire::config_of(&ctx.config),
+            crate::worktree_wire::config_of(&ctx.config.lock().clone()),
             None,
             None,
             None,
@@ -459,7 +459,7 @@ fn cli_p20_move_one(ctx: &std::sync::Arc<Context>, destination: &crate::session_
             workspaceID: destination.workspace_id.clone(),
         };
         sess.subpath = destination.subpath.clone();
-        persist_session(ctx.clone(), sess.clone());
+        persist_session(ctx.clone(), sess);
     } else {
         rt_ignore(crate::session_deep::admit(
             None,
@@ -549,3 +549,242 @@ pub fn self_executable() -> String {
    marker after our prompt, then rendered (reconcile shape:
    step_start / text / reasoning / tool_use / step_finish). */
 pub static run_signal_exit: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+
+// run_remote settled-message text/tool rendering (see p21/p22).
+pub fn rr_render_text(
+    rr: &RunRemote,
+    mid: &str,
+    created: &str,
+    completed: &str,
+    ordinals: &mut std::collections::HashMap<String, i64>,
+    kind: &str,
+    item: &crate::json::Json,
+) {
+    if kind == "reasoning" && !rr.options.thinking {
+        return;
+    }
+    let text = rr_string_field("text", item).unwrap_or_default();
+    let ordinal = {
+        let entry = ordinals.entry(kind.to_string()).or_insert(0);
+        let n = *entry;
+        *entry = n + 1;
+        n
+    };
+    if text.is_empty() {
+        return;
+    }
+    let mut fields = vec![
+        (
+            "id".to_string(),
+            rr_js(&rr_part_id(mid, &format!("{}-{}", kind, ordinal))),
+        ),
+        ("sessionID".to_string(), rr_js(&rr.session_id)),
+        ("messageID".to_string(), rr_js(mid)),
+        ("type".to_string(), rr_js(kind)),
+        ("text".to_string(), rr_js(&text)),
+    ];
+    if kind == "reasoning" {
+        fields.push((
+            "metadata".to_string(),
+            crate::json::find("native", item)
+                .unwrap_or(crate::json::Json::Null),
+        ));
+    }
+    fields.push((
+        "time".to_string(),
+        crate::json::Json::Object(vec![
+            (
+                "start".to_string(),
+                crate::json::Json::Number(created.to_string()),
+            ),
+            (
+                "end".to_string(),
+                crate::json::Json::Number(completed.to_string()),
+            ),
+        ]),
+    ));
+    let part = crate::json::Json::Object(fields);
+    if rr_emit(rr, kind, completed, vec![("part".to_string(), part)]) {
+        return;
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let line = if kind == "text" {
+        trimmed.to_string()
+    } else {
+        format!("Thinking: {}", trimmed)
+    };
+    if !rr.sink.is_tty {
+        (rr.sink.stdout)(format!("{}\n", line));
+    } else {
+        let styled = if kind == "text" {
+            line
+        } else {
+            format!(
+                "{}\x1b[3m{}\x1b[0m{}",
+                crate::run_cmd::text_dim,
+                line,
+                crate::run_cmd::text_normal
+            )
+        };
+        (rr.sink.stderr)(format!("\n{}\n\n", styled));
+    }
+}
+
+pub fn rr_render_tool(
+    rr: &RunRemote,
+    mid: &str,
+    completed: &str,
+    item: &crate::json::Json,
+) {
+    let tool_id = rr_string_field("id", item).unwrap_or_default();
+    let name =
+        rr_string_field("name", item).unwrap_or_else(|| "tool".to_string());
+    let state =
+        crate::json::find("state", item).unwrap_or(crate::json::Json::Null);
+    let status = rr_string_field("status", &state);
+    if status.as_deref() == Some("streaming")
+        || status.as_deref() == Some("running")
+    {
+        return;
+    }
+    let input = crate::json::find("input", &state)
+        .unwrap_or_else(|| crate::json::Json::Object(Vec::new()));
+    let content = crate::json::find("content", &state)
+        .unwrap_or_else(|| crate::json::Json::Array(Vec::new()));
+    let output = match &content {
+        crate::json::Json::Array(parts) => parts
+            .iter()
+            .filter_map(|part| {
+                if rr_string_field("type", part).as_deref() == Some("text")
+                {
+                    rr_string_field("text", part)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<String>>()
+            .join("\n"),
+        _ => String::new(),
+    };
+    let tool_time = crate::json::find("time", item);
+    let start = match tool_time
+        .clone()
+        .and_then(|time| crate::json::find("ran", &time))
+    {
+        Some(value) => rr_number_text(Some(value)),
+        None => rr_number_text(
+            tool_time
+                .clone()
+                .and_then(|time| crate::json::find("created", &time)),
+        ),
+    };
+    let finish = match tool_time
+        .clone()
+        .and_then(|time| crate::json::find("completed", &time))
+    {
+        Some(value) => rr_number_text(Some(value)),
+        None => completed.to_string(),
+    };
+    let time_json = crate::json::Json::Object(vec![
+        (
+            "start".to_string(),
+            crate::json::Json::Number(start),
+        ),
+        (
+            "end".to_string(),
+            crate::json::Json::Number(finish.clone()),
+        ),
+    ]);
+    let metadata = crate::json::Json::Object(vec![
+        (
+            "metadata".to_string(),
+            crate::json::find("metadata", &state)
+                .unwrap_or(crate::json::Json::Null),
+        ),
+        ("content".to_string(), content),
+    ]);
+    let error_message = match crate::json::find("error", &state) {
+        Some(error) => rr_string_field("message", &error),
+        None => None,
+    };
+    let state_json = if status.as_deref() == Some("error") {
+        crate::json::Json::Object(vec![
+            ("status".to_string(), rr_js("error")),
+            ("input".to_string(), input.clone()),
+            (
+                "error".to_string(),
+                rr_js(error_message.as_deref().unwrap_or("")),
+            ),
+            ("metadata".to_string(), metadata),
+            ("time".to_string(), time_json),
+        ])
+    } else {
+        crate::json::Json::Object(vec![
+            ("status".to_string(), rr_js("completed")),
+            ("input".to_string(), input.clone()),
+            ("output".to_string(), rr_js(&output)),
+            ("title".to_string(), rr_js(&name)),
+            ("metadata".to_string(), metadata),
+            ("time".to_string(), time_json),
+        ])
+    };
+    let part = crate::json::Json::Object(vec![
+        (
+            "partID".to_string(),
+            rr_js(&rr_part_id(mid, &format!("tool-{}", tool_id))),
+        ),
+        ("sessionID".to_string(), rr_js(&rr.session_id)),
+        ("messageID".to_string(), rr_js(mid)),
+        ("type".to_string(), rr_js("tool")),
+        ("id".to_string(), rr_js(&tool_id)),
+        ("tool".to_string(), rr_js(&name)),
+        ("state".to_string(), state_json),
+    ]);
+    if rr_emit(rr, "tool_use", &finish, vec![("part".to_string(), part)]) {
+        return;
+    }
+    if status.as_deref() == Some("error") {
+        if let Some(message) = &error_message {
+            (rr.sink.stderr)(format!(
+                "{}✗ {}{} failed\n",
+                crate::run_cmd::text_normal,
+                crate::run_cmd::text_normal,
+                name
+            ));
+            crate::run_cmd::report_error(
+                &rr.sink,
+                crate::run_cmd::Format::Default,
+                None,
+                None,
+                message,
+            );
+            return;
+        }
+    }
+    if name == "bash" || name == "shell" {
+        let command =
+            rr_string_field("command", &input).unwrap_or_default();
+        (rr.sink.stderr)(format!(
+            "\n{}$ {}{}\n",
+            crate::run_cmd::text_normal,
+            crate::run_cmd::text_normal,
+            command
+        ));
+        if !output.trim().is_empty() {
+            (rr.sink.stderr)(format!("{}\n", output));
+        }
+        (rr.sink.stderr)("\n".to_string());
+    } else {
+        (rr.sink.stderr)(format!(
+            "{}⚙ {}{} {}\n",
+            crate::run_cmd::text_normal,
+            crate::run_cmd::text_normal,
+            name,
+            crate::json::to_string(&input)
+        ));
+    }
+}
+

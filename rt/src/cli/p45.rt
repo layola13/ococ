@@ -203,12 +203,16 @@ pub fn wizard_int( message: &str, default: i64, min_value: i64, max_value: Optio
         }, )
 }
 
-pub struct WizardParam {
+#[derive(Drop)] pub struct WizardParam {
     pub wname: String, pub wdesc: String, pub wflag: bool, pub wtype: Option<String>,
     pub wchoices: Vec<String>, pub woptional: bool, pub wvariadic: bool,
 }
 
-pub fn wizard_parse_help( help: &str, ) -> ( String, Vec<WizardParam>, Vec<WizardParam>, Vec<(String, String)>, ) {
+#[derive(Drop)] pub struct WizardSub {
+    pub wname: String, pub wdesc: String,
+}
+
+pub fn wizard_parse_help( help: &str, ) -> ( String, Vec<WizardParam>, Vec<WizardParam>, Vec<WizardSub>, ) {
     fn choices_of(desc: &str, typ: Option<&str>) -> Vec<String> {
         let from_choices = match desc.find('(') {
             Some(i) if desc.contains("(choices:") => {
@@ -230,7 +234,7 @@ pub fn wizard_parse_help( help: &str, ) -> ( String, Vec<WizardParam>, Vec<Wizar
     let mut section = String::new();
     let mut flags: Vec<WizardParam> = Vec::new();
     let mut args: Vec<WizardParam> = Vec::new();
-    let mut subs: Vec<(String, String)> = Vec::new();
+    let mut subs: Vec<WizardSub> = Vec::new();
     let mut description = String::new();
     for line in help.split('\n') {
         let trimmed = line.trim();
@@ -295,7 +299,7 @@ pub fn wizard_parse_help( help: &str, ) -> ( String, Vec<WizardParam>, Vec<Wizar
                         }, None => String::new(),
                     };
                     if name != "" {
-                        subs.push((name, desc));
+                        subs.push(WizardSub { wname: name, wdesc: desc });
                     }
                 }
                 _ => {}
@@ -470,10 +474,10 @@ pub fn wizard_prompt_command( help_for: &dyn Fn(&[String]) -> String, path: &[St
     }
     if !subs.is_empty() {
         let choices: Vec<(String, Option<String>)> = subs .iter()
-            .map(|(name, desc)| (name.clone(), Some(desc.clone()))) .collect();
+            .map(|sub| (sub.wname.clone(), Some(sub.wdesc.clone()))) .collect();
         let index = wizard_select("Command", choices)?;
         print!("\n");
-        let child = subs[index as usize].0.clone();
+        let child = subs[index as usize].wname.clone();
         line.push(child.clone());
         wizard_log_command("Current command", line.clone());
         let mut child_path = path.to_vec();
@@ -659,11 +663,15 @@ pub fn dispatch_with_precheck( dispatch: fn(Vec<String>) -> i64, args: Vec<Strin
         }
     };
     match missing_slot {
-        Some(flag) => rt_error_exit( &help, if flag == "--completions" {
-                &crate::completions::missing_message()
+        Some(flag) => {
+            let message = if flag == "--completions" {
+                crate::completions::missing_message().to_string()
             } else {
-                &missing_value_message("opencode", flag)
-            }, ), None => {
+                missing_value_message("opencode", flag)
+            };
+            rt_error_exit(&help, &message)
+        }
+        None => {
             if help_valid + help_invalid.len() as i64 > 1 {
                 rt_error_exit( &help, &duplicate( "--help", help_valid + help_invalid.len() as i64, ), )
             } else if !help_invalid.is_empty() {
@@ -831,9 +839,11 @@ pub fn run(argv: Vec<String>) -> i64 {
         }
     }
     let no_proxy = entries.join(",");
-    std::env::set_var("NO_PROXY", &no_proxy);
-    std::env::set_var("no_proxy", &no_proxy);
-    std::env::remove_var("OSC7577_TOKEN");
+    rt_unix_putenv("NO_PROXY", &no_proxy);
+    rt_unix_putenv("no_proxy", &no_proxy);
+    /* RT-TODO: no unsetenv in cshim/std yet; clearing the value
+       keeps the token out of children, absent-vs-empty differs. */
+    rt_unix_putenv("OSC7577_TOKEN", "");
     /* Handler failures print Cause.pretty and exit 1 in the
        original via exceptions (Cli_exit/Handler_pretty/
        Handler_error/Sys.Break); panic is abort here, so commands
@@ -861,7 +871,7 @@ pub fn run(argv: Vec<String>) -> i64 {
 pub fn ocmini_run(argv: Vec<String>) -> i64 {
     /* ocmini binary entry: same full core flow as mini, entered
        through the installed ocmini plugin frontend. */
-    *plugin_frontend_entry.get_mut() = true;
+    *plugin_frontend_entry.lock() = true;
     match argv.split_first() {
         None => 1, Some((a0, args)) => {
             let mut argv = vec![a0.clone(), "mini".to_string()];

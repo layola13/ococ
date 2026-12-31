@@ -690,7 +690,7 @@ pub mod subagent {
             }
             Some(agent) => agent,
         };
-        if !authorize(&permission_request(agent)) {
+        if !authorize(&permission_request(&agent)) {
             return Err(failure(
                 Some("permission.rejected"),
                 format!("Subagent denied: {}", agent.id),

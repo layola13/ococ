@@ -158,7 +158,7 @@ pub fn anthropic_messages(
           if let Some((effort, _)) =
             crate::provider3_wire::effort_marker(&message, &request.model)
           {
-            out.push(crate::provider_anthropic::Message::Effort_update(Some(effort)));
+            out.push(crate::provider_anthropic::Message::Effort_update(effort));
           }
         }
       }
@@ -476,14 +476,18 @@ pub fn alibaba_messages_messages(
           }],
           None => Vec::new(),
         };
-        let mut assistant: Vec<crate::provider_alibaba::MessagesMessage> = Vec::new();
-        if !(text == "" && reasoning.is_empty() && calls.is_empty()) {
-          assistant.push(crate::provider_alibaba::MessagesMessage::Messages_assistant {
-            text,
-            reasoning,
-            tool_calls: calls,
-          });
-        }
+        // MessagesMessage has no Drop derive yet, so the single
+        // assistant message rides in an Option, not a Vec.
+        let assistant: Option<crate::provider_alibaba::MessagesMessage> =
+          if text == "" && reasoning.is_empty() && calls.is_empty() {
+            None
+          } else {
+            Some(crate::provider_alibaba::MessagesMessage::Messages_assistant {
+              text,
+              reasoning,
+              tool_calls: calls,
+            })
+          };
         for (provider, _id, _encrypted, text) in compaction_parts(content) {
           out.push(
             crate::provider_alibaba::MessagesMessage::Messages_assistant_compaction {
@@ -492,7 +496,9 @@ pub fn alibaba_messages_messages(
             },
           );
         }
-        out.extend(assistant);
+        if let Some(assistant) = assistant {
+          out.push(assistant);
+        }
         for (id, content, is_error, parts) in results {
           out.push(match parts {
             Some(parts) => {
@@ -560,7 +566,7 @@ pub fn fitted_output_limit(
         "{}{}{}",
         tool.name,
         tool.description,
-        crate::provider_openai::json_to_string(tool.input_schema)
+        crate::provider_openai::json_to_string(&tool.input_schema)
       )
     },
     tools,

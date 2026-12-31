@@ -60,7 +60,7 @@ pub fn entry_cost(entry: &Json) -> (f64, Vec<(Currency, f64)>) {
             (usd, vec![(price.currency, amount)])}
         None => (recorded, vec![(Currency::USD, recorded)]),}}
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Bucket {
     pub b_input: f64,
     pub b_output: f64,
@@ -247,7 +247,7 @@ pub fn group_entries(dimension: &str,
             let list = table.remove(&name).unwrap_or_default();
             (name, list)}).collect()}
 
-fn sort_limit<T: PartialOrd>(mut rows: Vec<(T, Json)>,
+fn sort_limit<T: PartialOrd + Drop>(mut rows: Vec<(T, Json)>,
     descending: bool,
     limit: i64,
 ) -> Vec<Json> {

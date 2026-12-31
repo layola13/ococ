@@ -13,13 +13,7 @@ pub fn step_permission(mut state: State,
     use crate::mini_service::PermissionOption::*;
     use crate::mini_service::PermissionStage::*;
     use crate::tui_notty::TermEvent;
-    // RT-TODO: Key/Arrow belong in crate::tui_notty (TermEvent::Key
-    // variant not landed there yet); local shapes mirror OCaml
-    // Notty.Unescape key/arrow so patterns keep their meaning.
-    #[derive(Clone, Copy, PartialEq)]
-    pub enum Arrow { Left, Right, Up, Down }
-    #[derive(Clone, Copy, PartialEq)]
-    pub enum Key { Escape, Backspace, Arrow(Arrow) }
+    use crate::tui_notty::{Arrow, Key};
     if state.permission.is_none() { return (state, Action::Continue); }
     let footer = state.permission.as_ref().unwrap().footer.clone();
     let expanded = state.permission.as_ref().unwrap().expanded;
@@ -113,11 +107,11 @@ pub fn step_permission(mut state: State,
         state
     }
     if footer.stage == Reject_stage {
-        if crate::tui_notty::is_ctrl(b'c', &event)
-                || crate::tui_notty::is_ctrl(b'd', &event) {
+        if crate::tui_notty::is_ctrl(b'c', event.clone())
+                || crate::tui_notty::is_ctrl(b'd', event.clone()) {
             // RejectPrompt app.exit: ctrl+c with text clears it;
             // ctrl+d, or ctrl+c on an empty message, cancels back
-            if crate::tui_notty::is_ctrl(b'c', &event)
+            if crate::tui_notty::is_ctrl(b'c', event.clone())
                     && footer.message != "" {
                 let mut footer = footer.clone();
                 footer.message = String::new();
@@ -135,11 +129,11 @@ pub fn step_permission(mut state: State,
                         crate::tui::drop_last_char(&footer.message);
                     (with_footer(state, footer), Action::Continue)
                 }
-                _ if crate::tui_notty::is_return(&event) =>
+                _ if crate::tui_notty::is_return(event.clone()) =>
                     reply(state, &footer, crate::permission::Reply::Reject,
                         if footer.message == "" { None }
                         else { Some(footer.message.clone()) }),
-                _ => match crate::tui_notty::text_of_event(&event) {
+                _ => match crate::tui_notty::text_of_event(event.clone()) {
                     Some(text) => {
                         let mut footer = footer.clone();
                         footer.message += &text;
@@ -149,13 +143,13 @@ pub fn step_permission(mut state: State,
                 },
             }
         }
-    } else if crate::tui_notty::is_ctrl(b'f', &event) {
+    } else if crate::tui_notty::is_ctrl(b'f', event.clone()) {
         if let Some(pending) = state.permission.as_mut() {
             pending.expanded = !expanded;
         }
         (state, Action::Continue)
-    } else if crate::tui_notty::is_ctrl(b'c', &event)
-            || crate::tui_notty::is_ctrl(b'd', &event) {
+    } else if crate::tui_notty::is_ctrl(b'c', event.clone())
+            || crate::tui_notty::is_ctrl(b'd', event.clone()) {
         if expanded {
             if let Some(pending) = state.permission.as_mut() {
                 pending.expanded = false;
@@ -204,9 +198,9 @@ pub fn step_permission(mut state: State,
                     options[((idx + 1) % n) as usize].clone();
                 (with_footer(state, footer), Action::Continue)
             }
-            _ if crate::tui_notty::is_return(&event) =>
+            _ if crate::tui_notty::is_return(event.clone()) =>
                 select(state, &footer, child, footer.selected.clone()),
-            _ => match crate::tui_notty::text_of_event(&event) {
+            _ => match crate::tui_notty::text_of_event(event.clone()) {
                 Some(text) if text == "h" => step_permission(state,
                     TermEvent::Key(Key::Arrow(Arrow::Left), Vec::new())),
                 Some(text) if text == "l" => step_permission(state,
@@ -282,7 +276,7 @@ pub fn interrupt_press(state: State, now: f64) -> (State, bool) {
 
 pub fn is_meta_escape(event: &crate::tui_notty::TermEvent) -> bool {
     match event {
-        crate::tui_notty::TermEvent::Key(Key::Escape,
+        crate::tui_notty::TermEvent::Key(crate::tui_notty::Key::Escape,
             mods) => mods.len() == 1
                 && mods[0] == crate::tui_notty::Mod::Meta,
         _ => false,
@@ -325,7 +319,7 @@ pub fn step_term_event(now: Option<f64>, mut state: State,
         }
     } else {
         let plain_escape = match &event {
-            crate::tui_notty::TermEvent::Key(Key::Escape,
+            crate::tui_notty::TermEvent::Key(crate::tui_notty::Key::Escape,
                     mods) => mods.is_empty()
                 || (mods.len() == 1
                     && mods[0] == crate::tui_notty::Mod::Meta),
@@ -787,7 +781,7 @@ pub fn render_lines(color: Option<bool>, width: i64, height: i64,
     let tui = &state.app.tui;
     let color = color.unwrap_or(tui.color_enabled);
     match &state.app.dialog {
-        Some(dialog) => crate::tui_dialog::render_lines(width, height, dialog),
+        Some(dialog) => crate::tui_dialog::render_lines(width, height, dialog.clone()),
         None => {
             let body = transcript_lines(Some(color), None, None, None, None,
                 None, None, None, None, None, None, width, height, state);
@@ -843,12 +837,13 @@ pub fn render_lines(color: Option<bool>, width: i64, height: i64,
     }
 }
 
-pub fn image_of_state(state: &State) -> String {
+pub fn image_of_state(state: &State)
+        -> crate::tui_notty::notty::i::Image {
     crate::tui_notty::image_of_lines(
-        render_lines(None, state.app.width, state.app.height, state),
         crate::tui_notty::notty_color(
             state.app.tui.theme.background_base.clone()),
-        state.app.width, state.app.height)
+        state.app.width, state.app.height,
+        render_lines(None, state.app.width, state.app.height, state))
 }
 
 pub fn cursor_of_state(state: &State) -> Option<(i64, i64)> {

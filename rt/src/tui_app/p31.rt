@@ -6,6 +6,59 @@
 // RT-TODO: poly-variant-home x3 at source lines 0,0,0
 // RT-TODO: recursive-closure x7 at source lines 24704,24777,24892,24952,25019,25047,25132
 
+// tui_dialogs::Panel / PermissionFooter have Drop but no Clone /
+// PartialEq derives in their owning modules; clone and compare
+// them fieldwise where a value must be passed on or checked
+// without moving it out of State.
+pub fn rt_clone_panel(panel: &crate::tui_dialogs::Panel) -> crate::tui_dialogs::Panel {
+    crate::tui_dialogs::Panel { title: panel.title.clone(), title_prefix: panel.title_prefix.clone(),
+        footer_action_colors: panel.footer_action_colors.clone(), close_label: panel.close_label.clone(),
+        lines: panel.lines.clone(), rich_lines: panel.rich_lines.clone(), muted_lines: panel.muted_lines.clone(),
+        footer_actions: panel.footer_actions.clone(), footer_secondary: panel.footer_secondary,
+        size: panel.size.clone(), new_designs: panel.new_designs, theme: panel.theme.clone(),
+        color_enabled: panel.color_enabled }
+}
+pub fn rt_clone_panel_opt(panel: &Option<(super::PanelKind, crate::tui_dialogs::Panel)>)
+    -> Option<(super::PanelKind, crate::tui_dialogs::Panel)> {
+    match panel { Some((kind, panel)) => Some((*kind, rt_clone_panel(panel))), None => None }
+}
+pub fn rt_rich_lines_eq(a: &Option<Vec<Vec<crate::tui_dialogs::PanelSegment>>>,
+    b: &Option<Vec<Vec<crate::tui_dialogs::PanelSegment>>>) -> bool {
+    match (a, b) { (None, None) => true,
+        (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(b.iter()).all(|(la, lb)|
+            la.len() == lb.len() && la.iter().zip(lb.iter()).all(|(sa, sb)|
+                sa.seg_text == sb.seg_text && sa.seg_fg == sb.seg_fg && sa.seg_bold == sb.seg_bold)),
+        _ => false }
+}
+pub fn rt_panel_opt_eq(a: &Option<(super::PanelKind, crate::tui_dialogs::Panel)>,
+    b: &Option<(super::PanelKind, crate::tui_dialogs::Panel)>) -> bool {
+    match (a, b) { (None, None) => true,
+        (Some((ka, pa)), Some((kb, pb))) => ka == kb && pa.title == pb.title
+            && pa.title_prefix == pb.title_prefix && pa.footer_action_colors == pb.footer_action_colors
+            && pa.close_label == pb.close_label && pa.lines == pb.lines
+            && rt_rich_lines_eq(&pa.rich_lines, &pb.rich_lines) && pa.muted_lines == pb.muted_lines
+            && pa.footer_actions == pb.footer_actions && pa.footer_secondary == pb.footer_secondary
+            && pa.size == pb.size && pa.new_designs == pb.new_designs && pa.theme == pb.theme
+            && pa.color_enabled == pb.color_enabled,
+        _ => false }
+}
+pub fn rt_request_eq(a: &crate::permission::Request, b: &crate::permission::Request) -> bool {
+    a.id == b.id && a.session_id == b.session_id && a.action == b.action && a.resources == b.resources
+        && a.save == b.save && (match (&a.source, &b.source) { (None, None) => true,
+            (Some(sa), Some(sb)) => sa.message_id == sb.message_id && sa.id == sb.id, _ => false })
+        && a.message == b.message && a.required == b.required && a.metadata == b.metadata
+        && a.metadata_json == b.metadata_json && a.tool_name == b.tool_name
+        && a.tool_input == b.tool_input && a.scope == b.scope && a.files == b.files
+}
+pub fn rt_permission_opt_eq(a: &Option<crate::tui_live::PermissionFooter>,
+    b: &Option<crate::tui_live::PermissionFooter>) -> bool {
+    match (a, b) { (None, None) => true,
+        (Some(pa), Some(pb)) => rt_request_eq(&pa.request, &pb.request) && pa.footer == pb.footer
+            && pa.expanded == pb.expanded && pa.child == pb.child && pa.show_view == pb.show_view
+            && pa.origin == pb.origin && pa.scroll == pb.scroll,
+        _ => false }
+}
+
 pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     let theme = super::tui(state.clone()).theme;
     let spinner = if super::animations_enabled(state.clone()) {
@@ -324,8 +377,8 @@ pub fn feature_panel_lines(state: super::State, kind: super::PanelKind) -> Vec<S
         super::PanelKind::Workspace_changes =>
             crate::tui_pixel::workspace_file_changes_image(/*base=*/ None, /*new_designs=*/ Some(nd), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ state.workspace_changes_title.clone(), /*message=*/ state.workspace_changes_message.clone(), /*confirm=*/ Some(state.workspace_changes_confirm.clone()), /*active=*/ Some(state.workspace_changes_active.clone()), /*offset=*/ Some(state.screen_scroll.clone()), /*files=*/ state.workspace_changes.clone()),
         super::PanelKind::File_preview | super::PanelKind::File_list =>
-            match state.panel.clone() {
-                Some((panel_kind, panel)) if matches!(panel_kind, super::PanelKind::File_preview | super::PanelKind::File_list) => crate::tui_pixel::panel_image(/*base=*/ None, /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ panel),
+            match &state.panel {
+                Some((panel_kind, panel)) if matches!(*panel_kind, super::PanelKind::File_preview | super::PanelKind::File_list) => crate::tui_pixel::panel_image(/*base=*/ None, /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ rt_clone_panel(panel)),
                 _ => crate::tui_notty::notty::i::empty(),
             },
         _ => crate::tui_notty::notty::i::empty(),
@@ -393,7 +446,7 @@ pub fn indicator_at(state: super::State, x: i64, y: i64) -> Option<(crate::tui_i
         None
     } else {
         let entries = crate::tui_indicator::all_entries(
-            *super::memory_indicator_enabled().lock(), state.screens.plugin_slot_texts.clone(),
+            *super::memory_indicator_enabled().lock(), &state.screens.plugin_slot_texts,
         );
         let lines = super::render_lines(Some(false), super::width(state.clone()), h, state.clone());
         // only the info-bar row (carries commands/agents hints),
@@ -773,13 +826,13 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
     } else {
         let w = super::width(state.clone());
         let h = super::height(state.clone());
-        let state = super::State { mouse_press: None, ..state.clone() };
-        match state.panel.clone() {
+        let state = { let mut __rt_upd: super::State = state.clone(); __rt_upd.mouse_press = None; __rt_upd };
+        match &state.panel {
             Some((super::PanelKind::Image_preview, _)) if state.media_viewer => {
                 let margin = if crate::tui_screens::media_roomy(h) { 1 } else { 0 };
                 let count = (state.media_items.len() as i64);
                 if y == margin && x >= w - 5 {
-                    Some((super::State { media_viewer: false, ..super::close_dialog(state.clone()) }, super::Action::Continue))
+                    Some(({ let mut __rt_upd: super::State = super::close_dialog(state.clone()); __rt_upd.media_viewer = false; __rt_upd }, super::Action::Continue))
                 } else if crate::tui_screens::media_filmstrip(h, count) && y >= h - margin - 5 && y < h - margin {
                     let (card_w, first, shown) = crate::tui_screens::media_strip(w, count, state.image_index.clone());
                     let total_w = shown * card_w + (shown - 1) * 2;
@@ -790,13 +843,7 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                         Some(
                             (
                             super::open_panel(
-                                super::State {
-                                image_index: first + offset,
-                                media_position: 0.0,
-                                media_playing: true,
-                                media_zoom: 1.0,
-                                ..state.clone()
-                            },
+                                { let mut __rt_upd: super::State = state.clone(); __rt_upd.image_index = first + offset; __rt_upd.media_position = 0.0; __rt_upd.media_playing = true; __rt_upd.media_zoom = 1.0; __rt_upd },
                                 super::PanelKind::Image_preview,
                             ),
                             super::Action::Continue,
@@ -811,7 +858,7 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                             Some(
                                 (
                                 super::open_panel(
-                                    super::State { media_playing: !state.media_playing, ..state.clone() },
+                                    { let mut __rt_upd: super::State = state.clone(); __rt_upd.media_playing = !state.media_playing; __rt_upd },
                                     super::PanelKind::Image_preview,
                                 ),
                                 super::Action::Continue,
@@ -828,11 +875,11 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                 if x < left || x >= left + pip_w || y < top || y >= top + video_h + 2 {
                     None
                 } else if y == top && x == left + pip_w - 2 {
-                    Some((super::State { pip_item: None, ..state.clone() }, super::Action::Continue))
+                    Some(({ let mut __rt_upd: super::State = state.clone(); __rt_upd.pip_item = None; __rt_upd }, super::Action::Continue))
                 } else if y == top && x == left + pip_w - 4 {
                     Some(super::pip_expand(state.clone()))
                 } else if y > top && y <= top + video_h {
-                    Some((super::State { pip_playing: !state.pip_playing, ..state.clone() }, super::Action::Continue))
+                    Some(({ let mut __rt_upd: super::State = state.clone(); __rt_upd.pip_playing = !state.pip_playing; __rt_upd }, super::Action::Continue))
                 } else {
                     Some((state.clone(), super::Action::Continue))
                 }

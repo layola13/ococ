@@ -63,23 +63,16 @@ pub fn open_mcp_focused(state: super::State, name: String) -> super::State {
         Some((kind, dialog)) => {
             let options = crate::tui_dialog::visible_options(dialog.clone());
             let selected = options.iter().position(|item| item.value == name).map(|i| i as i64).unwrap_or(dialog.selected);
-            super::State {
-                dialog: Some(
+            ({ let __rt_f0 = Some(
                     (
                     kind,
-                    crate::tui_dialog::State {
-                        selected: selected,
-                        footer_actions: crate::tui_dialogs::mcp_footer_actions(
+                    ({ let __rt_f0 = selected; let __rt_f1 = crate::tui_dialogs::mcp_footer_actions(
                             super::mcp_toggle_key(state.clone()).as_deref(),
                             &state.mcp_servers,
                             Some(&name),
-                        ),
-                        ..dialog.clone()
-                    },
+                        ); let mut __rt_upd: crate::tui_dialog::State = dialog.clone(); __rt_upd.selected = __rt_f0; __rt_upd.footer_actions = __rt_f1; __rt_upd }),
                 ),
-                ),
-                ..state
-            }
+                ); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd })
         }
         None => state,
     }
@@ -142,7 +135,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
     let diff_focused = state.diff_focused;
     let state = super::close_dialog(state);
     let state = if kind == super::DialogKind::Diff_source || kind == super::DialogKind::Diff_base {
-        super::State { diff_docked: diff_docked, diff_focused: diff_focused, ..state }
+        ({ let __rt_f0 = diff_docked; let __rt_f1 = diff_focused; let mut __rt_upd: super::State = state; __rt_upd.diff_docked = __rt_f0; __rt_upd.diff_focused = __rt_f1; __rt_upd })
     } else {
         state
     };
@@ -179,12 +172,12 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                             (*super::pending_update_hook().lock())(entry.pending_session_id.clone())(entry.pending_id.clone())("Steer");
                             let queued = state.queued.clone()
             .into_iter().enumerate().map(|(i, e)| { let i = i as i64; if i == index {
-                                    super::PendingPrompt { pending_delivery: super::Delivery::Steer, ..e }
+                                    ({ let __rt_f0 = super::Delivery::Steer; let mut __rt_upd: super::PendingPrompt = e; __rt_upd.pending_delivery = __rt_f0; __rt_upd })
                                 } else {
                                     e
                                 } })
                 .collect::<Vec<_>>();
-                            (super::State { queued: queued, ..state }, super::Action::Continue)
+                            (({ let __rt_f0 = queued; let mut __rt_upd: super::State = state; __rt_upd.queued = __rt_f0; __rt_upd }), super::Action::Continue)
                         }
                     },
             },
@@ -194,33 +187,27 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                 Some(pending_id) =>
                     match state.queued.clone()
                     .into_iter().find(|__rt_x| { let entry = __rt_x.clone(); entry.pending_id == pending_id }) {
-                        None => (super::State { pending_steer_target: None, ..state }, super::Action::Continue),
+                        None => (({ let __rt_f0 = None; let mut __rt_upd: super::State = state; __rt_upd.pending_steer_target = __rt_f0; __rt_upd }), super::Action::Continue),
                         Some(entry) => {
-                            let state = super::State { pending_steer_target: None, ..state };
+                            let state = ({ let __rt_f0 = None; let mut __rt_upd: super::State = state; __rt_upd.pending_steer_target = __rt_f0; __rt_upd });
                             if value == "queue" {
                                 (*super::pending_update_hook().lock())(entry.pending_session_id.clone())(entry.pending_id.clone())("Queue");
                                 (
-                                    super::State {
-                                        queued: state.queued.clone()
+                                    ({ let __rt_f0 = state.queued.clone()
                         .into_iter().map(|e| if e.pending_id == pending_id {
-                                                super::PendingPrompt { pending_delivery: super::Delivery::Queue, ..e }
+                                                ({ let __rt_f0 = super::Delivery::Queue; let mut __rt_upd: super::PendingPrompt = e; __rt_upd.pending_delivery = __rt_f0; __rt_upd })
                                             } else {
                                                 e
                                             })
-                            .collect::<Vec<_>>(),
-                                        ..state
-                                    },
+                            .collect::<Vec<_>>(); let mut __rt_upd: super::State = state; __rt_upd.queued = __rt_f0; __rt_upd }),
                                     super::Action::Continue,
                                 )
                             } else if value == "cancel" {
                                 (*super::pending_update_hook().lock())(entry.pending_session_id.clone())(entry.pending_id.clone())("Cancel");
                                 (
-                                    super::State {
-                                        queued: state.queued.clone()
+                                    ({ let __rt_f0 = state.queued.clone()
                                 .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != pending_id })
-                                    .collect::<Vec<_>>(),
-                                        ..state
-                                    },
+                                    .collect::<Vec<_>>(); let mut __rt_upd: super::State = state; __rt_upd.queued = __rt_f0; __rt_upd }),
                                     super::Action::Continue,
                                 )
                             } else {
@@ -247,7 +234,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
             if (value.len() as i64) > 8 && value[0 as usize..(0 + 8) as usize].to_string() == "session:" {
                 let id = value[8 as usize..(8 + (value.len() as i64) - 8) as usize].to_string();
                 let (tabs, _) = crate::tui_sidebar::activate(state.tabs.clone(), id.clone());
-                (super::State { tabs: tabs, ..state }, super::Action::Activate_session(id))
+                (({ let __rt_f0 = tabs; let mut __rt_upd: super::State = state; __rt_upd.tabs = __rt_f0; __rt_upd }), super::Action::Activate_session(id))
             } else {
                 super::dispatch_command(state, value)
             },
@@ -272,22 +259,11 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                             } else {
                                 super::rt_cons(category.clone(), prior.model_expanded.clone())
                             };
-                            let rebuilt = crate::tui_dialog::State {
-                                filter: prior.filter.clone(),
-                                model_expanded: expanded,
-                                navigated: prior.navigated,
-                                scroll_offset: prior.scroll_offset,
-                                scroll_reveal: prior.scroll_reveal,
-                                scroll_center: prior.scroll_center,
-                                ..rebuilt.clone()
-                            };
+                            let rebuilt = ({ let __rt_f0 = prior.filter.clone(); let __rt_f1 = expanded; let __rt_f2 = prior.navigated; let __rt_f3 = prior.scroll_offset; let __rt_f4 = prior.scroll_reveal; let __rt_f5 = prior.scroll_center; let mut __rt_upd: crate::tui_dialog::State = rebuilt.clone(); __rt_upd.filter = __rt_f0; __rt_upd.model_expanded = __rt_f1; __rt_upd.navigated = __rt_f2; __rt_upd.scroll_offset = __rt_f3; __rt_upd.scroll_reveal = __rt_f4; __rt_upd.scroll_center = __rt_f5; __rt_upd });
                             let count = (crate::tui_dialog::visible_options(rebuilt.clone()).len() as i64);
-                            let rebuilt = crate::tui_dialog::State {
-                                selected: (0).max((prior.selected).min(count - 1)),
-                                ..rebuilt
-                            };
+                            let rebuilt = ({ let __rt_f0 = (0).max((prior.selected).min(count - 1)); let mut __rt_upd: crate::tui_dialog::State = rebuilt; __rt_upd.selected = __rt_f0; __rt_upd });
                             (
-                                super::State { dialog: Some((super::DialogKind::Models, rebuilt)), ..state },
+                                ({ let __rt_f0 = Some((super::DialogKind::Models, rebuilt)); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd }),
                                 super::Action::Continue,
                             )
                         }
@@ -325,11 +301,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                         }
                     };
                     let app = state.live.app.clone();
-                    let tui = crate::tui::State {
-                        provider: provider.clone(),
-                        model: model.clone(),
-                        variant: variant.clone(),
-                        model_label: match entry.clone() {
+                    let tui = ({ let __rt_f0 = provider.clone(); let __rt_f1 = model.clone(); let __rt_f2 = variant.clone(); let __rt_f3 = match entry.clone() {
                             Some(e) => e.name.clone(),
                             None =>
                                 if app.tui.provider == provider.clone() && app.tui.model == model.clone() {
@@ -337,19 +309,11 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                                 } else {
                                     "".to_string()
                                 },
-                        },
-                        provider_label: match entry.clone() {
+                        }; let __rt_f4 = match entry.clone() {
                             Some(e) => e.provider_name.clone(),
                             None => if app.tui.provider == provider.clone() { app.tui.provider_label.clone() } else { "".to_string() },
-                        },
-                        ..app.tui.clone()
-                    };
-                    let state = super::State {
-                        variants: variants.clone(),
-                        variant_current: variant.clone(),
-                        live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
-                        ..state
-                    };
+                        }; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.provider = __rt_f0; __rt_upd.model = __rt_f1; __rt_upd.variant = __rt_f2; __rt_upd.model_label = __rt_f3; __rt_upd.provider_label = __rt_f4; __rt_upd });
+                    let state = ({ let __rt_f0 = variants.clone(); let __rt_f1 = variant.clone(); let __rt_f2 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.variants = __rt_f0; __rt_upd.variant_current = __rt_f1; __rt_upd.live = __rt_f2; __rt_upd });
                     let state = if variant.clone() == None && variants != vec![] {
                         super::open_dialog(None, None, state, super::DialogKind::Variants)
                     } else {
@@ -367,13 +331,10 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
         }
         super::DialogKind::Agents => {
             let app = state.live.app.clone();
-            let tui = crate::tui::State { agent: value.clone(), ..app.tui.clone() };
+            let tui = ({ let __rt_f0 = value.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.agent = __rt_f0; __rt_upd });
             (
                 super::sync_agent_color(
-                    super::State {
-                    live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
-                    ..state
-                },
+                    ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd }),
                 ),
                 super::Action::Agent_selected(value),
             )
@@ -381,13 +342,13 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
         super::DialogKind::Split_pick => super::split_pick_apply(state, value),
         super::DialogKind::Sessions => {
             let (tabs, _) = crate::tui_sidebar::activate(state.tabs.clone(), value.clone());
-            (super::State { tabs: tabs, session_to_delete: None, ..state }, super::Action::Activate_session(value))
+            (({ let __rt_f0 = tabs; let __rt_f1 = None; let mut __rt_upd: super::State = state; __rt_upd.tabs = __rt_f0; __rt_upd.session_to_delete = __rt_f1; __rt_upd }), super::Action::Activate_session(value))
         }
         super::DialogKind::Timeline => {
             let state = super::jump_to_message(state, value.clone());
             (
                 super::open_dialog(None, None,
-                    super::State { message_target: Some(value.clone()), ..state },
+                    ({ let __rt_f0 = Some(value.clone()); let mut __rt_upd: super::State = state; __rt_upd.message_target = __rt_f0; __rt_upd }),
                     super::DialogKind::Message_actions,
                 ),
                 super::Action::Continue,
@@ -395,28 +356,17 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
         }
         super::DialogKind::Fork =>
             (
-                super::State { fork_pending: true, ..state },
+                ({ let __rt_f0 = true; let mut __rt_upd: super::State = state; __rt_upd.fork_pending = __rt_f0; __rt_upd }),
                 super::Action::Command(if value == "" { "session.fork".to_string() } else { format!("{}{}", "session.fork:", value) }),
             ),
         super::DialogKind::Diff_base => {
             let changed = state.screens.diff_base != Some(value.clone());
             let state =
-                super::State { screens: crate::tui_screens::Data { diff_base: Some(value.clone()), ..state.screens.clone() }, ..state };
+                ({ let __rt_f0 = ({ let __rt_f0 = Some(value.clone()); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.diff_base = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd });
             if changed && crate::tui_feature::diff_needs_base(&state.screens.diff_source) {
                 (
                     (|state| super::open_panel(state, super::PanelKind::Diff))(
-                        super::State {
-                        diff_selected: None,
-                        diff_scroll: 0,
-                        diff_reviewed: vec![],
-                        diff_hunk: None,
-                        diff_exhausted: None,
-                        diff_menu: None,
-                        diff_previews: vec![],
-                        diff_tree_scroll: 0,
-                        diff_g_pending: false,
-                        ..state
-                    },
+                        ({ let __rt_f0 = None; let __rt_f1 = 0; let __rt_f2 = vec![]; let __rt_f3 = None; let __rt_f4 = None; let __rt_f5 = None; let __rt_f6 = vec![]; let __rt_f7 = 0; let __rt_f8 = false; let mut __rt_upd: super::State = state; __rt_upd.diff_selected = __rt_f0; __rt_upd.diff_scroll = __rt_f1; __rt_upd.diff_reviewed = __rt_f2; __rt_upd.diff_hunk = __rt_f3; __rt_upd.diff_exhausted = __rt_f4; __rt_upd.diff_menu = __rt_f5; __rt_upd.diff_previews = __rt_f6; __rt_upd.diff_tree_scroll = __rt_f7; __rt_upd.diff_g_pending = __rt_f8; __rt_upd }),
                     ),
                     super::Action::Command(format!("{}{}", "diff.base:", value.clone())),
                 )
@@ -432,19 +382,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
             } else {
                 (
                     (|state| super::open_panel(state, super::PanelKind::Diff))(
-                        super::State {
-                        screens: crate::tui_screens::Data { diff_source: value.clone(), ..state.screens.clone() },
-                        diff_selected: None,
-                        diff_scroll: 0,
-                        diff_reviewed: vec![],
-                        diff_hunk: None,
-                        diff_exhausted: None,
-                        diff_menu: None,
-                        diff_previews: vec![],
-                        diff_tree_scroll: 0,
-                        diff_g_pending: false,
-                        ..state
-                    },
+                        ({ let __rt_f0 = ({ let __rt_f0 = value.clone(); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.diff_source = __rt_f0; __rt_upd }); let __rt_f1 = None; let __rt_f2 = 0; let __rt_f3 = vec![]; let __rt_f4 = None; let __rt_f5 = None; let __rt_f6 = None; let __rt_f7 = vec![]; let __rt_f8 = 0; let __rt_f9 = false; let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd.diff_selected = __rt_f1; __rt_upd.diff_scroll = __rt_f2; __rt_upd.diff_reviewed = __rt_f3; __rt_upd.diff_hunk = __rt_f4; __rt_upd.diff_exhausted = __rt_f5; __rt_upd.diff_menu = __rt_f6; __rt_upd.diff_previews = __rt_f7; __rt_upd.diff_tree_scroll = __rt_f8; __rt_upd.diff_g_pending = __rt_f9; __rt_upd }),
                     ),
                     super::Action::Command(format!("{}{}", "diff.source:", value.clone())),
                 )
@@ -455,7 +393,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                 "message.jump" => (super::jump_to_message(state, target), super::Action::Continue),
                 "session.fork" =>
                     (
-                        super::State { fork_pending: true, ..state },
+                        ({ let __rt_f0 = true; let mut __rt_upd: super::State = state; __rt_upd.fork_pending = __rt_f0; __rt_upd }),
                         super::Action::Command(format!("{}{}", "session.fork:", target)),
                     ),
                 "session.revert" =>
@@ -478,7 +416,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
             if state.themes_return_settings {
                 (
                     super::open_dialog(None, None,
-                        super::State { themes_return_settings: false, ..state },
+                        ({ let __rt_f0 = false; let mut __rt_upd: super::State = state; __rt_upd.themes_return_settings = __rt_f0; __rt_upd }),
                         super::DialogKind::Settings,
                     ),
                     action,
@@ -506,15 +444,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                     };
                     (
                         super::open_panel(
-                            super::State {
-                            mcp_detail: Some(server.name.clone()),
-                            mcp_return: match prior_dialog.clone() { Some((super::DialogKind::Mcps, dialog)) => Some(dialog), _ => None },
-                            plugin_detail: None,
-                            error_copied: false,
-                            screen_scroll: 0,
-                            screens: crate::tui_screens::Data { error_details: Some(details), ..state.screens.clone() },
-                            ..state
-                        },
+                            ({ let __rt_f0 = Some(server.name.clone()); let __rt_f1 = match prior_dialog.clone() { Some((super::DialogKind::Mcps, dialog)) => Some(dialog), _ => None }; let __rt_f2 = None; let __rt_f3 = false; let __rt_f4 = 0; let __rt_f5 = ({ let __rt_f0 = Some(details); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.error_details = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.mcp_detail = __rt_f0; __rt_upd.mcp_return = __rt_f1; __rt_upd.plugin_detail = __rt_f2; __rt_upd.error_copied = __rt_f3; __rt_upd.screen_scroll = __rt_f4; __rt_upd.screens = __rt_f5; __rt_upd }),
                             super::PanelKind::Error_details,
                         ),
                         super::Action::Continue,
@@ -523,7 +453,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                 crate::tui_dialogs::McpSelect::Mcp_nothing =>
                     (
                         match prior_dialog.clone() {
-                            Some((super::DialogKind::Mcps, dialog)) => super::State { dialog: Some((super::DialogKind::Mcps, dialog)), ..state },
+                            Some((super::DialogKind::Mcps, dialog)) => ({ let __rt_f0 = Some((super::DialogKind::Mcps, dialog)); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd }),
                             _ => super::open_dialog(None, None, state, super::DialogKind::Mcps),
                         },
                         super::Action::Continue,
@@ -537,8 +467,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                     match crate::tui_input::selection_range(&state.input) { Some((a, _)) => a, None => state.input.cursor };
                 let shown = format!("{}{}", "@", value.clone());
                 let input = crate::tui_input::insert_text(&state.input, &format!("{}{}", shown, " "));
-                let input = crate::tui_input::State {
-                    mentions: super::rt_append(input.mentions.clone(), vec![
+                let input = ({ let __rt_f0 = super::rt_append(input.mentions.clone(), vec![
                         crate::tui_input::Mention {
                             kind: crate::tui_input::MentionKind::Skill,
                             name: value.clone(),
@@ -547,11 +476,9 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                             text: shown.clone(),
                             path: None,
                         },
-                    ]),
-                    ..input.clone()
-                };
+                    ]); let mut __rt_upd: crate::tui_input::State = input.clone(); __rt_upd.mentions = __rt_f0; __rt_upd });
                 let input = crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone()));
-                (super::sync_input(super::State { input: input, ..state }), super::Action::Skill_selected(value))
+                (super::sync_input(({ let __rt_f0 = input; let mut __rt_upd: super::State = state; __rt_upd.input = __rt_f0; __rt_upd })), super::Action::Skill_selected(value))
             },
         super::DialogKind::Open =>
             match crate::tui_screens::open_decode_target(value.clone()) {
@@ -581,26 +508,10 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                                 super::rt_cons((id.clone(), next), state.screens.experiments_config.clone().into_iter().filter(|(__k, _)| *__k != id).collect::<Vec<_>>());
                             let flag_enabled = state.screens.experiments_flag_enabled.clone();
                             let (id_c, next_c) = (id.clone(), next);
-                            let state = super::State {
-                                screens: crate::tui_screens::Data {
-                                    experiments_config: config,
-                                    experiments_flag_enabled: std::sync::Arc::new(move |flag| if flag == id_c { next_c } else { (flag_enabled)(flag) }),
-                                    ..state.screens.clone()
-                                },
-                                ..state
-                            };
+                            let state = ({ let __rt_f0 = ({ let __rt_f0 = config; let __rt_f1 = std::sync::Arc::new(move |flag| if flag == id_c { next_c } else { (flag_enabled)(flag) }); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.experiments_config = __rt_f0; __rt_upd.experiments_flag_enabled = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd });
                             let state = {
                             let app = state.live.app.clone();
-                            super::State {
-                                live: crate::tui_live::State {
-                                    app: crate::tui_notty::App {
-                                        tui: crate::tui::State { new_designs: super::new_designs(state.clone()), ..app.tui.clone() },
-                                        ..app
-                                    },
-                                    ..state.live
-                                },
-                                ..state
-                            }
+                            ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = super::new_designs(state.clone()); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.new_designs = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
                         };
                             (
                                 super::reopen_dialog(state, super::DialogKind::Experiments),
@@ -652,7 +563,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                 };
                 (
                     super::open_panel(
-                        super::State { usage_model: Some(detail), ..state },
+                        ({ let __rt_f0 = Some(detail); let mut __rt_upd: super::State = state; __rt_upd.usage_model = __rt_f0; __rt_upd }),
                         super::PanelKind::Usage_model,
                     ),
                     super::Action::Continue,
@@ -663,16 +574,16 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                 Some(index) if index >= 0 && index < (crate::tui_dialogs::settings().len() as i64) => {
                     let _setting = crate::tui_dialogs::settings().into_iter().nth(index as usize).unwrap();
                     let state = match prior_dialog.clone() {
-                        Some((super::DialogKind::Settings, dialog)) => super::State { dialog: Some((super::DialogKind::Settings, dialog)), ..state },
+                        Some((super::DialogKind::Settings, dialog)) => ({ let __rt_f0 = Some((super::DialogKind::Settings, dialog)); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd }),
                         _ => super::open_dialog(None, None, state, super::DialogKind::Settings),
                     };
                     match state.dialog.clone() {
                         Some((_, dialog)) => {
                             let position = crate::tui_dialog::visible_options(dialog.clone()).iter()
                                 .position(|item| item.value == value).map(|i| i as i64).unwrap_or(index);
-                            let dialog = crate::tui_dialog::State { selected: position, ..dialog.clone() };
+                            let dialog = ({ let __rt_f0 = position; let mut __rt_upd: crate::tui_dialog::State = dialog.clone(); __rt_upd.selected = __rt_f0; __rt_upd });
                             super::change_setting(
-                                super::State { dialog: Some((super::DialogKind::Settings, dialog.clone())), ..state },
+                                ({ let __rt_f0 = Some((super::DialogKind::Settings, dialog.clone())); let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd }),
                                 dialog,
                                 0,
                             )
@@ -699,7 +610,7 @@ pub fn open_after_sign_in(state: super::State, integration_id: String) -> super:
     match preset {
         Some(_) => {
             let (state, _) = super::select_dialog(
-                super::State { model_integration: Some(integration_id.clone()), ..state },
+                ({ let __rt_f0 = Some(integration_id.clone()); let mut __rt_upd: super::State = state; __rt_upd.model_integration = __rt_f0; __rt_upd }),
                 super::DialogKind::Models,
                 format!("{}{}", integration_id.clone(), "/gemini-helium"),
             );
@@ -711,15 +622,11 @@ pub fn open_after_sign_in(state: super::State, integration_id: String) -> super:
             } else {
                 state
             };
-            super::State { dialog: None, ..state }
+            ({ let __rt_f0 = None; let mut __rt_upd: super::State = state; __rt_upd.dialog = __rt_f0; __rt_upd })
         }
         None =>
             super::open_dialog(None, None,
-                super::State {
-                model_integration: Some(integration_id.clone()),
-                model_discover_until: Some(super::rt_now_secs() + 10.0),
-                ..state
-            },
+                ({ let __rt_f0 = Some(integration_id.clone()); let __rt_f1 = Some(super::rt_now_secs() + 10.0); let mut __rt_upd: super::State = state; __rt_upd.model_integration = __rt_f0; __rt_upd.model_discover_until = __rt_f1; __rt_upd }),
                 super::DialogKind::Models,
             ),
     }
@@ -756,7 +663,7 @@ pub fn submit_prompt_inner(files: Vec<crate::tui_input::FileChip>, mentions: Vec
             if crate::tool_hooks::env_secret::valid_name(&name) {
                 (
                     super::open_panel(
-                        super::State { secret_name: name.clone(), rename_text: "".to_string(), rename_cursor: 0, ..state },
+                        ({ let __rt_f0 = name.clone(); let __rt_f1 = "".to_string(); let __rt_f2 = 0; let mut __rt_upd: super::State = state; __rt_upd.secret_name = __rt_f0; __rt_upd.rename_text = __rt_f1; __rt_upd.rename_cursor = __rt_f2; __rt_upd }),
                         super::PanelKind::Secret,
                     ),
                     super::Action::Continue,
@@ -783,24 +690,20 @@ pub fn submit_prompt_inner(files: Vec<crate::tui_input::FileChip>, mentions: Vec
                 }
                 let app = state.live.app.clone();
                     let tui = if home {
-                        crate::tui::State { placeholder_index: crate::tui::random_placeholder_index(), ..app.tui.clone() }
+                        ({ let __rt_f0 = crate::tui::random_placeholder_index(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.placeholder_index = __rt_f0; __rt_upd })
                     } else {
-                        app.tui
+                        app.tui.clone()
                     };
                     let live = crate::tui_live::begin_turn(
                         None,
-                        crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
+                        ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }),
                         &text,
                     );
                     (
                         if super::submit_scroll_keep(state.clone()) {
-                            super::State { live: live, ..state }
+                            ({ let __rt_f0 = live; let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
                         } else {
-                            super::State {
-                                live: live,
-                                transcript_offset: None,
-                                ..super::clear_message_navigation(state)
-                            }
+                            ({ let __rt_f0 = live; let __rt_f1 = None; let mut __rt_upd: super::State = super::clear_message_navigation(state); __rt_upd.live = __rt_f0; __rt_upd.transcript_offset = __rt_f1; __rt_upd })
                         },
                         super::Action::Submit(text),
                     )

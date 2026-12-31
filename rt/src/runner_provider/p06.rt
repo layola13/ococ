@@ -39,11 +39,16 @@ pub fn resolve(
       // providers/alibaba.ts placement: an explicit
       // baseURL replaces every API base; otherwise
       // region (+ workspaceID) selects the host.
-      match crate::provider_alibaba::resolve_placement(
-        json_string_field("region", &settings),
-        json_string_field("workspaceID", &settings),
-        json_string_field("baseURL", &settings),
-      ) {
+      match {
+        let region = json_string_field("region", &settings);
+        let workspace_id = json_string_field("workspaceID", &settings);
+        let base_url = json_string_field("baseURL", &settings);
+        crate::provider_alibaba::resolve_placement(
+          region.as_deref(),
+          workspace_id.as_deref(),
+          base_url.as_deref(),
+        )
+      } {
         Ok(placement) => Ok(crate::provider_alibaba::base_url_of(
           &placement,
           &route_api_name(&route),
@@ -103,11 +108,14 @@ pub fn resolve(
               _ => None,
             }
           };
-          crate::provider_plugins::copilot::base_url_of_metadata(
-            field("apiEndpoint"),
-            field("enterpriseUrl"),
-            &base_url,
-          )
+          {
+            let api_endpoint = field("apiEndpoint");
+            let enterprise_url = field("enterpriseUrl");
+            crate::provider_plugins::copilot::base_url_of_metadata(
+              api_endpoint.as_deref(),
+              enterprise_url.as_deref(),
+            )
+          }
         }
         None => base_url,
       },
@@ -209,14 +217,15 @@ pub fn resolve(
         );
         let headers = set(
           "X-GitHub-Api-Version",
-          crate::provider_plugins::copilot::api_version(),
+          crate::provider_plugins::copilot::api_version.to_string(),
           headers,
         );
         let interaction =
           crate::provider_plugins::copilot::interaction_type(
             &config.request_kind,
             config.parent_session_id.is_some(),
-          );
+          )
+          .to_string();
         let headers = if interaction != "conversation-agent" {
           set("x-initiator", "agent".to_string(), headers)
         } else {
@@ -227,7 +236,8 @@ pub fn resolve(
           crate::provider_plugins::copilot::interaction_type(
             &config.request_kind,
             config.parent_session_id.is_some(),
-          ),
+          )
+          .to_string(),
           headers,
         );
         let headers = add(

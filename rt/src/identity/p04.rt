@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 // A command prints a bare token, or JSON with token and an optional
 // expires_at in ISO 8601 or Unix seconds. An expires_at that is
 // neither comes back as NaN (None here with the flag set).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct CommandOutput {
     pub token: String,
     pub expires: Option<i64>,
@@ -186,29 +186,29 @@ pub fn parse_output(stdout: &str) -> Option<CommandOutput> {
 // OCaml: Unix.pipe + Platform.Process.spawn with stdin=/dev/null,
 // stderr inherited; a reader thread drains stdout (Windows pipes
 // cannot select/nonblock); on timeout the child is killed
-// (Platform.Process.Kill) and reaped. std::process::Command with
-// piped stdout, null stdin and inherited stderr is the same
-// shape; child.kill() is SIGKILL on Unix.
+// (Platform.Process.Kill) and reaped. rattle std has no
+// std::process::Command, so this goes through the C shim spawn
+// (piped stdout, null stdin, inherited stderr); kill is SIGKILL.
 pub fn run_command(
     timeout_ms: i64,
     argv: &[String],
 ) -> Result<(i64, String, bool), ()> {
-    let program = match argv.first() {
-        None => return Err(()),
-        Some(program) => program.clone(),
-    };
-    let mut child = match std::process::Command::new(&program)
-        .args(&argv[1..])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::inherit())
-        .spawn()
-    {
+    if argv.is_empty() {
+        return Err(());
+    }
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: argv.to_vec(),
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Inherit,
+    }) {
         Err(_) => return Err(()),
         Ok(child) => child,
     };
-    let mut stdout_pipe = match child.stdout.take() {
-        Some(pipe) => pipe,
+    let stdout_fd = match child.stdout {
+        Some(fd) => fd,
         None => return Err(()),
     };
     // Reader thread: Windows pipes cannot select/nonblock.
@@ -220,6 +220,9 @@ pub fn run_command(
         let truncated = truncated.clone();
         let eof = eof.clone();
         std::thread::spawn(move || {
+            use std::os::unix::io::FromRawFd;
+            let mut stdout_pipe =
+                unsafe { std::fs::File::from_raw_fd(stdout_fd) };
             let mut chunk = [0u8; 8192];
             loop {
                 match stdout_pipe.read(&mut chunk) {
@@ -251,7 +254,7 @@ pub fn run_command(
         }
     };
     if timed_out {
-        let _ = child.kill();
+        let _ = child.kill(9);
         let _ = child.wait();
         // OCaml closes stdout_read without joining the reader;
         // the thread ends when the killed child's pipe closes.
@@ -263,20 +266,14 @@ pub fn run_command(
             Ok(status) => status,
             Err(_) => return Err(()),
         };
-        let exit_code = match status.code() {
-            Some(code) => code as i64,
-            None => {
-                // WIFSIGNALED/WIFSTOPPED: 128 + signal.
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::ExitStatusExt;
-                    128 + status.signal().unwrap_or(0) as i64
-                }
-                #[cfg(not(unix))]
-                {
-                    128
-                }
+        let exit_code = match status {
+            crate::cshim::ExitStatus::Exited(code) => code as i64,
+            // WIFSIGNALED/WIFSTOPPED: 128 + signal.
+            crate::cshim::ExitStatus::Signaled(signal)
+            | crate::cshim::ExitStatus::Stopped(signal) => {
+                128 + signal as i64
             }
+            crate::cshim::ExitStatus::Continued => 128,
         };
         let stdout =
             String::from_utf8_lossy(&buf.lock()).into_owned();
@@ -284,6 +281,7 @@ pub fn run_command(
     }
 }
 
+#[derive(Drop)]
 pub struct Service {
     pub get: Box<dyn Fn(&str) -> Option<Info> + Send + Sync + Drop>,
     pub token:
@@ -356,7 +354,7 @@ pub fn create_service(
                 ));
             }
             let due = |current: &CredentialValue, now: i64| -> bool {
-                credential::expiring(refresh_ahead_ms, now, current)
+                credential::expiring(Some(refresh_ahead_ms), now, current)
                     || identity.token == Some(TokenKind::Id)
                         && match current {
                             CredentialValue::OAuth { metadata, .. } => {

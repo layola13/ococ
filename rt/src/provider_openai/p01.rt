@@ -43,7 +43,7 @@ pub struct ToolCall {
 
 pub type Part = crate::ai_core::content_part::ContentPart;
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub enum Message {
   System(String),
   System_update(String),
@@ -82,7 +82,7 @@ pub enum ToolChoice {
   Function(String),
 }
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct Request {
   pub provider: String,
   pub base_url: String,

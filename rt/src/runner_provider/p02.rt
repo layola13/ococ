@@ -442,7 +442,7 @@ pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
             rt_msg_object(vec![
                 ("type".to_string(), rt_msg_string("array")),
                 ("description".to_string(),
-                  rt_msg_string(&crate::tool_hooks::cancel::input_description()) ),
+                  rt_msg_string(crate::tool_hooks::cancel::input_description()) ),
                 ("minItems".to_string(), rt_msg_int(1)),
                 ("items".to_string(),
                   rt_msg_object(vec![ ("type".to_string(), rt_msg_string("string")) ]) ),
@@ -454,7 +454,7 @@ pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
             rt_msg_object(vec![
                 ("type".to_string(), rt_msg_string("string")),
                 ("description".to_string(),
-                  rt_msg_string(&crate::tool_hooks::env_secret::name_description()) ),
+                  rt_msg_string(crate::tool_hooks::env_secret::name_description()) ),
                 ("pattern".to_string(), rt_msg_string("^[A-Z_][A-Z0-9_]*$")),
                 ("minLength".to_string(), rt_msg_int(1)),
                 ("maxLength".to_string(), rt_msg_int(128)),
@@ -464,7 +464,7 @@ pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
             rt_msg_object(vec![
                 ("type".to_string(), rt_msg_string("string")),
                 ("description".to_string(),
-                  rt_msg_string(&crate::tool_hooks::env_secret::scope_description()) ),
+                  rt_msg_string(crate::tool_hooks::env_secret::scope_description()) ),
                 ("enum".to_string(),
                   rt_msg_array(vec![ rt_msg_string("global"), rt_msg_string("project") ]) ),
               ]) ),
@@ -478,7 +478,7 @@ pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
                 ("type".to_string(),
                   rt_msg_array(vec![ rt_msg_string("string"), rt_msg_string("null") ]) ),
                 ("description".to_string(),
-                  rt_msg_string(&crate::tool_cd_classify::cd::path_description()) ),
+                  rt_msg_string(crate::tool_cd_classify::cd::path_description()) ),
               ]) ),
         ], vec!["path".to_string()]) ),
     ("classify".to_string(),
@@ -486,7 +486,7 @@ pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
           ("input".to_string(),
             rt_msg_object(vec![
                 ("description".to_string(),
-                  rt_msg_string(&crate::tool_cd_classify::classify::input_description()) ),
+                  rt_msg_string(crate::tool_cd_classify::classify::input_description()) ),
                 ("anyOf".to_string(),
                   rt_msg_array(vec![
                       rt_msg_object(vec![ ("type".to_string(), rt_msg_string("string")) ]),
@@ -524,7 +524,7 @@ pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
                 ("type".to_string(), rt_msg_string("array")),
                 ("minItems".to_string(), rt_msg_int(1)),
                 ("description".to_string(),
-                  rt_msg_string(&crate::tool_cd_classify::classify::questions_description()) ),
+                  rt_msg_string(crate::tool_cd_classify::classify::questions_description()) ),
                 ("items".to_string(),
                   rt_msg_object(vec![
                       ("anyOf".to_string(),
@@ -669,7 +669,7 @@ pub fn connected_provider_ids(config: &Config) -> Vec<String> {
       let identity_connected =
         match (&snapshot.provider.identity, &config.identity_service) {
           (Some(identity), Some(service)) => {
-            service.get(identity).is_some()
+            (service.get)(identity.as_str()).is_some()
           }
           _ => false,
         };
@@ -693,7 +693,7 @@ pub fn available_catalog(
   config: &Config,
 ) -> crate::models_catalog::Catalog {
   crate::models_catalog::available_catalog(
-    &config.getenv,
+    config.getenv.clone(),
     connected_provider_ids(config),
     config.catalog.clone(),
   )
@@ -921,9 +921,7 @@ pub fn openai_messages(
             &request.model,
           ) {
             Some((effort, _)) => {
-              vec![crate::provider_openai::Message::Effort_update(
-                Some(effort),
-              )]
+              vec![crate::provider_openai::Message::Effort_update(effort)]
             }
             None => Vec::new(),
           }

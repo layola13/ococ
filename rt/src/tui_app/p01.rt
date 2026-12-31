@@ -208,7 +208,10 @@ pub struct ConnectPrompt {
     pub cp_cursor: i64,
 }
 
-#[derive(Clone, PartialEq, Drop)]
+// PartialEq is hand-written in p06: cf_fields' FormField and
+// ConnectView's connect::Attempt have no PartialEq derive in
+// their owning modules, so the fields compare elementwise there.
+#[derive(Clone, Drop)]
 pub struct ConnectForm {
     pub cf_integration: String,
     pub cf_method: String,
@@ -236,7 +239,7 @@ pub struct ConnectForm {
 // keyed by the selection/filter/multi/opened it was
 // scrolled under, so keyboard/filter/toggle changes drop
 // it and the layout follows the selection again
-#[derive(Clone, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub enum ConnectView {
     Connect_accounts {
         integration_id: String,
@@ -382,26 +385,17 @@ pub enum AutomationAction {
 
 pub type SettingsStored = std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send + Sync + Drop>;
 
-// RT-TODO: State Clone/Drop cascade blockers owned by other shards
-// (audit round 6: 186 transitive types, every tui_app-local type in
-// the closure derives Clone+Drop; the derive below only completes
-// once these land in their owning modules):
-// - crate::tui_live::State has Drop, no Clone (fields live,
-//   live_by_session; also SplitOtherKey.sok_live in p30). Behind it
-//   crate::turn::State (tui_live::State.turn) likewise has no Clone.
-// - crate::tui_dialogs::Panel has Drop, no Clone (field panel).
-// - crate::form_present::View has Clone, no Drop (field
-//   form_prompt); transitively crate::form_present::Field,
-//   crate::form_present::Effect and
-//   crate::form_present::WhenCondition also lack Drop.
-// - crate::tui_dialogs::Setting has Drop, no Clone: it is the
-//   SettingsStored argument, and tui_app clones it for the
-//   config_dialog stored closures (p09, p14), settings()[i].clone()
-//   and list_find over settings() (list_find requires Clone+Drop).
-// Arc-wrapping live/panel/form_prompt is not semantics-preserving:
-// all three are mutated in place throughout tui_app
-// (state.live.app..., panel fields, form view fields), so the fix
-// belongs in the owning shards' derives, not here.
+// RT-TODO: State Clone cascade blockers owned by other shards:
+// crate::tui_live::State has Drop, no Clone (fields live,
+// live_by_session; behind it crate::turn::State likewise), and
+// crate::tui_dialogs::Panel has Drop, no Clone (field panel).
+// The Clone derive below only completes once those land in
+// their owning modules; Arc-wrapping live/panel is not
+// semantics-preserving (both mutated in place throughout
+// tui_app).
+// crate::tui_dialogs::Setting likewise has no Clone (it holds
+// a Box<dyn Fn> format); call sites here take owned settings
+// out of settings() by into_iter().find/nth, never clone one.
 #[derive(Clone, Drop)]
 pub struct State {
     pub live: crate::tui_live::State,

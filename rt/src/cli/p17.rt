@@ -7,7 +7,7 @@ None, &ctx.deep, session, ); if mode.repl { let history = crate::session::histor
 codemode_hosts().lock().get(&session.id).cloned(), &ctx.wired, ) { (Some(host), Some(wired)) => { crate::codemode_exec::repl_is_empty( &host.lock(), &crate::store_wiring::db(wired),
 &session.id, ) } (Some(host), None) => { crate::codemode_exec::bindings( &mut host.lock(), &session.id, ) .is_empty() } (None, _) => true, }; if empty { crate::session::add_message( session,
 crate::message::synthetic( Some(vec![( "notice".to_string(), crate::message::Json::String( "repl-reset".to_string(), ), )]), Some("Code Mode REPL reset".to_string()),
-crate::codemode_exec::empty_notice(), ), ); persist_session(ctx.clone(), session.clone()); } } } let windowed = crate::compaction::window_history( &crate::session::history(session), );
+crate::codemode_exec::empty_notice(), ), ); persist_session(ctx.clone(), session); } } } let windowed = crate::compaction::window_history( &crate::session::history(session), );
 let history = match goal_of(ctx.clone()) { Some(goal) => { crate::goal_wire::context(&goal, &session.id, windowed) } None => windowed, }; (history, promoted) } pub fn stream_turn_depth(
 ask: Option<TurnAsk>, on_retry: Option<TurnOnRetry>, ctx: std::sync::Arc<Context>, depth: i64, overflow_recovered: bool, session: &mut crate::session::Session, agent_id: &str,
 model: crate::message::ModelRef, emit: TurnEmit, ) -> Result<(), String> { let (priten_entry_id, priten_entry_kind) = priten_turn_kind_at_entry(session);
@@ -24,11 +24,11 @@ if let Some(precompute) = compaction_precompute_hook.lock().clone() { precompute
 std::sync::Arc::new(|request: &crate::permission::Request| { crate::permission::noninteractive_reply(false, request) }) });
 let saved = rt_ref(permission_saved_load(ctx.clone(), session.clone())); let (mode, wait) = ensure_codemode( Some(ask_fn.clone()), Some(saved.clone()), ctx.clone(), session, agent_id,
 &model, emit.clone(), ); let agent = agent_info(ctx.clone(), agent_id); let flags = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(),
-&ctx.config_entries, ); let flag = |key: &str| { flags .iter() .find(|(name, _)| name == key) .map(|(_, state)| state.enabled) .unwrap_or(false) }; let policy = policy_of(&agent, session);
-/* RT-TODO: simulated_tools_snapshot is RtAny in p04; assumed (Option<snapshot>, Vec<simulated tuple>). */ let (simulated_snapshot, simulated_tools) = simulated_tools_snapshot(());
+&ctx.config_entries.lock(), ); let flag = |key: &str| { flags .iter() .find(|(name, _)| name == key) .map(|(_, state)| state.enabled) .unwrap_or(false) }; let policy = policy_of(&agent, session);
+/* RT-TODO: simulated_tools_snapshot is RtAny in p04; assumed (Option<snapshot>, Vec<simulated tuple>). */ let (simulated_snapshot, simulated_tools) = simulated_tools_snapshot();
 let plugin_tools = plugin_surface_tools(ctx.clone()); let mut definitions = crate::tool_loop::registry(); definitions.extend( plugin_tools.iter().map(|(definition, _)| definition.clone()),
 ); let denied_actions: Vec<String> = definitions .iter() .map(|definition| definition.permission_action.clone()) .filter(|action| crate::permission::is_action_denied(&policy, action))
-.collect(); let model_pair = if model.id.is_empty() { None } else { match crate::models_catalog::find_model( &ctx.catalog, &model.providerID, &model.id, ) {
+.collect(); let model_pair = if model.id.is_empty() { None } else { match crate::models_catalog::find_model( &ctx.catalog.lock(), &model.providerID, &model.id, ) {
 Some(info) => Some((info.id, info.model_id)), None => Some((model.id.clone(), model.id.clone())), } }; let delegate = { let store = ctx.store.clone();
 let store_create = ctx.store.clone(); let store_append = ctx.store.clone();
 let ops = crate::tool_task::subagent::StoreOps { get: Box::new(move |id: &str| { crate::session_store::get(&store, id) }),
@@ -43,24 +43,24 @@ touch: Box::new(|_| {}), }; !crate::permission::is_action_denied(&policy, "subag
 subagent_depth_limit(ctx.clone()), session, ) .is_none() }; let local = session.location.workspaceID.is_none(); let mut tools = crate::runner_provider::model_tools( mode.clone(), wait,
 if mode.agents { crate::codemode_agents_wire::expected_output(session) .map(|output| output.json) } else { None }, crate::permission::is_action_denied(&policy, "execute"),
 gated_tools_of(ctx.clone()) .registered .iter() .any(|name| name == "todowrite"), websearch_available(ctx.clone()), flag("env_secrets"), flag("subagent_join"),
-Some(crate::tool_task::subagent::available_description( &ctx.agents, &agent, &crate::tool_task::subagent::description( Some(wait), Some(flag("subagent_join")), ), )), model_pair, delegate,
+Some(crate::tool_task::subagent::available_description( &ctx.agents.lock(), &agent, &crate::tool_task::subagent::description( Some(wait), Some(flag("subagent_join")), ), )), model_pair, delegate,
 Vec::new(), denied_actions, namespace_gates(Some(&session.id), ctx.clone()), Some(artifact_description_of(ctx.clone())), media_available(ctx.clone(), "image"),
 media_available(ctx.clone(), "video"), flag("machines"), !media_models(ctx.clone(), "decision").is_empty(), simulated_tools.clone(), plugin_tools, flag("codemode_shell_timeout"),
 /* RT-TODO: shell name from ctx.config_wire (RtAny). */ None, local, local, ); /* RT-TODO: frontend_context_of is RtAny in p04; assumed Option<FrontendContext>. */
 let frontend_context = frontend_context_of(&session.id); if let Some(frontend) = &frontend_context { tools.extend(frontend.definitions.clone()); }
 if let Some(host) = codemode_hosts().lock().get(&session.id).cloned() { crate::codemode_exec::set_offered( &mut host.lock(), tools.iter().map(|tool| tool.name.clone()).collect(), ); }
-let system = system_parts_for( Some(session_directory(session.clone())), Some(session.clone()), ctx.clone(), &agent, ); if let Some(frontend) = &frontend_context {
+let system = system_parts_for( Some(session_directory(session)), Some(session.clone()), ctx.clone(), &agent, ); if let Some(frontend) = &frontend_context {
 if frontend.instruction.is_some() { panic!("{}", crate::prompt_guard::error_message); } } let mut last_attempt_output = false; let mut step = 1i64; let mut boundary = false;
 let step_result: Result<(), crate::session_runner::ProviderError> = loop { if boundary { emit(crate::turn::Event::Step_start { index: step }); }
 let boundary_error = if crate::session_execution::is_interrupted( &session.id, ) { Some(cli_p17_error("aborted", "Step interrupted")) } else if step == 1 { None } else {
 if let Some(boundary_hook) = compaction_boundary_hook.lock().clone() { boundary_hook(ctx.clone(), session.id.clone()); } match compaction_auto_hook.lock().clone() {
 Some(auto) => match auto(ctx.clone(), session.id.clone()) { Ok(()) => None, Err(error) => Some(error), }, None => None, } }; if let Some(error) = boundary_error {
-stash_turn_error(&session.id, error.clone()); break Err(cli_p17_provider_error(false, error)); } if let Some(wiring) = &ctx.plugin_wiring { if crate::plugin_wiring::has_hook_point( wiring,
+stash_turn_error(&session.id, error.clone()); break Err(cli_p17_provider_error(false, error)); } if let Some(wiring) = &*ctx.plugin_wiring.lock() { if crate::plugin_wiring::has_hook_point( wiring,
 "session", "experimental.step", ) { let mut fields = vec![ ( "sessionID".to_string(), crate::json::Json::String(session.id.clone()), ), ( "first".to_string(),
 crate::json::Json::Bool(step == 1), ), ( "messages".to_string(), crate::json::Json::Array(Vec::new()), ), ]; if let Some(parent) = &session.parentID { fields.push(( "parentID".to_string(),
 crate::json::Json::String(parent.clone()), )); } if let Ok(edited) = crate::plugin_wiring::trigger( wiring, "session", "experimental.step", crate::json::Json::Object(fields), ) {
 let recorded = crate::plugin_wiring::step_messages(&edited); if !recorded.is_empty() { for message in recorded { crate::session::add_message(session, message); }
-persist_session(ctx.clone(), session.clone()); } } } } let (mut history, promoted) = cli_p17_load_history(ctx.clone(), session, &mode); if promoted > 0 && step > 1 { step = 1; }
+persist_session(ctx.clone(), session); } } } } let (mut history, promoted) = cli_p17_load_history(ctx.clone(), session, &mode); if promoted > 0 && step > 1 { step = 1; }
 let last_step = match agent.steps { Some(max) => step >= max, None => false, }; let step_model = if frontend_context.is_some() { session.model.clone().unwrap_or_else(|| model.clone())
 } else { model.clone() }; if last_step { let text = match crate::codemode_agents_wire::expected_output(session) {
 Some(_) => "This is your last step: only structured_output will run. Call structured_output now with your result.".to_string(), None => { crate::tool_loop::max_steps_prompt().to_string() }
@@ -86,19 +86,19 @@ type_: "provider.auth".to_string(), message, status: error.error.status, retryAf
 let fresh_assistant = last_attempt_output; if fresh_assistant { let mut collected = events.lock().clone(); collected.reverse(); let partial = crate::message::assistant( None, None, None,
 None, Some("error".to_string()), None, None, None, None, Some(session_error(error.error.clone())), None, None, None, None, Some(crate::message::now_ms()), agent_id.to_string(),
 step_model.clone(), crate::message::fail_unsettled_tools( crate::turn::content( &crate::turn::fold(collected), ), ), ); crate::session::add_message(session, partial);
-persist_session(ctx.clone(), session.clone()); emit(crate::turn::Event::Step_finish { index: step, finish: crate::turn::FinishDetails { reason: crate::turn::FinishReason::Error,
+persist_session(ctx.clone(), session); emit(crate::turn::Event::Step_finish { index: step, finish: crate::turn::FinishDetails { reason: crate::turn::FinishReason::Error,
 detail: Some(error.error.message.clone()), raw: None, }, usage: None, native: None, }); history = cli_p17_load_history( ctx.clone(), session, &mode, ) .0; }
 if let Some(on_retry) = &on_retry { on_retry( attempt + 1, delay_ms, session_error(error.error.clone()), fresh_assistant, ); } if fresh_assistant { emit(crate::turn::Event::Step_start {
 index: step, }); *step_started.lock() = true; } let mut remaining = delay_ms; let waited = loop { if crate::session_execution::is_interrupted( &session.id, ) { break false; }
 if remaining <= 0 { break true; } rt_thread_delay( remaining.min(50) as f64 / 1000.0, ); remaining -= 50; }; if !waited { break Err(cli_p17_provider_error( false,
 cli_p17_error("aborted", "Step interrupted"), )); } attempt += 1; } } }; /* RT-TODO: save_limit_count_call is RtAny in p07; assumed (Arc<Context>, &str, ModelRef) -> (). */
-save_limit_count_call(ctx.clone(), &session.id, step_model.clone()); if let Err(error) = attempt_result { break Err(error); } let mut collected = events.lock().clone(); collected.reverse();
+save_limit_count_call(ctx.clone(), &session.id, &step_model); if let Err(error) = attempt_result { break Err(error); } let mut collected = events.lock().clone(); collected.reverse();
 let turn = match crate::turn::complete(&crate::turn::fold(collected)) { Err(message) => { break Err(cli_p17_provider_error( true, cli_p17_error("incomplete-stream", &message), )); }
 Ok(turn) => turn, }; if matches!( turn.finish.reason, crate::turn::FinishReason::Content_filter | crate::turn::FinishReason::Unknown ) { let unknown = matches!( turn.finish.reason,
 crate::turn::FinishReason::Unknown ); let error = if unknown { cli_p17_error( "incomplete-stream", "The provider response ended with an unknown finish reason.", ) } else { cli_p17_error(
 "provider.content-filter", turn.finish .detail .as_deref() .unwrap_or("The provider response was filtered."), ) }; crate::session::add_message( session, crate::message::assistant( None,
 None, None, None, Some("error".to_string()), None, None, None, None, Some(session_error(error.clone())), None, None, None, None, Some(crate::message::now_ms()), agent_id.to_string(),
-step_model.clone(), crate::message::fail_unsettled_tools(turn.content), ), ); persist_session(ctx.clone(), session.clone()); break Err(cli_p17_provider_error(unknown, error)); }
+step_model.clone(), crate::message::fail_unsettled_tools(turn.content), ), ); persist_session(ctx.clone(), session); break Err(cli_p17_provider_error(unknown, error)); }
 let structured = crate::codemode_agents_wire::expected_output(session); let progress_by_id: std::sync::Arc< std::sync::Mutex< std::collections::HashMap< String,
 Vec<(String, crate::message::Json)>, >, >, > = std::sync::Arc::new(std::sync::Mutex::new( std::collections::HashMap::new(), )); let message_id = crate::message::create_id(); let hooks = {
 let run_ctx = ctx.clone(); let run_ask = ask_fn.clone(); let run_child: std::sync::Arc< dyn Fn(crate::session::Session) -> Result<(), String> + Send + Sync + Drop,
@@ -106,15 +106,15 @@ let run_ctx = ctx.clone(); let run_ask = ask_fn.clone(); let run_child: std::syn
 child.model.clone().unwrap_or_else(empty_model_ref); stream_turn( Some(run_ask.clone()), None, true, run_ctx.clone(), &mut child, &child_agent, child_model, std::sync::Arc::new(|_| {}), )
 }); let on_save_ctx = ctx.clone(); let on_save_session = session.clone(); let on_save: std::sync::Arc< dyn Fn(&str, &str) + Send + Sync + Drop,
 > = std::sync::Arc::new(move |action, resource| { permission_saved_persist( on_save_ctx.clone(), on_save_session.clone(), action, resource, ); }); tool_hooks_of( ctx.clone(),
-session.clone(), agent.clone(), emit.clone(), run_child, ask_fn.clone(), saved.clone(), on_save, ) }; let directory = session_directory(session.clone());
-let mut context = crate::tool_loop::make_context( &session_cwd_directory(session.clone()), &session.id, crate::tool_loop::ContextOptions { location: Some(directory.clone()),
+session.clone(), agent.clone(), emit.clone(), run_child, ask_fn.clone(), saved.clone(), on_save, ) }; let directory = session_directory(session);
+let mut context = crate::tool_loop::make_context( &session_cwd_directory(session), &session.id, crate::tool_loop::ContextOptions { location: Some(directory.clone()),
 project_directory: Some( crate::system_prompt::project_directory(&directory), ), message_id: Some(message_id.clone()), policy: Some(policy_of(&agent, session)), saved: saved.lock().clone(),
-unattended: None, managed: crate::managed_policy::statements_of_entries( &ctx.config_entries, ), last_step, ends_turn_tool: structured .as_ref() .map(|_| "structured_output".to_string()),
+unattended: None, managed: crate::managed_policy::statements_of_entries( &ctx.config_entries.lock(), ), last_step, ends_turn_tool: structured .as_ref() .map(|_| "structured_output".to_string()),
 codemode: false, todo_enabled: Some(flag_of(ctx.clone(), "todo")), full_codemode: flag_of(ctx.clone(), "full_codemode"), automation: false, subagent_join: flag("subagent_join"),
 codemode_shell_timeout: flag("codemode_shell_timeout"), wait_offered: wait, agent_id: Some(agent.id.clone()), home: Some(crate::platform::paths::current().home),
 simulated_tools: simulated_permission_list( simulated_tools.clone(), ), extra_tools: match &frontend_context { Some(frontend) => frontend .definitions .iter() .map(|tool| tool.name.clone())
 .collect(), None => Vec::new(), }, permission_scope: Some(project_id_of(&directory)), }, ); { let ask_fn = ask_fn.clone(); context.ask = Box::new(move |request| ask_fn(request)); } {
-let managed_ctx = ctx.clone(); context.managed = Box::new(move || { crate::managed_policy::statements_of_entries( &managed_ctx.config_entries, ) }); } { let on_save_ctx = ctx.clone();
+let managed_ctx = ctx.clone(); context.managed = Box::new(move || { crate::managed_policy::statements_of_entries( &managed_ctx.config_entries.lock(), ) }); } { let on_save_ctx = ctx.clone();
 let on_save_session = session.clone(); context.on_save = Box::new(move |action, resource| { permission_saved_persist( on_save_ctx.clone(), on_save_session.clone(), action, resource, ); }); }
 { let progress_by_id = progress_by_id.clone(); let emit = emit.clone(); context.progress = Some(Box::new(move |id, metadata| { progress_by_id .lock()
 .insert(id.to_string(), metadata.clone()); emit(crate::turn::Event::Tool_progress { id: id.to_string(), metadata, }); })); } context.formatter = None; context.tool_output = None;
@@ -124,11 +124,11 @@ context.cancel_handler = hooks.cancel_handler; context.env_secret_handler = hook
 context.namespace_handler = hooks.namespace_handler; context.media_handler = hooks.media_handler; context.cd_handler = hooks.cd_handler; context.classify_handler = hooks.classify_handler;
 /* RT-TODO: simulated_handler_of is RtAny in p04; assumed snapshot + progress Arc -> Option<Box<handler>>. */ context.simulated_handler = simulated_handler_of( simulated_snapshot.clone(),
 &session.id, agent_id, "", { let emit = emit.clone(); std::sync::Arc::new( move |metadata: Vec<( String, crate::message::Json, )>| { emit(crate::turn::Event::Tool_progress {
-id: "simulated".to_string(), metadata, }); }, ) }, ); context.extra_handler = frontend_context.as_ref().map(|frontend| { let handler = frontend.handler; let extra: Box< dyn Fn( &str,
-&crate::message::Json, ) -> Result<String, String> + Drop, > = Box::new(move |name, input| { handler(name.to_string(), input.clone()) }); extra });
-context.structured_output = structured.as_ref().map(|_| { let structured_session = session.clone(); let handler: Box< dyn Fn(&crate::message::Json) -> Result<String, String> + Drop,
+id: "simulated".to_string(), metadata, }); }, ) }, ); context.extra_handler = frontend_context.as_ref().map(|frontend| { let handler = frontend.handler.clone(); let extra: Box< dyn Fn( &str,
+&crate::message::Json, ) -> Result<String, String> + Drop + Send + Sync, > = Box::new(move |name, input| { handler(name.to_string(), input.clone()) }); extra });
+context.structured_output = structured.as_ref().map(|_| { let structured_session = session.clone(); let handler: Box< dyn Fn(&crate::message::Json) -> Result<String, String> + Drop + Send + Sync,
 > = Box::new(move |input| { crate::codemode_agents_wire::structured_output_handler( &structured_session, input, ) }); handler }); *active_tool_message_id.lock() = Some(message_id.clone());
-let result = { let calls = crate::tool_loop::calls_of_content(&turn.content); match &ctx.plugin_wiring { Some(wiring)
+let result = { let calls = crate::tool_loop::calls_of_content(&turn.content); match &*ctx.plugin_wiring.lock() { Some(wiring)
 if crate::plugin_wiring::has_tool_surface( wiring, ) => { crate::plugin_wiring::settle_turn( wiring, &context, calls, turn.invalid.clone(), ) } _ => crate::tool_loop::settle_turn( &context,
 calls, turn.invalid.clone(), ), } }; *active_tool_message_id.lock() = None;
 for settled in &result.settled { let result_json = crate::tool_loop::tool_result_json(settled); let result_value = match result_json { crate::message::Json::Object(fields) => fields
@@ -141,7 +141,7 @@ cli_p17_error("aborted", "Step interrupted"), )); } if result.needs_continuation
 turn .content .iter() .map(|content| match content { crate::message::AssistantContent::Tool { id, .. } => { match remaining .iter() .position(|settled| settled.call.id == *id) {
 Some(index) => { remaining.remove(index).content } None => content.clone(), } } _ => content.clone(), }) .collect(); crate::session::add_message( session, crate::message::assistant(
 Some(message_id), None, None, None, Some( crate::turn::finish_reason_to_string( turn.finish.reason, ) .to_string(), ), None, None, None, Some(turn.tokens), None, None, None,
-turn.time_first_token, turn.time_streamed, Some(crate::message::now_ms()), agent.id.clone(), step_model.clone(), settled_content, ), ); persist_session(ctx.clone(), session.clone());
+turn.time_first_token, turn.time_streamed, Some(crate::message::now_ms()), agent.id.clone(), step_model.clone(), settled_content, ), ); persist_session(ctx.clone(), session);
 step += 1; boundary = true; continue; } if matches!(turn.finish.reason, crate::turn::FinishReason::Length) { let recent: Vec<Option<String>> = crate::session::history(session) .iter()
 .filter_map(|message| match message { crate::message::T::User { .. } => Some(None), crate::message::T::Assistant { finish, .. } => { Some(finish.clone()) } _ => None, }) .collect();
 let streak = match recent.as_slice() { [.., Some(first), Some(second)] if first == "length" && second == "length" => { 2 } [.., Some(last)] if last == "length" => 1, _ => 0, };
@@ -150,11 +150,11 @@ crate::session::add_message( session, crate::message::assistant( None, None, Non
 turn.time_first_token, turn.time_streamed, Some(crate::message::now_ms()), agent.id.clone(), step_model.clone(), turn.content.clone(), ), ); crate::session::add_message( session,
 crate::message::synthetic( None, None,
 "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.".to_string(), ), );
-persist_session(ctx.clone(), session.clone()); boundary = true; continue; } if matches!(turn.finish.reason, crate::turn::FinishReason::Stop)
+persist_session(ctx.clone(), session); boundary = true; continue; } if matches!(turn.finish.reason, crate::turn::FinishReason::Stop)
 && !crate::session_runner::has_visible_output(&turn.content) { if crate::session_runner::empty_stop_streak( &crate::session::history(session), ) >= 2 { break Err(cli_p17_provider_error(
 false, crate::session_runner::empty_response_error(), )); } crate::session::add_message( session, crate::message::assistant( None, None, None, None, Some("stop".to_string()), None, None,
 None, Some(turn.tokens), None, None, None, turn.time_first_token, turn.time_streamed, Some(crate::message::now_ms()), agent.id.clone(), step_model.clone(), turn.content.clone(), ), );
-crate::session::add_message( session, crate::message::synthetic( None, None, crate::session_runner::EMPTY_STOP_TEXT.to_string(), ), ); persist_session(ctx.clone(), session.clone());
+crate::session::add_message( session, crate::message::synthetic( None, None, crate::session_runner::EMPTY_STOP_TEXT.to_string(), ), ); persist_session(ctx.clone(), session);
 boundary = true; continue; } break Ok(()); }; match step_result { Err(error) if (error.error.type_ == "context-overflow" || error.error.type_ == "payload-too-large") && !last_attempt_output
 && !overflow_recovered && compaction_overflow_hook .lock() .clone() .map(|recover| recover(ctx.clone(), session.id.clone())) .unwrap_or(false) => { return stream_turn_depth( ask, on_retry,
 ctx, depth, true, session, agent_id, model, emit, ); } Err(error) => { crate::claude_agent::idle(session.id.clone()); if priten_interrupted(&session.id)
@@ -173,7 +173,7 @@ child.parentID.as_deref() == Some(session.id.as_str()) && (crate::session_execut
 .map(|_| crate::goal::Background { kind: crate::goal::BackgroundKind::Subagent, session_id: session.id.clone(), command: String::new(), }), ); let inbox_before: Vec<String> =
 crate::session_deep::inbox_list(&ctx.deep, &session.id) .into_iter() .map(|item| item.id) .collect(); crate::goal_wire::idle(&goal, &session.id, &background); let continuation =
 crate::session_deep::inbox_list(&ctx.deep, &session.id) .iter() .any(|item| !inbox_before.contains(&item.id)); let promoted = if continuation { crate::session_deep::promote_inbox(
-Some(crate::session_deep::Reach::Input), &ctx.deep, session, ) } else { 0 }; if promoted > 0 { persist_session(ctx.clone(), session.clone()); }
+Some(crate::session_deep::Reach::Input), &ctx.deep, session, ) } else { 0 }; if promoted > 0 { persist_session(ctx.clone(), session); }
 if promoted > 0 || crate::session::count(session) > before { stream_turn_depth( ask.clone(), on_retry.clone(), ctx.clone(), depth + 1, false, session, agent_id, model.clone(), emit.clone(),
 ) } else { Ok(()) } } _ => Ok(()), }; if let Err(error) = goal_result { return Err(error); } if priten_auto_peek(ctx.clone(), &session.id).is_none() || session.parentID.is_some() {
 return Ok(()); } let kind = priten_turn_kind_at_exit( session, priten_entry_id, priten_entry_kind, ); let decision = with_priten_auto(ctx.clone(), &session.id, |state| {
@@ -193,7 +193,7 @@ crate::priten_auto::accept(state, &question) }) { return Ok(()); } { let mut eve
 if let Ok(turn) = crate::turn::complete(&crate::turn::fold(events)) { if !turn.content.is_empty() { crate::session::add_message( session, crate::message::assistant( None, None, None, None,
 Some( crate::turn::finish_reason_to_string( turn.finish.reason, ) .to_string(), ), None, None, None, Some(turn.tokens), None, None, None, turn.time_first_token, turn.time_streamed,
 Some(crate::message::now_ms()), agent_id.to_string(), model.clone(), turn.content, ), ); } } } crate::session::add_message( session, crate::message::user( None, None, None, None, None, None,
-crate::priten_auto::wrap(&question), ), ); persist_session(ctx.clone(), session.clone()); stream_turn_depth( ask, on_retry, ctx, depth + 1, false, session, agent_id, model, emit, ) }
+crate::priten_auto::wrap(&question), ), ); persist_session(ctx.clone(), session); stream_turn_depth( ask, on_retry, ctx, depth + 1, false, session, agent_id, model, emit, ) }
 pub fn swarm_child_jobs( ) -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> { static CELL: std::sync::OnceLock<
 std::sync::Mutex<std::collections::HashMap<String, String>>, > = std::sync::OnceLock::new(); CELL.get_or_init(|| { std::sync::Mutex::new(std::collections::HashMap::new()) }) }
 pub static swarm_jobs_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(()); pub fn with_swarm_jobs<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> T { let _guard = swarm_jobs_mutex.lock(); f()

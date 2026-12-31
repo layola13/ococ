@@ -3,232 +3,623 @@
 use super::*;
 pub type RtAny = String;
 
-// RT-TODO: continuation of run_remote (scope fixed in compile loop)
-pub fn run_remote_cont1() -> i64 {
-    panic!("RT-STUB: run_remote_cont1 body stitch (continuation locals)")
-}
-// RT-STUB-BODY: pub fn run_remote_cont1() -> RtAny {
-// RT-STUB-BODY:                                                           if approve { vec![]
-// RT-STUB-BODY:                                                           } else {
-// RT-STUB-BODY:                                                             [ ("message",
-// RT-STUB-BODY:                                                                crate::json::Json::String(Permission
-// RT-STUB-BODY:                                                                  .permission_rejected_feedback))
-// RT-STUB-BODY:                                                             ] } )))))
-// RT-STUB-BODY:                                         | _ -> ())
-// RT-STUB-BODY:                                       asks
-// RT-STUB-BODY:                                 | _ -> ())
-// RT-STUB-BODY:                             | None -> ());
-// RT-STUB-BODY:                            /* question forms: cancel with feedback */
-// RT-STUB-BODY:                            (match
-// RT-STUB-BODY:                               json_request method_: "GET"
-// RT-STUB-BODY:                                 (rt_cat(rt_cat("/api/session/", session_id), "/form")) None
-// RT-STUB-BODY:                             {
-// RT-STUB-BODY:                              Some(json) => ( (
-// RT-STUB-BODY:                                 match data_of json {
-// RT-STUB-BODY:                                  crate::json::Json::Array(forms) => (
-// RT-STUB-BODY:                                     rt_list_iter((|form|
-// RT-STUB-BODY:                                         match crate::json::find("id", form) {
-// RT-STUB-BODY:                                          Some(crate::json::Json::String(id))
-// RT-STUB-BODY:                                           if !(rt_hashtbl_mem(replied, id)) => (
-// RT-STUB-BODY:                                             rt_hashtbl_replace(replied, id, ());
-// RT-STUB-BODY:                                             let question =
-// RT-STUB-BODY:                                               match crate::json::find("metadata", form) {
-// RT-STUB-BODY:                                               ),  Some(metadata) => (
-// RT-STUB-BODY:                                                   crate::json::find("kind", metadata)
-// RT-STUB-BODY:                                                   = Some(crate::json::Json::String("question"))
-// RT-STUB-BODY:                                               ) ),  None => ( false
-// RT-STUB-BODY:                                             in
-// RT-STUB-BODY:                                             ignore
-// RT-STUB-BODY:                                               (request method_: "DELETE"
-// RT-STUB-BODY:                                                  (rt_cat("/api/session/", session_id)
-// RT-STUB-BODY:                                                  + rt_cat("/form/", id)
-// RT-STUB-BODY:                                                  + if question {
-// RT-STUB-BODY:                                                      rt_cat("?message=", question_cancelled_feedback())
-// RT-STUB-BODY:                                                    } else { "" } ),
-// RT-STUB-BODY:                                                  None)
-// RT-STUB-BODY:                                         ) ),  _ => ( ()) } ) } ), forms)
-// RT-STUB-BODY:                                 ),  _ => ( ()) } )
-// RT-STUB-BODY:                             ),  None => ( ()) } );
-// RT-STUB-BODY:                            match
-// RT-STUB-BODY:                              json_request method_: "GET"
-// RT-STUB-BODY:                                (rt_cat(rt_cat("/api/session/", session_id), "/message?limit=200&order=asc"))
-// RT-STUB-BODY:                                None
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                             Some(json) => ( (
-// RT-STUB-BODY:                                match data_of json {
-// RT-STUB-BODY:                                 crate::json::Json::Array(messages) => (
-// RT-STUB-BODY:                                    let after =
-// RT-STUB-BODY:                                      let = |go, seen| |__rt_match| match __rt_match { ),  vec![] => ( vec![]
-// RT-STUB-BODY:                                        ) ),  [m, rest @ ..] => (
-// RT-STUB-BODY:                                            if seen { rt_cons(m, go) true rest
-// RT-STUB-BODY:                                            } else { if
-// RT-STUB-BODY:                                              crate::json::find("id", m)
-// RT-STUB-BODY:                                              == Some(crate::json::Json::String(message_id))
-// RT-STUB-BODY:                                            { go true rest
-// RT-STUB-BODY:                                            } else { go false rest
-// RT-STUB-BODY:                                      in
-// RT-STUB-BODY:                                      go false messages
-// RT-STUB-BODY:                                    in
-// RT-STUB-BODY:                                    let idles =
-// RT-STUB-BODY:                                      rt_list_filter((|m|
-// RT-STUB-BODY:                                          crate::json::find("type", m)
-// RT-STUB-BODY:                                          = Some(crate::json::Json::String("idle"))), after)
-// RT-STUB-BODY:                                    in
-// RT-STUB-BODY:                                    let idle =
-// RT-STUB-BODY:                                      match idles {
-// RT-STUB-BODY:                                      ) )  }  }  [first, _ @ ..] => ( Some(first)
-// RT-STUB-BODY:                                      ) ) ),  vec![] => ( None
-// RT-STUB-BODY:                                    in
-// RT-STUB-BODY:                                    /* Settled steps render as they land;
-// RT-STUB-BODY:                                       the idle marker reconciles the rest. */
-// RT-STUB-BODY:                                    rt_list_iter((|m|
-// RT-STUB-BODY:                                        if
-// RT-STUB-BODY:                                          crate::json::find("type", m)
-// RT-STUB-BODY:                                          == Some(crate::json::Json::String("assistant"))
-// RT-STUB-BODY:                                          && (idle != None
-// RT-STUB-BODY:                                             || string_field "finish" m != None)
-// RT-STUB-BODY:                                        { render_message m } ), after)) } ) } ;
-// RT-STUB-BODY:                                    (match idle {
-// RT-STUB-BODY:                                      None => (
-// RT-STUB-BODY:                                         rt_thread_delay(0.2);
-// RT-STUB-BODY:                                         poll()
-// RT-STUB-BODY:                                     ),  Some(_) => ( (
-// RT-STUB-BODY:                                         match background_pending() {
-// RT-STUB-BODY:                                          Poly::Jobs(running) => (
-// RT-STUB-BODY:                                             waited = true;
-// RT-STUB-BODY:                                             if rt_list_length(running) != *shown
-// RT-STUB-BODY:                                             { {
-// RT-STUB-BODY:                                               shown = rt_list_length(running);
-// RT-STUB-BODY:                                               let jobs =
-// RT-STUB-BODY:                                                 crate::json::Json::Array((rt_list_map((|job|
-// RT-STUB-BODY:                                                        crate::json::Json::Object((rt_list_filter_map((|name|
-// RT-STUB-BODY:                                                               rt_option_map((|value|
-// RT-STUB-BODY:                                                                   ( name,
-// RT-STUB-BODY:                                                                     crate::json::Json::String(value) )), (string_field
-// RT-STUB-BODY:                                                                    name job))), vec![ "id", "kind",
-// RT-STUB-BODY:                                                               "title" ])))), running)))
-// RT-STUB-BODY:                                               in
-// RT-STUB-BODY:                                               if
-// RT-STUB-BODY:                                                 not
-// RT-STUB-BODY:                                                   (emit "background_wait"
-// RT-STUB-BODY:                                                      ( rt_int64_to_string(( crate::message::now_ms())))
-// RT-STUB-BODY:                                                      [ ("jobs", jobs) ])
-// RT-STUB-BODY:                                               {
-// RT-STUB-BODY:                                                 sink.stdout
-// RT-STUB-BODY:                                                   ( crate::run_cmd::text_dim
-// RT-STUB-BODY:                                                   + format!
-// RT-STUB-BODY:                                                       "waiting for %d \
-// RT-STUB-BODY:                                                        background job%s"
-// RT-STUB-BODY:                                                       (rt_list_length running)
-// RT-STUB-BODY:                                                       (if
-// RT-STUB-BODY:                                                          rt_list_length running
-// RT-STUB-BODY:                                                          = 1
-// RT-STUB-BODY:                                                        then ""
-// RT-STUB-BODY:                                                        else "s")
-// RT-STUB-BODY:                                                   + Run_cmd.text_normal
-// RT-STUB-BODY:                                                   + "\n")
-// RT-STUB-BODY:                                             };
-// RT-STUB-BODY:                                             rt_thread_delay 0.2;
-// RT-STUB-BODY:                                             poll()
-// RT-STUB-BODY:                                         | Poly::Wake ->
-// RT-STUB-BODY:                                             waited = true;
-// RT-STUB-BODY:                                             rt_thread_delay 0.2;
-// RT-STUB-BODY:                                             poll()
-// RT-STUB-BODY:                                         | Poly::Done ->
-// RT-STUB-BODY:                                             /* finalError: the first idle
-// RT-STUB-BODY:                                                closes this promptRtAny turn;
-// RT-STUB-BODY:                                                later ones count only as
-// RT-STUB-BODY:                                                replies woken by this
-// RT-STUB-BODY:                                                promptRtAny background jobs. */
-// RT-STUB-BODY:                                             let turns =
-// RT-STUB-BODY:                                               if *waited then idles
-// RT-STUB-BODY:                                               else
-// RT-STUB-BODY:                                                 match idles with
-// RT-STUB-BODY:                                                 | first :: _ -> [ first ]
-// RT-STUB-BODY:                                                 | [] -> []
-// RT-STUB-BODY:                                             in
-// RT-STUB-BODY:                                             let outcome_of = |idle|
-// RT-STUB-BODY:                                               match crate::json::find "outcome" idle with
-// RT-STUB-BODY:                                               | Some(crate::json::Json::String o) -> o
-// RT-STUB-BODY:                                               | _ -> "succeeded"
-// RT-STUB-BODY:                                             in
-// RT-STUB-BODY:                                             let idle =
-// RT-STUB-BODY:                                               match
-// RT-STUB-BODY:                                                 rt_list_find_opt
-// RT-STUB-BODY:                                                   (|idle|
-// RT-STUB-BODY:                                                     outcome_of idle
-// RT-STUB-BODY:                                                     != "succeeded")
-// RT-STUB-BODY:                                                   turns
-// RT-STUB-BODY:                                               with
-// RT-STUB-BODY:                                               | Some(idle) -> idle
-// RT-STUB-BODY:                                               | None -> rt_list_hd turns
-// RT-STUB-BODY:                                             in
-// RT-STUB-BODY:                                             let outcome = outcome_of idle;
-// RT-STUB-BODY:                                             if outcome = "succeeded" then
-// RT-STUB-BODY:                                               finish 0
-// RT-STUB-BODY:                                             else {
-// RT-STUB-BODY:                                           let error_json = crate::json::find "error" idle;
-// RT-STUB-BODY:                                           let message =
-// RT-STUB-BODY:                                             match error_json with
-// RT-STUB-BODY:                                             | Some(error) -> (
-// RT-STUB-BODY:                                                 match
-// RT-STUB-BODY:                                                   string_field "message" error
-// RT-STUB-BODY:                                                 with
-// RT-STUB-BODY:                                                 | Some(m) -> m
-// RT-STUB-BODY:                                                 | None -> "Session " + outcome)
-// RT-STUB-BODY:                                             | None -> "Session " + outcome
-// RT-STUB-BODY:                                           in
-// RT-STUB-BODY:                                           let error =
-// RT-STUB-BODY:                                             match error_json with
-// RT-STUB-BODY:                                             | Some(error) ->
-// RT-STUB-BODY:                                                 Some
-// RT-STUB-BODY:                                                   {
-// RT-STUB-BODY:                                                     crate::message::type_ =
-// RT-STUB-BODY:                                                       rt_option_value
-// RT-STUB-BODY:                                                         (string_field "type" error)
-// RT-STUB-BODY:                                                         default: "unknown";
-// RT-STUB-BODY:                                                     message;
-// RT-STUB-BODY:                                                     status =
-// RT-STUB-BODY:                                                       (match
-// RT-STUB-BODY:                                                          crate::json::find "status" error
-// RT-STUB-BODY:                                                        with
-// RT-STUB-BODY:                                                        | Some(crate::json::Json::Number text) ->
-// RT-STUB-BODY:                                                            rt_int_of_string_opt text
-// RT-STUB-BODY:                                                        | _ -> None);
-// RT-STUB-BODY:                                                     retryAfterMs =
-// RT-STUB-BODY:                                                       (match
-// RT-STUB-BODY:                                                          crate::json::find "retryAfterMs"
-// RT-STUB-BODY:                                                            error
-// RT-STUB-BODY:                                                        with
-// RT-STUB-BODY:                                                        | Some(crate::json::Json::Number text) ->
-// RT-STUB-BODY:                                                            rt_int_of_string_opt text
-// RT-STUB-BODY:                                                        | _ -> None);
-// RT-STUB-BODY:                                                     response_body =
-// RT-STUB-BODY:                                                       (match
-// RT-STUB-BODY:                                                          crate::json::find "response"
-// RT-STUB-BODY:                                                            error
-// RT-STUB-BODY:                                                        with
-// RT-STUB-BODY:                                                        | Some(response) ->
-// RT-STUB-BODY:                                                            string_field "body"
-// RT-STUB-BODY:                                                              response
-// RT-STUB-BODY:                                                        | None -> None);
-// RT-STUB-BODY:                                                   }
-// RT-STUB-BODY:                                             | None -> None
-// RT-STUB-BODY:                                           ;
-// RT-STUB-BODY:                                           finish
-// RT-STUB-BODY:                                             (fail session_id error message)
-// RT-STUB-BODY:                                             }))
-// RT-STUB-BODY:                                | _ ->
-// RT-STUB-BODY:                                    rt_thread_delay 0.2;
-// RT-STUB-BODY:                                    poll()
-// RT-STUB-BODY:                            | None ->
-// RT-STUB-BODY:                                rt_thread_delay 0.2;
-// RT-STUB-BODY:                                poll()
-// RT-STUB-BODY: // RT-TODO stitch: };
-// RT-STUB-BODY:                        // RT-TODO stitch: ;
 
-// RT-STUB-BODY: run_remote_poll_again stitch tail
-// RT-TODO stitch: }
+// Continuation of run_remote: settled-message rendering, the
+// background-job wait and the poll loop over the RunRemote state.
+pub fn rr_emit(
+    rr: &RunRemote,
+    type_: &str,
+    timestamp: &str,
+    data: Vec<(String, crate::json::Json)>,
+) -> bool {
+    match rr.options.format {
+        crate::run_cmd::Format::Default => false,
+        crate::run_cmd::Format::Json => {
+            let mut fields = vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String(type_.to_string()),
+                ),
+                (
+                    "timestamp".to_string(),
+                    crate::json::Json::Number(timestamp.to_string()),
+                ),
+                (
+                    "sessionID".to_string(),
+                    crate::json::Json::String(rr.session_id.clone()),
+                ),
+            ];
+            fields.extend(data);
+            (rr.sink.stdout)(crate::run_cmd::json_line(fields));
+            true
+        }
+    }
+}
+
+pub fn rr_number_text(value: Option<crate::json::Json>) -> String {
+    match value {
+        Some(crate::json::Json::Number(text)) => text,
+        _ => crate::message::now_ms().to_string(),
+    }
+}
+
+pub fn rr_part_id(message_id: &str, suffix: &str) -> String {
+    let base = if message_id.len() > 4 && &message_id[..4] == "msg_" {
+        &message_id[4..]
+    } else {
+        message_id
+    };
+    format!("prt_{}_{}", base, suffix)
+}
+
+pub fn rr_js(value: &str) -> crate::json::Json {
+    crate::json::Json::String(value.to_string())
+}
+
+/* noninteractive.ts renderer.reconcile over one settled assistant
+   message. */
+pub fn rr_render_message(rr: &mut RunRemote, m: &crate::json::Json) {
+    let mid = rr_string_field("id", m).unwrap_or_default();
+    if mid.is_empty() || rr.rendered.contains(&mid) {
+        return;
+    }
+    rr.rendered.insert(mid.clone());
+    let time = crate::json::find("time", m);
+    let created = rr_number_text(
+        time.clone()
+            .and_then(|time| crate::json::find("created", &time)),
+    );
+    let completed = match time
+        .clone()
+        .and_then(|time| crate::json::find("completed", &time))
+    {
+        Some(value) => rr_number_text(Some(value)),
+        None => created.clone(),
+    };
+    let snapshot_field = |key: &str| -> Vec<(String, crate::json::Json)> {
+        match crate::json::find("snapshot", m) {
+            Some(snapshot) => match crate::json::find(key, &snapshot) {
+                Some(value) => vec![("snapshot".to_string(), value)],
+                None => Vec::new(),
+            },
+            None => Vec::new(),
+        }
+    };
+    let mut step_start_fields = vec![
+        (
+            "id".to_string(),
+            rr_js(&rr_part_id(&mid, "step-start")),
+        ),
+        ("sessionID".to_string(), rr_js(&rr.session_id)),
+        ("messageID".to_string(), rr_js(&mid)),
+        ("type".to_string(), rr_js("step-start")),
+    ];
+    step_start_fields.extend(snapshot_field("start"));
+    let step_start = crate::json::Json::Object(step_start_fields);
+    if !rr_emit(
+        rr,
+        "step_start",
+        &created,
+        vec![("part".to_string(), step_start)],
+    ) {
+        let agent = rr_string_field("agent", m).unwrap_or_else(|| {
+            rr.options
+                .agent
+                .clone()
+                .unwrap_or_else(|| "build".to_string())
+        });
+        let model = match crate::json::find("model", m) {
+            Some(model) => {
+                rr_string_field("id", &model).unwrap_or_default()
+            }
+            None => match &rr.model_ref {
+                Some(model_ref) => model_ref.model_id.clone(),
+                None => String::new(),
+            },
+        };
+        (rr.sink.stderr)(format!("\n> {} · {}\n\n", agent, model));
+    }
+    let mut ordinals: std::collections::HashMap<String, i64> =
+        std::collections::HashMap::new();
+    if let Some(crate::json::Json::Array(parts)) =
+        crate::json::find("content", m)
+    {
+        for item in &parts {
+            match rr_string_field("type", item).as_deref() {
+                Some("text") => rr_render_text(
+                    rr,
+                    &mid,
+                    &created,
+                    &completed,
+                    &mut ordinals,
+                    "text",
+                    item,
+                ),
+                Some("reasoning") => rr_render_text(
+                    rr,
+                    &mid,
+                    &created,
+                    &completed,
+                    &mut ordinals,
+                    "reasoning",
+                    item,
+                ),
+                Some("tool") => {
+                    rr_render_tool(rr, &mid, &completed, item)
+                }
+                _ => {}
+            }
+        }
+    }
+    if let (Some(finish), Some(tokens)) = (
+        rr_string_field("finish", m),
+        crate::json::find("tokens", m),
+    ) {
+        let mut fields = vec![
+            (
+                "id".to_string(),
+                rr_js(&rr_part_id(&mid, "step-finish")),
+            ),
+            ("sessionID".to_string(), rr_js(&rr.session_id)),
+            ("messageID".to_string(), rr_js(&mid)),
+            ("type".to_string(), rr_js("step-finish")),
+            ("reason".to_string(), rr_js(&finish)),
+        ];
+        fields.extend(snapshot_field("end"));
+        fields.push((
+            "cost".to_string(),
+            crate::json::find("cost", m)
+                .unwrap_or_else(|| crate::json::Json::Number("0".to_string())),
+        ));
+        fields.push(("tokens".to_string(), tokens));
+        let part = crate::json::Json::Object(fields);
+        let _ = rr_emit(
+            rr,
+            "step_finish",
+            &completed,
+            vec![("part".to_string(), part)],
+        );
+    }
+}
+
+pub fn rr_list_jobs(rr: &RunRemote) -> Vec<crate::json::Json> {
+    match rr_json_request(
+        rr,
+        "GET",
+        &format!(
+            "/api/experimental/job?sessionID={}&descendants=true",
+            rr.session_id
+        ),
+        None,
+    ) {
+        Some(json) => match rr_data_of(&json) {
+            crate::json::Json::Array(jobs) => jobs,
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    }
+}
+
+pub fn rr_job_started(job: &crate::json::Json) -> f64 {
+    match crate::json::find("time", job)
+        .and_then(|time| crate::json::find("started", &time))
+    {
+        Some(crate::json::Json::Number(text)) => {
+            text.parse::<f64>().unwrap_or(0.0)
+        }
+        _ => 0.0,
+    }
+}
+
+pub fn rr_persistent_shell(job: &crate::json::Json) -> bool {
+    rr_string_field("kind", job).as_deref() == Some("shell")
+        && crate::json::find("persistent", job)
+            == Some(crate::json::Json::Bool(true))
+}
+
+/* Persistent shells outlive the turn by design; stop this run's
+   remaining ones before the process exits, quiet so no
+   cancellation notice wakes the session (finally in the original,
+   every exit path). */
+pub fn rr_finish(rr: &RunRemote, code: i64) -> i64 {
+    for job in rr_list_jobs(rr) {
+        if rr_job_started(&job) >= rr.since_ms
+            && rr_persistent_shell(&job)
+        {
+            if let Some(id) = rr_string_field("id", &job) {
+                let _ = rr_request(
+                    rr,
+                    "POST",
+                    &format!(
+                        "/api/experimental/job/{}/cancel?quiet=true",
+                        id
+                    ),
+                    Some("{}"),
+                );
+            }
+        }
+    }
+    code
+}
+
+#[derive(Drop)]
+pub enum RrBackground {
+    Jobs(Vec<crate::json::Json>),
+    Wake,
+    Done,
+}
+
+/* noninteractive.ts background(): the jobs this prompt started,
+   excluding persistent shells (they outlive the task on purpose;
+   waiting on one would keep the run open forever), or a
+   queued/running wake in a tracked session. Only tracked sessions
+   wake the wait: an older child may itself be waiting for this run
+   to exit, and other sessions on a shared server are left alone. */
+pub fn rr_background_pending(rr: &mut RunRemote) -> RrBackground {
+    let running: Vec<crate::json::Json> = rr_list_jobs(rr)
+        .into_iter()
+        .filter(|job| {
+            rr_job_started(job) >= rr.since_ms
+                && rr_string_field("status", job).as_deref()
+                    == Some("running")
+                && !rr_persistent_shell(job)
+        })
+        .collect();
+    for job in &running {
+        if let Some(id) = rr_string_field("sessionID", job) {
+            rr.job_sessions.insert(id);
+        }
+        if rr_string_field("kind", job).as_deref() == Some("subagent") {
+            if let Some(id) = rr_string_field("childSessionID", job) {
+                rr.job_sessions.insert(id);
+            }
+        }
+    }
+    if !running.is_empty() {
+        return RrBackground::Jobs(running);
+    }
+    let ids: Vec<String> = rr.job_sessions.iter().cloned().collect();
+    for id in &ids {
+        let inbox_pending = match rr_json_request(
+            rr,
+            "GET",
+            &format!("/api/session/{}/inbox", id),
+            None,
+        ) {
+            Some(json) => match rr_data_of(&json) {
+                crate::json::Json::Array(items) => !items.is_empty(),
+                _ => false,
+            },
+            None => false,
+        };
+        if inbox_pending {
+            return RrBackground::Wake;
+        }
+    }
+    match rr_json_request(rr, "GET", "/api/session/active", None) {
+        Some(json) => match rr_data_of(&json) {
+            crate::json::Json::Object(fields)
+                if fields
+                    .iter()
+                    .any(|(id, _)| rr.job_sessions.contains(id)) =>
+            {
+                RrBackground::Wake
+            }
+            _ => RrBackground::Done,
+        },
+        None => RrBackground::Done,
+    }
+}
+
+pub fn rr_answer_asks(rr: &mut RunRemote) {
+    /* permission asks: auto once / reject+warning */
+    if let Some(json) = rr_json_request(
+        rr,
+        "GET",
+        &format!("/api/session/{}/permission", rr.session_id),
+        None,
+    ) {
+        if let crate::json::Json::Array(asks) = rr_data_of(&json) {
+            for ask in &asks {
+                let id = match crate::json::find("id", ask) {
+                    Some(crate::json::Json::String(id))
+                        if !rr.replied.contains(&id) =>
+                    {
+                        id
+                    }
+                    _ => continue,
+                };
+                rr.replied.insert(id.clone());
+                let required = match crate::json::find("metadata", ask) {
+                    Some(metadata) => {
+                        crate::json::find("required", &metadata)
+                            == Some(crate::json::Json::Bool(true))
+                    }
+                    None => false,
+                };
+                let approve = rr.options.auto && !required;
+                if !approve {
+                    let action = match crate::json::find("action", ask) {
+                        Some(crate::json::Json::String(action)) => action,
+                        _ => String::new(),
+                    };
+                    let resources =
+                        match crate::json::find("resources", ask) {
+                            Some(crate::json::Json::Array(items)) => items
+                                .iter()
+                                .filter_map(|item| {
+                                    crate::json::as_string(item)
+                                })
+                                .collect::<Vec<String>>()
+                                .join(", "),
+                            _ => String::new(),
+                        };
+                    (rr.sink.stderr)(format!(
+                        "\x1b[93m\x1b[1m! \x1b[0mpermission requested: {} ({}); auto-rejecting\n",
+                        action, resources
+                    ));
+                }
+                let mut fields = vec![(
+                    "decision".to_string(),
+                    rr_js(if approve { "once" } else { "reject" }),
+                )];
+                if !approve {
+                    fields.push((
+                        "message".to_string(),
+                        rr_js(
+                            crate::permission::permission_rejected_feedback(
+                            ),
+                        ),
+                    ));
+                }
+                let payload = crate::json::Json::Object(fields);
+                let _ = rr_request(
+                    rr,
+                    "POST",
+                    &format!(
+                        "/api/session/{}/permission/{}/reply",
+                        rr.session_id, id
+                    ),
+                    Some(&crate::json::to_string(&payload)),
+                );
+            }
+        }
+    }
+    /* question forms: cancel with feedback */
+    if let Some(json) = rr_json_request(
+        rr,
+        "GET",
+        &format!("/api/session/{}/form", rr.session_id),
+        None,
+    ) {
+        if let crate::json::Json::Array(forms) = rr_data_of(&json) {
+            for form in &forms {
+                let id = match crate::json::find("id", form) {
+                    Some(crate::json::Json::String(id))
+                        if !rr.replied.contains(&id) =>
+                    {
+                        id
+                    }
+                    _ => continue,
+                };
+                rr.replied.insert(id.clone());
+                let question = match crate::json::find("metadata", form) {
+                    Some(metadata) => {
+                        crate::json::find("kind", &metadata)
+                            == Some(rr_js("question"))
+                    }
+                    None => false,
+                };
+                let path = format!(
+                    "/api/session/{}/form/{}{}",
+                    rr.session_id,
+                    id,
+                    if question {
+                        format!(
+                            "?message={}",
+                            question_cancelled_feedback()
+                        )
+                    } else {
+                        String::new()
+                    }
+                );
+                let _ = rr_request(rr, "DELETE", &path, None);
+            }
+        }
+    }
+}
+
+pub fn run_remote_cont1(rr: &mut RunRemote) -> i64 {
+    loop {
+        if *run_signal_exit.lock() != 0 {
+            let _ = rr_request(
+                rr,
+                "POST",
+                &format!("/api/session/{}/interrupt", rr.session_id),
+                Some("{}"),
+            );
+            return rr_finish(rr, *run_signal_exit.lock());
+        }
+        rr_answer_asks(rr);
+        let messages = match rr_json_request(
+            rr,
+            "GET",
+            &format!(
+                "/api/session/{}/message?limit=200&order=asc",
+                rr.session_id
+            ),
+            None,
+        ) {
+            Some(json) => match rr_data_of(&json) {
+                crate::json::Json::Array(messages) => messages,
+                _ => {
+                    std::thread::sleep(
+                        std::time::Duration::from_millis(200),
+                    );
+                    continue;
+                }
+            },
+            None => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                continue;
+            }
+        };
+        let mut seen = false;
+        let mut after: Vec<crate::json::Json> = Vec::new();
+        for m in messages {
+            if seen {
+                after.push(m);
+            } else if crate::json::find("id", &m)
+                == Some(rr_js(&rr.message_id))
+            {
+                seen = true;
+            }
+        }
+        let idles: Vec<crate::json::Json> = after
+            .iter()
+            .filter(|m| {
+                crate::json::find("type", m) == Some(rr_js("idle"))
+            })
+            .cloned()
+            .collect();
+        let has_idle = !idles.is_empty();
+        /* Settled steps render as they land; the idle marker
+           reconciles the rest. */
+        for m in &after {
+            if crate::json::find("type", m) == Some(rr_js("assistant"))
+                && (has_idle || rr_string_field("finish", m).is_some())
+            {
+                rr_render_message(rr, m);
+            }
+        }
+        if !has_idle {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        }
+        match rr_background_pending(rr) {
+            RrBackground::Jobs(running) => {
+                rr.waited = true;
+                if running.len() as i64 != rr.shown {
+                    rr.shown = running.len() as i64;
+                    let jobs = crate::json::Json::Array(
+                        running
+                            .iter()
+                            .map(|job| {
+                                crate::json::Json::Object(
+                                    ["id", "kind", "title"]
+                                        .iter()
+                                        .filter_map(|name| {
+                                            rr_string_field(name, job)
+                                                .map(|value| {
+                                                    (
+                                                        name.to_string(),
+                                                        rr_js(&value),
+                                                    )
+                                                })
+                                        })
+                                        .collect(),
+                                )
+                            })
+                            .collect(),
+                    );
+                    if !rr_emit(
+                        rr,
+                        "background_wait",
+                        &crate::message::now_ms().to_string(),
+                        vec![("jobs".to_string(), jobs)],
+                    ) {
+                        (rr.sink.stdout)(format!(
+                            "{}waiting for {} background job{}{}\n",
+                            crate::run_cmd::text_dim,
+                            running.len(),
+                            if running.len() == 1 { "" } else { "s" },
+                            crate::run_cmd::text_normal
+                        ));
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            RrBackground::Wake => {
+                rr.waited = true;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            RrBackground::Done => {
+                /* finalError: the first idle closes this prompt's
+                   turn; later ones count only as replies woken by
+                   this prompt's background jobs. */
+                let turns: Vec<crate::json::Json> = if rr.waited {
+                    idles
+                } else {
+                    vec![idles[0].clone()]
+                };
+                let outcome_of = |idle: &crate::json::Json| {
+                    match crate::json::find("outcome", idle) {
+                        Some(crate::json::Json::String(outcome)) => {
+                            outcome
+                        }
+                        _ => "succeeded".to_string(),
+                    }
+                };
+                let idle = turns
+                    .iter()
+                    .find(|idle| outcome_of(idle) != "succeeded")
+                    .unwrap_or(&turns[0])
+                    .clone();
+                let outcome = outcome_of(&idle);
+                if outcome == "succeeded" {
+                    return rr_finish(rr, 0);
+                }
+                let error_json = crate::json::find("error", &idle);
+                let message = match &error_json {
+                    Some(error) => rr_string_field("message", error)
+                        .unwrap_or_else(|| {
+                            format!("Session {}", outcome)
+                        }),
+                    None => format!("Session {}", outcome),
+                };
+                let error = error_json.as_ref().map(|error| {
+                    crate::message::Error {
+                        type_: rr_string_field("type", error)
+                            .unwrap_or_else(|| "unknown".to_string()),
+                        message: message.clone(),
+                        status: match crate::json::find("status", error)
+                        {
+                            Some(crate::json::Json::Number(text)) => {
+                                text.parse::<i64>().ok()
+                            }
+                            _ => None,
+                        },
+                        retryAfterMs: match crate::json::find(
+                            "retryAfterMs",
+                            error,
+                        ) {
+                            Some(crate::json::Json::Number(text)) => {
+                                text.parse::<i64>().ok()
+                            }
+                            _ => None,
+                        },
+                        response_body: match crate::json::find(
+                            "response",
+                            error,
+                        ) {
+                            Some(response) => {
+                                rr_string_field("body", &response)
+                            }
+                            None => None,
+                        },
+                    }
+                });
+                let code = rr_fail(
+                    rr,
+                    Some(rr.session_id.clone()),
+                    error,
+                    &message,
+                );
+                return rr_finish(rr, code);
+            }
+        }
+    }
+}
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn run_command(args: Vec<String>) -> i64 {
@@ -254,7 +645,7 @@ pub fn run_command(args: Vec<String>) -> i64 {
         stderr: std::sync::Arc::new(|text: String| {
             eprint!("{}", text);
         }),
-        is_tty: rt_unix_isatty(rt_unix_stdout),
+        is_tty: rt_unix_isatty(rt_unix_stdout()),
     };
     /* SIGINT/SIGTERM (index.ts + shutdown-deadline.ts): cancel the
        session, persist, exit 130/143, bounded by the client-service
@@ -293,13 +684,13 @@ pub fn run_command(args: Vec<String>) -> i64 {
         return 1;
     }
     flush_deps_gate(());
-    let piped = if rt_unix_isatty(rt_unix_stdin) {
+    let piped = if rt_unix_isatty(rt_unix_stdin()) {
         None
     } else {
         read_piped_input(
             None,
             !options.message.join(" ").is_empty(),
-            rt_unix_stdin,
+            rt_unix_stdin(),
         )
     };
     let directory = rt_sys_getcwd();
@@ -324,12 +715,38 @@ pub fn run_command(args: Vec<String>) -> i64 {
         Err(message) => Err(message),
         Ok(()) => match &options.worktree {
             None => Ok(directory.clone()),
-            Some(_worktree) => {
+            Some(worktree) => {
                 /* Worktree creation still runs over the local wiring;
                    the context is closed before the server child
-                   starts so the two never share the DB.
-                   RT-STUB: load_context sibling is still RtAny. */
-                panic!("RT-STUB: run_command worktree load_context sibling")
+                   starts so the two never share the DB. */
+                let ctx = load_context(false, false, false);
+                let (wiring, project) =
+                    worktree_wiring(ctx.clone(), &directory);
+                let name = match worktree {
+                    crate::run_cmd::Worktree::Unnamed => None,
+                    crate::run_cmd::Worktree::Named(name) => {
+                        Some(name.clone())
+                    }
+                };
+                let result = match crate::worktree_wire::create_location(
+                    &wiring,
+                    project,
+                    directory.clone(),
+                    (),
+                    name,
+                ) {
+                    Ok(location) => {
+                        prerr_endline(
+                            &crate::worktree_wire::run_line(&location.root),
+                        );
+                        Ok(location.directory)
+                    }
+                    Err(error) => {
+                        Err(crate::worktree::error_message(&error))
+                    }
+                };
+                close_context(ctx);
+                result
             }
         },
     };

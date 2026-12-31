@@ -146,7 +146,7 @@ pub fn release_bytes_global(limits: &GlobalLimits, bytes: i64) {
 
 /* --- config (stream-mux.ts resolveConfig) --- */
 
-#[derive(Clone, Drop, PartialEq)]
+#[derive(Clone, Drop)]
 pub struct Config {
     pub stream_window_bytes: i64,
     pub credit_batch_bytes: i64,
@@ -164,7 +164,7 @@ pub struct Config {
 pub type config = Config;
 
 /* The OCaml optional arguments of resolve_config/create_server_mux. */
-#[derive(Clone, Drop, PartialEq)]
+#[derive(Clone, Drop)]
 pub struct ConfigOptions {
     pub stream_window_bytes: Option<i64>,
     pub credit_batch_bytes: Option<i64>,

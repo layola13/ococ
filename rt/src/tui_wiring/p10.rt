@@ -1,20 +1,5 @@
 // Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 10 of 14,
 // source lines 3068-9688 (run body, global fragment lines 3837-4242 and epilogue 6795-6856).
-// Copy phase: script-assisted OCaml -> Rattle transliteration;
-// RT-TODO marks untranslatable shapes for the compile/fix loop.
-//
-// run continuation fragment, stitched into the compiled unit as a
-// macro_rules fragment (rattle has no include!): invoked from p05.rt
-// inside run, expanding to the next segment of that function body
-// (original copy-phase text verbatim except $ident substitution,
-// segment-boundary splits, and the execute_action delegation wrapper
-// in p11-p13). Cross-boundary locals are $ident parameters: plain
-// lets inside a macro do not leak to the caller, $ident definitions
-// do. Names not passed as parameters resolve in this module scope
-// (use super::*), as in the original stitch function. The rest of
-// run is passed as a token-tree continuation and expands inside the
-// blocks this segment leaves open; the closers after it close those
-// blocks, replacing the corresponding closers at the end of run.
 use super::*;
 
 #[macro_export]
@@ -22,480 +7,408 @@ macro_rules! tui_wiring_run_p10 {
     (
         $agent:ident, $auto:ident, $cleanup:ident, $color_enabled:ident, $crash_restart:ident, $data:ident,
         $directory:ident, $draw:ident, $epilogue_updated_version:ident, $execute_action_ref:ident,
-        $hooks:ident, $model:ident, $needs_draw:ident, $provider:ident, $refresh:ident, $run:ident,
-        $state:ident, $transport:ident, $variant:ident,
-        {$($rest:tt)*}
+        $form_action_queue:ident, $form_state_cell:ident, $hooks:ident, $model:ident, $needs_draw:ident,
+        $provider:ident, $reader:ident, $refresh:ident, $run:ident, $state:ident, $term:ident,
+        $transport:ident, $variant:ident,
+        $notify_session_changed:ident, $run_result:ident, {$($rest:tt)*}
     ) => {
- { let mut form_presenter = | mut session_id: String /* RT-TODO: param type */,
-                                        mut title: String /* RT-TODO: param type */, mut message: String /* RT-TODO: param type */,
-                                        mut fields: String /* RT-TODO: param type */, mut timeout_ms: String /* RT-TODO: param type */ | {
-                                        {
-                                        /* Form.ask presenter (routes/session/form.tsx FormPrompt): a
-                                           blocking form from a tool (websearch provider selection,
-                                           question) renders over the session instead of falling through
-                                           to a cooked-terminal prompt that notty raw input starves.
-                                           Fields present sequentially; esc cancels the whole form;
-                                           [timeout_ms] bounds the wait (websearch provider selection: 1
-                                           minute) via the dialog clear poll. */
-                                        crate::tui_app::begin_terminal_ask(());
-                                        fun_protect(crate::tui_app::end_terminal_ask, ((| (): () | {
-                                            { let mut deadline =
-                                            /* FormPrompt replaces the prompt (form.tsx); the view state
-                                               machine lives in Form_present, this loop only feeds
-                                               terminal events and bounds the wait */
-                                            option_map(((| mut ms: String /* RT-TODO: param type */ | {
-                                            (unix_gettimeofday() + ((float_of_int(ms) / 1000.0)))
-                                            })), timeout_ms); {
-                                            let mut view = crate::form_present::View {
-                                            view_message: message, .. ((crate::form_present::create_view(title,
-                                            fields))).clone()
-                                            }
-                                            /* RT-TODO: record update */; {
-                                            let mut pasting = false; {
-                                            let mut paste_buffer = buffer_create(256); {
-                                            $state = crate::tui_app::set_form_prompt(($state).clone() /* deref */,
-                                            (Some((view).clone() /* deref */))); {
-                                            let mut owner =
-                                            /* Pending per session: navigation (tab switch, leader
-                                               dialogs) stays live while the form waits; switching away
-                                               hides it, returning re-shows it. The presenter used to
-                                               swallow every non-form event, so the options were
-                                               unreachable after switching interface. */
-                                            option_value(session_id, (crate::session::id((crate::tui_app::tui(($state).clone() /* deref */)).session))); {
-                                            $state = crate::tui_app::set_form_owner(($state).clone() /* deref */,
-                                            (Some(owner))); {
-                                            let mut in_owner = | (): () | {
-                                            /* form.rs SessionForms: the form shows (and takes keys) in the asker's session and every ancestor of it */ crate::tui_app::form_visible_for(($state).clone() /* deref */,
-                                            owner)
-                                            }; { let mut overlay_open = | (): () | {
-                                            (((($state.dialog).clone() /* deref */ != None) || (($state.panel).clone() /* deref */ != None)) || (($state.connect_view).clone() /* deref */ != None))
-                                            }; { let mut navigate = | mut event: String /* RT-TODO: param type */ | {
-                                            { let mut (next, action) = crate::tui_app::step_term_event(($state).clone() /* deref */,
-                                            event); { $state = next; match
-                                            /* every dialog/panel action executes through the shared
-                                               executor while the asking tool blocks; submits park as
-                                               steer for their session's drive */
-                                            action { crate::tui_app::Action::Submit(text) => {
-                                            $state = crate::tui_app::queue_submitted(($state).clone() /* deref */,
-                                            text)
-                                            }, action => { {
-                                            let _ = (($execute_action_ref(false, action)).clone() /* deref */);
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }; { let mut mouse_outside_form = | mut x: String /* RT-TODO: param type */,
-                                            mut y: String /* RT-TODO: param type */ | {
-                                            { let mut layout = crate::tui_app::layout_of((crate::tui_app::width(($state).clone() /* deref */)),
-                                            ($state).clone() /* deref */); {
-                                            let mut strip = if layout.tabs_horizontal {
-                                            1
-                                            }  else { 0
-                                            }; { let mut pad = if crate::tui_app::is_home(($state).clone() /* deref */) {
-                                            2
-                                            }  else { if (layout.content_width<44) {
-                                            1
-                                            }  else { 2
-                                            }
-                                            }; { let mut inner = max_generic(1, ((layout.content_width -((2 *pad))))); {
-                                            let mut form_len = list_length((crate::tui_app::form_lines(false,
-                                            (crate::tui_app::height(($state).clone() /* deref */)), inner,
-                                            ($state).clone() /* deref */, (view).clone() /* deref */))); {
-                                            let mut form_top = (((strip + ((crate::tui_app::height(($state).clone() /* deref */) - strip))) -1) - form_len); (((y<form_top) || (x<layout.tabs_width)) || (x >= (layout.tabs_width + layout.content_width)))
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }; { let mut finish = | mut outcome: String /* RT-TODO: param type */ | {
-                                            { $state = crate::tui_app::set_form_prompt(($state).clone() /* deref */,
-                                            None); $draw(true, ()); Some(outcome)
-                                            }
-                                            }; { let mut run_effect = | (): () | {
-                                            /* form.tsx openExternal/copyExternal side effects: ready only
-                                               on success; open failure shows the copy-manually error,
-                                               copy success toasts, copy failure toasts error */
-                                            match (view.effect).clone() /* deref */ {
-                                            None => { ()
-                                            }, Some(OpenExternal(url)) => {
-                                            { let mut key = match crate::form_present::external_field((view).clone() /* deref */) {
-                                            Some(field) => {
-                                            field.key
-                                            }, None => { ""
-                                            }
-                                            }; view = if crate::tui_effects::open_url(url) {
-                                            crate::form_present::external_opened((view).clone() /* deref */,
-                                            key)
-                                            }  else { crate::form_present::external_failed((view).clone() /* deref */)
-                                            }
-                                            }
-                                            }, Some(CopyExternal(url)) => {
-                                            { let mut key = match crate::form_present::external_field((view).clone() /* deref */) {
-                                            Some(field) => {
-                                            field.key
-                                            }, None => { ""
-                                            }
-                                            }; if crate::tui_effects::copy_to_clipboard(url) {
-                                            { { view = crate::form_present::external_copied((view).clone() /* deref */,
-                                            key); $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
-                                            "Copied URL to clipboard")))
-                                            }
-                                            }
-                                            }  else { { { view = crate::form_present::View {
-                                            effect: None, .. ((view).clone() /* deref */).clone()
-                                            }
-                                            /* RT-TODO: record update */; $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            "Could not copy URL to clipboard")))
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }; { let wait_slot: RecursiveSlot<dyn Fn(()) -> () + Send + Sync + Drop> = recursive_slot();
-                                            /* recursive closure via wait_slot: self-calls go through the slot;
-                                               captured-state ownership is body-layer debt (move closure) */
-                                            let wait: RecursiveFn<dyn Fn(()) -> () + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
-                                            { run_effect(()); state = crate::tui_app::set_form_prompt((state).clone() /* deref */,
-                                            (Some((view).clone() /* deref */))); if /* no frame per pasted char (see permission ask) */ (!(pasting).clone() /* deref */) {
-                                            { draw(true, ()); if match deadline {
-                                            Some(deadline) => {
-                                            (unix_gettimeofday() >= deadline)
-                                            }, None => { false
-                                            }
-                                            }
-                                            { finish(crate::form_present::Outcome::Cancelled)
-                                            }  else { match crate::tui_notty::reader_event(0.1, (reader).clone() /* deref */,
-                                            (term).clone() /* deref */) {
-                                            None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }, Some(End) => {
-                                            finish(crate::form_present::Outcome::Cancelled)
-                                            }, Some(event @ Resize(_)) => {
-                                            { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); { state = next; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }
-                                            }, Some(event @ ColorScheme(_)) => {
-                                            { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); { state = next; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }
-                                            }, Some(event @ Hover((x, y))) if ((((!(in_owner(())))) || overlay_open(())) || mouse_outside_form(x,
-                                            y)) => { { navigate(event); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }, Some(Hover((x, y))) => {
-                                            { let mut (next, outcome, _action) = crate::tui_app::form_mouse_step_action((state).clone() /* deref */,
-                                            Drag, x, y); { state = next; (match crate::tui_app::form_prompt_of((state).clone() /* deref */) {
-                                            Some(current) => {
-                                            view = current
-                                            }, None => { ()
-                                            }
-                                            }); (match outcome {
-                                            Some(outcome) => {
-                                            finish(outcome)
-                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }, Some(event @ Mouse((_, (x, y), _))) if ((((!(in_owner(())))) || overlay_open(())) || mouse_outside_form(x,
-                                            y)) => { { navigate(event); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }, Some(Mouse((kind, (x, y), _))) => {
-                                            { let mut (next, outcome, action) = /* form.tsx mouse: option hover/down selects, up confirms; tab up switches (see Tui_app.form_mouse_step) */ crate::tui_app::form_mouse_step_action((state).clone() /* deref */,
-                                            kind, x, y); { state = next; (match action {
-                                            Some(action) => {
-                                            { let _ = ((execute_action_ref(false, action)).clone() /* deref */);
-                                            }
-                                            }, None => { ()
-                                            }
-                                            }); (match crate::tui_app::form_prompt_of((state).clone() /* deref */) {
-                                            Some(current) => {
-                                            view = current
-                                            }, None => { ()
-                                            }
-                                            }); (match outcome {
-                                            Some(outcome) => {
-                                            finish(outcome)
-                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }, Some(Paste(Start)) if (in_owner(()) && (!(overlay_open(())))) =>
-                                            { { pasting = true; buffer_clear(paste_buffer); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }, Some(Paste(End)) if (pasting).clone() /* deref */ => {
-                                            { pasting = false; {
-                                            let mut text = buffer_contents(paste_buffer); {
-                                            buffer_clear(paste_buffer); if (text == "") {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }  else { { let mut (next, outcome) = crate::form_present::paste_view((view).clone() /* deref */,
-                                            text); { view = next; (match outcome {
-                                            Some(outcome) => {
-                                            finish(outcome)
-                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if (pasting).clone() /* deref */ =>
-                                            { ({ (/* literal paste text: a newline inside the paste must not submit the form mid-paste */ match event {
-                                            Paste(_) => { ()
-                                            }, _ => { { let mut text = if (crate::tui_notty::is_return(event) || crate::tui_notty::is_newline(event)) {
-                                            Some("\n")
-                                            }  else { crate::tui_notty::text_of_event(event)
-                                            }; match text {
-                                            Some(text) => {
-                                            buffer_add_string(paste_buffer, text)
-                                            }, None => { ()
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            })
-                                            }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if (((in_owner(()) && (!(overlay_open(())))) && crate::tui_app::leader_pending((state).clone() /* deref */)) && {
-                                            let mut key = match crate::tui_notty::text_of_event(event) {
-                                            text @ Some(_) => {
-                                            text
-                                            }, None => { crate::tui_app::event_key_string(event)
-                                            }
-                                            }; (((match key {
-                                            Some(key) => { list_mem("app.exit", (crate::tui_keybind::leader_commands((state.screens.keybinds).clone() /* deref */,
-                                            key)))
-                                            }, None => { false
-                                            }
-                                            }) && (!(view.editing).clone() /* deref */)) && (!(match crate::form_present::current_field((view).clone() /* deref */) {
-                                            Some(field) => {
-                                            crate::form_present::textual(field)
-                                            }, None => { false
-                                            }
-                                            })))
-                                            }) => { { state = crate::tui_app::clear_leader((state).clone() /* deref */); /* form.rs plain layer app.exit dismisses the form; <leader>q must not exit the app under it */ finish(crate::form_present::Outcome::Cancelled)
-                                            }
-                                            }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if (((in_owner(()) && (!(overlay_open(())))) && crate::tui_app::bound((state).clone() /* deref */,
-                                            "prompt.paste", event)) && (!(crate::form_present::confirm((view).clone() /* deref */)))) =>
-                                            { (/* form.rs prompt.paste: clipboard text into the textarea/custom row, never a pick */ match crate::prompt_attach::read_clipboard_result(()) {
-                                            crate::prompt_attach::PromptAttach::Clipboard_content(crate::prompt_attach::ClipboardContent::Text(text)) =>
-                                            { { let mut text = {
-                                            let mut text = /* strip_ansi + \r\n/\r -> \n (form.rs) */ crate::tui_util::strip_ansi(text); {
-                                            let mut buf = buffer_create((string_length(text))); {
-                                            fn go(mut i: String /* RT-TODO: param type */, mut text: String /* RT-TODO: param type */, mut buf: String /* RT-TODO: param type */) {
-                                            if (i<string_length(text)) {
-                                            if (string_get(text, i) == '\r') {
-                                            ({ buffer_add_char(buf, '\n'); go((if (((i + 1) <string_length(text)) && (string_get(text,
-                                            (i + 1)) == '\n')) {
-                                            (i + 2)
-                                            }  else { (i + 1)
-                                            }), text, buf)
-                                            })
-                                            }  else { ({ buffer_add_char(buf, string_get(text, i)); go(((i + 1)), text, buf)
-                                            })
-                                            };
-                                            }
-                                            }
-                                             {
-                                            go(0, text, buf); buffer_contents(buf)
-                                            }
-                                            }
-                                            }
-                                            }; { let mut (next, outcome) = crate::form_present::paste_view((view).clone() /* deref */,
-                                            text); { view = next; (match outcome {
-                                            Some(outcome) => {
-                                            finish(outcome)
-                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                            }, _ => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            })
-                                            }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if ((((!(in_owner(())))) || overlay_open(())) || crate::tui_app::form_navigation_key((state).clone() /* deref */,
-                                            event)) => { { navigate(event); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) =>
-                                            { { let mut textual =
-                                            /* form.rs layers through the keybind config: prompt.clear
-                                               (ctrl+c) owns the editing/textual layer, app.exit
-                                               (ctrl+c/ctrl+d) the plain layer; rebound/none stops the
-                                               defaults working */
-                                            match crate::form_present::current_field((view).clone() /* deref */) {
-                                            Some(field) => {
-                                            crate::form_present::textual(field)
-                                            }, None => { false
-                                            }
-                                            }; { let mut key = if ((((view.editing).clone() /* deref */ || textual)) && crate::tui_app::bound((state).clone() /* deref */,
-                                            "prompt.clear", event)) {
-                                            crate::form_present::ViewKey::Ctrl_c_key
-                                            }  else { if ((((!(view.editing).clone() /* deref */)) && (!textual)) && crate::tui_app::bound((state).clone() /* deref */,
-                                            "app.exit", event)) {
-                                            crate::form_present::ViewKey::Ctrl_d_key
-                                            }  else { if (crate::tui_notty::is_ctrl('c', event) || crate::tui_notty::is_ctrl('d',
-                                            event)) { crate::form_present::ViewKey::Char_key("")
-                                            }  else { if (crate::tui_app::event_key_string(event) == Some("shift+tab")) {
-                                            crate::form_present::ViewKey::Shift_tab_key
-                                            }  else { match crate::tui_notty::dialog_key_of_event(event) {
-                                            crate::tui_dialog::Key::Tab => {
-                                            crate::form_present::ViewKey::Tab_key
-                                            }, crate::tui_dialog::Key::Up => {
-                                            crate::form_present::ViewKey::Up_key
-                                            }, crate::tui_dialog::Key::Down => {
-                                            crate::form_present::ViewKey::Down_key
-                                            }, crate::tui_dialog::Key::Enter => {
-                                            crate::form_present::ViewKey::Enter_key
-                                            }, crate::tui_dialog::Key::Escape => {
-                                            crate::form_present::ViewKey::Escape_key
-                                            }, crate::tui_dialog::Key::Backspace => {
-                                            crate::form_present::ViewKey::Backspace_key
-                                            }, crate::tui_dialog::Key::Left => {
-                                            crate::form_present::ViewKey::Left_key
-                                            }, crate::tui_dialog::Key::Right => {
-                                            crate::form_present::ViewKey::Right_key
-                                            }, crate::tui_dialog::Key::Ctrl_c => {
-                                            crate::form_present::ViewKey::Ctrl_c_key
-                                            }, crate::tui_dialog::Key::Ctrl_d => {
-                                            crate::form_present::ViewKey::Ctrl_d_key
-                                            }, crate::tui_dialog::Key::Char(" ") => {
-                                            crate::form_present::ViewKey::Space_key
-                                            }, crate::tui_dialog::Key::Char(text) => {
-                                            crate::form_present::ViewKey::Char_key(text)
-                                            }, _ => { crate::form_present::ViewKey::Char_key("")
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }; if (key == crate::form_present::ViewKey::Char_key("")) {
-                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }  else { { let mut (next, outcome) = crate::form_present::step_view((view).clone() /* deref */,
-                                            key); { view = crate::tui_app::clamp_form_review_scroll((state).clone() /* deref */,
-                                            next);
-                                            /* the review scrollbox clamps scrollBy at its content end;
-                                               clamp the stored offset so a down-overshoot does not
-                                               swallow the next up keys (the paint clamp alone remembers
-                                               it) */
-                                            (match outcome {
-                                            Some(outcome) => {
-                                            finish(outcome)
-                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            };
-                                            }
-                                            }
-                                            }) }; *wait_slot.lock() = Some(wait.clone());
-                                            /* wait filled into wait_slot above */; wait(())
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })))
-                                        }
-                                        }; { crate::form_present::presenter = Some(form_presenter);
-                                        ({
-                                            { let mut last_session_id = (crate::session::id((crate::tui_app::tui(($state).clone() /* deref */)).session)); {
-                                            let mut notify_session_changed = | (): () | {
-                                            { let mut session = (crate::tui_app::tui(($state).clone() /* deref */)).session; if (crate::session::id(session) != (last_session_id).clone() /* deref */) {
-                                            { { last_session_id = crate::session::id(session); $state = crate::tui_app::set_goal(($state).clone() /* deref */,
-                                            None);
-                                            /* goal.tsx createEffect on sessionID: clear, then load; the
-                                               refresh below is the load, so the previous session's goal
-                                               never shows on the new one */
-                                            $hooks.on_session_changed(session); $refresh(())
-                                            }
-                                            };
-                                            }
-                                            }
-                                            }; { let mut $needs_draw = true;
+ { let mut $form_action_queue: std::sync::Arc<std::sync::Mutex<Vec<crate::tui_app::Action>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+ { let form_presenter: crate::form_present::Presenter = {
+        /* Form.ask presenter (routes/session/form.tsx FormPrompt): a
+           blocking form from a tool (websearch provider selection,
+           question) renders over the session instead of falling through
+           to a cooked-terminal prompt that notty raw input starves.
+           Fields present sequentially; esc cancels the whole form;
+           [timeout_ms] bounds the wait (websearch provider selection: 1
+           minute) via the dialog clear poll.
+           The presenter is Arc<dyn Fn + Send + Sync> and runs on the
+           tool thread, so it cannot capture the run loop's state
+           local: it works on the shared form_state_cell (synced with
+           the loop state in p14) and queues navigation actions for
+           the loop to execute through execute_action_ref. */
+        let state_cell = $form_state_cell.clone();
+        let action_queue = $form_action_queue.clone();
+        let reader = SendReader::new($reader.clone());
+        let term = SendTerm::new($term.clone());
+        std::sync::Arc::new(move |session_id: Option<String>, title: String,
+                message: Option<String>, fields: Vec<crate::form_present::Field>,
+                timeout_ms: Option<i64>| {
+            crate::tui_app::begin_terminal_ask();
+            fun_protect(crate::tui_app::end_terminal_ask, || {
+                let deadline = timeout_ms.map(|ms| unix_gettimeofday() + ms as f64 / 1000.0);
+                let mut view = crate::form_present::create_view(title, fields);
+                view.view_message = message;
+                let mut state = state_cell.lock().clone();
+                let owner = session_id.unwrap_or_else(||
+                    crate::session::id(&crate::tui_app::tui(state.clone()).session));
+                state = crate::tui_app::set_form_prompt(state, Some(view.clone()));
+                state = crate::tui_app::set_form_owner(state, Some(owner.clone()));
+                let mut pasting = false;
+                let mut paste_buffer = String::new();
+                let mut outcome: Option<crate::form_present::Outcome> = None;
+                while outcome.is_none() {
+                    // form.tsx openExternal/copyExternal side effects:
+                    // ready only on success; open failure shows the
+                    // copy-manually error, copy success toasts, copy
+                    // failure toasts error
+                    match view.effect.clone() {
+                        None => {}
+                        Some(crate::form_present::Effect::Open_external(url)) => {
+                            let key = crate::form_present::external_field(view.clone())
+                                .map(|field| field.key).unwrap_or_default();
+                            view = if crate::tui_effects::open_url(&url) {
+                                crate::form_present::external_opened(view.clone(), key)
+                            } else {
+                                crate::form_present::external_failed(view.clone())
+                            };
+                        }
+                        Some(crate::form_present::Effect::Copy_external(url)) => {
+                            let key = crate::form_present::external_field(view.clone())
+                                .map(|field| field.key).unwrap_or_default();
+                            if crate::tui_effects::copy_to_clipboard(None, None, None, None, &url) {
+                                view = crate::form_present::external_copied(view.clone(), key);
+                                state = crate::tui_app::show_toast(None, state,
+                                    crate::tui_screens::toast_make(None, 5000, None, None, None, false,
+                                        crate::tui_screens::ToastVariant::Toast_info,
+                                        "Copied URL to clipboard".to_string()));
+                            } else {
+                                view.effect = None;
+                                state = crate::tui_app::show_toast(None, state,
+                                    crate::tui_screens::toast_make(None, 5000, None, None, None, false,
+                                        crate::tui_screens::ToastVariant::Toast_error,
+                                        "Could not copy URL to clipboard".to_string()));
+                            }
+                        }
+                    }
+                    state = crate::tui_app::set_form_prompt(state, Some(view.clone()));
+                    *state_cell.lock() = state.clone();
+                    if !pasting {
+                        let lines = crate::tui_app::render_lines(
+                            Some(crate::tui_app::tui(state.clone()).color_enabled),
+                            crate::tui_app::width(state.clone()),
+                            crate::tui_app::height(state.clone()), state.clone());
+                        crate::tui_notty::write_stdout(
+                            format!("\x1b[H{}", lines.join("\r\n")));
+                    }
+                    if deadline.map(|d| unix_gettimeofday() >= d).unwrap_or(false) {
+                        outcome = Some(crate::form_present::Outcome::Cancelled);
+                        break;
+                    }
+                    let event = match crate::tui_notty::reader_event(0.1, reader.get().clone(), term.get().clone()) {
+                        None => continue,
+                        Some(event) => event,
+                    };
+                    // Pending per session: navigation (tab switch,
+                    // leader dialogs) stays live while the form waits;
+                    // switching away hides it, returning re-shows it.
+                    let in_owner = crate::tui_app::form_visible_for(state.clone(), owner.clone());
+                    let overlay_open = state.dialog.is_some() || state.panel.is_some()
+                        || state.connect_view.is_some();
+                    let mouse_outside = |state: &crate::tui_app::State, x: i64, y: i64| {
+                        let layout = crate::tui_app::layout_of(
+                            crate::tui_app::width(state.clone()), state.clone());
+                        let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                        let pad = if crate::tui_app::is_home(state.clone()) { 2 }
+                            else if layout.content_width < 44 { 1 } else { 2 };
+                        let inner = std::cmp::max(1, layout.content_width - 2 * pad);
+                        let form_len = crate::tui_app::form_lines(Some(false),
+                            Some(crate::tui_app::height(state.clone())), inner,
+                            state.clone(), view.clone()).len() as i64;
+                        let form_top = strip + crate::tui_app::height(state.clone())
+                            - strip - 1 - form_len;
+                        y < form_top || x < layout.tabs_width
+                            || x >= layout.tabs_width + layout.content_width
+                    };
+                    match event.clone() {
+                        crate::tui_notty::TermEvent::End => {
+                            outcome = Some(crate::form_present::Outcome::Cancelled);
+                        }
+                        crate::tui_notty::TermEvent::Resize(_)
+                        | crate::tui_notty::TermEvent::ColorScheme(_) => {
+                            let (next, _) = crate::tui_app::step_term_event(
+                                unix_gettimeofday(), false, state.clone(),
+                                crate::tui_wiring::p07::app_term_event(event.clone()));
+                            state = next;
+                        }
+                        crate::tui_notty::TermEvent::Hover((x, y))
+                            if !in_owner || overlay_open || mouse_outside(&state, x, y) => {
+                            let (next, action) = crate::tui_app::step_term_event(
+                                unix_gettimeofday(), false, state.clone(),
+                                crate::tui_wiring::p07::app_term_event(event.clone()));
+                            state = next;
+                            match action {
+                                crate::tui_app::Action::Submit(text) =>
+                                    state = crate::tui_app::queue_submitted(state, text),
+                                action => action_queue.lock().push(action),
+                            }
+                        }
+                        crate::tui_notty::TermEvent::Hover((x, y)) => {
+                            let (next, form_outcome, _action) =
+                                crate::tui_app::form_mouse_step_action(
+                                    state.clone(), crate::tui_app::Poly::Drag, x, y);
+                            state = next;
+                            if let Some(current) = crate::tui_app::form_prompt_of(state.clone()) {
+                                view = current;
+                            }
+                            if form_outcome.is_some() { outcome = form_outcome; }
+                        }
+                        crate::tui_notty::TermEvent::Mouse(_, (x, y), _)
+                            if !in_owner || overlay_open || mouse_outside(&state, x, y) => {
+                            let (next, action) = crate::tui_app::step_term_event(
+                                unix_gettimeofday(), false, state.clone(),
+                                crate::tui_wiring::p07::app_term_event(event.clone()));
+                            state = next;
+                            match action {
+                                crate::tui_app::Action::Submit(text) =>
+                                    state = crate::tui_app::queue_submitted(state, text),
+                                action => action_queue.lock().push(action),
+                            }
+                        }
+                        crate::tui_notty::TermEvent::Mouse(kind, (x, y), _) => {
+                            let poly = match kind {
+                                crate::tui_notty::MouseKind::Drag => crate::tui_app::Poly::Drag,
+                                crate::tui_notty::MouseKind::Release => crate::tui_app::Poly::Release,
+                                crate::tui_notty::MouseKind::Press(direction) =>
+                                    crate::tui_app::Poly::Press(
+                                        crate::tui_app::PolyPress::Direction(match direction {
+                                            crate::tui_notty::Direction::Up =>
+                                                crate::tui_app::notty::Direction::Up,
+                                            crate::tui_notty::Direction::Down =>
+                                                crate::tui_app::notty::Direction::Down,
+                                            crate::tui_notty::Direction::Left =>
+                                                crate::tui_app::notty::Direction::Left,
+                                            crate::tui_notty::Direction::Right =>
+                                                crate::tui_app::notty::Direction::Right,
+                                        })),
+                            };
+                            let (next, form_outcome, action) =
+                                crate::tui_app::form_mouse_step_action(state.clone(), poly, x, y);
+                            state = next;
+                            if let Some(action) = action {
+                                action_queue.lock().push(action);
+                            }
+                            if let Some(current) = crate::tui_app::form_prompt_of(state.clone()) {
+                                view = current;
+                            }
+                            if form_outcome.is_some() { outcome = form_outcome; }
+                        }
+                        crate::tui_notty::TermEvent::Paste(crate::tui_notty::PasteKind::Start)
+                            if in_owner && !overlay_open => {
+                            pasting = true;
+                            paste_buffer.clear();
+                        }
+                        crate::tui_notty::TermEvent::Paste(crate::tui_notty::PasteKind::End)
+                            if pasting => {
+                            pasting = false;
+                            let text = std::mem::take(&mut paste_buffer);
+                            if !text.is_empty() {
+                                let (next, form_outcome) =
+                                    crate::form_present::paste_view(view.clone(), text);
+                                view = next;
+                                if form_outcome.is_some() { outcome = form_outcome; }
+                            }
+                        }
+                        _ if pasting => {
+                            // literal paste text: a newline inside the
+                            // paste must not submit the form mid-paste
+                            let text = if crate::tui_notty::is_return(event.clone())
+                                || crate::tui_notty::is_newline(event.clone()) {
+                                Some("\n".to_string())
+                            } else {
+                                crate::tui_notty::text_of_event(event.clone())
+                            };
+                            if let Some(text) = text { paste_buffer.push_str(&text); }
+                        }
+                        _ if in_owner && !overlay_open
+                            && crate::tui_app::leader_pending(state.clone()) && {
+                                let key = crate::tui_notty::text_of_event(event.clone())
+                                    .or_else(|| crate::tui_app::event_key_string(
+                                        crate::tui_wiring::p08::notty_event_of_term(event.clone())));
+                                key.map(|key| crate::tui_keybind::leader_commands(
+                                        state.screens.keybinds.clone(), key)
+                                    .iter().any(|command| command == "app.exit"))
+                                    .unwrap_or(false)
+                                    && !view.editing
+                                    && !crate::form_present::current_field(view.clone())
+                                        .map(|field| crate::form_present::textual(field))
+                                        .unwrap_or(false)
+                            } => {
+                            state = crate::tui_app::clear_leader(state);
+                            // form.rs plain layer app.exit dismisses the
+                            // form; <leader>q must not exit the app under it
+                            outcome = Some(crate::form_present::Outcome::Cancelled);
+                        }
+                        _ if in_owner && !overlay_open
+                            && crate::tui_app::bound(state.clone(), "prompt.paste".to_string(),
+                                crate::tui_wiring::p08::notty_event_of_term(event.clone()))
+                            && !crate::form_present::confirm(view.clone()) => {
+                            // form.rs prompt.paste: clipboard text into
+                            // the textarea/custom row, never a pick
+                            if let crate::prompt_attach::ClipboardRead::ClipboardContent(
+                                crate::prompt_attach::ClipboardContent::Text(text)) =
+                                crate::prompt_attach::read_clipboard_result() {
+                                let text = crate::tui_util::strip_ansi(&text)
+                                    .replace("\r\n", "\n").replace('\r', "\n");
+                                let (next, form_outcome) =
+                                    crate::form_present::paste_view(view.clone(), text);
+                                view = next;
+                                if form_outcome.is_some() { outcome = form_outcome; }
+                            }
+                        }
+                        _ if !in_owner || overlay_open
+                            || crate::tui_app::form_navigation_key(state.clone(),
+                                crate::tui_wiring::p08::notty_event_of_term(event.clone())) => {
+                            let (next, action) = crate::tui_app::step_term_event(
+                                unix_gettimeofday(), false, state.clone(),
+                                crate::tui_wiring::p07::app_term_event(event.clone()));
+                            state = next;
+                            match action {
+                                crate::tui_app::Action::Submit(text) =>
+                                    state = crate::tui_app::queue_submitted(state, text),
+                                action => action_queue.lock().push(action),
+                            }
+                        }
+                        _ => {
+                            // form.rs layers through the keybind config:
+                            // prompt.clear (ctrl+c) owns the
+                            // editing/textual layer, app.exit
+                            // (ctrl+c/ctrl+d) the plain layer;
+                            // rebound/none stops the defaults working
+                            let textual = crate::form_present::current_field(view.clone())
+                                .map(|field| crate::form_present::textual(field))
+                                .unwrap_or(false);
+                            let key = if (view.editing || textual)
+                                && crate::tui_app::bound(state.clone(), "prompt.clear".to_string(),
+                                    crate::tui_wiring::p08::notty_event_of_term(event.clone())) {
+                                crate::form_present::ViewKey::Ctrl_c_key
+                            } else if !view.editing && !textual
+                                && crate::tui_app::bound(state.clone(), "app.exit".to_string(),
+                                    crate::tui_wiring::p08::notty_event_of_term(event.clone())) {
+                                crate::form_present::ViewKey::Ctrl_d_key
+                            } else if crate::tui_notty::is_ctrl(b'c', event.clone())
+                                || crate::tui_notty::is_ctrl(b'd', event.clone()) {
+                                crate::form_present::ViewKey::Char_key(String::new())
+                            } else if crate::tui_app::event_key_string(
+                                crate::tui_wiring::p08::notty_event_of_term(event.clone()))
+                                == Some("shift+tab".to_string()) {
+                                crate::form_present::ViewKey::Shift_tab_key
+                            } else {
+                                match crate::tui_notty::dialog_key_of_event(event.clone()) {
+                                    crate::tui_dialog::Key::Tab =>
+                                        crate::form_present::ViewKey::Tab_key,
+                                    crate::tui_dialog::Key::Up =>
+                                        crate::form_present::ViewKey::Up_key,
+                                    crate::tui_dialog::Key::Down =>
+                                        crate::form_present::ViewKey::Down_key,
+                                    crate::tui_dialog::Key::Enter =>
+                                        crate::form_present::ViewKey::Enter_key,
+                                    crate::tui_dialog::Key::Escape =>
+                                        crate::form_present::ViewKey::Escape_key,
+                                    crate::tui_dialog::Key::Backspace =>
+                                        crate::form_present::ViewKey::Backspace_key,
+                                    crate::tui_dialog::Key::Left =>
+                                        crate::form_present::ViewKey::Left_key,
+                                    crate::tui_dialog::Key::Right =>
+                                        crate::form_present::ViewKey::Right_key,
+                                    crate::tui_dialog::Key::Ctrl_c =>
+                                        crate::form_present::ViewKey::Ctrl_c_key,
+                                    crate::tui_dialog::Key::Ctrl_d =>
+                                        crate::form_present::ViewKey::Ctrl_d_key,
+                                    crate::tui_dialog::Key::Char(text) if text == " " =>
+                                        crate::form_present::ViewKey::Space_key,
+                                    crate::tui_dialog::Key::Char(text) =>
+                                        crate::form_present::ViewKey::Char_key(text),
+                                    _ => crate::form_present::ViewKey::Char_key(String::new()),
+                                }
+                            };
+                            if key != crate::form_present::ViewKey::Char_key(String::new()) {
+                                let (next, form_outcome) =
+                                    crate::form_present::step_view(view.clone(), key);
+                                // the review scrollbox clamps scrollBy
+                                // at its content end; clamp the stored
+                                // offset so a down-overshoot does not
+                                // swallow the next up keys
+                                view = crate::tui_app::clamp_form_review_scroll(
+                                    state.clone(), next);
+                                if form_outcome.is_some() { outcome = form_outcome; }
+                            }
+                        }
+                    }
+                }
+                state = crate::tui_app::set_form_prompt(state, None);
+                *state_cell.lock() = state;
+                outcome
+            })
+        })
+    };
+ { crate::form_present::set_presenter(Some(form_presenter));
+ { let mut last_session_id =
+        crate::session::id(&crate::tui_app::tui(($state).clone()).session);
+ { let mut $notify_session_changed = || {
+        let session = crate::tui_app::tui(($state).clone()).session;
+        if crate::session::id(&session) != last_session_id {
+            last_session_id = crate::session::id(&session);
+            $state = crate::tui_app::set_goal(($state).clone(), None);
+            /* goal.tsx createEffect on sessionID: clear, then load; the
+               refresh below is the load, so the previous session's goal
+               never shows on the new one */
+            ($hooks.on_session_changed)(session);
+            $refresh();
+        }
+    };
+ { let mut $needs_draw = true;
         $($rest)*
 }
-                                            }
-                                            }
-                                            }
+}
+}
                                             /* RT-TODO: try/with direct-call arm: Exit_loop -> ();
-                                               crate::sys::Sys::Break -> (); e -> { let mut backtrace =
-                                               printexc_get_backtrace(()); (match (match
-                                               catch-unwind(|| {
-                                               crash_screen(e, backtrace) })) { Ok(__v) => __v, Err(_) =>
-                                               { { cleanup(()); panic!("{:?}", e) / * RT-TODO:
-                                               exception->Result * / } } } / * RT-TODO: try/with direct-call arm: _ ->
-                                               { cleanup(()); panic!("{:?}", e) / * RT-TODO:
-                                               exception->Result * / } * /) { Restart => { crash_restart =
-                                               Some((crate::tui_app::tui((state).clone() / * deref *
-                                               /)).session) }, Quit => { () } }) } */
-                                            ); $cleanup(());
-                                        (match ($crash_restart).clone() /* deref */ {
-                                            Some(_) => { ()
-                                            }, None => { { let mut session =
-                                            /* app.tsx epilogue: session route title (truncated to 50) +
-                                               continue id, unless home; updated version from a local
-                                               install or an installed notice */
-                                            if crate::tui_app::is_home(($state).clone() /* deref */) {
-                                            None
-                                            }  else { { let mut current = (crate::tui_app::tui(($state).clone() /* deref */)).session; {
-                                            let mut title = option_value(current.title, ""); {
-                                            let mut title = {
-                                            let mut chars = crate::tui_util::codepoints(title); if (list_length(chars) <= 50) {
-                                            title
-                                            }  else { string_cat(string_concat("", (list_map(snd_pair, (list_filteri(((| mut i: String /* RT-TODO: param type */,
-                                            _: String /* RT-TODO: param type */ | {
-                                            (i<49)
-                                            })), chars))))), "\u{2026}")
-                                            }
-                                            }; Some((title, crate::session::id(current)))
-                                            }
-                                            }
-                                            }
-                                            }; { let mut updated_version = match ($epilogue_updated_version).clone() /* deref */ {
-                                            version @ Some(_) => {
-                                            version
-                                            }, None => { (match ($state.screens.update_state).clone() /* deref */ {
-                                            crate::tui_screens::UpdateState::Update_installed_version(version) if (!($state.screens.update_remote).clone() /* deref */) =>
-                                            { Some(version)
-                                            }, _ => { None
-                                            }
-                                            })
-                                            }
-                                            }; *epilogue_result().lock() = Some((session, updated_version))
-                                            }
-                                            }
-                                            }
-                                            }); match ($crash_restart).clone() /* deref */ {
-                                        Some(session) => { $run($agent, $model, $provider, $variant, $directory,
-                                            $color_enabled, $auto, $data, $hooks, $transport, session)
-                                        }, /* ErrorComponent reset: re-enter the TUI on the same session instead of exiting */ None =>
-                                        { 0
+                                               Sys.Break -> (); e -> crash_screen(e, backtrace)
+                                               Restart -> crash_restart = Some(session)
+                                               Quit -> (). No catch_unwind in rattle, so the
+                                               crash screen is not wired yet; cleanup and the
+                                               epilogue below still run on the normal path. */
+                                            $cleanup();
+                                        if $crash_restart.is_none() {
+                                            // app.tsx epilogue: session route
+                                            // title (truncated to 50) +
+                                            // continue id, unless home;
+                                            // updated version from a local
+                                            // install or an installed notice
+                                            let session = if crate::tui_app::is_home(($state).clone()) {
+                                                None
+                                            } else {
+                                                let current = crate::tui_app::tui(($state).clone()).session;
+                                                let title = current.title.clone().unwrap_or_default();
+                                                let chars = crate::tui_util::codepoints(&title);
+                                                let title = if chars.len() <= 50 {
+                                                    title
+                                                } else {
+                                                    format!("{}\u{2026}", chars.iter().take(49)
+                                                        .map(|(_, c)| c.clone()).collect::<String>())
+                                                };
+                                                Some((title, crate::session::id(&current)))
+                                            };
+                                            let updated_version = match $epilogue_updated_version.lock().clone() {
+                                                version @ Some(_) => version,
+                                                None => match ($state).screens.update_state.clone() {
+                                                    crate::tui_screens::UpdateState::Update_installed_version(version)
+                                                        if !($state).screens.update_remote =>
+                                                        Some(version),
+                                                    _ => None,
+                                                },
+                                            };
+                                            *epilogue_result().lock() = Some((session, updated_version));
                                         }
-                                        }
-} }
+                                        *$run_result.lock() = match ($crash_restart).clone() {
+                                            Some(session) => $run($agent, $model, $provider, $variant,
+                                                Some($directory), $color_enabled, Some($auto),
+                                                Some($data), Some($hooks), None, $transport, session),
+                                            // ErrorComponent reset: re-enter
+                                            // the TUI on the same session
+                                            // instead of exiting
+                                            None => 0,
+                                        };
+} } }
     };
 }

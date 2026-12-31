@@ -18,7 +18,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                         super::set_connect_view(
                             state.clone(),
                             Some(
-                            super::ConnectView::Connect_form(super::ConnectForm { cf_text: "".to_string(), cf_cursor: 0, ..form.clone() }),
+                            super::ConnectView::Connect_form(({ let __rt_f0 = "".to_string(); let __rt_f1 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_text = __rt_f0; __rt_upd.cf_cursor = __rt_f1; __rt_upd })),
                         ),
                         ),
                         super::Action::Continue,
@@ -32,7 +32,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                         super::set_connect_view(
                             state.clone(),
                             Some(
-                            super::ConnectView::Connect_form(super::ConnectForm { cf_filter: "".to_string(), cf_selected: cf_selected, ..form.clone() }),
+                            super::ConnectView::Connect_form(({ let __rt_f0 = "".to_string(); let __rt_f1 = cf_selected; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_filter = __rt_f0; __rt_upd.cf_selected = __rt_f1; __rt_upd })),
                         ),
                         ),
                         super::Action::Continue,
@@ -46,7 +46,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                             super::set_connect_view(
                                 state,
                                 Some(
-                                super::ConnectView::Connect_form(super::ConnectForm { cf_editing: false, cf_error: None, ..form.clone() }),
+                                super::ConnectView::Connect_form(({ let __rt_f0 = false; let __rt_f1 = None; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_editing = __rt_f0; __rt_upd.cf_error = __rt_f1; __rt_upd })),
                             ),
                             ),
                             super::Action::Continue,
@@ -98,7 +98,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                     super::set_connect_view(
                                                         state.clone(),
                                                         Some(
-                                                        super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error.clone()), ..form.clone() }),
+                                                        super::ConnectView::Connect_form(({ let __rt_f0 = Some(error.clone()); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_error = __rt_f0; __rt_upd })),
                                                     ),
                                                     ),
                                                     super::Action::Continue,
@@ -118,12 +118,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                     super::set_connect_view(
                                                         state.clone(),
                                                         Some(
-                                                        super::ConnectView::Connect_form(super::ConnectForm {
-                                                        cf_text: prompt.cp_text.clone(),
-                                                        cf_cursor: prompt.cp_cursor,
-                                                        cf_error: cf_error,
-                                                        ..form.clone()
-                                                    }),
+                                                        super::ConnectView::Connect_form(({ let __rt_f0 = prompt.cp_text.clone(); let __rt_f1 = prompt.cp_cursor; let __rt_f2 = cf_error; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_text = __rt_f0; __rt_upd.cf_cursor = __rt_f1; __rt_upd.cf_error = __rt_f2; __rt_upd })),
                                                     ),
                                                     ),
                                                     super::Action::Continue,
@@ -139,10 +134,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + count - 1) % count },
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count == 0 { 0 } else { (form.cf_selected + count - 1) % count }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -152,10 +144,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + 1) % count },
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count == 0 { 0 } else { (form.cf_selected + 1) % count }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -165,10 +154,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: super::form_page_selected(form.cf_selected, count, -10),
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = super::form_page_selected(form.cf_selected, count, -10); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -178,10 +164,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: super::form_page_selected(form.cf_selected, count, 10),
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = super::form_page_selected(form.cf_selected, count, 10); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -191,7 +174,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: 0, ..form.clone() }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -201,7 +184,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: if count > 1 { count - 1 } else { 0 }, ..form.clone() }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count > 1 { count - 1 } else { 0 }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -216,7 +199,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                             super::set_connect_view(
                                                                 state,
                                                                 Some(
-                                                                super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error.clone()), ..form.clone() }),
+                                                                super::ConnectView::Connect_form(({ let __rt_f0 = Some(error.clone()); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_error = __rt_f0; __rt_upd })),
                                                             ),
                                                             ),
                                                             super::Action::Continue,
@@ -231,7 +214,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 super::set_connect_view(
                                                     state.clone(),
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_editing: true, cf_error: None, ..form.clone() }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = true; let __rt_f1 = None; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_editing = __rt_f0; __rt_upd.cf_error = __rt_f1; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Continue,
@@ -244,7 +227,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                             super::set_connect_view(
                                                                 state,
                                                                 Some(
-                                                                super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error.clone()), ..form.clone() }),
+                                                                super::ConnectView::Connect_form(({ let __rt_f0 = Some(error.clone()); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_error = __rt_f0; __rt_upd })),
                                                             ),
                                                             ),
                                                             super::Action::Continue,
@@ -333,15 +316,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 super::set_connect_view(
                                                     state.clone(),
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm {
-                                                    cf_multi: multi.clone(),
-                                                    cf_editing: false,
-                                                    cf_text: "".to_string(),
-                                                    cf_cursor: 0,
-                                                    cf_filter: "".to_string(),
-                                                    cf_selected: 0,
-                                                    ..form.clone()
-                                                }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = multi.clone(); let __rt_f1 = false; let __rt_f2 = "".to_string(); let __rt_f3 = 0; let __rt_f4 = "".to_string(); let __rt_f5 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_multi = __rt_f0; __rt_upd.cf_editing = __rt_f1; __rt_upd.cf_text = __rt_f2; __rt_upd.cf_cursor = __rt_f3; __rt_upd.cf_filter = __rt_f4; __rt_upd.cf_selected = __rt_f5; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Continue,
@@ -354,11 +329,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                     super::set_connect_view(
                                                         state.clone(),
                                                         Some(
-                                                        super::ConnectView::Connect_form(super::ConnectForm {
-                                                        cf_text: prompt.cp_text.clone(),
-                                                        cf_cursor: prompt.cp_cursor,
-                                                        ..form.clone()
-                                                    }),
+                                                        super::ConnectView::Connect_form(({ let __rt_f0 = prompt.cp_text.clone(); let __rt_f1 = prompt.cp_cursor; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_text = __rt_f0; __rt_upd.cf_cursor = __rt_f1; __rt_upd })),
                                                     ),
                                                     ),
                                                     super::Action::Continue,
@@ -373,10 +344,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + count - 1) % count },
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count == 0 { 0 } else { (form.cf_selected + count - 1) % count }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -386,10 +354,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + 1) % count },
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count == 0 { 0 } else { (form.cf_selected + 1) % count }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -399,10 +364,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: super::form_page_selected(form.cf_selected, count, -10),
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = super::form_page_selected(form.cf_selected, count, -10); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -412,10 +374,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: super::form_page_selected(form.cf_selected, count, 10),
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = super::form_page_selected(form.cf_selected, count, 10); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -425,7 +384,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: 0, ..form.clone() }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -435,7 +394,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: if count > 1 { count - 1 } else { 0 }, ..form.clone() }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count > 1 { count - 1 } else { 0 }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -468,12 +427,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                     super::set_connect_view(
                                                         state.clone(),
                                                         Some(
-                                                        super::ConnectView::Connect_form(super::ConnectForm {
-                                                        cf_multi: multi.clone(),
-                                                        cf_filter: "".to_string(),
-                                                        cf_selected: 0,
-                                                        ..form.clone()
-                                                    }),
+                                                        super::ConnectView::Connect_form(({ let __rt_f0 = multi.clone(); let __rt_f1 = "".to_string(); let __rt_f2 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_multi = __rt_f0; __rt_upd.cf_filter = __rt_f1; __rt_upd.cf_selected = __rt_f2; __rt_upd })),
                                                     ),
                                                     ),
                                                     super::Action::Continue,
@@ -484,7 +438,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 super::set_connect_view(
                                                     state.clone(),
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_editing: true, ..form.clone() }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = true; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_editing = __rt_f0; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Continue,
@@ -544,10 +498,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + count - 1) % count },
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count == 0 { 0 } else { (form.cf_selected + count - 1) % count }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -557,10 +508,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + 1) % count },
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count == 0 { 0 } else { (form.cf_selected + 1) % count }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -570,10 +518,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: super::form_page_selected(form.cf_selected, count, -10),
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = super::form_page_selected(form.cf_selected, count, -10); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -583,10 +528,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm {
-                                                cf_selected: super::form_page_selected(form.cf_selected, count, 10),
-                                                ..form.clone()
-                                            }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = super::form_page_selected(form.cf_selected, count, 10); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -596,7 +538,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: 0, ..form.clone() }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = 0; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -606,7 +548,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             super::set_connect_view(
                                                 state.clone(),
                                                 Some(
-                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: if count > 1 { count - 1 } else { 0 }, ..form.clone() }),
+                                                super::ConnectView::Connect_form(({ let __rt_f0 = if count > 1 { count - 1 } else { 0 }; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_selected = __rt_f0; __rt_upd })),
                                             ),
                                             ),
                                             super::Action::Continue,
@@ -617,7 +559,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 super::set_connect_view(
                                                     state.clone(),
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_opening: true, ..form.clone() }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = true; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_opening = __rt_f0; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Connect_oauth_open(field.url.clone().unwrap_or_else(|| "".to_string())),
@@ -668,7 +610,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 super::set_connect_view(
                                                     state.clone(),
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error.clone()), ..form.clone() }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = Some(error.clone()); let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_error = __rt_f0; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Continue,
@@ -683,11 +625,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 super::set_connect_view(
                                                     state.clone(),
                                                     Some(
-                                                    super::ConnectView::Connect_form(super::ConnectForm {
-                                                    cf_text: prompt.cp_text.clone(),
-                                                    cf_cursor: prompt.cp_cursor,
-                                                    ..form.clone()
-                                                }),
+                                                    super::ConnectView::Connect_form(({ let __rt_f0 = prompt.cp_text.clone(); let __rt_f1 = prompt.cp_cursor; let mut __rt_upd: super::ConnectForm = form.clone(); __rt_upd.cf_text = __rt_f0; __rt_upd.cf_cursor = __rt_f1; __rt_upd })),
                                                 ),
                                                 ),
                                                 super::Action::Continue,
@@ -715,30 +653,14 @@ pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field:
         let title = title.clone();
         let form = form.clone();
         move |current: Option<String>, options: Vec<crate::tui_dialog::Item>| {
-        let dialog = crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
-            theme: Some(tui.theme.clone()),
-            color_enabled: Some(tui.color_enabled),
-            new_designs: Some(super::new_designs(state.clone())),
-            kind: Some(crate::tui_dialog::Kind::Commands),
-            title: title.clone(),
-            title_placeholder: Some(crate::i18n::tr("Search")),
-            current: current.clone(),
-            options: options.clone(),
-            ..Default::default()
-        });
-        let dialog = crate::tui_dialog::State { selected: form.cf_selected, filter: form.cf_filter.clone(), ..dialog.clone() };
+        let dialog = crate::tui_dialog::create(({ let __rt_f0 = Some(tui.theme.clone()); let __rt_f1 = Some(tui.color_enabled); let __rt_f2 = Some(super::new_designs(state.clone())); let __rt_f3 = Some(crate::tui_dialog::Kind::Commands); let __rt_f4 = title.clone(); let __rt_f5 = Some(crate::i18n::tr("Search")); let __rt_f6 = current.clone(); let __rt_f7 = options.clone(); let mut __rt_upd: crate::tui_dialog::CreateDialog = Default::default(); __rt_upd.theme = __rt_f0; __rt_upd.color_enabled = __rt_f1; __rt_upd.new_designs = __rt_f2; __rt_upd.kind = __rt_f3; __rt_upd.title = __rt_f4; __rt_upd.title_placeholder = __rt_f5; __rt_upd.current = __rt_f6; __rt_upd.options = __rt_f7; __rt_upd }));
+        let dialog = ({ let __rt_f0 = form.cf_selected; let __rt_f1 = form.cf_filter.clone(); let mut __rt_upd: crate::tui_dialog::State = dialog.clone(); __rt_upd.selected = __rt_f0; __rt_upd.filter = __rt_f1; __rt_upd });
         // a wheel-scrolled view stands until the selection, filter,
         //       checked set, or opened gate it was scrolled under changes
         match form.cf_scroll.clone() {
             Some((selected, filter, multi, opened, offset)) if selected == form.cf_selected && filter == form.cf_filter && multi == form.cf_multi
                 && opened == form.cf_opened =>
-                crate::tui_dialog::State {
-                    scroll_offset: offset,
-                    navigated: true,
-                    scroll_reveal: false,
-                    scroll_center: false,
-                    ..dialog.clone()
-                },
+                ({ let __rt_f0 = offset; let __rt_f1 = true; let __rt_f2 = false; let __rt_f3 = false; let mut __rt_upd: crate::tui_dialog::State = dialog.clone(); __rt_upd.scroll_offset = __rt_f0; __rt_upd.navigated = __rt_f1; __rt_upd.scroll_reveal = __rt_f2; __rt_upd.scroll_center = __rt_f3; __rt_upd }),
             _ => dialog.clone(),
         }
         }
@@ -747,24 +669,19 @@ pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field:
         "boolean" | "string" if (field.has_options || field.field_type == "boolean") && !(field.custom && field.field_type == "string") => {
             let options = if field.field_type == "boolean" {
                 crate::connect::boolean_options(field.default.clone())
-        .into_iter().map(|(label, value)| crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: (value).to_string(), title: label.clone(), ..Default::default() }))
+        .into_iter().map(|(label, value)| crate::tui_dialog::make_item(({ let __rt_f0 = (value).to_string(); let __rt_f1 = label.clone(); let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd })))
             .collect::<Vec<_>>()
             } else {
                 field.options.clone()
-                .into_iter().map(|(value, label)| crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
-                        value: value.clone(),
-                        title: label.clone(),
-                        description: field.option_descriptions.iter()
+                .into_iter().map(|(value, label)| crate::tui_dialog::make_item(({ let __rt_f0 = value.clone(); let __rt_f1 = label.clone(); let __rt_f2 = field.option_descriptions.iter()
                     .find(|(__k, _)| *__k == value)
-                        .map(|(_, __v)| __v.clone()),
-                        ..Default::default()
-                    }))
+                        .map(|(_, __v)| __v.clone()); let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd.description = __rt_f2; __rt_upd })))
                             .collect::<Vec<_>>()
             };
             let options = super::rt_append(options.clone(), if field.required {
                 vec![]
             } else {
-                vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "".to_string(), title: crate::connect::skip_title.to_string(), ..Default::default() })]
+                vec![crate::tui_dialog::make_item(({ let __rt_f0 = "".to_string(); let __rt_f1 = crate::connect::skip_title.to_string(); let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd }))]
             });
             // selectAnswer current: the string default carries the
             //         marker (only when it names an option, so Skip's empty
@@ -788,45 +705,22 @@ pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field:
             );
             let options = super::rt_append(field.options.clone()
                                         .into_iter()
-                                            .map(|(value, label)| crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
-                    value: value.clone(),
-                    title: format!("[{}] {}", if form.cf_multi.contains(&value) { "x".to_string() } else { " ".to_string() }, label.clone()),
-                    description: field.option_descriptions.iter()
+                                            .map(|(value, label)| crate::tui_dialog::make_item(({ let __rt_f0 = value.clone(); let __rt_f1 = format!("[{}] {}", if form.cf_multi.contains(&value) { "x".to_string() } else { " ".to_string() }, label.clone()); let __rt_f2 = field.option_descriptions.iter()
                                                 .find(|(__k, _)| *__k == value)
-                                                    .map(|(_, __v)| __v.clone()),
-                    disabled: !form.cf_multi.contains(&value)
-                    && (match field.max_items.clone() { Some(max) => (form.cf_multi.len() as i64) >= max, None => false }),
-                    ..Default::default()
-                })).collect::<Vec<_>>(), super::rt_append(if field.custom {
-                vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "\u{0}custom".to_string(), title: crate::connect::type_your_own_title.to_string(), ..Default::default() })]
+                                                    .map(|(_, __v)| __v.clone()); let __rt_f3 = !form.cf_multi.contains(&value)
+                    && (match field.max_items.clone() { Some(max) => (form.cf_multi.len() as i64) >= max, None => false }); let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd.description = __rt_f2; __rt_upd.disabled = __rt_f3; __rt_upd }))).collect::<Vec<_>>(), super::rt_append(if field.custom {
+                vec![crate::tui_dialog::make_item(({ let __rt_f0 = "\u{0}custom".to_string(); let __rt_f1 = crate::connect::type_your_own_title.to_string(); let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd }))]
             } else {
                 vec![]
             }, vec![
-                crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
-                    value: "\u{0}continue".to_string(),
-                    title: crate::connect::continue_title.to_string(),
-                    description: invalid.clone(),
-                    disabled: invalid != None,
-                    ..Default::default()
-                }),
+                crate::tui_dialog::make_item(({ let __rt_f0 = "\u{0}continue".to_string(); let __rt_f1 = crate::connect::continue_title.to_string(); let __rt_f2 = invalid.clone(); let __rt_f3 = invalid != None; let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd.description = __rt_f2; __rt_upd.disabled = __rt_f3; __rt_upd })),
             ]));
             Some(build(None, options.clone()))
         }
         "external" => {
             let options = vec![
-                crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
-                    value: "open".to_string(),
-                    title: crate::connect::open_link_title(form.cf_opened),
-                    description: field.url.clone(),
-                    ..Default::default()
-                }),
-                crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
-                    value: "finished".to_string(),
-                    title: crate::connect::i_finished_title.to_string(),
-                    description: field.description.clone(),
-                    disabled: !form.cf_opened,
-                    ..Default::default()
-                }),
+                crate::tui_dialog::make_item(({ let __rt_f0 = "open".to_string(); let __rt_f1 = crate::connect::open_link_title(form.cf_opened); let __rt_f2 = field.url.clone(); let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd.description = __rt_f2; __rt_upd })),
+                crate::tui_dialog::make_item(({ let __rt_f0 = "finished".to_string(); let __rt_f1 = crate::connect::i_finished_title.to_string(); let __rt_f2 = field.description.clone(); let __rt_f3 = !form.cf_opened; let mut __rt_upd: crate::tui_dialog::MakeItem = Default::default(); __rt_upd.value = __rt_f0; __rt_upd.title = __rt_f1; __rt_upd.description = __rt_f2; __rt_upd.disabled = __rt_f3; __rt_upd })),
             ];
             Some(build(None, options.clone()))
         }

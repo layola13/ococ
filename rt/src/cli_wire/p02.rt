@@ -22,7 +22,7 @@ pub fn merge_transforms(
                 let merged: Vec<crate::agent::Info> = entries.iter().filter_map(|entry| {
                     let id = string_field("id", entry)?;
                     let base = match crate::agent::get(&agents, &id) {
-                        Some(existing) => crate::agent::clone_info(existing),
+                        Some(existing) => existing,
                         None => crate::agent::default_info(&id),
                     };
                     let model = match crate::json::find("model", entry) {
@@ -72,11 +72,11 @@ pub fn merge_transforms(
         Some(crate::json::Json::Array(records)) if !records.is_empty() => {
             records.iter().filter_map(|record| {
                 let provider_json = crate::json::find("provider", record)?;
-                let provider = crate::models_catalog::provider_of_json(provider_json)?;
+                let provider = crate::models_catalog::provider_of_json(&provider_json)?;
                 let existing = catalog.iter().find(|snapshot| snapshot.provider.id == provider.id);
                 let models = match crate::json::find("models", record) {
                     Some(crate::json::Json::Array(entries)) => entries.into_iter()
-                        .filter_map(crate::models_catalog::model_of_json).collect(),
+                        .filter_map(|entry| crate::models_catalog::model_of_json(&entry)).collect(),
                     _ => existing.map(|snapshot| snapshot.models.clone()).unwrap_or_default(),
                 };
                 Some(crate::models_catalog::Snapshot {
@@ -95,7 +95,7 @@ pub fn merge_transforms(
                 Some(crate::json::Json::Object(by_provider)) => catalog.into_iter().map(|snapshot| {
                     match by_provider.iter().find(|(id, _)| *id == snapshot.provider.id).map(|(_, v)| v) {
                         Some(crate::json::Json::Array(entries)) => crate::models_catalog::Snapshot {
-                            models: entries.iter().cloned().filter_map(crate::models_catalog::model_of_json).collect(),
+                            models: entries.iter().filter_map(|entry| crate::models_catalog::model_of_json(entry)).collect(),
                             ..snapshot
                         },
                         _ => snapshot,
@@ -217,9 +217,9 @@ pub fn load_plugins(
             buffer.push_str(&format!("default:{}\n", default));
         }
         for snapshot in &catalog {
-            add_json(&mut buffer, &crate::models_catalog::provider_to_json(snapshot.provider.clone()));
+            add_json(&mut buffer, &crate::models_catalog::provider_to_json(&snapshot.provider));
             for model in &snapshot.models {
-                add_json(&mut buffer, &crate::models_catalog::model_to_json(model.clone()));
+                add_json(&mut buffer, &crate::models_catalog::model_to_json(model));
             }
         }
         for (name, description) in &commands {
@@ -265,7 +265,7 @@ pub fn load_plugins(
                    domain keys (assumption, see shard report). */
                 let thunks = plugin_seed_thunks(
                     crate::agent::Registry {
-                        agents: agents.agents.iter().map(crate::agent::clone_info).collect(),
+                        agents: agents.agents.iter().cloned().collect(),
                         default: agents.default.clone(),
                     },
                     catalog.clone(),
@@ -660,9 +660,9 @@ pub fn release_identity(
 ) -> (String, String) {
     let branch = branch.unwrap_or_else(|| "latest".to_string());
     let now_iso = now_iso.unwrap_or_default();
-    let channel = crate::release::channel_of(env_channel, env_version.clone(), branch);
-    let build_number = crate::release::preview_build_number(run_number, run_attempt, now_iso);
-    let version = match crate::release::version_of(env_version, channel.clone(), build_number) {
+    let channel = crate::release::channel_of(env_channel, env_version.clone(), &branch);
+    let build_number = crate::release::preview_build_number(run_number, run_attempt, &now_iso);
+    let version = match crate::release::version_of(env_version, &channel, &build_number) {
         Ok(version) => version,
         Err(_) => "2.6.6".to_string(),
     };

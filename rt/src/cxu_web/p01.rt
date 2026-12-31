@@ -118,7 +118,7 @@ pub fn token_ok(candidate: &str) -> bool {
     enabled(())
         && match token(()) {
             Some(expected) => {
-                crate::server_auth::ct_equal(candidate.to_string(), expected)}
+                crate::server_auth::ct_equal(candidate, &expected)}
             None => false,}}
 
 pub fn port(_unit: ()) -> i64 {
@@ -611,7 +611,7 @@ pub fn store_upload(ttl_seconds: Option<f64>,
     let mut tries = 8;
     loop {
         let counter = {
-            let mut guard = upload_counter.lock().unwrap();
+            let mut guard = upload_counter.lock();
             *guard += 1;
             *guard
         };

@@ -130,7 +130,7 @@ pub fn shell_output_of_json(value: crate::message::Json) -> Result<crate::messag
 
 pub fn to_json(message: crate::message::T) -> crate::message::Json {
 
-{ let extra_fields = (crate::message::base_of(message.clone())).extra; let base = base_fields((crate::message::base_of(message.clone()))); { let fields = match message { crate::message::T::User { base: _, text, files, agents, skills } => { super::vec_concat(base,
+{ let extra_fields = (crate::message::base_of(&message)).extra; let base = base_fields((crate::message::base_of(&message))); { let fields = match message { crate::message::T::User { base: _, text, files, agents, skills } => { super::vec_concat(base,
                         ({ let mut __v = vec![("text".to_string(), crate::message::Json::String(text))]; __v.extend(super::opt_field("files",
                                 (files.map((|items| {  crate::message::Json::Array(items) }))),
                                 (super::opt_field("agents", (agents.map((|items| {  crate::message::Json::Array(items) }))),

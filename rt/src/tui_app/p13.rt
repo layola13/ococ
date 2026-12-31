@@ -407,7 +407,7 @@ pub fn go_finish(state: State) -> State {
                 },
                 live: crate::tui_live::State {
                     app: crate::tui_notty::App { tui: tui, ..app },
-                    ..state.live.clone()
+                    ..clone_live(&state.live)
                 },
                 ..state
             });
@@ -579,7 +579,7 @@ pub fn automation_act(state: State, id: String, act: AutomationAction) -> (State
                 };
                 let state = State { automations: Some(view), ..state };
                 (
-                    match state.panel.clone() {
+                    match &state.panel {
                         Some((PanelKind::Automation_detail, _)) => open_panel(state, PanelKind::Automation_detail),
                         _ => reopen_dialog(state, DialogKind::Automations),
                     },
@@ -602,7 +602,7 @@ pub fn automation_act(state: State, id: String, act: AutomationAction) -> (State
                     ..view.clone()
                 };
                 let state = State { automations: Some(view), ..state };
-                let state = match state.panel.clone() {
+                let state = match &state.panel {
                     Some((PanelKind::Automation_detail, _)) => open_panel(state, PanelKind::Automation_detail),
                     _ => reopen_dialog(state, DialogKind::Automations),
                 };
@@ -654,7 +654,7 @@ pub fn set_automations_result(
                 Some((DialogKind::Automations, _)) => {
                     reopen_dialog(state, DialogKind::Automations)
                 }
-                _ => match state.panel.clone() {
+                _ => match &state.panel {
                     Some((PanelKind::Automation_detail, _)) => match view.av_open.clone() {
                         Some(id)
                             if crate::tui_automations::row_by_id(&list, &id)
@@ -724,7 +724,7 @@ pub fn set_automation_acted(
             };
             let view = AutomationsView { av_list: list, ..view };
             let state = State { automations: Some(view.clone()), ..state };
-            match state.panel.clone() {
+            match &state.panel {
                 Some((PanelKind::Automation_detail, _)) => match view.av_open.clone() {
                     Some(open_id)
                         if open_id == id && info.is_none() && error.is_none() =>
@@ -865,7 +865,7 @@ pub fn cycle_agent_dir(state: State, direction: i64) -> (State, Action) {
         sync_agent_color(State {
             live: crate::tui_live::State {
                 app: crate::tui_notty::App { tui: tui, ..app },
-                ..state.live.clone()
+                ..clone_live(&state.live)
             },
             ..state
         }),
@@ -906,7 +906,7 @@ pub fn set_variant(state: State, variant: String) -> State {
         variant_current: Some(variant),
         live: crate::tui_live::State {
             app: crate::tui_notty::App { tui: tui, ..app },
-            ..state.live.clone()
+            ..clone_live(&state.live)
         },
         ..state
     }

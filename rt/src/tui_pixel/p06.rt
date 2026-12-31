@@ -223,7 +223,7 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
                 } else if glyph == "!".to_string() || glyph == "?".to_string() {
                     if active { theme.text_action_primary.focused.clone() } else { theme.text_feedback_warning.base.clone() }
                 } else if glyph.len() == 1 && glyph.as_bytes()[0] >= b'1' && glyph.as_bytes()[0] <= b'9' {
-                    crate::tui_theme::hue_get(theme.hue.accent.clone(), 200)
+                    crate::tui_theme::hue_get(&theme.hue.accent, 200)
                 } else if glyph == "\u{25cf}".to_string() || glyph == "\u{25aa}".to_string() {
                     theme.text_formfield.selected.clone()
                 } else if current && !active {
@@ -339,7 +339,7 @@ pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Optio
                     let fg = if new_designs {
                         theme.text_muted.clone()
                     } else {
-                        crate::tui_theme::hue_get(theme.hue.accent.clone(), 200)
+                        crate::tui_theme::hue_get(&theme.hue.accent, 200)
                     };
                     for line in title.split('\n') {
                         rows.push(exact(Some(bg.clone()), bw, 1, notty_image::hcat(vec![

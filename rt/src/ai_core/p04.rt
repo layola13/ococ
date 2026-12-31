@@ -408,7 +408,7 @@ pub mod auth {
 pub mod media {
     use crate::json::Json;
 
-    #[derive(Clone, PartialEq, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub enum Source {
         Bytes { data: String, media_type: String },
         Base64 { data: String, media_type: String },
@@ -424,7 +424,7 @@ pub mod media {
         },
     }
 
-    #[derive(Clone, PartialEq, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub struct Asset {
         pub source: Source,
         pub media_type: String,
@@ -981,7 +981,7 @@ pub mod media {
 pub mod content_part {
     // OCaml Ai_core.Content_part.t
     pub type t = ContentPart;
-    #[derive(Clone, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub enum ContentPart {
         Text(String),
         Media {

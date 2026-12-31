@@ -176,7 +176,7 @@ pub fn go_art_pulse(mut theme: crate::tui_theme::T, mut width: i64, mut height: 
 pub fn go_logo_tint(mut theme: crate::tui_theme::T, mut time: f64, mut lx: i64, mut ly: i64, mut half: i64) -> (crate::tui_theme::Color, f64, crate::tui_theme::Color) {
     let background = theme.background_base.clone();
     let primary = theme.background_action_primary.focused.clone();
-    let logo_base: crate::tui_theme::Color = crate::tui_theme::tint(background, theme.text_base.clone(), 0.62);
+    let logo_base: crate::tui_theme::Color = crate::tui_theme::tint(&background, &theme.text_base, 0.62);
     let dist = (lx as f64 + 0.5 - 4.5).hypot(ly as f64 * 2.0 + half as f64 - 4.0);
     let reach = 9.0f64.hypot(8.0) + 3.0;
     let mut peak = 0.04f64;
@@ -206,7 +206,7 @@ pub fn go_art_cell(mut theme: crate::tui_theme::T, mut width: i64, mut height: i
     let lx = x - logo_x;
     let ly = y - logo_y;
     let glyph = if ly >= 0 && ly < 4 && lx >= 0 && lx < 9 {
-        let glyphs: Vec<String> = crate::tui_util::graphemes(go_logo_lines[ly as usize].to_string());
+        let glyphs: Vec<String> = crate::tui_util::graphemes(&go_logo_lines[ly as usize]);
         if (lx as usize) < glyphs.len() { glyphs[lx as usize].clone() } else { " ".to_string() }
     } else {
         " ".to_string()

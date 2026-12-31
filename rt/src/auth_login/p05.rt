@@ -541,11 +541,11 @@ pub fn form_pattern_match(pattern: String, value: String) -> Option<bool> {
     // nothing to repeat or doubled, {n,m} with n > m, a class
     // range out of order, an unterminated group/class/escape):
     // the caller reports Invalid pattern.
-    let pat: Vec<i64> = crate::tui_util::codepoints(pattern)
+    let pat: Vec<i64> = crate::tui_util::codepoints(&pattern)
         .into_iter()
         .map(|(cp, _)| cp)
         .collect();
-    let vals: Vec<i64> = crate::tui_util::codepoints(value)
+    let vals: Vec<i64> = crate::tui_util::codepoints(&value)
         .into_iter()
         .map(|(cp, _)| cp)
         .collect();

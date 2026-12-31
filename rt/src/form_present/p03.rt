@@ -303,7 +303,7 @@ pub fn step_view(view: View, key: ViewKey) -> (View, Option<Outcome>) {
                             // paste: a multi-grapheme chunk jumps
                             // to the custom row from anywhere
                             // (pasteCustom)
-                            || crate::tui_util::graphemes(text.clone())
+                            || crate::tui_util::graphemes(&text)
                                 .len()
                                 > 1) =>
                 {
@@ -348,7 +348,7 @@ pub fn step_view(view: View, key: ViewKey) -> (View, Option<Outcome>) {
 // characters), Co private use in all three planes, and the
 // FDD0-FDEF / xFFFE / xFFFF noncharacters; Zl/Zp above.
 fn custom_char_ok(text: String) -> bool {
-    let cps = crate::tui_util::codepoints(text);
+    let cps = crate::tui_util::codepoints(&text);
     if cps.len() != 1 {
         return false;
     }
@@ -566,7 +566,7 @@ pub fn review_row_count(width: i64, view: View) -> i64 {
             let mut rows: i64 = 0;
             let mut used: i64 = 0;
             let mut started = false;
-            for grapheme in crate::tui_util::graphemes(text) {
+            for grapheme in crate::tui_util::graphemes(&text) {
                 if grapheme == "\n" {
                     rows += 1;
                     used = 0;
@@ -574,7 +574,7 @@ pub fn review_row_count(width: i64, view: View) -> i64 {
                 } else {
                     let w = std::cmp::max(
                         1,
-                        crate::tui_util::grapheme_width(grapheme),
+                        crate::tui_util::grapheme_width(&grapheme),
                     );
                     if used > 0 && used + w > room {
                         rows += 1;
@@ -666,7 +666,7 @@ pub fn confirm_option(view: View) -> (View, Option<Outcome>) {
 pub fn paste_view(view: View, text: String) -> (View, Option<Outcome>) {
     // form.rs on_paste / paste_clipboard: strip ANSI sequences
     // and fold CRLF/CR to LF before the text lands anywhere
-    let stripped = crate::tui_util::strip_ansi(text);
+    let stripped = crate::tui_util::strip_ansi(&text);
     let bytes = stripped.as_bytes();
     let mut text = String::with_capacity(stripped.len());
     let mut start = 0usize;

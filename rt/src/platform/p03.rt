@@ -705,7 +705,7 @@ pub mod shell {
         }
     }
 
-    pub fn transform<F: Fn(&dyn Fn(Option<String>)) + Send + Sync + 'static>(
+    pub fn transform<F: Fn(&dyn Fn(Option<String>)) + Send + Sync + Drop + 'static>(
         t: &mut Shell,
         editor: F,
     ) {

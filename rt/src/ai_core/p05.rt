@@ -8,19 +8,19 @@
 pub mod cache_policy {
     use crate::message::Json as MessageJson;
 
-    #[derive(Clone, PartialEq, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub struct Hint {
         pub ttl: Option<String>,
     }
 
-    #[derive(Clone, Copy, PartialEq, Drop)]
+    #[derive(Clone, Copy, Debug, PartialEq, Drop)]
     pub enum MessagesStrategy {
         LatestUserMessage,
         LatestAssistant,
         Tail(i64),
     }
 
-    #[derive(Clone, PartialEq, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub enum Policy {
         Auto,
         NonePolicy,
@@ -32,7 +32,7 @@ pub mod cache_policy {
         },
     }
 
-    #[derive(Clone, PartialEq, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub enum Explicit {
         NoExplicit,
         ExplicitAll,
@@ -416,7 +416,7 @@ pub mod cache_policy {
     // [apply] preserves them and counts them against the cap; the
     // per-protocol lowering then spends its own 4-breakpoint budget
     // in protocol order (utils/cache.ts).
-    #[derive(Clone, PartialEq, Drop)]
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub struct Manual {
         pub tool_hints: Vec<(i64, Hint)>,
         pub system_hints: Vec<(i64, Hint)>,

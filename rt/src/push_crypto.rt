@@ -5,8 +5,9 @@
    machine identity keys do; HKDF and GCM are the in-tree
    implementations. */
 
-// OCaml strings are byte strings; the machine_link helpers carry
-// them in String (lossy UTF-8), and this module keeps that shape.
+// OCaml strings are byte strings; the machine_link helpers now
+// carry them in Vec<u8>, and this module keeps that shape. Only
+// the text boundary (base64 keys, plaintext) stays String.
 pub const context: &str = "OpenCode mobile notifications v2";
 
 #[derive(Clone, Debug, PartialEq, Eq, Drop)]
@@ -15,49 +16,39 @@ pub struct Agreement {
     pub secret: String,
 }
 
-fn sub(s: &str, start: usize, len: usize) -> String {
-    String::from_utf8_lossy(&s.as_bytes()[start..start + len]).into_owned()
-}
-
 /* HKDF-SHA256 (RFC 5869): extract with [salt], expand with [info]. */
 pub fn hkdf_sha256(
-    ikm: &str,
-    salt: &str,
-    info: &str,
+    ikm: &[u8],
+    salt: &[u8],
+    info: &[u8],
     length: i64,
-) -> String {
-    let prk = crate::provider_bedrock::hmac_sha256(salt, ikm);
-    let mut buf = String::new();
-    let mut previous = String::new();
+) -> Vec<u8> {
+    let prk = crate::machine_link::hmac_sha256(salt, ikm);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut previous: Vec<u8> = Vec::new();
     let mut counter = 1i64;
     while (buf.len() as i64) < length {
-        let block = crate::provider_bedrock::hmac_sha256(
-            &prk,
-            &format!(
-                "{}{}{}",
-                previous,
-                info,
-                (counter as u8) as char
-            ),
-        );
-        buf.push_str(&block);
+        let mut message = previous.clone();
+        message.extend_from_slice(info);
+        message.push(counter as u8);
+        let block = crate::machine_link::hmac_sha256(&prk, &message);
+        buf.extend_from_slice(&block);
         previous = block;
         counter += 1;
     }
-    sub(&buf, 0, length as usize)
+    buf[..length as usize].to_vec()
 }
 
 /* SubjectPublicKeyInfo prefix for an uncompressed P-256 point. */
-pub fn p256_spki() -> String {
+pub fn p256_spki() -> Vec<u8> {
     crate::machine_link::hex_bytes(
-        "3059301306072a8648ce3d020106082a8648ce3d030107034200"
-            .to_string(),
+        "3059301306072a8648ce3d020106082a8648ce3d030107034200",
     )
 }
 
 /* A fresh server keypair: the PKCS#8 DER (kept only for the derive)
    and the uncompressed public point. */
-pub fn new_server_key() -> Option<(String, String)> {
+pub fn new_server_key() -> Option<(Vec<u8>, Vec<u8>)> {
     let der = crate::machine_link::run_openssl(
         [
             "genpkey",
@@ -71,11 +62,14 @@ pub fn new_server_key() -> Option<(String, String)> {
         .iter()
         .map(|arg| arg.to_string())
         .collect(),
-        String::new(),
+        &[],
     )?;
+    let spki_prefix = p256_spki();
+    let der_owned = der.clone();
     crate::machine_link::with_temp_file(
-        der.clone(),
+        &der,
         std::sync::Arc::new(move |path: String| {
+            let der = der_owned.clone();
             match crate::machine_link::run_openssl(
                 [
                     "pkey",
@@ -90,14 +84,16 @@ pub fn new_server_key() -> Option<(String, String)> {
                 .iter()
                 .map(|arg| arg.to_string())
                 .collect(),
-                String::new(),
+                &[],
             ) {
                 Some(spki)
-                    if spki.len() == p256_spki().len() + 65
-                        && sub(&spki, 0, p256_spki().len())
-                            == p256_spki() =>
+                    if spki.len() == spki_prefix.len() + 65
+                        && spki[..spki_prefix.len()] == spki_prefix[..] =>
                 {
-                    Some((der.clone(), sub(&spki, p256_spki().len(), 65)))
+                    Some((
+                        der.clone(),
+                        spki[spki_prefix.len()..].to_vec(),
+                    ))
                 }
                 _ => None,
             }
@@ -106,15 +102,16 @@ pub fn new_server_key() -> Option<(String, String)> {
 }
 
 pub fn compute_secret(
-    server_der: String,
-    phone_point: String,
-) -> Option<String> {
+    server_der: Vec<u8>,
+    phone_point: Vec<u8>,
+) -> Option<Vec<u8>> {
     crate::machine_link::with_temp_file(
-        server_der,
+        &server_der,
         std::sync::Arc::new(move |key_path: String| {
-            let phone_point = phone_point.clone();
+            let mut peer = p256_spki();
+            peer.extend_from_slice(&phone_point);
             crate::machine_link::with_temp_file(
-                format!("{}{}", p256_spki(), phone_point),
+                &peer,
                 std::sync::Arc::new(move |peer_path: String| {
                     match crate::machine_link::run_openssl(
                         [
@@ -132,7 +129,7 @@ pub fn compute_secret(
                         .iter()
                         .map(|arg| arg.to_string())
                         .collect(),
-                        String::new(),
+                        &[],
                     ) {
                         Some(shared) if shared.len() == 32 => Some(shared),
                         _ => None,
@@ -147,19 +144,22 @@ pub fn compute_secret(
    key is not a P-256 point (crypto.ts agree). [id] is the device id,
    used as the HKDF salt. */
 pub fn agree(phone_key: String, id: String) -> Option<Agreement> {
-    let phone = crate::machine_link::base64_decode(phone_key.clone())?;
-    if crate::machine_link::base64_encode(phone.clone()) != phone_key {
+    let phone = crate::machine_link::base64_decode(&phone_key)?;
+    if crate::machine_link::base64_encode(&phone) != phone_key {
         return None;
     }
-    if phone.len() != 65 || phone.as_bytes()[0] != 4 {
+    if phone.len() != 65 || phone[0] != 4 {
         return None;
     }
     let (server_der, server_point) = new_server_key()?;
     let shared = compute_secret(server_der, phone)?;
     Some(Agreement {
-        server_key: crate::machine_link::base64_encode(server_point),
-        secret: crate::machine_link::base64_encode(hkdf_sha256(
-            &shared, &id, context, 32,
+        server_key: crate::machine_link::base64_encode(&server_point),
+        secret: crate::machine_link::base64_encode(&hkdf_sha256(
+            &shared,
+            id.as_bytes(),
+            context.as_bytes(),
+            32,
         )),
     })
 }
@@ -172,22 +172,23 @@ pub fn seal(
     plaintext: String,
     nonce: Option<String>,
 ) -> Option<String> {
-    match crate::machine_link::base64_decode(secret) {
+    match crate::machine_link::base64_decode(&secret) {
         Some(key) if key.len() == 32 => {
             let nonce = match nonce {
-                Some(nonce) => nonce,
+                Some(nonce) => nonce.into_bytes(),
                 None => crate::machine_link::random_bytes(12),
             };
-            Some(crate::machine_link::base64_encode(format!(
-                "{}{}",
-                nonce,
-                crate::machine_link::aes_gcm_encrypt(
-                    key,
-                    nonce.clone(),
-                    format!("{}:{}", context, id),
-                    plaintext,
-                )
-            )))
+            let ad = format!("{}:{}", context, id);
+            let mut sealed = nonce.clone();
+            sealed.extend_from_slice(
+                &crate::machine_link::aes_gcm_encrypt(
+                    &key,
+                    &nonce,
+                    ad.as_bytes(),
+                    plaintext.as_bytes(),
+                ),
+            );
+            Some(crate::machine_link::base64_encode(&sealed))
         }
         _ => None,
     }
@@ -201,20 +202,22 @@ pub fn open_sealed(
     sealed: String,
 ) -> Option<String> {
     match (
-        crate::machine_link::base64_decode(secret),
-        crate::machine_link::base64_decode(sealed),
+        crate::machine_link::base64_decode(&secret),
+        crate::machine_link::base64_decode(&sealed),
     ) {
         (Some(key), Some(bytes))
             if key.len() == 32 && bytes.len() >= 12 + 16 =>
         {
-            let nonce = sub(&bytes, 0, 12);
-            let ciphertext = sub(&bytes, 12, bytes.len() - 12);
+            let ad = format!("{}:{}", context, id);
             crate::machine_link::aes_gcm_decrypt(
-                key,
-                nonce,
-                format!("{}:{}", context, id),
-                ciphertext,
+                &key,
+                &bytes[..12],
+                ad.as_bytes(),
+                &bytes[12..],
             )
+            .map(|plaintext| {
+                String::from_utf8_lossy(&plaintext).into_owned()
+            })
         }
         _ => None,
     }

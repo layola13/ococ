@@ -176,9 +176,9 @@ pub fn split_elapsed(started_at: Option<f64>, now: f64) -> String {
 
 
 pub fn split_status(state: State, other_id: String, live: Option<crate::tui_live::State>, running: bool, queued_count: i64, now: f64) -> Option<String> {
-    let waiting_permission = (state.permission_owner == Some(other_id.clone()) && state.live.permission != None)
-        || match live.clone() {
-            Some(live) => live.permission != None,
+    let waiting_permission = (state.permission_owner == Some(other_id.clone()) && state.live.permission.is_some())
+        || match live.as_ref() {
+            Some(live) => live.permission.is_some(),
             None => false,
         };
     if waiting_permission {
@@ -204,12 +204,12 @@ pub fn split_pane_of(state: State, split_dir: SplitDirection, session: crate::se
     let other_id = crate::session::id(&session);
     let queued_texts = split_queued_texts(state.clone(), other_id.clone());
     let running = drive_running(other_id.clone())
-        || match live.clone() {
+        || match live.as_ref() {
             Some(live) => live.phase == crate::tui_live::Phase::Running,
             None => false,
         }
         || split_foreign_running(other_id.clone());
-    let other_status = split_status(state.clone(), other_id.clone(), live.clone(), running, list_length(queued_texts.clone()), now);
+    let other_status = split_status(state.clone(), other_id.clone(), live.as_ref().map(clone_live), running, list_length(queued_texts.clone()), now);
     SplitPane {
         split_dir: split_dir,
         other_id: other_id,
@@ -248,11 +248,11 @@ pub fn split_refresh(now: Option<f64>, force: Option<bool>, state: State) -> Sta
     let other_id = pane.other_id.clone();
     let current = (tui(state.clone())).session;
     let live = if crate::session::id(&current) == other_id {
-        Some(state.live.clone())
+        Some(clone_live(&state.live))
     } else {
-        list_assoc_opt(other_id.clone(), state.live_by_session.clone())
+        state.live_by_session.iter().find(|(id, _)| *id == other_id).map(|(_, live)| clone_live(live))
     };
-    let local_running = drive_running(other_id.clone()) || match live.clone() {
+    let local_running = drive_running(other_id.clone()) || match live.as_ref() {
         Some(live) => live.phase == crate::tui_live::Phase::Running,
         None => false,
     };
@@ -273,8 +273,8 @@ pub fn split_refresh(now: Option<f64>, force: Option<bool>, state: State) -> Sta
     let candidates = list_filter(|session: crate::session::T| crate::session::id(&session) == other_id,
         list_filter_map(|session: Option<crate::session::T>| session, vec![
             reloaded,
-            live.clone().map(|live| live.app.tui.session),
-            live.clone().and_then(|live| live.turn_session),
+            live.as_ref().map(|live| live.app.tui.session.clone()),
+            live.as_ref().and_then(|live| live.turn_session.clone()),
             if crate::session::id(&current) == other_id { Some(current) } else { None },
         ]));
     let session = list_fold_left(|best: Option<crate::session::T>, session: crate::session::T| {
@@ -289,7 +289,7 @@ pub fn split_refresh(now: Option<f64>, force: Option<bool>, state: State) -> Sta
         None => pane.other_title.clone(),
     };
     let other_lines = match session.clone() {
-        Some(session) => split_lines_of(session, live.clone(), queued_texts.clone()),
+        Some(session) => split_lines_of(session, live.as_ref().map(clone_live), queued_texts.clone()),
         None => pane.other_lines.clone(),
     };
     let other_session = match session {
@@ -430,10 +430,9 @@ pub fn apply_theme_to_state(mut state: State, theme: crate::tui_theme::TuiTheme)
         dialog.color_enabled = color_enabled;
         state.dialog = Some((kind, dialog));
     }
-    if let Some((kind, mut panel)) = state.panel.clone() {
+    if let Some((_, panel)) = &mut state.panel {
         panel.theme = theme;
         panel.color_enabled = color_enabled;
-        state.panel = Some((kind, panel));
     }
     state
 }
@@ -736,7 +735,7 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         diff_single: false,
         diff_expanded: Vec::new(),
         diff_hunk: None,
-        diff_view: (match settings_stored.clone()((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "view".to_string()])), crate::tui_dialogs::settings()))) {
+        diff_view: (match settings_stored.clone()((crate::tui_dialogs::settings().into_iter().find(|setting| setting.path == vec!["diffs".to_string(), "view".to_string()]).expect("List.find: Not_found"))) {
    // diff-viewer view(): stored preference, else split
             Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "unified" => "unified".to_string(),
             _ => "split".to_string(),
