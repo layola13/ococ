@@ -1344,19 +1344,26 @@ let sidebar_of ?context_limit ?(context_limits = [])
         | None -> (None, false))
     | _ -> (None, false)
   in
-  let visible, open_, animations, mcp_open, todo_open, usage_open,
-      scroll =
+  let visible, open_, locked, animations, mcp_open, todo_open,
+      usage_open, host_open, host_rows, scroll =
     match previous with
     | Some (prev : Tui_sidebar.sidebar) ->
-        ( prev.visible, prev.open_, prev.animations, prev.mcp_open,
-          prev.todo_open, prev.usage_open, prev.scroll )
+        (* host_open/locked/host_rows ride along like the other
+           fold states: dropping host_open here re-expanded the
+           Host section on the next refresh_data rebuild, so a
+           header click appeared to fold then spring back
+           (user 2026-12-31) *)
+        ( prev.visible, prev.open_, prev.locked, prev.animations,
+          prev.mcp_open, prev.todo_open, prev.usage_open,
+          prev.host_open, prev.host_rows, prev.scroll )
     | None ->
-        ( true, false, true, Tui_sidebar.load_mcp_open (),
+        ( true, false, false, true, Tui_sidebar.load_mcp_open (),
           Tui_sidebar.load_todo_open (),
-          Tui_sidebar.load_usage_open (), 0 )
+          Tui_sidebar.load_usage_open (), true, [], 0 )
   in
-  Tui_sidebar.create_sidebar ~visible ~open_ ~animations ~mcp_open
-    ~todo_open ~usage_open ?usage_detail ~session_id:session.id
+  Tui_sidebar.create_sidebar ~visible ~open_ ~locked ~animations
+    ~mcp_open ~todo_open ~usage_open ~host_open ~host_rows
+    ?usage_detail ~session_id:session.id
     ~scroll
     ~title:(sidebar_title session)
     ~title_pending:(session.title = None) ?tokens ?raw_tokens ?percent

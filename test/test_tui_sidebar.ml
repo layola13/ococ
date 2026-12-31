@@ -187,6 +187,156 @@ let () =
   assert (pos_in context_text "99.9% cached" < pos_in context_text "7 thoughts");
   assert (pos_in context_text "7 thoughts" < pos_in context_text "ses_0123");
   assert (pos_in context_text "ses_0123" < pos_in context_text "Host");
+  (* Host above Token usage (user 2026-12-31) *)
+  assert (pos_in context_text "Context" < pos_in context_text "Host");
+  assert (pos_in context_text "Host" < pos_in context_text "Token usage");
+  (* header hit-testing (user 2026-12-31): clicking the ▼
+     glyph column (x=2, after the 2-cell padding) or the title
+     text folds; the hit rows must match the painted rows,
+     lock row included *)
+  let context_lines =
+    Tui_sidebar.render_sidebar ~height:40 context_sidebar
+  in
+  let row_of needle =
+    let rec go i = function
+      | [] -> -1
+      | line :: rest ->
+          if contains line needle then i else go (i + 1) rest
+    in
+    go 0 context_lines
+  in
+  let host_row = row_of "▼ Host" in
+  let usage_row = row_of "▼ Token usage" in
+  assert (host_row > 0 && usage_row > host_row);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:2 ~y:host_row
+    = Tui_sidebar.Hit_host_header);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:6 ~y:host_row
+    = Tui_sidebar.Hit_host_header);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:2 ~y:usage_row
+    = Tui_sidebar.Hit_usage_header);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:6 ~y:usage_row
+    = Tui_sidebar.Hit_usage_header);
+  (* the row below a header is body, not the header *)
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:2 ~y:(host_row + 1)
+    = Tui_sidebar.Hit_none);
+  (* fold toggle round-trip through the hit result *)
+  let host_folded = Tui_sidebar.toggle_host context_sidebar in
+  assert (not host_folded.Tui_sidebar.host_open);
+  assert (
+    contains
+      (join (Tui_sidebar.render_sidebar ~height:40 host_folded))
+      "▶ Host");
+  assert (Tui_sidebar.toggle_host host_folded).Tui_sidebar.host_open;
+  (* cached-percent color bands (user 2026-12-31), boundaries
+     inclusive at the band floor; below 50 stays muted *)
+  let theme = context_sidebar.Tui_sidebar.theme in
+  let band percent =
+    Tui_sidebar.cache_percent_color context_sidebar percent
+  in
+  assert (band 99.9 = theme.Tui_theme.text_feedback_success.base);
+  assert (band 90. = theme.Tui_theme.text_feedback_success.base);
+  assert (band 89.9 = theme.Tui_theme.text_feedback_warning.base);
+  assert (band 80. = theme.Tui_theme.text_feedback_warning.base);
+  assert (band 79.9 = Tui_theme.hue_get theme.Tui_theme.hue.orange 400);
+  assert (band 70. = Tui_theme.hue_get theme.Tui_theme.hue.orange 400);
+  assert (band 69.9 = theme.Tui_theme.text_feedback_error.base);
+  assert (band 60. = theme.Tui_theme.text_feedback_error.base);
+  assert (band 59.9 = Tui_theme.hue_get theme.Tui_theme.hue.purple 400);
+  assert (band 50. = Tui_theme.hue_get theme.Tui_theme.hue.purple 400);
+  assert (band 49.9 = theme.Tui_theme.text_muted);
+  assert (band 0. = theme.Tui_theme.text_muted);
+  (* Cache rate rows (total + per-model) share the bands:
+     92.3% renders in the success green *)
+  let rate_detail =
+    {
+      detail with
+      Tui_sidebar.u_input = 1000.;
+      u_cache_read = 12000.;
+      u_cache_write = 0.;
+      u_models =
+        [
+          {
+            Tui_sidebar.model_name = "m";
+            steps = 1;
+            model_cost = 0.;
+            m_input = 1000.;
+            m_output = 0.;
+            m_reasoning = 0.;
+            m_cache_read = 12000.;
+            m_cache_write = 0.;
+          };
+        ];
+    }
+  in
+  let rate_text =
+    join
+      (Tui_sidebar.render_sidebar ~height:40
+         (Tui_sidebar.create_sidebar ~usage_detail:rate_detail
+            ~color_enabled:true ()))
+  in
+  assert (contains rate_text "Cache rate 92.3%");
+  let green = theme.Tui_theme.text_feedback_success.base in
+  let green_sgr =
+    Printf.sprintf "38;2;%d;%d;%d" green.Tui_theme.r green.Tui_theme.g
+      green.Tui_theme.b
+  in
+  assert (contains rate_text green_sgr);
+  (* scrollbar (user 2026-12-31): visible track + thumb in
+     the last column only while content overflows, thumb
+     moves with the wheel offset *)
+  assert (not (contains context_text "│"));
+  assert (not (contains context_text "█"));
+  let tall_sidebar =
+    Tui_sidebar.create_sidebar
+      ~todos:
+        (List.init 30 (fun i ->
+             {
+               Tui_sidebar.content = "task " ^ string_of_int i;
+               status = Tui_sidebar.Pending;
+             }))
+      ~color_enabled:false ()
+  in
+  let tall_lines =
+    Tui_sidebar.render_sidebar ~width:30 ~height:20 tall_sidebar
+  in
+  List.iter
+    (fun line -> assert (Tui.text_width line = 30))
+    tall_lines;
+  let tall_text = join tall_lines in
+  assert (contains tall_text "│");
+  assert (contains tall_text "█");
+  let first_thumb lines =
+    let rec go i = function
+      | [] -> -1
+      | line :: rest ->
+          if contains line "█" then i else go (i + 1) rest
+    in
+    go 0 lines
+  in
+  let scrolled =
+    Tui_sidebar.scroll_sidebar ~width:30 ~body_height:14 ~delta:5
+      tall_sidebar
+  in
+  assert (scrolled.Tui_sidebar.scroll = 5);
+  assert (
+    first_thumb
+      (Tui_sidebar.render_sidebar ~width:30 ~height:20 scrolled)
+    > first_thumb tall_lines);
+  assert (
+    (Tui_sidebar.scroll_sidebar ~width:30 ~body_height:14
+       ~delta:(-99) scrolled)
+      .Tui_sidebar.scroll
+    = 0);
   (* narrow ~30-col sidebar like the screenshot: rows wrap,
      no line overflows, the full id survives across rows and
      Host is not squeezed out *)

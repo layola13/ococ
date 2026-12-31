@@ -23738,34 +23738,34 @@ let render_lines_base ?color ~width ~height state =
               let line = pad_line layout.sidebar_width line in
               styled ?color state ~bg line)
         else
-          let lines =
-            Tui_sidebar.render_sidebar ?color ~terminal_height:height
-              ~width:layout.sidebar_width ~height:body_height
-              { state.sidebar with visible = true; disabled_sections = state.plugin_disabled }
-          in
           (* sidebar.content children are the built-in sections;
              a replace claim takes them over, additive claims
              compose around them, sidebar.footer composes at the
              bottom. Claim rows keep their composed position; the
-             host sections window to the remaining height. *)
+             host sections window to the remaining height. Size
+             the host render by the claim rows first: rendering
+             at full height and truncating host rows afterwards
+             cut the scrollbox window (and its scrollbar thumb)
+             at whatever row the claims displaced, so with Relay
+             pinned below, overflowing builtin content showed no
+             scrollbar (user 2026-12-31). *)
           let footer_lines = slot_compose state "sidebar.footer" [] in
+          let content_claims = slot_compose state "sidebar.content" [] in
+          let claim_rows =
+            List.length content_claims + List.length footer_lines
+          in
+          let host_height = max 1 (body_height - claim_rows) in
+          let lines =
+            Tui_sidebar.render_sidebar ?color ~terminal_height:height
+              ~width:layout.sidebar_width ~height:host_height
+              { state.sidebar with visible = true; disabled_sections = state.plugin_disabled }
+          in
           let composed =
             slot_compose state "sidebar.content" lines @ footer_lines
           in
-          if composed = lines then lines
+          if claim_rows = 0 then lines
           else
-            let claim_rows =
-              List.length composed - List.length lines
-            in
-            let keep = max 0 (body_height - max 0 claim_rows) in
-            let host_seen = ref 0 in
             composed
-            |> List.filter (fun line ->
-                   if List.mem line lines then begin
-                     incr host_seen;
-                     !host_seen <= keep
-                   end
-                   else true)
             |> List.map (fun line ->
                    if List.mem line lines then line
                    else pad_line layout.sidebar_width (" " ^ line))

@@ -415,6 +415,23 @@ let sidebar_header ?color ?inner ~width s segments =
   ^ styled ?color s ~bg
       (String.make (max 0 (width - 2 - text_width visible)) ' ')
 
+(* Cache-percent color bands (user 2026-12-31), shared by the
+   Context cached row and the Token usage Cache rate rows
+   (total and per-model): >=90 green,
+   80-89 yellow, 70-79 orange, 60-69 red, 50-59 purple,
+   below 50 the existing muted grey (user correction: not
+   black). Green/yellow/red are the theme feedback semantics
+   (same mapping as the Host panel levels); orange/purple
+   have no feedback semantic, so they take the theme hue
+   scales' 400 step, which is mode-aware like the rest. *)
+let cache_percent_color s percent =
+  if percent >= 90. then s.theme.text_feedback_success.base
+  else if percent >= 80. then s.theme.text_feedback_warning.base
+  else if percent >= 70. then Tui_theme.hue_get s.theme.hue.orange 400
+  else if percent >= 60. then s.theme.text_feedback_error.base
+  else if percent >= 50. then Tui_theme.hue_get s.theme.hue.purple 400
+  else s.theme.text_muted
+
 (* routes/session/sidebar.tsx: the scrollbox content box carries
    paddingRight 1 inside the sidebar padding 2/2, so builtin
    section rows paint in width-5, not the footer's width-4. *)
@@ -448,7 +465,14 @@ let context_section ?color ~width s =
            @ (match s.cached_percent with
               | None -> []
               | Some cached ->
-                  [ sidebar_line ?color ~inner:(width - 5) ~width s muted false
+                  let percent =
+                    if s.cold_start then 0.
+                    else
+                      Option.value (float_of_string_opt cached)
+                        ~default:0.
+                  in
+                  [ sidebar_line ?color ~inner:(width - 5) ~width s
+                      (cache_percent_color s percent) false
                       (if s.cold_start then "cold start \u{00b7} 0% cached"
                        else cached ^ "% cached") ]))
     @ (match s.usage_detail with
@@ -494,12 +518,10 @@ let context_section ?color ~width s =
 
 let usage_num value = Tui_util.grouped_float value
 
-let cache_rate_text ~input ~cache_read ~cache_write =
+let cache_rate_percent ~input ~cache_read ~cache_write =
   let denom = input +. cache_read +. cache_write in
   if denom <= 0. || not (Float.is_finite denom) then None
-  else
-    Some
-      (Printf.sprintf "%.1f%%" (cache_read /. denom *. 100.))
+  else Some (cache_read /. denom *. 100.)
 
 let usage_section ?color ~width s =
   match s.usage_detail with
@@ -509,6 +531,18 @@ let usage_section ?color ~width s =
       let inner = width - 5 in
       let row text =
         sidebar_line ?color ~inner ~width s muted false text
+      in
+      (* Cache rate rows share the Context cached band colors
+         (user 2026-12-31) *)
+      let cache_rate_row prefix ~input ~cache_read ~cache_write =
+        match cache_rate_percent ~input ~cache_read ~cache_write with
+        | None -> []
+        | Some percent ->
+            [
+              sidebar_line ?color ~inner ~width s
+                (cache_percent_color s percent) false
+                (prefix ^ Printf.sprintf "%.1f%%" percent);
+            ]
       in
       let header =
         sidebar_header ?color ~inner ~width s
@@ -536,13 +570,9 @@ let usage_section ?color ~width s =
           row ("Reasoning " ^ usage_num d.u_reasoning);
           row ("Cache read " ^ usage_num d.u_cache_read);
           row ("Cache write " ^ usage_num d.u_cache_write) ]
-        @ (match
-             cache_rate_text ~input:d.u_input
-               ~cache_read:d.u_cache_read
-               ~cache_write:d.u_cache_write
-           with
-           | Some rate -> [ row ("Cache rate " ^ rate) ]
-           | None -> [])
+        @ cache_rate_row "Cache rate " ~input:d.u_input
+            ~cache_read:d.u_cache_read
+            ~cache_write:d.u_cache_write
         @ [ row ("Cost " ^ money d.u_cost) ]
         @ (if d.u_models = [] then []
            else
@@ -566,13 +596,10 @@ let usage_section ?color ~width s =
                            (usage_num
                               (m.m_cache_read +. m.m_cache_write)));
                     ]
-                    @ (match
-                         cache_rate_text ~input:m.m_input
-                           ~cache_read:m.m_cache_read
-                           ~cache_write:m.m_cache_write
-                       with
-                       | Some rate -> [ row ("  Cache rate " ^ rate) ]
-                       | None -> []))
+                    @ cache_rate_row "  Cache rate "
+                        ~input:m.m_input
+                        ~cache_read:m.m_cache_read
+                        ~cache_write:m.m_cache_write)
                   d.u_models)
 
 let limit_section ?color ~width s =
@@ -812,13 +839,19 @@ let onboarding_lines ?color ?terminal_height ~width ~height s =
 let section_enabled s id = not (List.mem id s.disabled_sections)
 
 (* The builtin sections in registration order, each present
-   only while its sidebar plugin is active. *)
+   only while its sidebar plugin is active. Host sits right
+   under Context, above Token usage (user 2026-12-31);
+   plugin sidebar.content claims still compose around the
+   whole builtin block and sidebar.footer claims (Relay
+   etc.) stay pinned below it, so their relative order is
+   unchanged. *)
 let builtin_sections ?color ~width s =
   List.filter (fun section -> section <> [])
     [
       (if section_enabled s "opencode.sidebar.context" then
          context_section ?color ~width s
        else []);
+      host_section ?color ~width s;
       usage_section ?color ~width s;
       (if section_enabled s "opencode.sidebar.limit" then
          limit_section ?color ~width s
@@ -829,7 +862,6 @@ let builtin_sections ?color ~width s =
       (if section_enabled s "opencode.sidebar.todo" then
          todo_section ?color ~width s
        else []);
-      host_section ?color ~width s;
     ]
 
 (* Content rows of the builtin sections (sidebar.content host
@@ -860,13 +892,18 @@ let scroll_sidebar ?width ~body_height ~delta s =
   }
 
 (* sidebar.tsx panel geometry: paddingTop 1, the wrapped title,
-   paddingBottom 1, then the scrollbox, then the footer pinned
-   with paddingTop 1 / paddingBottom 1 (one blank row when the
-   footer plugin is disabled or empty). Returns (head rows,
-   scrollbox body rows) for a panel [height] tall, mirroring
-   render_sidebar; the wheel and hit tests read the same rows
-   the paint uses, so a wrapped title or the onboarding card
-   shrinks the scrollbox instead of a fixed allowance. *)
+   the lock row (user 2026-12-30), paddingBottom 1, then the
+   scrollbox, then the footer pinned with paddingTop 1 /
+   paddingBottom 1 (one blank row when the footer plugin is
+   disabled or empty). Returns (head rows, scrollbox body
+   rows) for a panel [height] tall, mirroring render_sidebar;
+   the wheel and hit tests read the same rows the paint uses,
+   so a wrapped title or the onboarding card shrinks the
+   scrollbox instead of a fixed allowance. The head must count
+   the lock row: leaving it out shifted every hit/wheel/
+   scrollbar row one down from the paint, so clicking a
+   section header (▼ included) landed on the row below it and
+   never folded (user 2026-12-31). *)
 let sidebar_scroll_area ?terminal_height ~width ~height s =
   let onboarding =
     if section_enabled s "opencode.sidebar.footer" then
@@ -882,7 +919,7 @@ let sidebar_scroll_area ?terminal_height ~width ~height s =
          | Some _ -> if onboarding = [] then 1 else 2)
   in
   let tail = if footer_rows = 0 then 1 else footer_rows + 2 in
-  let head = 2 + List.length (wrap_chars (max 1 (width - 7)) s.title) in
+  let head = 3 + List.length (wrap_chars (max 1 (width - 7)) s.title) in
   (head, max 0 (height - head - tail))
 
 (* sidebar.tsx scrollbox scrollbar geometry for thumb drag /
@@ -956,7 +993,7 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
       let offset = clamp_sidebar_scroll ~width ~body_height s in
       let target = offset + row in
       (* walk sections in render order with their row spans:
-         context, usage, limit, mcp, todo, host *)
+         context, host, usage, limit, mcp, todo *)
       let spans =
         let cursor = ref 0 in
         let add name rows =
@@ -972,12 +1009,22 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
             List.length (section ?color:None ~width s)
           else 0
         in
-        add "context" (rows "opencode.sidebar.context" context_section)
-        @ add "usage" (List.length (usage_section ~width s))
-        @ add "limit" (rows "opencode.sidebar.limit" limit_section)
-        @ add "mcp" (rows "opencode.sidebar.mcp" mcp_section)
-        @ add "todo" (rows "opencode.sidebar.todo" todo_section)
-        @ add "host" (List.length (host_section ~width s))
+        (* sequential lets, not an @ chain: argument evaluation
+           order is unspecified and the compiler ran the adds
+           right-to-left, assigning span starts in reverse
+           section order -- another reason header clicks never
+           landed on their header (user 2026-12-31) *)
+        let context =
+          add "context" (rows "opencode.sidebar.context" context_section)
+        in
+        let host = add "host" (List.length (host_section ~width s)) in
+        let usage = add "usage" (List.length (usage_section ~width s)) in
+        let limit =
+          add "limit" (rows "opencode.sidebar.limit" limit_section)
+        in
+        let mcp = add "mcp" (rows "opencode.sidebar.mcp" mcp_section) in
+        let todo = add "todo" (rows "opencode.sidebar.todo" todo_section) in
+        context @ host @ usage @ limit @ mcp @ todo
       in
       match
         List.find_opt
@@ -1106,8 +1153,14 @@ let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
             sidebar_blank ?color ~width s)
     in
     (* sidebar.tsx scrollbox: vertical bar absolute right 0 over
-       the content's reserved right padding, track raised base,
-       thumb theme.scrollbar.base; only while content overflows *)
+       the content's reserved right padding; only while content
+       overflows. The track is a thin muted line down the whole
+       body with the thumb block over it (user 2026-12-31: with
+       more content below, a visible scrollbar must show; the
+       old thumb-only bar in scrollbar.base read as no bar at
+       all on the dark raised background). Thumb position and
+       length reflect the visible fraction, matching
+       scrollbar_geometry for drag/track press. *)
     let body =
       if total <= body_height || body_height <= 0 || width < 2 then body
       else
@@ -1121,13 +1174,16 @@ let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
         in
         List.mapi
           (fun i line ->
-            if i >= thumb_y && i < thumb_y + thumb_h then
-              (* replace the last cell with the thumb block *)
-              drop_last_cell line
-              ^ styled ?color s
-                  ~fg:s.theme.scrollbar_base
-                  ~bg:s.theme.background_raised_base "█"
-            else line)
+            (* replace the last cell with track or thumb *)
+            drop_last_cell line
+            ^ styled ?color s
+                ~fg:
+                  (if i >= thumb_y && i < thumb_y + thumb_h then
+                     s.theme.scrollbar_base
+                   else s.theme.text_faint)
+                ~bg:s.theme.background_raised_base
+                (if i >= thumb_y && i < thumb_y + thumb_h then "█"
+                 else "│"))
           body
     in
     head @ body @ tail
