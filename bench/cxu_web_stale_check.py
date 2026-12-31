@@ -13,7 +13,7 @@ no password) auto-redirects through token exchange ->
 workbench with no login screen.
 Build main + cxu-web plugin first.
 """
-import fcntl, http.cookiejar, json, os, pty, select, shutil, socket
+import fcntl, http.cookiejar, json, os, pty, re, select, shutil, socket
 import struct, subprocess, sys, tempfile, termios, time
 import urllib.request, urllib.error
 
@@ -21,6 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MAIN = os.environ.get("OCOC_MAIN", os.path.join(ROOT, "_build/default/bin/main.exe"))
 PLUGIN = os.environ.get("CXU_WEB_BUILD", os.path.join(ROOT, "plugins/cxu-web"))
+# Current internal version from lib/cli.ml (bump-proof: the stale
+# scenario is a pre-identity serve, the respawn must report the
+# binary's own version, whatever it is this release).
+VERSION = re.search(r"opencode-fast ([0-9.]+)",
+                    open(os.path.join(ROOT, "lib/cli.ml")).read()).group(1)
 failures = []
 
 def check(label, cond, detail=""):
@@ -96,7 +101,7 @@ def main():
     for part in ["server", "tui"]:
         shutil.copy(os.path.join(PLUGIN, part), os.path.join(plugdir, part))
         os.chmod(os.path.join(plugdir, part), 0o755)
-    with open(os.path.join(plugdir, "VERSION"), "w") as f: f.write("0.1.240\n")
+    with open(os.path.join(plugdir, "VERSION"), "w") as f: f.write(VERSION + "\n")
     shutil.copy(os.path.join(ROOT, "plugins/cxu/web/assets/index.html"),
                 os.path.join(assetdir, "index.html"))
     with open(os.path.join(cfgdir, "opencode.json"), "w") as f:
@@ -154,7 +159,7 @@ def main():
               and bool(session.get("token")), session)
         with opener.open("http://127.0.0.1:%d/cxu-web/api/status" % port, timeout=5) as r:
             status = json.loads(r.read())
-        check("status version current", status.get("version") == "0.1.240", status)
+        check("status version current", status.get("version") == VERSION, status)
         # real chromium, plain URL
         js = os.path.join(tmp, "js"); os.makedirs(js)
         with open(os.path.join(js, "boot.mjs"), "w") as f: f.write(BOOT_MJS)
