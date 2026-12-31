@@ -159052,4 +159052,803 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1319 native=google={\"thoughtSignature\":\"rs1319\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1319\"} | Tool_call c1319 f {} native=google={\"thoughtSignature\":\"cs1319\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1320 Ai_core two-hundred-seventieth
+     deep boundary remainder: rotation D1317
+     Ai_core two-hundred-sixty-ninth/D1318
+     Provider_openai two-hundred-sixty-ninth/D1319
+     Provider_gemini two-hundred-sixty-ninth, this
+     Ai_core two-hundred-seventieth, next D1321
+     Provider_openai two-hundred-seventieth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1317-D1319 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred sixty-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1317 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1317 with
+     1320/2640 values (gen1320 flips 190/190
+     gen572 pairs reverse b->a, same direction
+     as D1314, opposite D1317; pair142 forward
+     per D1317 state, four-tier missing measured
+     forward-noexc 188, reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142, unique zero
+     tier reverse+single-exception,
+     see gen1320.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1320 = Ai_core in
+   let module M1320 = Ai_core.Media in
+   let module C1320 = Ai_core.Cache_policy in
+   let js1320 = Json.to_string in
+   let parse1320 s1320 =
+     match Json.parse s1320 with Ok j1320 -> j1320 | Error _ -> failwith s1320
+   in
+   let b1320 = string_of_bool in
+   let mjs1320 =
+     let rec go1320 = function
+       | Message.Null -> "null"
+       | Message.Bool x1320 -> string_of_bool x1320
+       | Message.Int i1320 -> string_of_int i1320
+       | Message.Float f1320 -> string_of_float f1320
+       | Message.String s1320 -> "\"" ^ s1320 ^ "\""
+       | Message.Array xs1320 ->
+           "[" ^ String.concat "," (List.map go1320 xs1320) ^ "]"
+       | Message.Object fs1320 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1320, v1320) -> "\"" ^ k1320 ^ "\":" ^ go1320 v1320) fs1320)
+           ^ "}"
+     in
+     go1320
+   in
+   let fo1320 = function None -> "None" | Some f1320 -> string_of_float f1320 in
+   let hex1320 s1320 =
+     String.concat ""
+       (List.init (String.length s1320)
+          (fun i1320 -> Printf.sprintf "%02x" (Char.code s1320.[i1320])))
+   in
+   let collected1320 = ref [] in
+   let p1320 _label1320 v1320 = collected1320 := v1320 :: !collected1320 in
+  (
+  (* token *)
+  p1320 "sub zero neg" (fo1320 (A1320.subtract_tokens (Some (-1320.)) (Some 1320.)));
+  p1320 "sub inf neginf" (fo1320 (A1320.subtract_tokens (Some infinity) (Some infinity)));
+  p1320 "sub nan" (fo1320 (A1320.subtract_tokens (Some 1320.) (Some nan)));
+  p1320 "sub tiny" (fo1320 (A1320.subtract_tokens (Some 1320.5) (Some 2640.)));
+  p1320 "sum frac pair" (fo1320 (A1320.sum_tokens [Some 1.320; Some 0.431; Some (-1.)]));
+  p1320 "sum big" (fo1320 (A1320.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1320 "sum two none" (fo1320 (A1320.sum_tokens [None; Some 1320.; None]));
+  p1320 "sum cancel" (fo1320 (A1320.sum_tokens [Some (-1320.); Some 1320.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1320 "visible neg o" (string_of_float (A1320.visible_output_tokens (usage (Some 3960.) (Some 1320.))));
+  p1320 "visible r half" (string_of_float (A1320.visible_output_tokens (usage (Some 0.) (Some (-1320.)))));
+  p1320 "visible neg pos r" (string_of_float (A1320.visible_output_tokens (usage None (Some 1320.))));
+  p1320 "visible none r" (string_of_float (A1320.visible_output_tokens (usage (Some (-2640.)) (Some (-1320.)))));
+  (* tool result *)
+  p1320 "trv text type" (js1320 (A1320.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1320 "trv default type" (js1320 (A1320.tool_result_value (Json.Object [("a1320", Json.Bool true)])));
+  p1320 "trv empty type" (js1320 (A1320.tool_result_value ~result_type:"content" (Json.String "x1320")));
+  p1320 "trv caps error" (js1320 (A1320.tool_result_value ~result_type:"Error" (Json.Number "1320")));
+  List.iter (fun s -> p1320 ("is_trv2 "^s) (b1320 (A1320.is_tool_result_value (parse1320 s))))
+    [{|{"type":"error","value":1320}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1320"}|}; {|{"type":"content","value":[{"type":"file","id":"f1320"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1320}]}|};
+     {|{"type":1320,"value":"x"}|};
+     {|[]|}; {|"x1320"|}; {|{"value":1320}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1320 ("san2 "^l) (hex1320 (A1320.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1320\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1320 "sanjson str top" (js1320 (A1320.sanitize_json (Json.String "\xed\xa0\x80b1320")));
+  p1320 "sanjson key surrogate" (js1320 (A1320.sanitize_json (Json.Object [("\xed\xb0\x80k1320",Json.Number "2640")])));
+  p1320 "sanjson nested arr" (js1320 (A1320.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1320",Json.Array [Json.Object [("c1320",Json.String "1320\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1320 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1320.Allow.all land lnot A1320.Allow.atom) (A1320.Allow.atom land A1320.Allow.collection) (A1320.Allow.special lor A1320.Allow.bool) 1320 (A1320.Allow.neg_infinity lor A1320.Allow.infinity) (A1320.Allow.obj land A1320.Allow.arr) (A1320.Allow.str land A1320.Allow.bool) (A1320.Allow.num lor A1320.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1320 ("repair2 "^String.escaped s) (String.escaped (A1320.repair_json s)))
+    [{|{"j":[1320,],}|}; "{'k':2640}"; {|"\ud800\udc00"|}; {|"\u1320x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1320 (match allow with None -> A1320.parse_partial s | Some a -> A1320.parse_partial ~allow:a s)
+    with A1320.Partial_json m -> "Partial:"^m | A1320.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1320 ("pp2 "^String.escaped s) (pp s))
+    ["0b1320"; "[1320,2640}"; {|{"a":1320]|}; "\"x1320\"y"; "[1320;2640]"; "nul1320"; "tru1320"; "fals1320";
+     "[1320.]"; "-.1320"; "1320e-"; "1320."; "\"s1320"; "[1320,2640,]"; {|{a:1320}|};
+     "[1320e-999]"; "\n [ 1320 ] \n"];
+  p1320 "pp allow num str2" (pp ~allow:A1320.Allow.num "\"s1320\"");
+  p1320 "pp allow str num2" (pp ~allow:A1320.Allow.str "1320");
+  p1320 "pp allow arr obj2" (pp ~allow:A1320.Allow.arr "true");
+  p1320 "pp allow obj arr2" (pp ~allow:A1320.Allow.obj "[1320]");
+  p1320 "pp allow inf neg2" (pp ~allow:A1320.Allow.infinity "Infinity");
+  p1320 "pp allow neginf pos2" (pp ~allow:A1320.Allow.neg_infinity "-Infinity");
+  p1320 "pp allow zero arr2" (pp ~allow:0 "1320");
+  p1320 "pp allow atom arr2" (pp ~allow:A1320.Allow.atom "[1320]");
+  (* merge *)
+  p1320 "merge patch scalar over obj" (js1320 (A1320.merge_json (parse1320 {|{"a":{"b":1320,"c":2640}}|}) (parse1320 {|{"a":2640}|})));
+  p1320 "merge arr over arr" (js1320 (A1320.merge_json (parse1320 {|{"a":[1320,2640]}|}) (parse1320 {|{"a":[2640]}|})));
+  p1320 "merge empty obj patch" (js1320 (A1320.merge_json (parse1320 {|{"a":1320,"b":2640}|}) (parse1320 {|{"c":3960}|})));
+  p1320 "merge null base" (js1320 (A1320.merge_json (Json.Array [Json.Number "1320"]) (parse1320 {|{"a":1320}|})));
+  p1320 "merge deep keep sibling" (js1320 (A1320.merge_json (parse1320 {|{"a":{"b":{"d":1320},"c":2640}}|}) (parse1320 {|{"a":{"b":{"d":2640}}}|})));
+  p1320 "merge when in patch only" (js1320 (A1320.merge_json (parse1320 {|{"a":1320}|}) (parse1320 {|{"when":{"x":1320},"a":2640}|})));
+  p1320 "merge num base obj patch" (js1320 (A1320.merge_json (Json.Number "1320") (parse1320 {|{"a":1320}|})));
+  (* cost_matches *)
+  let cm w facts = match A1320.cost_matches (parse1320 w) facts with None -> "None" | Some v -> b1320 v in
+  p1320 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1320 "cm all both true" (cm {|{"all":[{"x":{"equals":1320}},{"y":{"equals":2640}}]}|} [("x",A1320.Fact_number 1320.);("y",A1320.Fact_number 2640.)]);
+  p1320 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1320}},{"y":{"equals":2640}}]}|} [("x",A1320.Fact_number 1320.)]);
+  p1320 "cm not missing" (cm {|{"not":{"x":{"equals":1320}}}|} []);
+  p1320 "cm not scalar" (cm {|{"not":1320}|} []);
+  p1320 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1320.Fact_number 1320.)]);
+  p1320 "cm equals num vs str" (cm {|{"x":{"equals":"s1320"}}|} [("x",A1320.Fact_number 1320.)]);
+  p1320 "cm in nums" (cm {|{"x":{"in":["a1320","b1320"]}}|} [("x",A1320.Fact_string "c1320")]);
+  p1320 "cm lt str bound" (cm {|{"x":{"lt":"2640"}}|} [("x",A1320.Fact_number 1320.)]);
+  p1320 "cm gte eq bound" (cm {|{"x":{"gte":2640}}|} [("x",A1320.Fact_number 2640.)]);
+  p1320 "cm lte over" (cm {|{"x":{"lte":1320}}|} [("x",A1320.Fact_number 2640.)]);
+  p1320 "cm unknown key cond" (cm {|{"x":{"between":1320}}|} [("x",A1320.Fact_number 2640.)]);
+  (* override/factor *)
+  p1320 "override overrides null" (js1320 (A1320.cost_override (parse1320 {|{"price":1320,"overrides":"x1320"}|}) []));
+  p1320 "override string item" (js1320 (A1320.cost_override (parse1320 {|{"price":1320,"overrides":[1320]}|}) []));
+  p1320 "override no when match" (js1320 (A1320.cost_override (parse1320 {|{"price":1320,"overrides":[{"price":2640},{"when":{},"price":3960}]}|}) []));
+  p1320 "override when missing fact" (js1320 (A1320.cost_override (parse1320 {|{"price":1320,"overrides":[{"when":{"x":{"equals":1320}},"price":2640},{"price":3960}]}|}) [("x",A1320.Fact_number 1320.)]));
+  let cf f path = string_of_float (A1320.cost_factor_at (parse1320 f) path) in
+  p1320 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1320 "cf deep num" (cf {|{"a":{"b":2640}}|} ["a";"b";"c"]);
+  p1320 "cf scalar mid path" (cf {|{"a":[1320]}|} ["a";"b"]);
+  p1320 "cf numeric string" (cf {|{"a":"1320.5x"}|} ["a"]);
+  p1320 "cf empty path obj" (cf {|{"a":1320}|} []);
+  p1320 "cf arr leaf" (cf {|{"a":[1320,2640]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1320.estimate_cost (parse1320 cost) u facts) in
+  let u = A1320.empty_cost_usage in
+  p1320 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2640.; cache_read_input_tokens=Some 1320.} []);
+  p1320 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1320.)} []);
+  p1320 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2640.; reasoning_tokens=Some 1320.} []);
+  p1320 "est websearch zero" (est {|{"webSearch":{"price":1320}}|} {u with web_searches=Some 0.} []);
+  p1320 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1320}]}|}
+    {u with input_tokens=Some 1320.} [("x",A1320.Fact_number 2.)]);
+  p1320 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1320}}}|} {u with media=[("audio","input",[("minutes",2640.)])]} []);
+  p1320 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2640000.; input_tokens=Some 2640.} []);
+  p1320 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1320.Fact_string s->s|A1320.Fact_number n->string_of_float n|A1320.Fact_bool x->b1320 x))
+    (A1320.cost_facts ~usage:usg ~body:(parse1320 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1320 "facts tier string" (facts {|{"service_tier":"priority1320","speed":"slow1320"}|} Turn.empty_usage None);
+  p1320 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1320h"));
+  p1320 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2640.; cacheReadInputTokens=Some 1320.} None);
+  p1320 "trim no slash" (String.escaped (A1320.trim_base_url "http://h1320/api"));
+  p1320 "trim empty" (String.escaped (A1320.trim_base_url ""));
+  p1320 "encode reserved" (A1320.encode_uri_component "a/b?c#d");
+  p1320 "encode tilde bang" (A1320.encode_uri_component "~1320._-");
+  p1320 "encode space pct" (A1320.encode_uri_component "x y%z1320");
+  List.iter (fun s -> p1320 ("valid2 "^s) (b1320 (A1320.valid_url s)))
+    ["https://h1320:443/x"; "ws://h/x1320"; "http://h/%zz"; "http://-h1320";
+     "https://h/p?1320"; "http://[::1]:1320"; "http://h:1320x"; "http://h..1320"];
+  p1320 "query append second" (A1320.apply_query "http://h/p?x=1320#frag" [("z",[""])]);
+  p1320 "query empty val" (A1320.apply_query "http://h/p" [("b",["v1320"])]);
+  p1320 "query dup keys list" (A1320.apply_query "http://h/p?a=0&a=1" [("a",["1320"]);("b",["2640"])]);
+  p1320 "query multi vals2" (A1320.apply_query "http://h/p" [("a",["1320";"2640"]);("b",[])]);
+  p1320 "render slash path" (match A1320.endpoint_render ~base_url:"http://h/api" ~path:"/v1320" () with Ok s->s|Error e->e);
+  p1320 "render query list" (match A1320.endpoint_render ~base_url:"http://h" ~path:"/v1320/" ~query:[("a",["1320";"2640"])] () with Ok s->s|Error e->e);
+  p1320 "render no base path" (match A1320.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1320.history_message = { role; content } in
+  let call id name ns pe = A1320.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1320.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1320.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1320.History_text t -> "text:"^t | A1320.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1320.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1320 r.result | A1320.History_file j -> "file:"^js1320 j) m.content)^"]") msgs) in
+  let txt v = parse1320 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1320 "norm call result same msg" (show (A1320.normalize_tool_history [msg "user" [A1320.History_text "first1320"]; msg "assistant" [call "c1320" "f1320" None false];
+    msg "tool" [res "c1320" "f1320" None false (txt "ok1320")]]));
+  p1320 "norm pe call only" (show (A1320.normalize_tool_history [msg "assistant" [call "1320" "h1320" None true]; msg "tool" [res "1320" "h1320" None true (txt "ok1320")]]));
+  p1320 "norm dup result" (show (A1320.normalize_tool_history [msg "assistant" [call "1320" "f" None false; call "2640" "g" None false];
+    msg "tool" [res "1320" "f" None false (txt "a1320"); res "2640" "g" None false (txt "dup1320")]]));
+  p1320 "norm system only" (show (A1320.normalize_tool_history [msg "developer" [A1320.History_text "dev1320"]]));
+  p1320 "norm file part" (show (A1320.normalize_tool_history [msg "user" [A1320.History_file (parse1320 {|{"uri":"u1320.pdf","mime":"application/pdf"}|})]]));
+  p1320 "norm ns mismatch" (show (A1320.normalize_tool_history [msg "assistant" [call "1320" "f" (Some "a1320") false];
+    msg "tool" [res "1320" "f" (Some "b1320") false (txt "x1320")]]));
+  p1320 "norm assistant mid" (show (A1320.normalize_tool_history [msg "user" [A1320.History_text "mid1320"]; msg "tool" [res "1320" "f" None false (txt "x1320")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1320.Fold_text t -> "T:"^t.text | A1320.Fold_reasoning r -> "R:"^r.text
+    | A1320.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1320.Fold_tool_result r -> "Res:"^r.id
+    | A1320.Fold_compaction c -> "Comp:"^c.provider) (A1320.fold_content st)) in
+  let fold evs = let st = A1320.fold_empty () in List.iter (fun e -> ignore (A1320.fold_reduce st e)) evs; st in
+  p1320 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1320";text="a1320";native=None};
+    Turn.Reasoning_delta{id="1320";text="r1320";native=None}; Turn.Text_delta{id="1320";text="b1320";native=None}]));
+  p1320 "fold complete stop" (match A1320.fold_complete (fold [Turn.Text_delta{id="1";text="yo1320";native=None};
+    Turn.Text_delta{id="2";text="more1320";native=None}]) with Some _ -> "some" | None -> "none");
+  p1320 "fold partial reasoning" (match A1320.partial_of_fold (fold [Turn.Text_delta{id="1320";text="part1320";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1320 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1320a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1320a";name="g1320";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1320.fold_tool_call) -> c.id) (A1320.fold_tool_calls st)));
+  p1320 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1320";native=None}]));
+  p1320 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1320";native=None}; Turn.Text_delta{id="1";text="b1320";native=None}]));
+  p1320 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1320";native=None}]));
+  (* secret/auth *)
+  let module Au1320 = A1320.Auth in
+  p1320 "secret placeholder2" (b1320 (A1320.Secret.is_placeholder (A1320.Secret.make "changeme1320")) ^ b1320 (A1320.Secret.is_placeholder (A1320.Secret.make "1320"))
+    ^ A1320.Secret.to_string (A1320.Secret.make "sk-real") ^ js1320 (A1320.Secret.to_json (A1320.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1320.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1320 "auth get header exact" (match Au1320.get_header [("X-A","1320");("x-a","2640")] "X-A" with Some v -> v | None -> "none");
+  p1320 "auth set replace dup" (hdrs (Au1320.set_header [("X-A","1320");("x-a","2640")] "X-C" "3960"));
+  p1320 "auth remove exact" (hdrs (Au1320.remove_header [("X-A","1320");("X-B","2640")] "X-A"));
+  p1320 "auth bearer value" (apply (Au1320.bearer " ") []);
+  p1320 "auth header empty name" (apply (Au1320.header "" "v1320") []);
+  p1320 "auth api_key env first" (apply (Au1320.from_authentication ~env:(fun n -> if n="K1" then Some "v1320" else None) (Au1320.api_key ["K1";"K2"]) None) []);
+  p1320 "auth api_key env none" (apply (Au1320.from_authentication ~env:(fun _ -> Some "env1320") (Au1320.api_key ["K1320"]) (Some None)) []);
+  p1320 "auth api_key explicit none" (apply (Au1320.from_authentication ~env:(fun _ -> Some "env1320") (Au1320.api_key ["K"]) (Some (Some ""))) []);
+  p1320 "auth custom error" (apply (Au1320.custom (fun _ -> Error (Au1320.missing ""))) [("a1320","b1320")]);
+  p1320 "auth and_then both ok" (apply (Au1320.and_then (Au1320.header "a" "1320") (Au1320.header "b" "2640")) []);
+  p1320 "auth or_else second" (apply (Au1320.or_else (Au1320.header "b" "1320") (Au1320.header "c" "2640")) []);
+  p1320 "auth to_ai_error named" (let (t,m) = Au1320.to_ai_error (Au1320.missing "") in t^":"^m);
+  p1320 "auth config env set" (apply (Au1320.credential_bearer (Au1320.config ~env:(fun _ -> None) "K1320")) []);
+  (* media *)
+  p1320 "kind forms4" (String.concat "," (List.map M1320.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1320 ("detect2 "^l) (match M1320.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1320","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1320 ("ext2 "^s) (match M1320.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1320 "filetype upper ext" (match M1320.file_media_type "junk1320" "photo1320.JPG" with Some t -> t | None -> "none");
+  p1320 "filetype dotfile" (match M1320.file_media_type "junk1320" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1320.media_type ^ "|" ^ (match a.M1320.source with M1320.Bytes r -> "bytes:"^hex1320 r.data | M1320.Base64 r -> "b64:"^r.data | M1320.Url r -> "url:"^r.url | M1320.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1320.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1320 ("dataurl4 "^s) (tryasset (fun () -> M1320.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1320"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1320"];
+  p1320 "parse data url b64" (match M1320.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1320 ("isb64d "^String.escaped s) (b1320 (M1320.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1320 ("decodeheadd "^String.escaped s) (hex1320 (M1320.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1320 "b64 encode3" (String.concat "," (List.map M1320.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1320"]));
+  p1320 "make string url" (tryasset (fun () -> M1320.make (M1320.String_input "https://h/x1320.png")));
+  p1320 "make bytes png" (tryasset (fun () -> M1320.make (M1320.Bytes_input "\x89PNG1320")));
+  p1320 "image data url" (tryasset (fun () -> M1320.image (M1320.String_input "https://h/x1320.gif")));
+  p1320 "inline bytes2" (match M1320.inline (M1320.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1320 "inline url" (match M1320.inline (M1320.url ~media_type:"image/png" "https://h/i1320.png") with Some _ -> "some" | None -> "none");
+  p1320 "is_image forms2" (String.concat "," (List.map (fun mt -> b1320 (M1320.is_image_asset (M1320.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1320 "source b64 json" (js1320 (M1320.source_to_json (M1320.Bytes {data="";media_type="image/png"})));
+  p1320 "source ref json" (js1320 (M1320.source_to_json (M1320.Url {url="https://h/y1320.png";media_type=None;expires_at=None})));
+  p1320 "source of json ref" (match M1320.source_of_json (parse1320 {|{"type":"ref","provider":"google","id":"f1320"}|}) with Some s -> js1320 (M1320.source_to_json s) | None -> "none");
+  p1320 "asset json plain" (js1320 (M1320.asset_to_json (M1320.url ~media_type:"image/png" "https://h/a1320.png")));
+  p1320 "local https ok" (match M1320.local_file_rejection (M1320.url "https://h/x1320.png") with Some m -> m | None -> "none");
+  p1320 "expires set" (fo1320 (M1320.expires_at (M1320.url "https://h/x")));
+  p1320 "from tool file https" (asset (M1320.from_tool_file ~uri:"https://h/t1320.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1320.No_explicit -> "none" | C1320.Explicit_all -> "all" | C1320.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1320 ("gateway4 "^s) (expl (C1320.gateway_cache s)))
+    ["anthropic/claude-1320"; "openai/gpt-1320"; "google/gemini-1320"; "mistral/x1320"; "groq/x1320"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1320.r_tools r.C1320.r_system
+    (match r.C1320.r_messages with None -> "none" | Some C1320.Latest_user_message -> "user" | Some C1320.Latest_assistant -> "asst" | Some (C1320.Tail n) -> "tail"^string_of_int n) in
+  p1320 "resolve object tail" (resolved (C1320.resolve (Some (C1320.Object {tools=Some true;system=Some true;messages=Some (Some (C1320.Tail 3));ttl=Some "5m"}))));
+  p1320 "resolve object none-msg" (resolved (C1320.resolve (Some (C1320.Object {tools=Some true;system=Some true;messages=Some (Some C1320.Latest_user_message);ttl=Some "1h"}))));
+  p1320 "resolve absent" (resolved (C1320.resolve (Some (C1320.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1320 "select no-explicit auto" (resolved (C1320.select_policy C1320.Explicit_all None));
+  p1320 "select targets auto2" (resolved (C1320.select_policy (C1320.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1320.part = { kind; cache } in
+  let hint ttl : C1320.hint = { ttl } in
+  let req tools system messages cache explicit : C1320.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1320:C1320.part) = p1320.kind^(match p1320.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1320.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1320.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1320.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1320.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1320.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1320.messages)^"]" in
+  let msgc role kinds : C1320.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1320 "cache auto tools sys" (showreq (C1320.apply (req [C1320.Namespace{name="ns1320";tools=[C1320.Tool{name="a1320";cache=None}]};C1320.Tool{name="b1320";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1320.Auto) C1320.Explicit_all)));
+  p1320 "cache manual tool hint2" (showreq (C1320.with_manual (req [C1320.Tool{name="t1320";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1320.Explicit_all)
+    {C1320.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1320 "cache manual mixed oob" (showreq (C1320.with_manual (req [] [] [] None C1320.Explicit_all)
+    {C1320.tool_hints=[(1320,hint None)];system_hints=[(-1,hint None)];message_hints=[((1320,0),hint None)]}));
+  p1320 "breakpoints cap0" (let bp = C1320.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1320.max_breakpoints);
+  p1320 "cache control hint5m" (let bp = C1320.new_breakpoints () in
+    match C1320.cache_control bp (Some (hint None)) with Some j -> mjs1320 j | None -> "none");
+  p1320 "cache control drain" (let bp = C1320.new_breakpoints ~cap:1 () in
+    let first = C1320.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1320.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1320 "places none policy" (b1320 (C1320.places_markers (req [] [] [] (Some C1320.Auto) C1320.Explicit_all)));
+  p1320 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1320 v) (C1320.openai_ttl_fields C1320.Explicit_all (Some (C1320.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1320 "manual of applied2" (let r = C1320.apply (req [C1320.Tool{name="t1320";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1320.Auto) C1320.Explicit_all) in
+    let m = C1320.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1320 "partial to json2" (js1320 (A1320.partial_to_json {A1320.text="hi1320"}));
+  p1320 "partial of json text" (match A1320.partial_of_json (parse1320 {|{"text":"","extra":1320}|}) with Some x -> x.text | None -> "none");
+  p1320 "partial of json scalar" (match A1320.partial_of_json (parse1320 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1320 "with partial set" (let e = {A1320.reason_tag="Y1320";message="m1320";partial=None} in
+    match (A1320.with_partial e (Some {A1320.text="new1320"})).partial with Some x -> x.text | None -> "none");
+  p1320 "with partial keep" (let e = {A1320.reason_tag="Y1320";message="m1320";partial=Some {A1320.text="old1320"}} in
+    match (A1320.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1320 = A1320.Extraction in
+  p1320 "ext consts2" (E1320.provider ^ "|" ^ E1320.route_name ^ "|" ^ string_of_int (List.length E1320.answer_types));
+  p1320 "ext endpoint plain" (E1320.endpoint_path "a/b/c1320" ^ "|" ^ E1320.endpoint_path "/");
+  p1320 "ext body plain" (js1320 (E1320.body ~model_id:"m1320" ~input:"input1320" ~fields:[("h1320", parse1320 {|{"type":"text"}|});("i1320", parse1320 {|{"type":"list"}|})] ()));
+  p1320 "ext validate bogus" (match E1320.validate_fields [("f1320", parse1320 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1320 "ext is answer3" (String.concat "," (List.map (fun t -> b1320 (E1320.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1320.decode_answer t (parse1320 s) with Ok j -> js1320 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1320 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1320"}|}); ("number",{|{"value":1320.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1320]}|});
+     ("estimate",{|{"value":1320}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1320.decode_response ~fields (parse1320 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1320 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1320 u.inputTokens^"/"^fo1320 u.outputTokens^"/"^fo1320 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1320 "ext resp two fields" (resp [("f",parse1320 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1320"}},"usage":{"inputTokens":1320,"outputTokens":2640,"totalTokens":3960}}}|});
+  p1320 "ext resp extra answer" (resp [("f",parse1320 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1320"}}}}|});
+  p1320 "ext resp empty env" (resp [("f",parse1320 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1320 = A1320.Compaction in
+  p1320 "comp part full" (match Cp1320.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1320");("id",Message.String "i1320");("encrypted",Message.String "enc1320")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1320 "comp part summary only2" (match Cp1320.part_of_json (Message.Object [("provider",Message.String "p1320")]) with
+    Some c -> c.provider | None -> "none");
+  p1320 "comp part null" (match Cp1320.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1320 "comp resp with usage" (match Cp1320.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2640)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1320 (u <> None) | None -> "none");
+  p1320 "comp resp scalar" (match Cp1320.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1320 "comp can forms2" (String.concat "," (List.map (fun m -> b1320 (Cp1320.can_compact ?mechanism:m Cp1320.no_compact_api))
+    [Some "trigger"; Some "auto1320"; None]));
+  p1320 "comp unsupported trigger2" (match Cp1320.unsupported_compaction ~provider:"p1320" ~route:"r1320" ~mechanism:"trigger1320" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1320 "comp unsupported endpoint2" (match Cp1320.unsupported_compaction ~provider:"p1320" ~route:"r1320" ~mechanism:"auto1320" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1320 = A1320.Request_encoding in
+  p1320 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1320.of_string s with Some e -> Re1320.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1320"]));
+  p1320 "enc threshold2" (string_of_int (Re1320.fast_gzip_threshold mod 1320));
+  p1320 "enc headers gzip" (let (hs, body) = Re1320.headers ~encoding:Re1320.Gzip "hi1320" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1320 "enc compress small" (match Re1320.compress "x1320" (Some Re1320.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1320 "enc compress none enc" (match Re1320.compress "" (Some Re1320.None_encoding) with Some _ -> "some" | None -> "none");
+  p1320 "enc decompress plain" (match Re1320.decompress Re1320.Zstd "not-zstd1320" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1320 = A1320.Route_adapter in
+  let proto : (Json.t, string, int) R1320.protocol = { id="p2640";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1320.http ~name:"n1320" ~kind:"k1320" ~protocol:proto ~path:"/v1320/" in
+  let model = { R1320.id="m1320"; provider="prov1320"; api } in
+  let reqh = R1320.request ~model:{model with api=R1320.with_base_url api "http://h"} ~prompt:"yo1320" in
+  p1320 "route compile slash" (match R1320.compile reqh with Ok pr -> pr.url ^ " " ^ js1320 pr.body | Error e -> e.message);
+  p1320 "route terminal ok" (match R1320.require_terminal ~route:"r1320"
+      [Turn.Text_delta{id="1";text="only1320";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1320 "route terminal no finish" (match R1320.require_terminal ~route:"r1320"
+      [Turn.Text_delta{id="1";text="hi1320";native=None}; Turn.Text_delta{id="2";text="more1320";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1320 "route stream empty" (match R1320.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1320 "route generate finish2" (match R1320.generate ~send:(fun ~url:_ ~body:_ -> "x1320\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1320 = List.rev !collected1320 in
+   let slice1320 a1320 b1320 =
+     List.filteri (fun i1320 _ -> i1320 >= a1320 && i1320 < b1320) all1320
+   in
+   check "D1320 1 token sub sum"
+     (slice1320 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.751";
+        "0.";
+        "1320.";
+        "0.5" ])
+   ;
+   check "D1320 2 visible tool-result"
+     (slice1320 8 16 =
+      [
+        "2640.";
+        "1320.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1320\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1320\"}";
+        "{\"type\":\"Error\",\"value\":1320}" ])
+   ;
+   check "D1320 3 is-value sanitize"
+     (slice1320 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1320 4 sanitize json allow repair"
+     (slice1320 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1320 5 repair parse-partial"
+     (slice1320 32 40 =
+      [
+        "7931333230090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1320\"";
+        "{\"\239\191\189k1320\":2640}";
+        "{\"a\":[{\"b1320\":[{\"c1320\":\"1320\239\191\189\"}]}]}";
+        "12 0 496 1320 384 0 0 10";
+        "{\\\"j\\\":[1320,],}" ])
+   ;
+   check "D1320 6 parse-partial shapes"
+     (slice1320 40 48 =
+      [
+        "{'k':2640}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1320x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1320,2640]";
+        "{\"a\":1320}" ])
+   ;
+   check "D1320 7 parse-partial allow merge"
+     (slice1320 48 56 =
+      [
+        "\"x1320\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1320" ])
+   ;
+   check "D1320 8 merge cost-matches"
+     (slice1320 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1320\"";
+        "[1320,2640]";
+        "{}";
+        "[1320e-999]";
+        "[1320]";
+        "\"s1320\"";
+        "1320" ])
+   ;
+   check "D1320 9 cost-matches ops"
+     (slice1320 64 72 =
+      [
+        "true";
+        "[1320]";
+        "Infinity";
+        "-Infinity";
+        "1320";
+        "[1320]";
+        "{\"a\":2640}";
+        "{\"a\":[2640]}" ])
+   ;
+   check "D1320 10 override factor"
+     (slice1320 72 80 =
+      [
+        "{\"a\":1320,\"b\":2640,\"c\":3960}";
+        "{\"a\":1320}";
+        "{\"a\":{\"b\":{\"d\":2640},\"c\":2640}}";
+        "{\"a\":2640,\"when\":{\"x\":1320}}";
+        "{\"a\":1320}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1320 11 factor estimate"
+     (slice1320 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1320 12 estimate facts trim encode"
+     (slice1320 88 96 =
+      [
+        "false";
+        "{\"price\":1320,\"overrides\":\"x1320\"}";
+        "{\"price\":1320,\"overrides\":[1320]}";
+        "{\"price\":3960,\"overrides\":[{\"price\":2640},{\"when\":{},\"price\":3960}],\"when\":{}}";
+        "{\"price\":2640,\"overrides\":[{\"when\":{\"x\":{\"equals\":1320}},\"price\":2640},{\"price\":3960}],\"when\":{\"x\":{\"equals\":1320}}}";
+        "1.";
+        "2640.";
+        "1." ])
+   ;
+   check "D1320 13 encode valid-url"
+     (slice1320 96 104 =
+      [
+        "1.";
+        "1320.";
+        "1.";
+        "1320.";
+        "0.";
+        "2640.";
+        "0.";
+        "1320." ])
+   ;
+   check "D1320 14 valid-url query endpoint"
+     (slice1320 104 112 =
+      [
+        "0.";
+        "2640.";
+        "nan";
+        "serviceTier=priority1320,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1320h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2640.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1320/api";
+        "" ])
+   ;
+   check "D1320 15 endpoint normalize"
+     (slice1320 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1320._-";
+        "x%20y%25z1320";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1320 16 normalize fold"
+     (slice1320 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1320#frag&z=";
+        "http://h/p?b=v1320";
+        "http://h/p?a=1320&b=2640";
+        "http://h/p?a=1320&a=2640";
+        "http://h/api/v1320" ])
+   ;
+   check "D1320 17 fold secret auth"
+     (slice1320 128 136 =
+      [
+        "http://h/v1320/?a=1320&a=2640";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1320] | assistant:[call:c1320/f1320] | tool:[res:c1320/f1320={\"type\":\"text\",\"value\":\"ok1320\"}]";
+        "assistant:[call:1320/h1320] | tool:[res:1320/h1320={\"type\":\"text\",\"value\":\"ok1320\"}]";
+        "assistant:[call:1320/f,call:2640/g] | tool:[res:1320/f={\"type\":\"text\",\"value\":\"a1320\"},res:2640/g={\"type\":\"text\",\"value\":\"dup1320\"}]";
+        "developer:[text:dev1320]";
+        "user:[file:{\"uri\":\"u1320.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1320/f] | tool:[res:1320/f={\"type\":\"text\",\"value\":\"x1320\"}]" ])
+   ;
+   check "D1320 18 auth headers api-key"
+     (slice1320 136 144 =
+      [
+        "user:[text:mid1320] | tool:[res:1320/f={\"type\":\"text\",\"value\":\"x1320\"}]";
+        "T:a1320b1320,R:r1320";
+        "none";
+        "Some:part1320";
+        "t1320a,t1320a";
+        "T:ghost1320";
+        "T:fin1320b1320";
+        "R:r1320" ])
+   ;
+   check "D1320 19 auth custom media kind"
+     (slice1320 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1320";
+        "X-A=1320,x-a=2640,x-c=3960";
+        "X-B=2640";
+        "Ok authorization=Bearer  ";
+        "Ok =v1320";
+        "Ok authorization=Bearer v1320";
+        "Ok " ])
+   ;
+   check "D1320 20 media detect extension"
+     (slice1320 152 160 =
+      [
+        "Ok authorization=Bearer env1320";
+        "Err :Missing auth credential: ";
+        "Ok a=1320,b=2640";
+        "Ok b=1320";
+        "Authentication:Missing auth credential: ";
+        "Err K1320:K1320 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1320 21 media data-url base64"
+     (slice1320 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1320 22 base64 make inline"
+     (slice1320 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1320";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1320 23 inline source asset"
+     (slice1320 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1320 24 asset gateway resolve"
+     (slice1320 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTMyMA==";
+        "application/octet-stream|url:https://h/x1320.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1320.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1320 25 resolve select cache"
+     (slice1320 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1320.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1320\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1320.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1320.png";
+        "all" ])
+   ;
+   check "D1320 26 cache manual breakpoints"
+     (slice1320 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1320 27 breakpoints places partial"
+     (slice1320 208 216 =
+      [
+        "true false none";
+        "tools[ns1320(1),b1320*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1320*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1320 28 partial extraction"
+     (slice1320 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1320\"}";
+        "";
+        "none";
+        "new1320";
+        "old1320";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1320 29 extraction decode response"
+     (slice1320 224 232 =
+      [
+        "/a/b/c1320|//";
+        "{\"model\":\"m1320\",\"state\":\"input1320\",\"fields\":{\"h1320\":{\"type\":\"text\"},\"i1320\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1320\"}";
+        "{\"value\":1320.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1320]}" ])
+   ;
+   check "D1320 30 compaction encoding"
+     (slice1320 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1320\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1320/i1320";
+        "none";
+        "none" ])
+   ;
+   check "D1320 31 encoding route"
+     (slice1320 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1320";
+        "Unknown compaction mechanism: auto1320";
+        "gzip,zstd,none,none";
+        "992";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1320 32 route terminal stream"
+     (slice1320 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1320/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
