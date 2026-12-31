@@ -131,6 +131,87 @@ let infos_to_json infos =
            ])
        infos)
 
+(* reference.list wire shape (protocol/src/groups/reference.ts):
+   PublicInfo keeps the Info top level (name, path, description?,
+   hidden?) but its source is PublicSource, LocalSource/GitSource
+   minus description and hidden, and a schema encode drops any
+   other excess. The seeded/internal row keeps description/hidden
+   duplicated into source (the config registration reads them
+   back out), so only the HTTP response shapes through here. A
+   row too malformed to shape rides verbatim except its source
+   still loses description/hidden; nothing is invented and the
+   list never fails on one bad row. *)
+let public_info_json item =
+  let string_field name json =
+    match Json.find name json with
+    | Some (Json.String value) -> Some value
+    | _ -> None
+  in
+  let strip_source_internal = function
+    | Json.Object fields ->
+        Json.Object
+          (List.map
+             (fun (key, value) ->
+               if key = "source" then
+                 match value with
+                 | Json.Object source_fields ->
+                     ( key,
+                       Json.Object
+                         (List.filter
+                            (fun (source_key, _) ->
+                              source_key <> "description"
+                              && source_key <> "hidden")
+                            source_fields) )
+                 | _ -> (key, value)
+               else (key, value))
+             fields)
+    | other -> other
+  in
+  match
+    ( string_field "name" item,
+      string_field "path" item,
+      Json.find "source" item )
+  with
+  | Some name, Some path, Some source -> (
+      let public_source =
+        match string_field "type" source with
+        | Some "local" ->
+            Option.map
+              (fun source_path ->
+                Json.Object
+                  [
+                    ("type", Json.String "local");
+                    ("path", Json.String source_path);
+                  ])
+              (string_field "path" source)
+        | Some "git" ->
+            Option.map
+              (fun repository ->
+                Json.Object
+                  ([ ("type", Json.String "git");
+                     ("repository", Json.String repository) ]
+                  @
+                  match string_field "branch" source with
+                  | Some branch -> [ ("branch", Json.String branch) ]
+                  | None -> []))
+              (string_field "repository" source)
+        | _ -> None
+      in
+      match public_source with
+      | Some public_source ->
+          Json.Object
+            ([ ("name", Json.String name); ("path", Json.String path) ]
+            @ (match string_field "description" item with
+              | Some description ->
+                  [ ("description", Json.String description) ]
+              | None -> [])
+            @ (match Json.find "hidden" item with
+              | Some (Json.Bool hidden) -> [ ("hidden", Json.Bool hidden) ]
+              | _ -> [])
+            @ [ ("source", public_source) ])
+      | None -> strip_source_internal item)
+  | _ -> strip_source_internal item
+
 let make_service ~repos ~ensure ~publish ~schedule =
   let service_ref = ref None in
   let refresh sources =

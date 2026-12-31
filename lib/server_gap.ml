@@ -2294,6 +2294,10 @@ let crud state request route params ~wrap =
             | Some provider ->
                 provider.mcp_list (requested_directory state request)
             | None -> !items)
+        | "reference.list" ->
+            (* PublicInfo/PublicSource: source description/hidden
+               are internal and never ride the wire (par753). *)
+            List.map Reference.public_info_json !items
         | _ -> !items
       in
       Some (wrap (Json.Array items))
