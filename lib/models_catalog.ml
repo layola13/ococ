@@ -2908,6 +2908,51 @@ let variant_to_json (variant : variant) =
    package?, realtime?, settings?, headers?, body?, capabilities,
    variants, experimental?, time, cost, status, enabled, limit. *)
 let model_to_json (model : model_info) =
+  (* Config realtime is stored folded into body (overlay_model,
+     the internal voice reader's shape), but Model.Info carries
+     it top-level after package (schema/model.ts Realtime:
+     protocol, transports? webrtc|websocket, auth?
+     ephemeral|none|direct; core config/plugin/provider.ts copies
+     config realtime onto model.realtime, never into body). Only
+     this encoding shapes: a well-formed body.realtime moves
+     top-level in schema order with excess and wrong-typed
+     leaves dropped, and leaves the emitted body (omitted when
+     nothing else remains); a malformed body.realtime is explicit
+     body config and rides verbatim (par755). *)
+  let realtime, body =
+    match model.body with
+    | Some (Json.Object fields) -> (
+        match List.assoc_opt "realtime" fields with
+        | Some (Json.Object _ as stored)
+          when field_string "protocol" stored <> None ->
+            let shaped =
+              Json.Object
+                ([ ("protocol", Option.get (field "protocol" stored)) ]
+                @ (match field "transports" stored with
+                   | Some (Json.Array items) ->
+                       [
+                         ( "transports",
+                           Json.Array
+                             (List.filter
+                                (function
+                                  | Json.String ("webrtc" | "websocket") ->
+                                      true
+                                  | _ -> false)
+                                items) );
+                       ]
+                   | _ -> [])
+                @ (match field "auth" stored with
+                   | Some (Json.String ("ephemeral" | "none" | "direct"))
+                     as auth ->
+                       [ ("auth", Option.get auth) ]
+                   | _ -> []))
+            in
+            let rest = List.remove_assoc "realtime" fields in
+            ( Some shaped,
+              if rest = [] then None else Some (Json.Object rest) )
+        | _ -> (None, model.body))
+    | _ -> (None, model.body)
+  in
   let compatibility =
     (match Option.bind model.settings (field_string "reasoningField") with
      | Some value -> [ ("reasoningField", Json.String value) ]
@@ -2972,11 +3017,12 @@ let model_to_json (model : model_info) =
      @ (if compatibility = [] then []
         else [ ("compatibility", Json.Object compatibility) ])
      @ opt_field "package" (fun s -> Json.String s) model.package
+     @ opt_field "realtime" Fun.id realtime
      @ opt_field "settings" Fun.id
          (order_settings
             (without_prompt_cache_compatibility model.settings))
      @ opt_field "headers" headers_to_json model.headers
-     @ opt_field "body" Fun.id model.body
+     @ opt_field "body" Fun.id body
      @ [
          ( "capabilities",
            Json.Object
@@ -3275,7 +3321,20 @@ let model_of_json value =
             with_prompt_cache_compatibility (field "settings" value)
               (field "compatibility" value);
           headers = Option.bind (field "headers" value) headers_of_json;
-          body = field "body" value;
+          (* Top-level realtime (Model.Info wire shape) folds back
+             into body, where overlay_model stores it for the
+             internal voice reader, so the catalog cache
+             round-trip through model_to_json is stable (par755). *)
+          body =
+            (match (field "body" value, field "realtime" value) with
+             | body, None -> body
+             | Some (Json.Object fields), Some realtime ->
+                 Some
+                   (Json.Object
+                      (("realtime", realtime)
+                      :: List.remove_assoc "realtime" fields))
+             | _, Some realtime ->
+                 Some (Json.Object [ ("realtime", realtime) ]));
           capabilities =
             {
               tools =
