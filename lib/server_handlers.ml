@@ -1088,7 +1088,8 @@ let session_create ctx request =
     | Some (Json.Object _ as loc) -> (
         match Json.find "directory" loc with
         | Some (Json.String directory)
-          when directory = ""
+          when parentID = None
+               && (directory = ""
                || (directory.[0] <> '/'
                    && not
                         (String.length directory >= 3
@@ -1100,9 +1101,13 @@ let session_create ctx request =
                    && not
                         (String.length directory >= 2
                          && directory.[0] = '\\'
-                         && directory.[1] = '\\')) ->
+                         && directory.[1] = '\\'))) ->
             (* AbsolutePath brand passes decode, then location
-               resolution defects: 500 UnknownError (v2.5.1). *)
+               resolution defects: 500 UnknownError (v2.5.1).
+               With parentID the payload location is ignored
+               (protocol annotation; handler drops it), so even a
+               relative/empty directory never resolves. Decode
+               shape errors above still reject first. *)
             Error (defect_error ())
         | _ ->
         Ok
@@ -1125,11 +1130,15 @@ let session_create ctx request =
   in
   let* model = model_ref_field payload in
   (* No explicit location: the session row takes the server location
-     (info_json reads the row, par52), not the process cwd. Parent
-     inheritance in the store still wins for children. *)
+     (info_json reads the row, par52), not the process cwd. With
+     parentID the explicit location is dropped entirely (original
+     handler passes only parentID; core create takes
+     parent.location), so location/projectID/subpath all inherit
+     from the parent row in the store. *)
   let location =
     match (location, parentID) with
-    | Some _, _ | None, Some _ -> location
+    | _, Some _ -> None
+    | Some _, None -> location
     | None, None ->
         Some { Session.directory = (ctx : context).directory; workspaceID = None }
   in
