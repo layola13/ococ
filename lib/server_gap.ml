@@ -10445,6 +10445,64 @@ let automation_start_scheduler state ~should_stop =
        (fun () -> automation_scheduler_loop state ~should_stop)
        ())
 
+(* Payload decode strips excess keys inside the trigger/action
+   tagged unions (schema/src/automation.ts; no
+   onExcessProperty:"error" for HttpApi payloads): only the
+   variant's own fields reach the handler, whatever type the
+   excess values have. Event triggers have no tz field, so an
+   excess tz must not steer the stored Info tz either. A prompt
+   target's other-variant fields are declared absent (Never) in
+   the original, so a target carrying them is left whole for
+   payload decode to reject, never silently stripped; unknown
+   tags likewise pass through untouched. args/state are
+   Schema.Json data and are never stripped inside. *)
+let automation_strip_fields allowed = function
+  | Json.Object fields ->
+      Json.Object
+        (List.filter (fun (key, _) -> List.mem key allowed) fields)
+  | other -> other
+
+let automation_strip_trigger trigger =
+  match string_field trigger "type" with
+  | Some "at" -> automation_strip_fields [ "type"; "at"; "tz" ] trigger
+  | Some "every" ->
+      automation_strip_fields [ "type"; "every"; "tz" ] trigger
+  | Some "cron" ->
+      automation_strip_fields [ "type"; "cron"; "tz" ] trigger
+  | Some "event" ->
+      automation_strip_fields [ "type"; "server"; "event"; "args" ]
+        trigger
+  | _ -> trigger
+
+let automation_strip_target target =
+  match
+    ( Json.find "session" target,
+      Json.find "subagent" target,
+      Json.find "model" target )
+  with
+  | Some _, None, None -> automation_strip_fields [ "session" ] target
+  | None, Some _, _ ->
+      automation_strip_fields [ "subagent"; "model" ] target
+  | _ -> target
+
+let automation_strip_action action =
+  match string_field action "type" with
+  | Some "prompt" -> (
+      match automation_strip_fields [ "type"; "prompt"; "to" ] action with
+      | Json.Object fields ->
+          Json.Object
+            (List.map
+               (fun (key, value) ->
+                 if key = "to" then (key, automation_strip_target value)
+                 else (key, value))
+               fields)
+      | other -> other)
+  | Some "code" ->
+      automation_strip_fields [ "type"; "code"; "args" ] action
+  | Some "shell" ->
+      automation_strip_fields [ "type"; "command" ] action
+  | _ -> action
+
 let automation_handler state request operation params =
   (* Handler-level gate is per-directory (location config): the
      target directory resolves from the payload, the existing
@@ -10511,6 +10569,8 @@ let automation_handler state request operation params =
                   Json.find "action" payload )
               with
               | Some name, Some trigger, Some action ->
+                  let trigger = automation_strip_trigger trigger in
+                  let action = automation_strip_action action in
                   let id = next_id state "aut" in
                   let now = now_ms () in
                   let directory =
@@ -10645,16 +10705,30 @@ let automation_handler state request operation params =
               | Ok payload -> (
                   (* Update payload decode strips excess keys
                      (sessionID/directory/id/status/...): only
-                     Automation.Update fields may merge in. *)
+                     Automation.Update fields may merge in, and
+                     nested trigger/action excess keys strip at
+                     decode, same as create. *)
                   let payload =
                     match payload with
                     | Json.Object fields ->
                         Json.Object
-                          (List.filter
-                             (fun (key, _) ->
-                               List.mem key
-                                 [ "name"; "trigger"; "action";
-                                   "expires"; "timeout"; "state" ])
+                          (List.filter_map
+                             (fun (key, value) ->
+                               if
+                                 not
+                                   (List.mem key
+                                      [ "name"; "trigger"; "action";
+                                        "expires"; "timeout"; "state" ])
+                               then None
+                               else
+                                 Some
+                                   ( key,
+                                     match key with
+                                     | "trigger" ->
+                                         automation_strip_trigger value
+                                     | "action" ->
+                                         automation_strip_action value
+                                     | _ -> value ))
                              fields)
                     | other -> other
                   in
