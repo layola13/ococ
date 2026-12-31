@@ -210166,4 +210166,803 @@ let () =
         "Ok[1] Tool_call c1382 f {} native=google={\"thoughtSignature\":\"cs1382\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1382 native=google={\"thoughtSignature\":\"rs1382\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1382\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1383 Ai_core two-hundred-ninety-first
+     deep boundary remainder: rotation D1380
+     Ai_core two-hundred-ninetieth/D1381
+     Provider_openai two-hundred-ninetieth/D1382
+     Provider_gemini two-hundred-ninetieth, this
+     Ai_core two-hundred-ninety-first, next
+     D1384 Provider_openai two-hundred-ninety-first;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1380-D1382 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred ninety prior faces still has
+     a full remainder (167/256 values differ
+     from D1380 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1380 with
+     1383/2766 values (gen1383 flips 190/190
+     gen572 pairs forward a->b, same direction
+     as D1377, opposite D1380; pair142 reverse
+     per D1380 state, four-tier missing measured
+     forward-noexc 1 pair142,
+     reverse-noexc 186,
+     forward+single best 0 pair142,
+     reverse+single best 185 pair0, unique zero
+     tier forward+single-exception,
+     see gen1383.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1383 = Ai_core in
+   let module M1383 = Ai_core.Media in
+   let module C1383 = Ai_core.Cache_policy in
+   let js1383 = Json.to_string in
+   let parse1383 s1383 =
+     match Json.parse s1383 with Ok j1383 -> j1383 | Error _ -> failwith s1383
+   in
+   let b1383 = string_of_bool in
+   let mjs1383 =
+     let rec go1383 = function
+       | Message.Null -> "null"
+       | Message.Bool x1383 -> string_of_bool x1383
+       | Message.Int i1383 -> string_of_int i1383
+       | Message.Float f1383 -> string_of_float f1383
+       | Message.String s1383 -> "\"" ^ s1383 ^ "\""
+       | Message.Array xs1383 ->
+           "[" ^ String.concat "," (List.map go1383 xs1383) ^ "]"
+       | Message.Object fs1383 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1383, v1383) -> "\"" ^ k1383 ^ "\":" ^ go1383 v1383) fs1383)
+           ^ "}"
+     in
+     go1383
+   in
+   let fo1383 = function None -> "None" | Some f1383 -> string_of_float f1383 in
+   let hex1383 s1383 =
+     String.concat ""
+       (List.init (String.length s1383)
+          (fun i1383 -> Printf.sprintf "%02x" (Char.code s1383.[i1383])))
+   in
+   let collected1383 = ref [] in
+   let p1383 _label1383 v1383 = collected1383 := v1383 :: !collected1383 in
+  (
+  (* token *)
+  p1383 "sub zero neg" (fo1383 (A1383.subtract_tokens (Some 0.) (Some (-1383.))));
+  p1383 "sub inf neginf" (fo1383 (A1383.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1383 "sub nan" (fo1383 (A1383.subtract_tokens (Some nan) (Some nan)));
+  p1383 "sub tiny" (fo1383 (A1383.subtract_tokens (Some 2766.) (Some 1383.5)));
+  p1383 "sum frac pair" (fo1383 (A1383.sum_tokens [Some 1383.5; Some (-1383.5); None]));
+  p1383 "sum big" (fo1383 (A1383.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1383 "sum two none" (fo1383 (A1383.sum_tokens [None; None]));
+  p1383 "sum cancel" (fo1383 (A1383.sum_tokens [Some 2.383; Some (-1.383); Some 2766.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1383 "visible neg o" (string_of_float (A1383.visible_output_tokens (usage (Some 2766.) (Some 2766.))));
+  p1383 "visible r half" (string_of_float (A1383.visible_output_tokens (usage (Some (-1383.)) (Some 0.))));
+  p1383 "visible neg pos r" (string_of_float (A1383.visible_output_tokens (usage None None)));
+  p1383 "visible none r" (string_of_float (A1383.visible_output_tokens (usage (Some 1383.) (Some (-2766.)))));
+  (* tool result *)
+  p1383 "trv text type" (js1383 (A1383.tool_result_value ~result_type:"error" (Json.String "e1383")));
+  p1383 "trv default type" (js1383 (A1383.tool_result_value (Json.Array [Json.Number "1383"])));
+  p1383 "trv empty type" (js1383 (A1383.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1383 "trv caps error" (js1383 (A1383.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1383 ("is_trv2 "^s) (b1383 (A1383.is_tool_result_value (parse1383 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1383"}|};
+     {|{"type":"content","value":1383}|}; {|{"type":"content","value":[{"type":"file","uri":"u1383"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1383|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1383 ("san2 "^l) (hex1383 (A1383.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1383");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1383 "sanjson str top" (js1383 (A1383.sanitize_json (Json.String "a1383\xed\xb0\x80")));
+  p1383 "sanjson key surrogate" (js1383 (A1383.sanitize_json (Json.Object [("k1383\xed\xa0\x80",Json.String "v1383")])));
+  p1383 "sanjson nested arr" (js1383 (A1383.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1383",Json.Array [Json.Object [("c1383",Json.String "\xed\xb0\x801383")]])]])])));
+  (* allow *)
+  p1383 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1383.Allow.atom lor A1383.Allow.collection) (A1383.Allow.all land A1383.Allow.special) (A1383.Allow.bool land A1383.Allow.str) (lnot 1383) (A1383.Allow.infinity land A1383.Allow.neg_infinity) (A1383.Allow.arr lor A1383.Allow.obj) (A1383.Allow.num land A1383.Allow.bool) (A1383.Allow.str lor A1383.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1383 ("repair2 "^String.escaped s) (String.escaped (A1383.repair_json s)))
+    [{|{"i":1383,}|}; "{'j':2766}"; {|"\udc00\ud800"|}; {|"\u1383"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1383 (match allow with None -> A1383.parse_partial s | Some a -> A1383.parse_partial ~allow:a s)
+    with A1383.Partial_json m -> "Partial:"^m | A1383.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1383 ("pp2 "^String.escaped s) (pp s))
+    ["0x1383"; "[1383,2766)"; {|{"a":1383)}|}; "\"x1383\"z"; "[1383:2766]"; "null1383"; "true1383"; "false1383";
+     "[.1383]"; "+1383"; "1383e+"; ".1383"; "\"t1383"; "[1383,2766;]"; {|{'a':1383}|};
+     "[1383e999]"; "\t[1383]\r"];
+  p1383 "pp allow num str2" (pp ~allow:A1383.Allow.num "true");
+  p1383 "pp allow str num2" (pp ~allow:A1383.Allow.str "null");
+  p1383 "pp allow arr obj2" (pp ~allow:A1383.Allow.arr "{\"a\":1383}");
+  p1383 "pp allow obj arr2" (pp ~allow:A1383.Allow.obj "\"s1383\"");
+  p1383 "pp allow inf neg2" (pp ~allow:A1383.Allow.infinity "-Infinity");
+  p1383 "pp allow neginf pos2" (pp ~allow:A1383.Allow.neg_infinity "Infinity");
+  p1383 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1383 "pp allow atom arr2" (pp ~allow:A1383.Allow.atom "{\"a\":1383}");
+  (* merge *)
+  p1383 "merge patch scalar over obj" (js1383 (A1383.merge_json (parse1383 {|{"a":1383}|}) (parse1383 {|{"a":{"b":2766}}|})));
+  p1383 "merge arr over arr" (js1383 (A1383.merge_json (parse1383 {|{"a":[1383]}|}) (parse1383 {|{"a":1383}|})));
+  p1383 "merge empty obj patch" (js1383 (A1383.merge_json (parse1383 {|{"a":1383}|}) (parse1383 {|{}|})));
+  p1383 "merge null base" (js1383 (A1383.merge_json Json.Null (parse1383 {|{"a":1383}|})));
+  p1383 "merge deep keep sibling" (js1383 (A1383.merge_json (parse1383 {|{"a":{"b":1383,"c":2766}}|}) (parse1383 {|{"a":{"c":4149}}|})));
+  p1383 "merge when in patch only" (js1383 (A1383.merge_json (parse1383 {|{"when":{"x":1383},"a":1383}|}) (parse1383 {|{"a":2766}|})));
+  p1383 "merge num base obj patch" (js1383 (A1383.merge_json (Json.String "s1383") (parse1383 {|{"a":1383}|})));
+  (* cost_matches *)
+  let cm w facts = match A1383.cost_matches (parse1383 w) facts with None -> "None" | Some v -> b1383 v in
+  p1383 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1383 "cm all both true" (cm {|{"all":[{"x":{"equals":1383}},{"y":{"equals":2766}}]}|} [("x",A1383.Fact_number 1383.);("y",A1383.Fact_number 1383.)]);
+  p1383 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1383}},{"y":{"equals":2766}}]}|} [("y",A1383.Fact_number 2766.)]);
+  p1383 "cm not missing" (cm {|{"not":{"x":{"equals":1383}}}|} [("x",A1383.Fact_number 1383.)]);
+  p1383 "cm not scalar" (cm {|{"not":"x1383"}|} []);
+  p1383 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1383.Fact_number 1383.)]);
+  p1383 "cm equals num vs str" (cm {|{"x":{"equals":1383}}|} [("x",A1383.Fact_string "1383")]);
+  p1383 "cm in nums" (cm {|{"x":{"in":[1383,2766]}}|} [("x",A1383.Fact_number 2766.)]);
+  p1383 "cm lt str bound" (cm {|{"x":{"lt":1383}}|} [("x",A1383.Fact_number 1383.)]);
+  p1383 "cm gte eq bound" (cm {|{"x":{"gte":2766}}|} [("x",A1383.Fact_number 1383.)]);
+  p1383 "cm lte over" (cm {|{"x":{"lte":2766}}|} [("x",A1383.Fact_number 2766.)]);
+  p1383 "cm unknown key cond" (cm {|{"x":{"neq":1383}}|} [("x",A1383.Fact_number 2766.)]);
+  (* override/factor *)
+  p1383 "override overrides null" (js1383 (A1383.cost_override (parse1383 {|{"price":1383,"overrides":null}|}) []));
+  p1383 "override string item" (js1383 (A1383.cost_override (parse1383 {|{"price":1383,"overrides":["x1383"]}|}) []));
+  p1383 "override no when match" (js1383 (A1383.cost_override (parse1383 {|{"price":1383,"overrides":[{"when":{"x":{"equals":1}},"price":2766},{"price":4149}]}|}) []));
+  p1383 "override when missing fact" (js1383 (A1383.cost_override (parse1383 {|{"price":1383,"overrides":[{"when":{"x":{"equals":1383}},"price":2766},{"price":4149}]}|}) []));
+  let cf f path = string_of_float (A1383.cost_factor_at (parse1383 f) path) in
+  p1383 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1383 "cf deep num" (cf {|{"a":{"b":2766}}|} ["a";"b"]);
+  p1383 "cf scalar mid path" (cf {|{"a":1383}|} ["a";"b"]);
+  p1383 "cf numeric string" (cf {|{"a":"x1383"}|} ["a"]);
+  p1383 "cf empty path obj" (cf {|1383|} []);
+  p1383 "cf arr leaf" (cf {|{"a":[1383,2766]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1383.estimate_cost (parse1383 cost) u facts) in
+  let u = A1383.empty_cost_usage in
+  p1383 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2766.; cache_read_input_tokens=Some 2766.} []);
+  p1383 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1383 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1383.; reasoning_tokens=Some 2766.} []);
+  p1383 "est websearch zero" (est {|{"webSearch":{"price":1383}}|} {u with web_searches=Some 2.} []);
+  p1383 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1383}]}|}
+    {u with input_tokens=Some 1383.} [("x",A1383.Fact_number 1.)]);
+  p1383 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1383}}}|} {u with media=[("audio","input",[("seconds",2766.)])]} []);
+  p1383 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1383000.; input_tokens=Some 2766.} []);
+  p1383 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1383.Fact_string s->s|A1383.Fact_number n->string_of_float n|A1383.Fact_bool x->b1383 x))
+    (A1383.cost_facts ~usage:usg ~body:(parse1383 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1383 "facts tier string" (facts {|{"service_tier":"flex1383","speed":"fast1383"}|} Turn.empty_usage None);
+  p1383 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1383 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2766.; cacheReadInputTokens=Some 2766.} None);
+  p1383 "trim no slash" (String.escaped (A1383.trim_base_url "http://h1383/api/"));
+  p1383 "trim empty" (String.escaped (A1383.trim_base_url "/"));
+  p1383 "encode reserved" (A1383.encode_uri_component "a+b=c&d");
+  p1383 "encode tilde bang" (A1383.encode_uri_component "!1383*()");
+  p1383 "encode space pct" (A1383.encode_uri_component "x@y:z1383");
+  List.iter (fun s -> p1383 ("valid2 "^s) (b1383 (A1383.valid_url s)))
+    ["http://h1383:80/x"; "wss://h/x1383"; "https://h/%2"; "http://h1383-";
+     "https://h/p#1383"; "http://[::1]"; "http://h:0"; "http://.h1383"];
+  p1383 "query append second" (A1383.apply_query "http://h/p#frag" [("z",["1383"])]);
+  p1383 "query empty val" (A1383.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1383 "query dup keys list" (A1383.apply_query "http://h/p?a=0" [("a",["1383";"2766"])]);
+  p1383 "query multi vals2" (A1383.apply_query "http://h/p" [("a",[]);("b",["1383"])]);
+  p1383 "render slash path" (match A1383.endpoint_render ~base_url:"http://h/api/" ~path:"v1383" () with Ok s->s|Error e->e);
+  p1383 "render query list" (match A1383.endpoint_render ~base_url:"http://h/" ~path:"/v1383" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1383 "render no base path" (match A1383.endpoint_render ~base_url:"" ~path:"/v1383" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1383.history_message = { role; content } in
+  let call id name ns pe = A1383.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1383.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1383.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1383.History_text t -> "text:"^t | A1383.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1383.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1383 r.result | A1383.History_file j -> "file:"^js1383 j) m.content)^"]") msgs) in
+  let txt v = parse1383 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1383 "norm call result same msg" (show (A1383.normalize_tool_history [msg "assistant" [A1383.History_text "first1383"]; msg "assistant" [call "c1383" "f1383" None false];
+    msg "tool" [res "c1383" "f1383" None false (txt "ok1383")]]));
+  p1383 "norm pe call only" (show (A1383.normalize_tool_history [msg "assistant" [call "1383" "h1383" (Some "ns1383") true]; msg "tool" [res "1383" "h1383" (Some "ns1383") true (txt "ok1383")]]));
+  p1383 "norm dup result" (show (A1383.normalize_tool_history [msg "assistant" [call "1383" "f" None false; call "2766" "g" None true];
+    msg "tool" [res "1383" "f" None false (txt "a1383"); res "2766" "g" None true (txt "dup1383")]]));
+  p1383 "norm system only" (show (A1383.normalize_tool_history [msg "system" [A1383.History_text "dev1383"]]));
+  p1383 "norm file part" (show (A1383.normalize_tool_history [msg "user" [A1383.History_file (parse1383 {|{"uri":"u1383.png","mime":"image/png"}|})]]));
+  p1383 "norm ns mismatch" (show (A1383.normalize_tool_history [msg "assistant" [call "1383" "f" (Some "a1383") false];
+    msg "tool" [res "1383" "f" None false (txt "x1383")]]));
+  p1383 "norm assistant mid" (show (A1383.normalize_tool_history [msg "assistant" [A1383.History_text "mid1383"]; msg "tool" [res "1383" "f" None false (txt "x1383")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1383.Fold_text t -> "T:"^t.text | A1383.Fold_reasoning r -> "R:"^r.text
+    | A1383.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1383.Fold_tool_result r -> "Res:"^r.id
+    | A1383.Fold_compaction c -> "Comp:"^c.provider) (A1383.fold_content st)) in
+  let fold evs = let st = A1383.fold_empty () in List.iter (fun e -> ignore (A1383.fold_reduce st e)) evs; st in
+  p1383 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1383";text="a1383";native=None};
+    Turn.Reasoning_delta{id="2766";text="r1383";native=None}; Turn.Text_delta{id="1383";text="b1383";native=None}]));
+  p1383 "fold complete stop" (match A1383.fold_complete (fold [Turn.Text_delta{id="1";text="yo1383";native=None};
+    Turn.Text_delta{id="1";text="more1383";native=None}]) with Some _ -> "some" | None -> "none");
+  p1383 "fold partial reasoning" (match A1383.partial_of_fold (fold [Turn.Reasoning_delta{id="1383";text="part1383";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1383 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1383a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1383b";name="g1383";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1383.fold_tool_call) -> c.id) (A1383.fold_tool_calls st)));
+  p1383 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1383 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1383";native=None}]));
+  p1383 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1383 = A1383.Auth in
+  p1383 "secret placeholder2" (b1383 (A1383.Secret.is_placeholder (A1383.Secret.make "placeholder1383")) ^ b1383 (A1383.Secret.is_placeholder (A1383.Secret.make ""))
+    ^ A1383.Secret.to_string (A1383.Secret.make "sk-1383") ^ js1383 (A1383.Secret.to_json (A1383.Secret.make "sk-1383")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1383.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1383 "auth get header exact" (match Au1383.get_header [("X-A","1383");("x-a","2766")] "x-a" with Some v -> v | None -> "none");
+  p1383 "auth set replace dup" (hdrs (Au1383.set_header [("X-A","1383");("x-a","2766")] "X-A" "4149"));
+  p1383 "auth remove exact" (hdrs (Au1383.remove_header [("X-A","1383");("X-B","2766")] "x-b"));
+  p1383 "auth bearer value" (apply (Au1383.bearer "tok1383") []);
+  p1383 "auth header empty name" (apply (Au1383.header "X-1383" "") []);
+  p1383 "auth api_key env first" (apply (Au1383.from_authentication ~env:(fun n -> if n="K2" then Some "v1383" else None) (Au1383.api_key ["K1";"K2"]) None) []);
+  p1383 "auth api_key env none" (apply (Au1383.from_authentication ~env:(fun _ -> Some "env1383") (Au1383.api_key ["K1383"]) None) []);
+  p1383 "auth api_key explicit none" (apply (Au1383.from_authentication ~env:(fun _ -> Some "env1383") (Au1383.api_key ["K"]) (Some (Some "tok1383"))) []);
+  p1383 "auth custom error" (apply (Au1383.custom (fun hs -> Ok hs)) [("a1383","b1383")]);
+  p1383 "auth and_then both ok" (apply (Au1383.and_then (Au1383.header "a" "1383") (Au1383.header "a" "2766")) []);
+  p1383 "auth or_else second" (apply (Au1383.or_else (Au1383.custom (fun _ -> Error (Au1383.missing "x1383"))) (Au1383.header "c" "2766")) []);
+  p1383 "auth to_ai_error named" (let (t,m) = Au1383.to_ai_error (Au1383.missing "K1383") in t^":"^m);
+  p1383 "auth config env set" (apply (Au1383.credential_bearer (Au1383.config ~env:(fun _ -> Some "env1383") "K1383")) []);
+  (* media *)
+  p1383 "kind forms4" (String.concat "," (List.map M1383.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1383 ("detect2 "^l) (match M1383.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1383","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1383 ("ext2 "^s) (match M1383.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1383 "filetype upper ext" (match M1383.file_media_type "junk1383" "photo1383.PNG" with Some t -> t | None -> "none");
+  p1383 "filetype dotfile" (match M1383.file_media_type "junk1383" "noext1383" with Some t -> t | None -> "none");
+  let asset a = a.M1383.media_type ^ "|" ^ (match a.M1383.source with M1383.Bytes r -> "bytes:"^hex1383 r.data | M1383.Base64 r -> "b64:"^r.data | M1383.Url r -> "url:"^r.url | M1383.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1383.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1383 ("dataurl4 "^s) (tryasset (fun () -> M1383.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1383 "parse data url b64" (match M1383.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1383 ("isb64d "^String.escaped s) (b1383 (M1383.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1383 ("decodeheadd "^String.escaped s) (hex1383 (M1383.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1383 "b64 encode3" (String.concat "," (List.map M1383.base64_encode [""; "a"; "ab"; "\x00\x01"; "2766"]));
+  p1383 "make string url" (tryasset (fun () -> M1383.make (M1383.String_input "https://h/x1383.jpg")));
+  p1383 "make bytes png" (tryasset (fun () -> M1383.make (M1383.Bytes_input "GIF89a1383")));
+  p1383 "image data url" (tryasset (fun () -> M1383.image (M1383.String_input "https://h/x1383.mp4")));
+  p1383 "inline bytes2" (match M1383.inline (M1383.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1383 "inline url" (match M1383.inline (M1383.url ~media_type:"video/mp4" "https://h/i1383.mp4") with Some _ -> "some" | None -> "none");
+  p1383 "is_image forms2" (String.concat "," (List.map (fun mt -> b1383 (M1383.is_image_asset (M1383.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1383 "source b64 json" (js1383 (M1383.source_to_json (M1383.Base64 {data="QQ==";media_type="image/gif"})));
+  p1383 "source ref json" (js1383 (M1383.source_to_json (M1383.Ref {provider="openai";id="f1383";media_type=Some "image/png"})));
+  p1383 "source of json ref" (match M1383.source_of_json (parse1383 {|{"type":"url","url":"https://h/z1383.png"}|}) with Some s -> js1383 (M1383.source_to_json s) | None -> "none");
+  p1383 "asset json plain" (js1383 (M1383.asset_to_json (M1383.bytes ~media_type:"image/gif" "GIF89a")));
+  p1383 "local https ok" (match M1383.local_file_rejection (M1383.url "file:///tmp/x1383.png") with Some m -> m | None -> "none");
+  p1383 "expires set" (fo1383 (M1383.expires_at (M1383.url ~expires_at:1383. "https://h/x")));
+  p1383 "from tool file https" (asset (M1383.from_tool_file ~uri:"https://h/t1383.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1383.No_explicit -> "none" | C1383.Explicit_all -> "all" | C1383.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1383 ("gateway4 "^s) (expl (C1383.gateway_cache s)))
+    ["anthropic/claude-1383"; "azure/gpt-1383"; "vertex/gemini-1383"; "cohere/x1383"; "xai/x1383"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1383.r_tools r.C1383.r_system
+    (match r.C1383.r_messages with None -> "none" | Some C1383.Latest_user_message -> "user" | Some C1383.Latest_assistant -> "asst" | Some (C1383.Tail n) -> "tail"^string_of_int n) in
+  p1383 "resolve object tail" (resolved (C1383.resolve (Some (C1383.Object {tools=Some true;system=Some true;messages=Some (Some (C1383.Tail 0));ttl=Some "1h"}))));
+  p1383 "resolve object none-msg" (resolved (C1383.resolve (Some (C1383.Object {tools=Some true;system=Some true;messages=Some (Some C1383.Latest_assistant);ttl=Some "24h"}))));
+  p1383 "resolve absent" (resolved (C1383.resolve None));
+  p1383 "select no-explicit auto" (resolved (C1383.select_policy C1383.No_explicit None));
+  p1383 "select targets auto2" (resolved (C1383.select_policy (C1383.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1383.part = { kind; cache } in
+  let hint ttl : C1383.hint = { ttl } in
+  let req tools system messages cache explicit : C1383.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1383:C1383.part) = p1383.kind^(match p1383.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1383.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1383.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1383.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1383.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1383.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1383.messages)^"]" in
+  let msgc role kinds : C1383.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1383 "cache auto tools sys" (showreq (C1383.apply (req [C1383.Tool{name="b1383";cache=None};C1383.Namespace{name="ns1383";tools=[C1383.Tool{name="a1383";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1383.Auto) C1383.Explicit_all)));
+  p1383 "cache manual tool hint2" (showreq (C1383.with_manual (req [C1383.Tool{name="t1383";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1383.Explicit_all)
+    {C1383.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1383 "cache manual mixed oob" (showreq (C1383.with_manual (req [] [] [] None C1383.Explicit_all)
+    {C1383.tool_hints=[(-1,hint None)];system_hints=[(1383,hint None)];message_hints=[((0,1383),hint None)]}));
+  p1383 "breakpoints cap0" (let bp = C1383.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1383.max_breakpoints);
+  p1383 "cache control hint5m" (let bp = C1383.new_breakpoints () in
+    match C1383.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1383 j | None -> "none");
+  p1383 "cache control drain" (let bp = C1383.new_breakpoints ~cap:2 () in
+    let first = C1383.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1383.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1383 "places none policy" (b1383 (C1383.places_markers (req [] [] [] None C1383.No_explicit)));
+  p1383 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1383 v) (C1383.openai_ttl_fields C1383.Explicit_all (Some (C1383.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1383 "manual of applied2" (let r = C1383.apply (req [C1383.Tool{name="t1383";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1383.Auto) C1383.Explicit_all) in
+    let m = C1383.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1383 "partial to json2" (js1383 (A1383.partial_to_json {A1383.text=""}));
+  p1383 "partial of json text" (match A1383.partial_of_json (parse1383 {|{"text":"hi1383"}|}) with Some x -> x.text | None -> "none");
+  p1383 "partial of json scalar" (match A1383.partial_of_json (parse1383 {|{"text":1383}|}) with Some x -> x.text | None -> "none");
+  p1383 "with partial set" (let e = {A1383.reason_tag="Y1383";message="m1383";partial=None} in
+    match (A1383.with_partial e (Some {A1383.text=""})).partial with Some x -> x.text | None -> "none");
+  p1383 "with partial keep" (let e = {A1383.reason_tag="Y1383";message="m1383";partial=Some {A1383.text=""}} in
+    match (A1383.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1383 = A1383.Extraction in
+  p1383 "ext consts2" (E1383.provider ^ "|" ^ E1383.route_name ^ "|" ^ string_of_int (List.length E1383.answer_types));
+  p1383 "ext endpoint plain" (E1383.endpoint_path "/a/b1383/" ^ "|" ^ E1383.endpoint_path "");
+  p1383 "ext body plain" (js1383 (E1383.body ~model_id:"m1383" ~input:"" ~fields:[] ()));
+  p1383 "ext validate bogus" (match E1383.validate_fields [("f1383", parse1383 {|{"type":"bogus1383"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1383 "ext is answer3" (String.concat "," (List.map (fun t -> b1383 (E1383.is_answer_type t)) ["boolean";"estimate";"bogus1383";""]));
+  let dec t s = match E1383.decode_answer t (parse1383 s) with Ok j -> js1383 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1383 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1383}|}); ("number",{|{"value":"1383"}|});
+     ("date",{|{"value":1383}|}); ("list",{|{"value":"x1383"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1383.decode_response ~fields (parse1383 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1383 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1383 u.inputTokens^"/"^fo1383 u.outputTokens^"/"^fo1383 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1383 "ext resp two fields" (resp [("f",parse1383 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1383"}}}}|});
+  p1383 "ext resp extra answer" (resp [("f",parse1383 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1383}}}}|});
+  p1383 "ext resp empty env" (resp [("f",parse1383 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1383 = A1383.Compaction in
+  p1383 "comp part full" (match Cp1383.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1383");("encrypted",Message.String "enc1383")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1383 "comp part summary only2" (match Cp1383.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1383")]) with
+    Some c -> c.provider | None -> "none");
+  p1383 "comp part null" (match Cp1383.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1383 "comp resp with usage" (match Cp1383.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1383 (u <> None) | None -> "none");
+  p1383 "comp resp scalar" (match Cp1383.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1383 "comp can forms2" (String.concat "," (List.map (fun m -> b1383 (Cp1383.can_compact ?mechanism:m Cp1383.no_compact_api))
+    [Some "endpoint"; Some "trigger1383"; Some ""]));
+  p1383 "comp unsupported trigger2" (match Cp1383.unsupported_compaction ~provider:"p1383" ~route:"r1383" ~mechanism:"endpoint1383" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1383 "comp unsupported endpoint2" (match Cp1383.unsupported_compaction ~provider:"p1383" ~route:"r1383" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1383 = A1383.Request_encoding in
+  p1383 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1383.of_string s with Some e -> Re1383.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1383 "enc threshold2" (string_of_int (Re1383.fast_gzip_threshold / 1383));
+  p1383 "enc headers gzip" (let (hs, body) = Re1383.headers ~encoding:Re1383.Zstd "hi1383" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1383 "enc compress small" (match Re1383.compress "x1383" (Some Re1383.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1383 "enc compress none enc" (match Re1383.compress "x1383" (Some Re1383.None_encoding) with Some _ -> "some" | None -> "none");
+  p1383 "enc decompress plain" (match Re1383.decompress Re1383.Gzip "not-gzip1383" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1383 = A1383.Route_adapter in
+  let proto : (Json.t, string, int) R1383.protocol = { id="p1383";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1383.http ~name:"n1383" ~kind:"k1383" ~protocol:proto ~path:"v1383" in
+  let model = { R1383.id="m1383"; provider="prov1383"; api } in
+  let reqh = R1383.request ~model:{model with api=R1383.with_base_url api "http://h/base1383/"} ~prompt:"hi1383" in
+  p1383 "route compile slash" (match R1383.compile reqh with Ok pr -> pr.url ^ " " ^ js1383 pr.body | Error e -> e.message);
+  p1383 "route terminal ok" (match R1383.require_terminal ~route:"r1383"
+      [Turn.Text_delta{id="1";text="hi1383";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1383 "route terminal no finish" (match R1383.require_terminal ~route:"r1383"
+      [Turn.Text_delta{id="1";text="hi1383";native=None}; Turn.Text_delta{id="2";text="more1383";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1383 "route stream empty" (match R1383.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1383 "route generate finish2" (match R1383.generate ~send:(fun ~url:_ ~body:_ -> "a1383\nb1383\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1383 = List.rev !collected1383 in
+   let slice1383 a1383 b1383 =
+     List.filteri (fun i1383 _ -> i1383 >= a1383 && i1383 < b1383) all1383
+   in
+   check "D1383 1 token sub sum"
+     (slice1383 0 8 =
+      [
+        "1383.";
+        "0.";
+        "nan";
+        "1382.5";
+        "0.";
+        "-inf";
+        "None";
+        "2767." ])
+   ;
+   check "D1383 2 visible tool-result"
+     (slice1383 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4149.";
+        "{\"type\":\"error\",\"value\":\"e1383\"}";
+        "{\"type\":\"json\",\"value\":[1383]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1383 3 is-value sanitize"
+     (slice1383 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1383 4 sanitize json allow repair"
+     (slice1383 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1383 5 repair parse-partial"
+     (slice1383 32 40 =
+      [
+        "780d0a7931333833";
+        "0b1b";
+        "e29da4";
+        "\"a1383\239\191\189\"";
+        "{\"k1383\239\191\189\":\"v1383\"}";
+        "{\"a\":[{\"b1383\":[{\"c1383\":\"\239\191\1891383\"}]}]}";
+        "511 496 0 -1384 0 12 0 13";
+        "{\\\"i\\\":1383,}" ])
+   ;
+   check "D1383 6 parse-partial shapes"
+     (slice1383 40 48 =
+      [
+        "{'j':2766}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1383\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1383]";
+        "{}" ])
+   ;
+   check "D1383 7 parse-partial allow merge"
+     (slice1383 48 56 =
+      [
+        "\"x1383\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1383" ])
+   ;
+   check "D1383 8 merge cost-matches"
+     (slice1383 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1383\"";
+        "[1383]";
+        "{}";
+        "[1383e999]";
+        "[1383]";
+        "true";
+        "null" ])
+   ;
+   check "D1383 9 cost-matches ops"
+     (slice1383 64 72 =
+      [
+        "{\"a\":1383}";
+        "\"s1383\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1383}";
+        "{\"a\":{\"b\":2766}}";
+        "{\"a\":1383}" ])
+   ;
+   check "D1383 10 override factor"
+     (slice1383 72 80 =
+      [
+        "{\"a\":1383}";
+        "{\"a\":1383}";
+        "{\"a\":{\"b\":1383,\"c\":4149}}";
+        "{\"when\":{\"x\":1383},\"a\":2766}";
+        "{\"a\":1383}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1383 11 factor estimate"
+     (slice1383 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1383 12 estimate facts trim encode"
+     (slice1383 88 96 =
+      [
+        "false";
+        "{\"price\":1383,\"overrides\":null}";
+        "{\"price\":1383,\"overrides\":[\"x1383\"]}";
+        "{\"price\":1383,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2766},{\"price\":4149}]}";
+        "{\"price\":1383,\"overrides\":[{\"when\":{\"x\":{\"equals\":1383}},\"price\":2766},{\"price\":4149}]}";
+        "1.";
+        "2766.";
+        "1383." ])
+   ;
+   check "D1383 13 encode valid-url"
+     (slice1383 96 104 =
+      [
+        "1.";
+        "1383.";
+        "1.";
+        "0.";
+        "0.";
+        "2766.";
+        "2.766";
+        "2766." ])
+   ;
+   check "D1383 14 valid-url query endpoint"
+     (slice1383 104 112 =
+      [
+        "3825378.";
+        "1383.";
+        "inf";
+        "serviceTier=flex1383,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2766.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1383/api";
+        "" ])
+   ;
+   check "D1383 15 endpoint normalize"
+     (slice1383 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1383*()";
+        "x%40y%3Az1383";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1383 16 normalize fold"
+     (slice1383 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1383";
+        "http://h/p?b=";
+        "http://h/p?a=1383&a=2766";
+        "http://h/p?b=1383";
+        "http://h/apiv1383" ])
+   ;
+   check "D1383 17 fold secret auth"
+     (slice1383 128 136 =
+      [
+        "http://h/v1383?";
+        "InvalidRequest: Invalid request URL: /v1383";
+        "assistant:[text:first1383] | assistant:[call:c1383/f1383] | tool:[res:c1383/f1383={\"type\":\"text\",\"value\":\"ok1383\"}]";
+        "assistant:[call:1383/h1383] | tool:[res:1383/h1383={\"type\":\"text\",\"value\":\"ok1383\"}]";
+        "assistant:[call:1383/f,call:2766/g] | tool:[res:1383/f={\"type\":\"text\",\"value\":\"a1383\"},res:2766/g={\"type\":\"text\",\"value\":\"dup1383\"}]";
+        "system:[text:dev1383]";
+        "user:[file:{\"uri\":\"u1383.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1383/f] | tool:[res:1383/f={\"type\":\"text\",\"value\":\"x1383\"}]" ])
+   ;
+   check "D1383 18 auth headers api-key"
+     (slice1383 136 144 =
+      [
+        "assistant:[text:mid1383] | tool:[res:1383/f={\"type\":\"text\",\"value\":\"x1383\"}]";
+        "T:a1383b1383,R:r1383";
+        "none";
+        "None";
+        "t1383a,t1383b";
+        "";
+        "T:ab1383";
+        "R:r" ])
+   ;
+   check "D1383 19 auth custom media kind"
+     (slice1383 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1383";
+        "x-a=4149";
+        "X-A=1383";
+        "Ok authorization=Bearer tok1383";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1383";
+        "Ok authorization=Bearer env1383" ])
+   ;
+   check "D1383 20 media detect extension"
+     (slice1383 152 160 =
+      [
+        "Ok authorization=Bearer tok1383";
+        "Ok a1383=b1383";
+        "Ok a=2766";
+        "Ok c=2766";
+        "Authentication:Missing auth credential: K1383";
+        "Ok authorization=Bearer env1383";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1383 21 media data-url base64"
+     (slice1383 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1383 22 base64 make inline"
+     (slice1383 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1383 23 inline source asset"
+     (slice1383 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1383 24 asset gateway resolve"
+     (slice1383 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,Mjc2Ng==";
+        "application/octet-stream|url:https://h/x1383.jpg";
+        "image/gif|bytes:47494638396131333833";
+        "application/octet-stream|url:https://h/x1383.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1383 25 resolve select cache"
+     (slice1383 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1383\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1383.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1383.";
+        "audio/mpeg|url:https://h/t1383.mp3";
+        "all" ])
+   ;
+   check "D1383 26 cache manual breakpoints"
+     (slice1383 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1383 27 breakpoints places partial"
+     (slice1383 208 216 =
+      [
+        "false true none";
+        "tools[b1383,ns1383(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1383] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1383 28 partial extraction"
+     (slice1383 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1383";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1383 29 extraction decode response"
+     (slice1383 224 232 =
+      [
+        "//a/b1383/|/";
+        "{\"model\":\"m1383\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1383 30 compaction encoding"
+     (slice1383 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1383\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1383/-";
+        "none";
+        "none" ])
+   ;
+   check "D1383 31 encoding route"
+     (slice1383 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1383";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1516";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1383 32 route terminal stream"
+     (slice1383 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1383/v1383 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
