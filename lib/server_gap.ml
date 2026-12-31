@@ -2072,56 +2072,140 @@ let persist_push state =
             Kv.remove db entry.key)
         (Kv.scan_all db "push:session:")
 
+(* Stored-row decode (push/list.ts decodeStored/decodeSettings/
+   decodeBell over schema/push.ts): a kv row that fails the struct
+   decode is absent whole -- never default-filled -- and excess
+   fields strip at every level. DeviceID is a lowercase canonical
+   UUID, Time is NonNegativeInt, Level/Platform are literals.
+   Devices key by the kv key readDevice resolves; the stored id
+   is what toDevice shows. Malformed settings fall back to
+   {paused:false} (readSettings). *)
+let push_time_field json name =
+  match int_field json name with
+  | Some value when value >= 0 -> Some value
+  | _ -> None
+
+let push_valid_level = function
+  | "all" | "attention" | "none" -> true
+  | _ -> false
+
+let decode_push_bell json =
+  match string_field json "level" with
+  | Some level when push_valid_level level -> (
+      match Json.find "until" json with
+      | None -> Some (Json.Object [ ("level", Json.String level) ])
+      | Some _ -> (
+          match push_time_field json "until" with
+          | Some until ->
+              Some
+                (Json.Object
+                   [
+                     ("level", Json.String level);
+                     ("until", Json.Number (string_of_int until));
+                   ])
+          | None -> None))
+  | _ -> None
+
+let decode_push_settings json =
+  match Json.find "paused" json with
+  | Some (Json.Bool paused) -> (
+      match Json.find "until" json with
+      | None -> Some (Json.Object [ ("paused", Json.Bool paused) ])
+      | Some _ -> (
+          match push_time_field json "until" with
+          | Some until ->
+              Some
+                (Json.Object
+                   [
+                     ("paused", Json.Bool paused);
+                     ("until", Json.Number (string_of_int until));
+                   ])
+          | None -> None))
+  | _ -> None
+
+let push_device_id_valid id =
+  String.length id = 36
+  && List.for_all
+       (fun index ->
+         let c = id.[index] in
+         if List.mem index [ 8; 13; 18; 23 ] then c = '-'
+         else
+           (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+       (List.init 36 Fun.id)
+
+let decode_push_stored value =
+  let sessions =
+    match Json.find "sessions" value with
+    | Some (Json.Object fields) ->
+        List.fold_right
+          (fun (session_id, bell) acc ->
+            match (acc, decode_push_bell bell) with
+            | Some sessions, Some bell -> Some ((session_id, bell) :: sessions)
+            | _ -> None)
+          fields (Some [])
+    | _ -> None
+  in
+  let default_level =
+    match Json.find "settings" value with
+    | Some settings -> (
+        match string_field settings "default" with
+        | Some level when push_valid_level level -> Some level
+        | _ -> None)
+    | None -> None
+  in
+  match
+    ( string_field value "id", string_field value "name",
+      string_field value "platform", string_field value "callbackURL",
+      push_time_field value "expiresAt", string_field value "phoneKey",
+      string_field value "serverKey", string_field value "secret",
+      default_level, sessions,
+      (match Json.find "paused" value with
+       | Some (Json.Bool paused) -> Some paused
+       | _ -> None),
+      push_time_field value "createdAt",
+      push_time_field value "updatedAt" )
+  with
+  | ( Some id, Some name, Some platform, Some callback_url,
+      Some expires_at, Some phone_key, Some server_key, Some secret,
+      Some default_level, Some sessions, Some paused, Some created,
+      Some updated )
+    when push_device_id_valid id
+         && (platform = "android" || platform = "ios") ->
+      Some
+        {
+          id;
+          name;
+          platform;
+          callback_url;
+          phone_key;
+          server_key;
+          secret;
+          expires_at;
+          default_level;
+          paused;
+          sessions;
+          created;
+          updated;
+        }
+  | _ -> None
+
 let load_push state db =
-  (match Kv.get db "push:settings" with
-  | Some settings -> state.push_settings <- settings
-  | None -> ());
+  state.push_settings <-
+    (match Kv.get db "push:settings" with
+     | Some settings -> (
+         match decode_push_settings settings with
+         | Some settings -> settings
+         | None -> Json.Object [ ("paused", Json.Bool false) ])
+     | None -> Json.Object [ ("paused", Json.Bool false) ]);
   Hashtbl.clear state.push_devices;
   List.iter
     (fun (entry : Kv.entry) ->
-      let value = entry.value in
-      match
-        ( string_field value "id", string_field value "name",
-          string_field value "platform" )
-      with
-      | Some id, Some name, Some platform ->
-          let sessions =
-            match Json.find "sessions" value with
-            | Some (Json.Object fields) -> fields
-            | _ -> []
-          in
-          Hashtbl.replace state.push_devices id
-            {
-              id;
-              name;
-              platform;
-              callback_url =
-                Option.value (string_field value "callbackURL") ~default:"";
-              phone_key =
-                Option.value (string_field value "phoneKey") ~default:"";
-              server_key =
-                Option.value (string_field value "serverKey") ~default:"";
-              secret =
-                Option.value (string_field value "secret") ~default:"";
-              expires_at =
-                Option.value (int_field value "expiresAt") ~default:0;
-              default_level =
-                (match Json.find "settings" value with
-                | Some settings ->
-                    Option.value (string_field settings "default")
-                      ~default:"all"
-                | None -> "all");
-              paused =
-                (match Json.find "paused" value with
-                | Some (Json.Bool paused) -> paused
-                | _ -> false);
-              sessions;
-              created =
-                Option.value (int_field value "createdAt") ~default:0;
-              updated =
-                Option.value (int_field value "updatedAt") ~default:0;
-            }
-      | _ -> ())
+      let key_id =
+        String.sub entry.key 12 (String.length entry.key - 12)
+      in
+      match decode_push_stored entry.value with
+      | Some device -> Hashtbl.replace state.push_devices key_id device
+      | None -> ())
     (Kv.scan_all db "push:device:");
   Hashtbl.clear state.push_session_bells;
   List.iter
@@ -2129,7 +2213,10 @@ let load_push state db =
       let session_id =
         String.sub entry.key 13 (String.length entry.key - 13)
       in
-      Hashtbl.replace state.push_session_bells session_id entry.value)
+      match decode_push_bell entry.value with
+      | Some bell ->
+          Hashtbl.replace state.push_session_bells session_id bell
+      | None -> ())
     (Kv.scan_all db "push:session:")
 
 let load_persisted state db =
