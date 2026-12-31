@@ -12471,11 +12471,11 @@ let pv_opt_number ?(expected = "number") ?(null_ok = false) payload name =
   | Some (Json.Number _) -> None
   | Some _ -> pv_expected (pv_suffix null_ok expected) [ pv_k name ]
 
-let pv_req_enum ~expected values payload name =
+let pv_req_enum ~expected ?(prefix = []) values payload name =
   match Json.find name payload with
-  | None -> pv_missing [ pv_k name ]
+  | None -> pv_missing (prefix @ [ pv_k name ])
   | Some (Json.String value) when List.mem value values -> None
-  | Some _ -> pv_expected expected [ pv_k name ]
+  | Some _ -> pv_expected expected (prefix @ [ pv_k name ])
 
 let pv_opt_enum ~expected ?(null_ok = false) ?(prefix = []) values payload
     name =
@@ -12808,6 +12808,24 @@ let pv_opt_nonnegative_int ?(prefix = []) payload name =
    PersistentPty.CreateInput/UpdateInput are { cols, rows }
    (schema/src/persistent-pty.ts). *)
 let pv_size ?(cols_first = false) payload =
+(* Push.Time is NonNegativeInt (schema/src/push.ts): required
+   expiresAt on register, optional until on Bell/Settings. *)
+let pv_req_nonnegative_int payload name =
+  match Json.find name payload with
+  | None -> pv_missing [ pv_k name ]
+  | Some _ -> pv_opt_nonnegative_int payload name
+
+(* Push.DeviceSettings { default: Push.Level }: optional on
+   register and device.update, null rejected. *)
+let pv_push_device_settings payload =
+  match Json.find "settings" payload with
+  | None -> None
+  | Some (Json.Object _ as settings) ->
+      pv_req_enum ~expected:"Push.Level" ~prefix:[ pv_k "settings" ]
+        [ "all"; "attention"; "none" ] settings "default"
+  | Some _ -> pv_expected "Push.DeviceSettings" [ pv_k "settings" ]
+
+let pv_size payload =
   match Json.find "size" payload with
   | None -> None
   | Some (Json.Object _ as size) ->
@@ -13290,25 +13308,28 @@ let pv_validate operation (request : Http_server.request) params =
       with_payload (fun p ->
           [ pv_array ~required:true ~elem_string:true p "targets" ])
   | "experimental.push.settings.set" ->
-      with_payload (fun p -> [ pv_req_bool p "paused" ])
+      with_payload (fun p ->
+          [ pv_req_bool p "paused"; pv_opt_nonnegative_int p "until" ])
   | "experimental.push.device.register" -> (
       match uuid_param with
       | Some _ as error -> error
       | None ->
           with_payload (fun p ->
               [ pv_req_string p "callbackURL";
+                pv_req_nonnegative_int p "expiresAt";
                 pv_req_string p "publicKey";
                 pv_req_enum ~expected:"Push.Platform" [ "android"; "ios" ] p
                   "platform";
-                pv_req_string p "name" ]))
+                pv_req_string p "name"; pv_push_device_settings p ]))
   | "experimental.push.device.update" ->
       with_payload (fun p ->
-          [ pv_opt_bool p "paused"; pv_opt_object p "settings" ])
+          [ pv_opt_bool p "paused"; pv_push_device_settings p ])
   | "experimental.push.device.session.set"
   | "experimental.push.session.set" ->
       with_payload (fun p ->
           [ pv_req_enum ~expected:"Push.Level"
-              [ "all"; "attention"; "none" ] p "level" ])
+              [ "all"; "attention"; "none" ] p "level";
+            pv_opt_nonnegative_int p "until" ])
   | "experimental.automation.create"
   | "experimental.automation.update" ->
       let creating = operation = "experimental.automation.create" in
