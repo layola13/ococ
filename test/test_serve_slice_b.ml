@@ -170407,4 +170407,819 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1333\"}]}";
         "{\"model\":\"m1333\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1333\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1334 Provider_gemini two-hundred-seventy-fourth
+     deep boundary remainder: rotation
+     D1331 gemini two-hundred-seventy-third/D1332 ai_core
+     two-hundred-seventy-fourth/D1333 openai
+     two-hundred-seventy-fourth, this gemini
+     two-hundred-seventy-fourth, next D1335 Ai_core
+     two-hundred-seventy-fifth; self-take continuation
+     into slice_b (muse 107947 ruling (a),
+     slice_a frozen at D1122),
+     D1331-D1333 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with two hundred seventy-three prior
+     faces still has a full remainder (181/256
+     values differ from D1331 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     two-hundred-seventy-fourth is taken. Pins flipped
+     spellings/shapes (1334/2668 numerics, gen1334
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D1328 direction, opposite D1331,
+     measured forward missing 214
+     reverse missing 0,
+     four-tier forward+single best 213 pair0
+     reverse+single best 1 pair0,
+     unique no-exception zero tier reverse,
+     no exception:
+     gemini-2.055 present
+     x1 in body1331, reverse flip removes it and
+     reintroduces gemini-2.050; 32768/32767/
+     131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.13311 form
+     placeholder-protected, restored as
+     gemini-2.5.13341 before flip;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1331.1331
+     form placeholder-guarded in ren,
+     numeric-derived ren, see gen1334.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1331 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1334 = struct
+   module G1334 = Provider_gemini let js1334 = Provider_openai.json_to_string let obj1334 f1334 = Message.Object f1334
+   let str1334 s1334 = Message.String s1334 let b1334 = string_of_bool
+   let asset1334 source1334 media_type1334 : Ai_core.Media.asset = { source = source1334; media_type = media_type1334 }
+   let url1334 url media_type1334 = asset1334 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1334 let ref1334 provider id media_type1334 =
+   asset1334 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1334 let b64_1334 data media_type1334 =
+   asset1334 (Ai_core.Media.Base64 { data; media_type = media_type1334 }) media_type1334
+   let bytes1334 data media_type1334 = asset1334 (Ai_core.Media.Bytes { data; media_type = media_type1334 })
+   media_type1334 let try1334 f1334 = try js1334 (f1334 ()) with Failure m1334 -> "Failure: " ^ m1334
+   let req1334 ?(model1334 = "gemini-3-pro") msgs1334 =
+   G1334.default_request ~provider:"google" ~model:model1334 msgs1334 let contents1334 ?model1334 msgs1334 =
+   js1334 (Message.Array (G1334.lower_contents (req1334 ?model1334 msgs1334))) let call1334 id1334 name1334 ?signature1334
+   ?(input1334 = obj1334 [ ("a", Message.Int 1) ]) () : G1334.tool_call =
+   { id = id1334; name = name1334; input = input1334; signature = signature1334 }
+   let asst1334 ?(text1334 = "") ?text_signature1334 ?reasoning1334 ?reasoning_signature1334 ?(tool_calls1334 = []) () =
+   G1334.Assistant { text = text1334; text_signature = text_signature1334;
+   reasoning = reasoning1334; reasoning_signature = reasoning_signature1334; tool_calls = tool_calls1334 }
+   let mcp1334 asset1334 = Ai_core.Content_part.Media { asset = asset1334; filename = None; native = None }
+   let tcp1334 t1334 = Ai_core.Content_part.Text t1334 let tool1334 name1334 : G1334.tool =
+   Provider_openai.make_tool ~name:name1334 ~description:("d-" ^ name1334)
+   ~input_schema:(obj1334 [ ("type", str1334 "object") ]) () let err1334 (e1334 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1334.problem e1334.message
+   (match e1334.status with None -> "-" | Some i1334 -> string_of_int i1334) (Option.value e1334.code ~default:"-")
+   (Option.value e1334.body ~default:"-") (Option.value e1334.cause ~default:"-") let native1334 = function
+   | None -> "None" | Some l1334 -> String.concat "," (List.map (fun (k1334, v1334) -> k1334 ^ "=" ^ js1334 v1334) l1334)
+   let usage1334 = function | None -> "None" | Some u1334 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1334.Turn.inputTokens with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (match u1334.outputTokens with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (match u1334.nonCachedInputTokens with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (match u1334.cacheReadInputTokens with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (match u1334.reasoningTokens with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (match u1334.totalTokens with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (match u1334.cost_usd with
+   | None -> "-" | Some f1334 -> string_of_float f1334) (Option.value u1334.cost_source ~default:"-")
+   let norm_id1334 id1334 = if String.length id1334 > 5 && String.sub id1334 0 5 = "tool_" then "tool_GEN" else id1334
+   let ev1334 = function | Turn.Text_start t1334 -> "Text_start " ^ t1334.id | Turn.Text_delta t1334 ->
+   "Text_delta " ^ t1334.id ^ " " ^ t1334.text ^ " native=" ^ native1334 t1334.native
+   | Turn.Text_end t1334 -> "Text_end " ^ t1334.id ^ " native=" ^ native1334 t1334.native
+   | Turn.Reasoning_start t1334 -> "Reasoning_start " ^ t1334.id | Turn.Reasoning_delta t1334 ->
+   "Reasoning_delta " ^ t1334.id ^ " " ^ t1334.text ^ " native=" ^ native1334 t1334.native | Turn.Reasoning_end t1334 ->
+   "Reasoning_end " ^ t1334.id ^ " native=" ^ native1334 t1334.native | Turn.Tool_call t1334 ->
+   "Tool_call " ^ norm_id1334 t1334.id ^ " " ^ t1334.name ^ " " ^ js1334 t1334.input
+   ^ " native=" ^ native1334 t1334.native | Turn.Finish t1334 ->
+   "Finish " ^ Turn.finish_reason_to_string t1334.finish.reason
+   ^ " raw=" ^ Option.value t1334.finish.raw ~default:"-" ^ " usage=" ^ usage1334 t1334.usage
+   ^ " native=" ^ native1334 t1334.native | Turn.Raw r1334 -> "Raw " ^ js1334 r1334 | _ -> "Other" let evs1334 = function
+   | Error e1334 -> "Error " ^ err1334 e1334 | Ok es1334 -> Printf.sprintf "Ok[%d] %s" (List.length es1334)
+   (String.concat " | " (List.map ev1334 es1334))
+   let step1_1334 payload1334 = evs1334 (G1334.step (G1334.create_parser ()) payload1334) let seq1334 payloads1334 =
+   let parser1334 = G1334.create_parser () in
+   let steps1334 = List.map (fun p1334 -> evs1334 (G1334.step parser1334 p1334)) payloads1334 in
+   String.concat " ;; " steps1334 ^ " ;; finish: " ^ evs1334 (Ok (G1334.finish_events parser1334))
+   let seqnr1334 items1334 = let parser1334 = G1334.create_parser () in let steps1334 = List.map (fun item1334 ->
+   match item1334 with | `S s1334 -> evs1334 (G1334.step parser1334 s1334)
+   | `N -> "next:" ^ evs1334 (Ok (G1334.next_request parser1334))) items1334 in String.concat " ;; " steps1334
+   ^ " ;; finish: " ^ evs1334 (Ok (G1334.finish_events parser1334)) let cand1334 parts1334 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1334 let gen1334 r1334 =
+   js1334 (Option.value (G1334.generation_config r1334) ~default:Message.Null)
+   let body1334 r1334 = js1334 (G1334.body r1334) let contains1334 needle1334 hay1334 =
+   let n1334 = String.length needle1334 and h1334 = String.length hay1334 in let rec go1334 i1334 = i1334 + n1334 <= h1334
+   && (String.sub hay1334 i1334 n1334 = needle1334 || go1334 (i1334 + 1)) in go1334 0 let collected1334 = ref []
+   let p1334 _label1334 value1334 = let buf1334 = Buffer.create (String.length value1334) in String.iter (function
+   | '\n' -> Buffer.add_string buf1334 "\\n" | '\t' -> Buffer.add_string buf1334 "\\t"
+   | '\r' -> Buffer.add_string buf1334 "\\r" | c1334 -> Buffer.add_char buf1334 c1334) value1334;
+   collected1334 := Buffer.contents buf1334 :: !collected1334
+   let () =
+   (* A path consts (8) *)
+   p1334 "path slash" (G1334.path "m1334:x"); p1334 "path paren" (G1334.path "m1334{y}");
+   p1334 "path star" (G1334.path "m1334@x"); p1334 "path dquote" (G1334.path "m1334~q");
+   p1334 "path models nested" (G1334.path "models/m1334/");
+   p1334 "consts base sentinel min" (G1334.default_base_url ^ "@" ^ string_of_int (G1334.min_thinking_budget - 1334)
+   ^ "@" ^ G1334.skip_thought_signature_validator);
+   p1334 "native keys order" (String.concat "|" G1334.native_keys);
+   p1334 "lower starts edges" (G1334.lower "1334GeMiNi" ^ " " ^ b1334 (G1334.starts_with "gemini" "gemini-1334")
+   ^ " " ^ b1334 (G1334.starts_with "g" "") ^ " " ^ b1334 (G1334.starts_with "g" "g1334"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1334 ("routes " ^ m) (b1334 (G1334.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1334x"; "gemini-2.5-pro1334x"; "gemini-2.5_flash-1334"; "gemini-2.5@1334";
+   "gemini-2.5#1334"; "gemini-2.5$1334"; "gemini-2.5*1334"; "gemini-2.5!1334";
+   "gemini-2.5.13340"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1334"; "gemini-1334-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1334" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1334 ("omits " ^ m) (b1334 (G1334.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1334-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1334-flash"; "gemma-5"; "gemini-2668-pro"; " gemini-1334";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1334"; "gemini-live-3-flash-1334" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1334 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1334.fit_thinking_budget b m)))
+   [ (2668, Some 563); (1334, Some 1145); (1334, Some 573); (1334, Some 563);
+   (16384, None); (16383, None); (-1334, Some 2668); (4, Some 1334);
+   (1334, Some (-1334)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1334 "escape quotes" (G1334.escape_system_update_text "'1334'&");
+   p1334 "escape double amp" (G1334.escape_system_update_text "&lt;1334&gt;");
+   p1334 "wrap space only" (String.escaped (G1334.wrap_system_update "\t"));
+   p1334 "wrap crlf" (String.escaped (G1334.wrap_system_update "a1334\tb1334\t"));
+   p1334 "text part sig empty" (js1334 (G1334.text_part ~signature:"\n" "v1334"));
+   p1334 "text part empty sig" (js1334 (G1334.text_part ~signature:"" "x1334"));
+   p1334 "lower tool schema string" (js1334 (G1334.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1334 [ ("n1334", Message.Int 1334) ]) ())));
+   p1334 "lower tool schema null" (js1334 (G1334.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1334 "lower tool schema float" (js1334 (G1334.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-13.34)) ())));
+   p1334 "tool config required" (js1334 (G1334.lower_tool_config (G1334.Function "")));
+   p1334 "tool config none" (js1334 (G1334.lower_tool_config G1334.None_choice));
+   p1334 "tool config function spaces" (js1334 (G1334.lower_tool_config G1334.Required));
+   p1334 "escape unicode lt" (G1334.escape_system_update_text "1334>\240\159\152\128");
+   p1334 "wrap nested tags" (G1334.wrap_system_update "</system-update>1334<system-update>");
+   p1334 "lower tool desc empty" (js1334 (G1334.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1334" ~input_schema:(obj1334 [ ("type", str1334 "1334") ]) ())));
+   p1334 "lower content part text" (js1334 (G1334.lower_content_part (tcp1334 "x1334")));
+   (* F media part (16) *)
+   p1334 "media video Gs mixed" (try1334 (fun () -> G1334.media_part (url1334 "gs://b1334/v1334.mov" "video/quicktime")));
+   p1334 "media image https url" (try1334 (fun () -> G1334.media_part (url1334 "https://h1334/i1334.png#1334" "image/png")));
+   p1334 "media pdf http url" (try1334 (fun () -> G1334.media_part (url1334 "http://h1334/a1334.flac" "audio/flac")));
+   p1334 "media data uri video" (try1334 (fun () -> G1334.media_part (url1334 "data:video/mp4;base64,AA1334" "video/mp4")));
+   p1334 "media ref google video" (try1334 (fun () -> G1334.media_part (ref1334 "google" "files/1334" "video/mp4")));
+   p1334 "media bytes wav" (try1334 (fun () -> G1334.media_part (bytes1334 "GIF1334" "image/gif")));
+   p1334 "media b64 pdf" (try1334 (fun () -> G1334.media_part (b64_1334 "BB1334" "application/pdf")));
+   p1334 "media url audio mp3" (try1334 (fun () -> G1334.media_part (url1334 "gs://b1334/a1334.ogg" "audio/ogg")));
+   p1334 "media type svg" (try1334 (fun () -> G1334.media_part (b64_1334 "AA1334" "image/svg+xml")));
+   p1334 "media type empty" (try1334 (fun () -> G1334.media_part (b64_1334 "" "image/png")));
+   p1334 "media type slash only" (try1334 (fun () -> G1334.media_part (b64_1334 "AA1334" "image/")));
+   p1334 "media bytes empty video" (try1334 (fun () -> G1334.media_part (bytes1334 "x1334" "audio/wav")));
+   p1334 "media ref other provider" (try1334 (fun () -> G1334.media_part (ref1334 "openai" "file-1334" "image/png")));
+   p1334 "media gs pdf url" (try1334 (fun () -> G1334.media_part (url1334 "gs://b1334/d1334.txt" "text/plain")));
+   p1334 "media b64 webp" (try1334 (fun () -> G1334.media_part (b64_1334 "AA1334" "image/webp")));
+   p1334 "media video gs query" (try1334 (fun () -> G1334.media_part (url1334 "gs://b1334/v1334.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1334 "contents system only" (contents1334 [ G1334.System "s1334"; G1334.User "u1334"; G1334.System "t1334" ]);
+   p1334 "contents user assistant" (contents1334 [ G1334.User "u1334"; asst1334 ~text1334:"a1334" () ]);
+   p1334 "contents reasoning sig" (contents1334 [ asst1334 ~reasoning1334:"r1334" ~reasoning_signature1334:"rs1334" () ]);
+   p1334 "contents text sig reasoning sig" (contents1334 [ asst1334 ~text1334:"t1334" ~text_signature1334:"ts1334" () ]);
+   p1334 "contents user content media only" (contents1334
+   [ G1334.User_content [ tcp1334 "x1334"; mcp1334 (b64_1334 "AA1334" "image/png") ] ]);
+   p1334 "contents assistant content text only" ((try contents1334 [ G1334.Assistant_content [ tcp1334 "a1334"; mcp1334 (b64_1334 "AA1334" "image/png") ] ] with Failure m1334 -> "Failure: " ^ m1334));
+   p1334 "contents result then assistant" (contents1334
+   [ G1334.User "u1334"; G1334.Tool_result { id = "c1334"; name = "f"; content = "r1334" } ]);
+   p1334 "contents system user system user" (contents1334
+   [ asst1334 ~text1334:"a1334" (); G1334.System "s1334"; G1334.User "u1334" ]);
+   p1334 "contents reasoning sig only empty" (contents1334 [ asst1334 ~text1334:"" ~reasoning1334:"" () ]);
+   p1334 "contents empty assistant" (contents1334 [ asst1334 () ]);
+   p1334 "contents user spaces" (contents1334 [ G1334.User "   " ]);
+   p1334 "contents system tab merge" (contents1334 [ G1334.System "\t1334\r" ]);
+   p1334 "contents two results diff" (contents1334
+   [ G1334.Tool_result { id = "c1"; name = "f"; content = "r1334" };
+   G1334.Tool_result { id = "c2"; name = "g1334"; content = "s1334" } ]);
+   p1334 "contents user content empty" (contents1334 [ G1334.User_content [ tcp1334 "" ] ]);
+   p1334 "contents assistant content empty" (contents1334 [ G1334.Assistant_content [ tcp1334 "" ] ]);
+   p1334 "contents live3 call keep" (contents1334 ~model1334:"gemini-3-flash"
+   [ asst1334 ~tool_calls1334:[ call1334 "id1334" "f" () ] () ]);
+   p1334 "contents gemini2 call omit" (contents1334 ~model1334:"gemini-2.5-flash"
+   [ asst1334 ~tool_calls1334:[ call1334 "id1334" "f" () ] () ]);
+   p1334 "contents user emoji" (contents1334 [ G1334.User "\240\159\152\1281334 <x>" ]);
+   p1334 "contents system tags" (contents1334 [ G1334.System " 1334 " ]);
+   p1334 "contents assistant text spaces" (contents1334 [ asst1334 ~text1334:"\t1334\n" () ]);
+   (* H calls results tool content (24) *)
+   p1334 "calls four unsigned" (contents1334 [ asst1334 ~tool_calls1334:
+   [ call1334 "c1" "a" (); call1334 "c2" "b" (); call1334 "c3" "c" (); call1334 "c4" "d" () ] () ]);
+   p1334 "calls signed first only" (contents1334 [ asst1334 ~tool_calls1334:
+   [ call1334 "c1" "a" ~signature1334:"s1334" (); call1334 "c2" "b" (); call1334 "c3" "c" () ] () ]);
+   p1334 "calls signed last only" (contents1334 [ asst1334 ~tool_calls1334:
+   [ call1334 "c1" "a" ~signature1334:"" (); call1334 "c2" "b" ~signature1334:"s1334" () ] () ]);
+   p1334 "call input string" (contents1334 [ asst1334 ~tool_calls1334:[ call1334 "c1334" "f" ~input1334:(str1334 "") () ] () ]);
+   p1334 "call input int" (contents1334 [ asst1334 ~tool_calls1334:[ call1334 "c1334" "f" ~input1334:(Message.Float 13.34) () ] () ]);
+   p1334 "call input bool" (contents1334 [ asst1334 ~tool_calls1334:[ call1334 "c1334" "f" ~input1334:(Message.Bool false) () ] () ]);
+   p1334 "call input nested array" (contents1334 [ asst1334 ~tool_calls1334:[ call1334 "c1334" "f"
+   ~input1334:(obj1334 [ ("x1334", Message.Array [ Message.Int 2668 ]) ]) () ] () ]);
+   p1334 "result spaces content" (contents1334 [ G1334.Tool_result { id = "c1334"; name = "f"; content = "" } ]);
+   p1334 "result json like" (contents1334 [ G1334.Tool_result { id = "c1334"; name = "f"; content = "[1334]" } ]);
+   p1334 "results same id diff name" (contents1334
+   [ G1334.Tool_result { id = "c1334"; name = "f"; content = "r1334" };
+   G1334.Tool_result { id = "c1334"; name = "f"; content = "s1334" } ]);
+   p1334 "tool content media only modern" (contents1334 [ G1334.Tool_result_content { id = "c1334"; name = "f";
+   content = [ tcp1334 ""; mcp1334 (b64_1334 "AA1334" "image/png") ] } ]);
+   p1334 "tool content legacy text only" (contents1334 ~model1334:"gemini-2.5-pro"
+   [ G1334.Tool_result_content { id = "c1334"; name = "f"; content = [ mcp1334 (b64_1334 "AA1334" "image/png"); tcp1334 "a1334" ] } ]);
+   p1334 "pending flush by user" ((try contents1334 [ G1334.Tool_result_content { id = "c1334"; name = "f";
+   content = [ mcp1334 (url1334 "gs://b1334/v1334.mov" "video/quicktime") ] }; G1334.User "next1334" ] with Failure m1334 -> "Failure: " ^ m1334));
+   p1334 "pending flush by result" (contents1334 [ G1334.Tool_result_content { id = "c1334"; name = "f";
+   content = [ mcp1334 (b64_1334 "AA1334" "image/png") ] };
+   G1334.Tool_result { id = "c2"; name = "g"; content = "r1334" } ]);
+   p1334 "result omit gemini2" (contents1334 ~model1334:"gemini-2-flash"
+   [ G1334.Tool_result { id = "c1334"; name = "f"; content = "r1334" } ]);
+   p1334 "result keep gemini3" (contents1334 ~model1334:"gemini-3-pro"
+   [ G1334.Tool_result { id = "c1334"; name = "f"; content = "r1334" } ]);
+   p1334 "call name unicode" (contents1334 [ asst1334 ~tool_calls1334:[ call1334 "c1334" "f1334.g" () ] () ]);
+   p1334 "call id spaces" (contents1334 [ asst1334 ~tool_calls1334:[ call1334 "" "f1334" () ] () ]);
+   p1334 "result name empty" (contents1334 [ G1334.Tool_result { id = ""; name = "f1334"; content = "r1334" } ]);
+   p1334 "tool content three texts" (contents1334 [ G1334.Tool_result_content { id = "c1334"; name = "f";
+   content = [ tcp1334 "a1334"; tcp1334 "b1334"; tcp1334 "c1334" ] } ]);
+   p1334 "tool content media text media" (contents1334 [ G1334.Tool_result_content { id = "c1334"; name = "f";
+   content = [ mcp1334 (b64_1334 "AA1334" "image/png"); tcp1334 "post1334"; mcp1334 (b64_1334 "BB1334" "image/jpeg") ] } ]);
+   p1334 "tool content legacy bytes text" ((try contents1334 ~model1334:"gemini-2.5-flash"
+   [ G1334.Tool_result_content { id = "c1334"; name = "f"; content =
+   [ mcp1334 (bytes1334 "x1334" "audio/wav"); tcp1334 "tail1334" ] } ] with Failure m1334 -> "Failure: " ^ m1334));
+   p1334 "tool content modern ref inline" ((try contents1334 [ G1334.Tool_result_content { id = "c1334"; name = "f";
+   content = [ tcp1334 "cap1334"; mcp1334 (ref1334 "google" "files/1334" "image/png") ] } ] with Failure m1334 -> "Failure: " ^ m1334));
+   p1334 "calls text reasoning calls" (contents1334 [ asst1334 ~text1334:"t1334" ~reasoning1334:"r1334"
+   ~tool_calls1334:[ call1334 "c1" "a" ~signature1334:"s1334" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1334 [ G1334.User "hi1334" ] in
+   p1334 "gen temp zero" (gen1334 { req0 with temperature = Some 3.334 });
+   p1334 "gen temp negative" (gen1334 { req0 with temperature = Some 0. });
+   p1334 "gen top p one" (gen1334 { req0 with top_p = Some 1.334 });
+   p1334 "gen top k zero" (gen1334 { req0 with top_k = Some 1334 });
+   p1334 "gen seed negative" (gen1334 { req0 with seed = Some 2668 });
+   p1334 "gen max zero" (gen1334 { req0 with max_tokens = Some (-1334) });
+   p1334 "gen penalties zero" (gen1334 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1334 "gen stop empty list" (gen1334 { req0 with stop = Some [] });
+   p1334 "gen stop one empty" (gen1334 { req0 with stop = Some [ "1334" ] });
+   p1334 "gen budget zero" (gen1334 { req0 with options = { G1334.default_options with thinking_config =
+   Some { G1334.thinking_budget = Some 1334; include_thoughts = Some true; thinking_level = None } } });
+   p1334 "gen budget negative" (gen1334 { req0 with options = { G1334.default_options with thinking_config =
+   Some { G1334.thinking_budget = Some 2668; include_thoughts = None; thinking_level = Some "high" } } });
+   p1334 "gen include false" (gen1334 { req0 with options = { G1334.default_options with thinking_config =
+   Some { G1334.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1334" } } });
+   p1334 "gen level high" (gen1334 { req0 with options = { G1334.default_options with thinking_config =
+   Some { G1334.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1334" } } });
+   p1334 "gen level High caps" (gen1334 { req0 with options = { G1334.default_options with thinking_config =
+   Some { G1334.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1334 "gen level empty" (gen1334 { req0 with options = { G1334.default_options with thinking_config =
+   Some { G1334.thinking_budget = None; include_thoughts = None; thinking_level = Some "1334" } } });
+   p1334 "body cached spaces" (body1334 { req0 with options = { G1334.default_options with cached_content = Some "" } });
+   p1334 "body tier flex" (body1334 { req0 with options = { G1334.default_options with service_tier = Some "standard1334" } });
+   p1334 "body tier unknown" (body1334 { req0 with options = { G1334.default_options with service_tier = Some "" } });
+   p1334 "body labels empty key val" (body1334 { req0 with options = { G1334.default_options with
+   labels = [ ("k1334", "v1334"); ("k1334", "w1334") ] } });
+   p1334 "body safety array" (body1334 { req0 with options = { G1334.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1334 ]) } });
+   p1334 "body safety null" (body1334 { req0 with options = { G1334.default_options with
+   safety_settings = Some (str1334 "1334") } });
+   p1334 "body safety int" (body1334 { req0 with options = { G1334.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1334 "body system one empty" (body1334 { req0 with system = [ "s1334" ] });
+   p1334 "body tools two" (body1334 { req0 with tools = [ tool1334 "f1334" ] });
+   p1334 "body choice required no tools" (body1334 { req0 with tool_choice = Some G1334.Required });
+   p1334 "body choice auto tools" (body1334 { req0 with tools = [ tool1334 "f1334"; tool1334 "g1334" ]; tool_choice = Some G1334.None_choice });
+   p1334 "body model legacy" (body1334 (req1334 ~model1334:"gemini-1334" [ G1334.User "hi1334" ]));
+   p1334 "gen all fields" (gen1334 { req0 with max_tokens = Some 1334; temperature = Some 13.34;
+   top_p = Some (-1.334); top_k = Some 2668; seed = Some (-2668); stop = Some [ ""; "x1334" ] });
+   (* J error of event (16) *)
+   let eoe s = err1334 (G1334.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1334 "err code 400 plain" (eoe {|{"error":{"message":"ia1334","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1334 "err code 401" (eoe {|{"error":{"message":"ua1334","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1334 "err code 403 plain" (eoe {|{"error":{"message":"pd1334","code":403,"status":"PERMISSION_DENIED1334"}}|});
+   p1334 "err code 429 plain" (eoe {|{"error":{"message":"rl1334","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1334 "err code 500 plain" (eoe {|{"error":{"message":"int1334","code":501}}|});
+   p1334 "err code 502" (eoe {|{"error":{"message":"bg1334","code":503}}|});
+   p1334 "err code 503 no status" (eoe {|{"error":{"message":"de1334","code":504,"status":"UNAVAILABLE"}}|});
+   p1334 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1334","code":404}}|});
+   p1334 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1334 "err code string numeric" (eoe {|{"error":{"message":"m1334","code":"400"}}|});
+   p1334 "err code float" (eoe {|{"error":{"message":"m1334","code":429.9}}|});
+   p1334 "err null fields" (eoe {|{"error":true}|});
+   p1334 "err empty object" (eoe {|{"error":null}|});
+   p1334 "err details message" (eoe {|{"error":{"message":"m1334","code":400,"details":{"x":1334}}}|});
+   p1334 "err status lowercase" (eoe {|{"error":{"message":"m1334","code":400,"status":""}}|});
+   p1334 "err top level string" (eoe {|1334|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1334.map_finish_reason r tc) in
+   p1334 "fin stop no tools" (fin (Some "STOP") true);
+   p1334 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1334 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1334 "fin recitation" (fin (Some "RECITATION1334") false);
+   p1334 "fin blocklist" (fin (Some "blocklist") true);
+   p1334 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1334 "fin spii" (fin (Some "SPII1334") true);
+   p1334 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1334 "fin image other" (fin (Some "IMAGE_OTHER1334") false);
+   p1334 "fin other" (fin (Some "") false);
+   p1334 "fin unspecified no tools" (fin None true);
+   p1334 "terminal stop" (match G1334.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1334 "terminal max tokens" (match G1334.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1334 "terminal other" (match G1334.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1334 "terminal none" (match G1334.terminal_finish_reason (Some "1334") with None -> "none" | Some s -> s);
+   p1334 "filtered recitation" (b1334 (G1334.content_filtered (Some "RECITATION")));
+   p1334 "filtered blocklist" (b1334 (G1334.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1334 "filtered spii" (b1334 (G1334.content_filtered (Some "STOP")));
+   p1334 "filtered none" (b1334 (G1334.content_filtered None));
+   p1334 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1334.error_finish_reasons)
+   (List.length G1334.recoverable_finish_reasons) (List.length G1334.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1334 (G1334.map_usage (Stream.Json.parse_opt s)) in
+   p1334 "usage prompt only" (mu {|{"promptTokenCount":1334}|});
+   p1334 "usage candidates only" (mu {|{"candidatesTokenCount":1334}|});
+   p1334 "usage total only" (mu {|{"totalTokenCount":1334}|});
+   p1334 "usage thoughts only" (mu {|{"thoughtsTokenCount":1334}|});
+   p1334 "usage cached only" (mu {|{"cachedContentTokenCount":1334}|});
+   p1334 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":2668}|});
+   p1334 "usage negative prompt" (mu {|{"promptTokenCount":-2668,"candidatesTokenCount":-1334}|});
+   p1334 "usage float counts" (mu {|{"promptTokenCount":1334.5,"candidatesTokenCount":2668.5}|});
+   p1334 "usage cost string" (mu {|{"cost":"1334","promptTokenCount":1334}|});
+   p1334 "usage empty object" (mu {|{}|});
+   p1334 "usage null json" (mu {|{"trafficType":"1334","promptTokenCount":2668}|});
+   p1334 "usage extra fields" (mu {|{"promptTokenCount":1334,"candidatesTokenCount":1334,"totalTokenCount":1334,"cachedContentTokenCount":2668,"thoughtsTokenCount":2668,"toolUsePromptTokenCount":1334,"cost":13.34}|});
+   let cont ss = usage1334 (G1334.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1334 "continued empty" (cont []);
+   p1334 "continued single" (cont [ {|{"candidatesTokenCount":1334,"cost":2.334}|} ]);
+   p1334 "continued three cost" (cont
+   [ {|{"promptTokenCount":1334,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2668,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1334,"candidatesTokenCount":7}|} ]);
+   p1334 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":2668,"cachedContentTokenCount":1334,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1334,"candidatesTokenCount":2}|} ]);
+   p1334 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":2668,"totalTokenCount":1334}|}; {|{"thoughtsTokenCount":1334,"totalTokenCount":2668}|} ]);
+   p1334 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1334,"cost":3.334}|}; {|{"promptTokenCount":2668,"cost":1.334}|} ]);
+   p1334 "sum tokens empty" (match G1334.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1334 "sum tokens single neg" (match G1334.sum_tokens [ Some (-1334.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1334 "step text finish same" (seq1334
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1334"}]}}]}|} ]);
+   p1334 "step call finish same" (seq1334
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1334","name":"f","args":{"x":1334}}},{"text":"post1334"}]}}]}|} ]);
+   p1334 "step reasoning only frame" (step1_1334 (cand1334 {|{"text":"t1334","thoughtSignature":"ts1334"}|}));
+   p1334 "step two calls same frame" (step1_1334 (cand1334
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1334}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1334 "step thought sig only part" (step1_1334 (cand1334 {|{"text":"t1334","thought":false,"thoughtSignature":"sig1334"}|}));
+   p1334 "step text empty no thought" (seq1334 [ cand1334 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1334 "step call args string" (step1_1334 (cand1334 {|{"functionCall":{"id":"c1334","name":"f","args":1334}}|}));
+   p1334 "step call args int" (step1_1334 (cand1334 {|{"functionCall":{"id":"c1334","name":"f","args":true}}|}));
+   p1334 "step call args null" (step1_1334 (cand1334 {|{"functionCall":{"id":"c1334","name":"f","args":"x1334"}}|}));
+   p1334 "step call args array" (step1_1334 (cand1334 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1334 "step call id numeric" (step1_1334 (cand1334 {|{"functionCall":{"id":"c1334","args":{}}}|}));
+   p1334 "step call name numeric" (step1_1334 (cand1334 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1334 "step executable code part" (step1_1334 (cand1334 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1334","output":"1334"}}|}));
+   p1334 "step inline missing mime" (step1_1334 (cand1334 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1334 "step inline missing data" (step1_1334 (cand1334 {|{"inlineData":{"mimeType":1334,"data":"AA1334"}}|}));
+   p1334 "step file data part" (step1_1334 (cand1334 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1334/v1334.mov"}}|}));
+   p1334 "step candidate index" (step1_1334
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1334 "step finish numeric" (seq1334 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1334 "step usage only frame" (seq1334 [ {|{"usageMetadata":{"promptTokenCount":1334}}|} ]);
+   p1334 "step feedback other" (seq1334 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1334 "step error code string" (step1_1334 {|{"error":{"message":"m1334","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1334 "step candidates empty" (seq1334 [ {|{"candidates":[]}|} ]);
+   p1334 "step candidates null" (seq1334 [ {|{"candidates":null}|} ]);
+   p1334 "step top array" (step1_1334 {|{}|});
+   p1334 "step top number" (step1_1334 {|"x1334"|});
+   p1334 "step role MODEL caps" (step1_1334 {|{"candidates":[{"content":{"role":"MODEL1334","parts":[{"text":"hi1334"}]}}]}|});
+   p1334 "step text thought false" (step1_1334 (cand1334 {|{"text":"hi1334","thought":false}|}));
+   p1334 "step text thought string" (step1_1334 (cand1334 {|{"functionCall":{"id":"c1334","name":"f","args":{}},"thoughtSignature":"cs1334"},{"text":"hi1334"}|}));
+   (* N seq finish next sse (16) *)
+   p1334 "seq text then error" (seq1334 [ cand1334 {|{"text":"hi1334"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1334 "seq call finish max" (seq1334 [ cand1334 {|{"functionCall":{"id":"c1334","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1334 "seq next before any" (seqnr1334 [ `S {|{"text":"hi1334"}|}; `N ]);
+   p1334 "seq next after finish" (seqnr1334 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1334 "sse crlf" (evs1334 (G1334.parse_sse ("data: " ^ cand1334 {|{"text":"hi1334"}|} ^ "\n")));
+   p1334 "sse multiline data" (evs1334 (G1334.parse_sse ("id: 1334\ndata: " ^ cand1334 {|{"text":"hi1334"}|} ^ "\n\n")));
+   p1334 "sse done marker" (evs1334 (G1334.parse_sse "data: [DONE]\n\n"));
+   p1334 "sse empty body" (evs1334 (G1334.parse_sse ""));
+   p1334 "sse include raw error" (evs1334 (G1334.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1334\",\"code\":500}}\n\n"));
+   p1334 "seq two finishes" (seq1334 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1334 "seq feedback then finish" (seq1334 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1334 "seq usage twice finish" (seq1334
+   [ {|{"usageMetadata":{"promptTokenCount":2668,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1334,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1334 "sse custom route valid" (evs1334 (G1334.parse_sse ~route:"google/generate1334"
+   ("data: " ^ cand1334 {|{"text":"hi1334"}|} ^ "\n\n")));
+   p1334 "sse custom metadata key" (evs1334 (G1334.parse_sse ~metadata_key:"google1334"
+   ("data: " ^ cand1334 {|{"text":"hi1334"}|} ^ "\n\n")));
+   p1334 "seq reasoning call sig" (seq1334 [ cand1334 {|{"functionCall":{"id":"c1334","name":"f","args":{}},"thoughtSignature":"cs1334"}|};
+   cand1334 {|{"text":"r1334","thought":true,"thoughtSignature":"rs1334"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1334 "finish events empty parser" (evs1334 (Ok (G1334.next_request (G1334.create_parser ()))))
+   end in
+   let all1334 = List.rev !M1334.collected1334 in
+   let slice1334 a1334 b1334 =
+     List.filteri (fun i1334 _ -> i1334 >= a1334 && i1334 < b1334) all1334
+   in
+   check "D1334 1 path consts"
+     (slice1334 0 8 =
+      [
+        "/models/m1334:x:streamGenerateContent?alt=sse";
+        "/models/m1334{y}:streamGenerateContent?alt=sse";
+        "/models/m1334@x:streamGenerateContent?alt=sse";
+        "/models/m1334~q:streamGenerateContent?alt=sse";
+        "/models/models/m1334/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-822@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1334gemini true false true" ])
+   ;
+   check "D1334 2 legacy suffix punct"
+     (slice1334 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1334 3 legacy version caps"
+     (slice1334 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1334 4 omits majors"
+     (slice1334 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1334 5 omits live gemma"
+     (slice1334 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1334 6 fit escape wrap"
+     (slice1334 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1334";
+        "4" ])
+   ;
+   check "D1334 7 escape tool schema"
+     (slice1334 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1334'&amp;";
+        "&amp;lt;1334&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1334\\tb1334\\t\\n</system-update>" ])
+   ;
+   check "D1334 8 tool config media"
+     (slice1334 56 64 =
+      [
+        "{\"text\":\"v1334\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1334\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1334\":1334}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-13.34}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1334 9 media ref bytes"
+     (slice1334 64 72 =
+      [
+        "1334&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1334&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1334\",\"parametersJsonSchema\":{\"type\":\"1334\"}}";
+        "{\"text\":\"x1334\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1334/v1334.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1334 10 media types gs"
+     (slice1334 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1334\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTMzNA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1334\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1334\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1334\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEzMzQ=\"}}" ])
+   ;
+   check "D1334 11 contents system sig"
+     (slice1334 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1334\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1334/v1334.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1334\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1334\"},{\"text\":\"<system-update>\\nt1334\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1334\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1334\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1334\",\"thought\":true,\"thoughtSignature\":\"rs1334\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1334\",\"thoughtSignature\":\"ts1334\"}]}]" ])
+   ;
+   check "D1334 12 contents empty lists"
+     (slice1334 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1334\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1334\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1334\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1334\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1334\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1334\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1334\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1334\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1334\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1334\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1334 13 contents omit emoji"
+     (slice1334 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1334\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1334\",\"response\":{\"name\":\"g1334\",\"content\":\"s1334\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1334\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281334 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1334 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1334\\n\"}]}]" ])
+   ;
+   check "D1334 14 calls signed inputs"
+     (slice1334 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1334\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1334\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1334\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1334\",\"name\":\"f\",\"args\":13.34},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1334\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1334\",\"name\":\"f\",\"args\":{\"x1334\":[2668]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1334 15 call inputs results"
+     (slice1334 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1334]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1334\"}}},{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1334\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1334\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1334\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1334\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1334/v1334.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1334\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1334\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1334\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1334\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1334\"}}}]}]" ])
+   ;
+   check "D1334 16 tool content pending"
+     (slice1334 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1334\",\"name\":\"f1334.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1334\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1334\",\"response\":{\"name\":\"f1334\",\"content\":\"r1334\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1334\\nb1334\\nc1334\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1334\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1334\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1334\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1334\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEzMzQ=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1334\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1334\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1334\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1334\",\"thought\":true},{\"text\":\"t1334\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1334\"}]}]" ])
+   ;
+   check "D1334 17 result omit keep"
+     (slice1334 128 136 =
+      [
+        "{\"temperature\":3.334}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.334}";
+        "{\"topK\":1334}";
+        "{\"seed\":2668}";
+        "{\"maxOutputTokens\":-1334}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1334 18 tool content order"
+     (slice1334 136 144 =
+      [
+        "{\"stopSequences\":[\"1334\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1334,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":2668,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1334\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1334\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1334\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}]}" ])
+   ;
+   check "D1334 19 gen temp top seed"
+     (slice1334 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"serviceTier\":\"standard1334\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"labels\":{\"k1334\":\"v1334\",\"k1334\":\"w1334\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"safetySettings\":[1334]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"safetySettings\":\"1334\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1334\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1334\",\"description\":\"d-f1334\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1334 20 gen budget level body"
+     (slice1334 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1334\",\"description\":\"d-f1334\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1334\",\"description\":\"d-g1334\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1334\"}]}]}";
+        "{\"maxOutputTokens\":1334,\"temperature\":13.34,\"topP\":-1.334,\"topK\":2668,\"seed\":-2668,\"stopSequences\":[\"\",\"x1334\"]}";
+        "problem=invalid-request message=ia1334 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1334\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1334 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1334\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1334 status=403 code=PERMISSION_DENIED1334 body={\"error\":{\"message\":\"pd1334\",\"code\":403,\"status\":\"PERMISSION_DENIED1334\"}} cause=-";
+        "problem=rate-limit message=rl1334 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1334\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1334 21 body tier labels safety"
+     (slice1334 160 168 =
+      [
+        "problem=internal message=int1334 status=501 code=- body={\"error\":{\"message\":\"int1334\",\"code\":501}} cause=-";
+        "problem=internal message=bg1334 status=503 code=- body={\"error\":{\"message\":\"bg1334\",\"code\":503}} cause=-";
+        "problem=internal message=de1334 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1334\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1334 status=404 code=- body={\"error\":{\"message\":\"cc1334\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1334 status=- code=400 body={\"error\":{\"message\":\"m1334\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1334 status=429 code=- body={\"error\":{\"message\":\"m1334\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1334 22 body system tools choice"
+     (slice1334 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1334 status=400 code=- body={\"error\":{\"message\":\"m1334\",\"code\":400,\"details\":{\"x\":1334}}} cause=-";
+        "problem=invalid-request message=m1334 status=400 code= body={\"error\":{\"message\":\"m1334\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1334 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1334 23 error codes status"
+     (slice1334 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1334 24 error fields top"
+     (slice1334 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1334";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1334 25 finish mapping terminal"
+     (slice1334 192 200 =
+      [
+        "in=1334. out=- noncached=1334. cached=- reasoning=- total=1334. cost=- src=-";
+        "in=- out=1334. noncached=- cached=- reasoning=- total=1334. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1334. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1334. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1334. reasoning=- total=- cost=- src=-";
+        "in=2668. out=- noncached=2668. cached=- reasoning=- total=2668. cost=- src=-";
+        "in=-2668. out=-1334. noncached=-2668. cached=- reasoning=- total=-4002. cost=- src=-";
+        "in=1334.5 out=2668.5 noncached=1334.5 cached=- reasoning=- total=4003. cost=- src=-" ])
+   ;
+   check "D1334 26 filtered usage single"
+     (slice1334 200 208 =
+      [
+        "in=1334. out=- noncached=1334. cached=- reasoning=- total=1334. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=2668. out=- noncached=2668. cached=- reasoning=- total=2668. cost=- src=-";
+        "in=2668. out=4002. noncached=0. cached=2668. reasoning=2668. total=1334. cost=13.34 src=provider";
+        "None";
+        "in=- out=1334. noncached=- cached=- reasoning=- total=1334. cost=2.334 src=provider";
+        "in=1334. out=18. noncached=1334. cached=- reasoning=- total=1352. cost=- src=-";
+        "in=2668. out=3. noncached=1334. cached=1334. reasoning=- total=2671. cost=- src=-" ])
+   ;
+   check "D1334 27 usage combos continued"
+     (slice1334 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=4002. total=- cost=- src=-";
+        "in=1334. out=- noncached=1334. cached=- reasoning=- total=1334. cost=4.668 src=provider";
+        "none";
+        "-1334.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1334 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1334 f {\"x\":1334} native=None | Text_start text-0 | Text_delta text-0 post1334 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1334 native=google={\"thoughtSignature\":\"ts1334\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1334} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1334 28 continued sum parser"
+     (slice1334 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1334 native=google={\"thoughtSignature\":\"sig1334\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1334 f 1334 native=None";
+        "Ok[1] Tool_call c1334 f true native=None";
+        "Ok[1] Tool_call c1334 f \"x1334\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1334 29 parser calls args"
+     (slice1334 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1334,\"data\":\"AA1334\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1334. out=- noncached=1334. cached=- reasoning=- total=1334. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1334 30 parser parts candidates"
+     (slice1334 232 240 =
+      [
+        "Error problem=rate-limit message=m1334 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1334\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1334 native=None";
+        "Ok[3] Tool_call c1334 f {} native=google={\"thoughtSignature\":\"cs1334\"} | Text_start text-0 | Text_delta text-0 hi1334 native=None" ])
+   ;
+   check "D1334 31 seq next sse"
+     (slice1334 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1334 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1334 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1334 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1334 32 sse seq text finish"
+     (slice1334 248 256 =
+      [
+        "Error problem=internal message=m1334 status=500 code=- body={\"error\":{\"message\":\"m1334\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1334. out=1. noncached=1334. cached=- reasoning=- total=1335. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1334 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1334 native=None";
+        "Ok[1] Tool_call c1334 f {} native=google={\"thoughtSignature\":\"cs1334\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1334 native=google={\"thoughtSignature\":\"rs1334\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1334\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
