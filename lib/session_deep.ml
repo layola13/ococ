@@ -414,65 +414,174 @@ let inbox_item_json item =
       ("delivery", Json.String item.delivery);
     ]
 
-(* PublicInboxInfo (protocol/src/groups/session.ts): the move
-   variant is PublicMove, whose payload.location is
-   Location.PublicRef (the stored Location.Ref minus
-   workspaceID), so the session.inbox.list response rebuilds a
-   move payload in schema shape { location: { directory },
-   projectID, subpath? } and drops workspaceID/excess a foreign
-   writer stored. inbox_item_json stays the full-Ref encoding
-   for the session.inbox.enqueued event item (SessionInbox.Item)
-   and persistence; the stored payload is not mutated. A move
-   payload too malformed to shape (no string directory/projectID)
-   only loses workspaceID, nothing is invented. Other kinds ride
-   verbatim (opaque user metadata is not a location). *)
+(* PublicInboxInfo (protocol/src/groups/session.ts) is
+   SessionInbox.User | Synthetic | Compaction | PublicMove
+   (schema/src/session-inbox.ts): only move has a Public variant
+   (payload.location is Location.PublicRef, the stored
+   Location.Ref minus workspaceID), but every payload is a
+   closed Struct, so the session.inbox.list response rebuilds
+   each payload in schema shape and drops excess a foreign
+   writer stored (attach_db loads payloads verbatim):
+   move { location: { directory }, projectID, subpath? };
+   user = Prompt.fields { text, files?, agents?, skills? }
+   (schema/src/prompt.ts) plus metadata?; synthetic
+   { text, description?, metadata? }; compaction {}.
+   metadata is Record String Unknown: opaque, kept verbatim.
+   Nested user attachments shape likewise (FileAttachment /
+   media variant fields, FileSource, Agent/SkillAttachment,
+   PromptMention). inbox_item_json stays the full encoding for
+   the session.inbox.enqueued event item (SessionInbox.Item)
+   and persistence; the stored payload is not mutated. A
+   payload too malformed to shape (move without string
+   directory/projectID, user/synthetic without string text)
+   rides verbatim except a move location still loses
+   workspaceID; nothing is invented and the list never fails
+   on one bad row. *)
 let public_inbox_item_json item =
-  if item.kind <> "move" then inbox_item_json item
-  else
-    let payload =
-      match item.payload with
-      | Json.Object fields -> (
-          let string_field name =
-            match List.assoc_opt name fields with
-            | Some (Json.String value) -> Some value
-            | _ -> None
-          in
-          let directory =
-            match List.assoc_opt "location" fields with
-            | Some (Json.Object location) -> (
-                match List.assoc_opt "directory" location with
-                | Some (Json.String value) -> Some value
-                | _ -> None)
-            | _ -> None
-          in
-          match (directory, string_field "projectID") with
-          | Some directory, Some project_id ->
-              Json.Object
-                ([
-                   ( "location",
-                     Json.Object [ ("directory", Json.String directory) ] );
-                   ("projectID", Json.String project_id);
-                 ]
-                @
-                match string_field "subpath" with
-                | Some subpath -> [ ("subpath", Json.String subpath) ]
-                | None -> [])
-          | _ ->
-              Json.Object
-                (List.map
-                   (fun (name, value) ->
-                     match (name, value) with
-                     | "location", Json.Object location ->
-                         ( name,
-                           Json.Object
-                             (List.filter
-                                (fun (key, _) -> key <> "workspaceID")
-                                location) )
-                     | _ -> (name, value))
-                   fields))
-      | other -> other
-    in
-    inbox_item_json { item with payload }
+  let field fields name = List.assoc_opt name fields in
+  let string_field fields name =
+    match field fields name with
+    | Some (Json.String value) -> Some value
+    | _ -> None
+  in
+  let opt_string fields name =
+    match string_field fields name with
+    | Some value -> [ (name, Json.String value) ]
+    | None -> []
+  in
+  let opt_metadata fields =
+    match field fields "metadata" with
+    | Some (Json.Object _ as metadata) -> [ ("metadata", metadata) ]
+    | _ -> []
+  in
+  let shape_mention value =
+    match value with
+    | Json.Object fields -> (
+        match
+          (field fields "start", field fields "end", string_field fields "text")
+        with
+        | Some (Json.Number _ as start), Some (Json.Number _ as end_),
+          Some text ->
+            Json.Object
+              [
+                ("start", start);
+                ("end", end_);
+                ("text", Json.String text);
+              ]
+        | _ -> value)
+    | other -> other
+  in
+  let opt_mention fields =
+    match field fields "mention" with
+    | Some mention -> [ ("mention", shape_mention mention) ]
+    | None -> []
+  in
+  let shape_source value =
+    match value with
+    | Json.Object fields -> (
+        match string_field fields "type" with
+        | Some "inline" -> Json.Object [ ("type", Json.String "inline") ]
+        | Some "uri" ->
+            Json.Object
+              ([ ("type", Json.String "uri") ] @ opt_string fields "uri")
+        | _ -> value)
+    | other -> other
+  in
+  let shape_file value =
+    match value with
+    | Json.Object fields ->
+        Json.Object
+          (opt_string fields "data" @ opt_string fields "mime"
+          @ (match field fields "source" with
+             | Some source -> [ ("source", shape_source source) ]
+             | None -> [])
+          @ opt_string fields "name" @ opt_string fields "description"
+          @ opt_mention fields
+          (* MediaFileAttachment variant fields, kept when a
+             stored row carries them instead of inline data. *)
+          @ opt_string fields "uri"
+          @ (match field fields "bytes" with
+             | Some (Json.Number _ as bytes) -> [ ("bytes", bytes) ]
+             | _ -> [])
+          @ (match field fields "width" with
+             | Some (Json.Number _ as width) -> [ ("width", width) ]
+             | _ -> [])
+          @ match field fields "height" with
+            | Some (Json.Number _ as height) -> [ ("height", height) ]
+            | _ -> [])
+    | other -> other
+  in
+  let shape_agent value =
+    match value with
+    | Json.Object fields ->
+        Json.Object (opt_string fields "name" @ opt_mention fields)
+    | other -> other
+  in
+  let shape_skill value =
+    match value with
+    | Json.Object fields ->
+        Json.Object
+          (opt_string fields "id" @ opt_string fields "name"
+         @ opt_string fields "text" @ opt_mention fields)
+    | other -> other
+  in
+  let opt_array fields name shape =
+    match field fields name with
+    | Some (Json.Array items) ->
+        [ (name, Json.Array (List.map shape items)) ]
+    | _ -> []
+  in
+  let payload =
+    match (item.kind, item.payload) with
+    | "move", Json.Object fields -> (
+        let directory =
+          match field fields "location" with
+          | Some (Json.Object location) -> string_field location "directory"
+          | _ -> None
+        in
+        match (directory, string_field fields "projectID") with
+        | Some directory, Some project_id ->
+            Json.Object
+              ([
+                 ( "location",
+                   Json.Object [ ("directory", Json.String directory) ] );
+                 ("projectID", Json.String project_id);
+               ]
+              @ opt_string fields "subpath")
+        | _ ->
+            Json.Object
+              (List.map
+                 (fun (name, value) ->
+                   match (name, value) with
+                   | "location", Json.Object location ->
+                       ( name,
+                         Json.Object
+                           (List.filter
+                              (fun (key, _) -> key <> "workspaceID")
+                              location) )
+                   | _ -> (name, value))
+                 fields))
+    | "user", Json.Object fields -> (
+        match string_field fields "text" with
+        | Some text ->
+            Json.Object
+              ([ ("text", Json.String text) ]
+              @ opt_array fields "files" shape_file
+              @ opt_array fields "agents" shape_agent
+              @ opt_array fields "skills" shape_skill
+              @ opt_metadata fields)
+        | None -> item.payload)
+    | "synthetic", Json.Object fields -> (
+        match string_field fields "text" with
+        | Some text ->
+            Json.Object
+              ([ ("text", Json.String text) ]
+              @ opt_string fields "description" @ opt_metadata fields)
+        | None -> item.payload)
+    | "compaction", Json.Object _ -> Json.Object []
+    | _ -> item.payload
+  in
+  inbox_item_json { item with payload }
 
 let inbox_list state session_id =
   List.filter (fun (item : inbox_item) -> item.session_id = session_id) !(state.inbox)
