@@ -1025,6 +1025,30 @@ let session_list ctx request =
 
 (* --- session create / get / remove / update --- *)
 
+(* Payload decode strips excess keys inside each Permission.Rule
+   (schema/src/permission.ts Rule { action, resource, effect },
+   no onExcessProperty:"error") and yields the fields in schema
+   order, so the stored/echoed/published ruleset is the decoded
+   one: excess keys of any type never reach the session row.
+   Shared by session.create, session.update, and the
+   session.permissions event publish in Server_events. Rule
+   field validation itself lives in pv_permissions. *)
+let permissions_ruleset value =
+  match value with
+  | Json.Array rules ->
+      Json.Array
+        (List.map
+           (fun rule ->
+             Json.Object
+               (List.filter_map
+                  (fun name ->
+                    Option.map
+                      (fun field -> (name, field))
+                      (Json.find name rule))
+                  [ "action"; "resource"; "effect" ]))
+           rules)
+  | _ -> value
+
 (* projectID for a session location: the server project when the
    directory is in the same project (same git root, or under the
    server directory), else that directory's own project id
@@ -1118,7 +1142,7 @@ let session_create ctx request =
   in
   let permissions =
     match Json.find "permissions" payload with
-    | Some (Json.Array _ as value) -> Some value
+    | Some (Json.Array _ as value) -> Some (permissions_ruleset value)
     | _ -> None
   in
   let metadata =
@@ -1189,7 +1213,7 @@ let session_update ctx request params =
        | _ -> ());
       (match Json.find "permissions" payload with
        | Some (Json.Array _ as value) ->
-           session.Session.permissions <- Some value;
+           session.Session.permissions <- Some (permissions_ruleset value);
            changed := true
        | _ -> ());
       (match Json.find "metadata" payload with

@@ -1990,7 +1990,9 @@ let handler ctx producer (request : Http_server.request)
             | _ -> ());
            (match Json.find "permissions" payload with
             | Some (Json.Array _ as permissions) ->
-                session_permissions producer ~session_id:id ~permissions
+                session_permissions producer ~session_id:id
+                  ~permissions:
+                    (Server_handlers.permissions_ruleset permissions)
             | _ -> ());
            match Session_store.get ctx.store id with
            | Some session -> (
