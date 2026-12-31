@@ -933,7 +933,7 @@ let providers_json () =
    version + front-end asset digest against the installed
    binary/plugin and restarts a mismatched serve instead of
    reusing it. Bump with lib/cli.ml + lib/tui_app.ml. *)
-let internal_version = "0.1.243"
+let internal_version = "0.1.244"
 
 let build_digest () =
   try Digest.to_hex (Digest.file (asset_path ())) with _ -> ""
