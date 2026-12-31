@@ -6812,6 +6812,59 @@ let mcp_not_found server =
     [ ("server", Json.String server) ]
     ("MCP server not found: " ^ server)
 
+(* Payload decode strips excess keys inside the mcp.add config
+   (schema/src/mcp.ts LocalConfig/RemoteConfig tagged union, no
+   onExcessProperty:"error") and yields the variant fields in
+   schema order, so the provider only ever sees the decoded
+   config: excess keys of any type, the other variant's fields,
+   legacy enabled/camelCase oauth keys, and nested timeout/oauth
+   excess never reach it. environment/headers are
+   Record<string,string>, so their keys are data and pass
+   through untouched. *)
+let mcp_add_config config =
+  let pick fields names =
+    List.filter_map
+      (fun name ->
+        Option.map (fun value -> (name, value)) (Json.find name fields))
+      names
+  in
+  let timeout value =
+    match value with
+    | Json.Object _ as fields ->
+        Json.Object (pick fields [ "startup"; "catalog"; "execution" ])
+    | _ -> value
+  in
+  let oauth value =
+    match value with
+    | Json.Object _ as fields ->
+        Json.Object
+          (pick fields
+             [ "client_id"; "client_secret"; "scope"; "callback_port";
+               "redirect_uri"; "auth_server_metadata_url" ])
+    | _ -> value
+  in
+  let rebuild names nested =
+    Json.Object
+      (List.map
+         (fun (name, value) ->
+           match List.assoc_opt name nested with
+           | Some transform -> (name, transform value)
+           | None -> (name, value))
+         (pick config names))
+  in
+  match Json.find "type" config with
+  | Some (Json.String "local") ->
+      rebuild
+        [ "type"; "command"; "cwd"; "environment"; "disabled"; "codemode";
+          "timeout"; "protocol"; "pool" ]
+        [ ("timeout", timeout) ]
+  | Some (Json.String "remote") ->
+      rebuild
+        [ "type"; "url"; "headers"; "oauth"; "identity"; "disabled";
+          "codemode"; "timeout"; "protocol"; "pool" ]
+        [ ("oauth", oauth); ("timeout", timeout) ]
+  | _ -> config
+
 let mcp_handler state request operation params =
   let directory = location_directory state request in
   let loc value = location_data_at directory value in
@@ -6831,7 +6884,8 @@ let mcp_handler state request operation params =
           | None -> Some (invalid ~field:"config" "config is required")
           | Some config ->
               (match state.mcp_provider with
-               | Some provider -> provider.mcp_add directory server config
+               | Some provider ->
+                   provider.mcp_add directory server (mcp_add_config config)
                | None ->
                    let item =
                      Json.Object
