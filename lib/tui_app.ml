@@ -2587,16 +2587,91 @@ let selection_bounds ((ax, ay), (bx, by)) =
   if ay < by || (ay = by && ax <= bx) then ((ax, ay), (bx, by))
   else ((bx, by), (ax, ay))
 
+(* Allocation-free cell scan of one rendered line: calls [f]
+   per codepoint with (byte_start, byte_len, cell, width) and
+   per ANSI CSI sequence with width -1. Widths follow
+   grapheme_width's cluster rules (ZWJ joins, regional
+   indicator pairs, VS16/keycap upgrade, zero-width marks
+   attach to the previous cell) without grapheme-splitting
+   every segment: splitting cost ~6ms per drag frame on a
+   200x50 viewport of styled lines (user 2026-12-31 drag
+   selection over a long compaction summary). *)
+let iter_line_cells line f =
+  let n = String.length line in
+  let cell = ref 0 in
+  let prev_cp = ref (-1) in
+  let prev_w = ref 0 in
+  let ri_run = ref 0 in
+  let join_next = ref false in
+  let rec go i =
+    if i < n then
+      if line.[i] = '\027' && i + 1 < n && line.[i + 1] = '[' then begin
+        let j = ref (i + 2) in
+        while
+          !j < n
+          && not (Char.code line.[!j] >= 0x40 && Char.code line.[!j] <= 0x7e)
+        do
+          incr j
+        done;
+        let stop = min n (!j + 1) in
+        f i (stop - i) !cell (-1);
+        go stop
+      end
+      else begin
+        let cp, step = Tui_util.decode line i in
+        let w =
+          if cp = 0x200D then begin
+            join_next := true;
+            0
+          end
+          else if !join_next && Tui_util.cp_width cp > 0 then begin
+            join_next := false;
+            0
+          end
+          else if cp >= 0x1F1E6 && cp <= 0x1F1FF then begin
+            let w = if !ri_run mod 2 = 0 then 2 else 0 in
+            incr ri_run;
+            w
+          end
+          else begin
+            if Tui_util.cp_width cp > 0 then ri_run := 0;
+            Tui_util.cp_width cp
+          end
+        in
+        (* a lone zero-width mark still occupies a cell, as
+           max 1 (grapheme_width) did *)
+        let w = if w = 0 && !cell = 0 && !prev_cp < 0 then 1 else w in
+        f i step !cell w;
+        cell := !cell + w;
+        (* VS16 / keycap upgrade a width-1 base to a wide
+           emoji cell (grapheme_width) *)
+        if
+          (cp = 0xFE0F
+           && !prev_w = 1
+           && Tui_util.is_extended_pictographic !prev_cp)
+          || (cp = 0x20E3 && !prev_w = 1)
+        then incr cell;
+        if w > 0 then begin
+          prev_cp := cp;
+          prev_w := w
+        end;
+        go (i + step)
+      end
+  in
+  go 0
+
 (* cell-range slice of a plain line, wide graphemes count 2 *)
 let line_cells line lo hi =
   let buf = Buffer.create 64 in
-  let cell = ref 0 in
-  List.iter
-    (fun g ->
-      let w = max 1 (Tui_util.grapheme_width g) in
-      if !cell + w > lo && !cell < hi then Buffer.add_string buf g;
-      cell := !cell + w)
-    (Tui_util.graphemes line);
+  let prev_sel = ref false in
+  iter_line_cells line (fun start len cell w ->
+      if w >= 0 then begin
+        let sel =
+          if w = 0 then !prev_sel else cell + w > lo && cell < hi
+        in
+        if sel then Buffer.add_substring buf line start len;
+        if w > 0 then prev_sel := sel
+      end);
   Buffer.contents buf
 
 let rtrim s =
@@ -2618,55 +2693,27 @@ let selection_text ?(clip_lo = 0) ?(clip_hi = max_int) lines selection =
          rtrim (line_cells line lo hi))
   |> String.concat "\n"
 
-(* reverse-video the selected cells, ANSI-aware. Plain segments
-   are grapheme-split once (O(n) per line); splitting the whole
-   remaining suffix per grapheme made large selections freeze. *)
+(* reverse-video the selected cells, ANSI-aware, one
+   allocation-free scan per line (iter_line_cells). *)
 let highlight_selection_line line lo hi =
   let buf = Buffer.create (String.length line + 16) in
-  let cell = ref 0 in
   let on = ref false in
-  let n = String.length line in
-  let emit_plain segment =
-    List.iter
-      (fun g ->
-        let w = max 1 (Tui_util.grapheme_width g) in
-        let sel = !cell + w > lo && !cell < hi in
+  let prev_sel = ref false in
+  iter_line_cells line (fun start len cell w ->
+      if w < 0 then begin
+        Buffer.add_substring buf line start len;
+        if !on then Buffer.add_string buf "\027[7m"
+      end
+      else begin
+        let sel =
+          if w = 0 then !prev_sel else cell + w > lo && cell < hi
+        in
         if sel && not !on then (Buffer.add_string buf "\027[7m"; on := true);
         if (not sel) && !on then
           (Buffer.add_string buf "\027[27m"; on := false);
-        Buffer.add_string buf g;
-        cell := !cell + w)
-      (Tui_util.graphemes segment)
-  in
-  let rec go i =
-    if i < n then
-      if line.[i] = '\027' && i + 1 < n && line.[i + 1] = '[' then begin
-        let j = ref (i + 2) in
-        while
-          !j < n
-          && not (Char.code line.[!j] >= 0x40 && Char.code line.[!j] <= 0x7e)
-        do
-          incr j
-        done;
-        let stop = min n (!j + 1) in
-        Buffer.add_substring buf line i (stop - i);
-        if !on then Buffer.add_string buf "\027[7m";
-        go stop
-      end
-      else begin
-        let j = ref i in
-        while
-          !j < n
-          && not
-               (line.[!j] = '\027' && !j + 1 < n && line.[!j + 1] = '[')
-        do
-          incr j
-        done;
-        emit_plain (String.sub line i (!j - i));
-        go !j
-      end
-  in
-  go 0;
+        Buffer.add_substring buf line start len;
+        if w > 0 then prev_sel := sel
+      end);
   if !on then Buffer.add_string buf "\027[27m";
   Buffer.contents buf
 
@@ -10595,6 +10642,15 @@ let transcript_inner_width state =
   let pad = narrow_pad (width state) in
   max 1 (content - (2 * pad))
 
+(* viewport row count alone, without the history chunk pass
+   transcript_metrics pays for the total: drag-selection
+   autoscroll arming needs only this per motion *)
+let transcript_view_height state =
+  let width = transcript_inner_width state in
+  let height = height state in
+  let strip = if (layout state).tabs_horizontal then 1 else 0 in
+  max 1 (height - strip - transcript_bottom_height ~width ~height state)
+
 let transcript_metrics state =
   let width = transcript_inner_width state in
   let height = height state in
@@ -10612,12 +10668,7 @@ let transcript_metrics state =
         ~directory:(tui state).Tui.directory
         ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height state.live
   in
-  let strip = if (layout state).tabs_horizontal then 1 else 0 in
-  let view =
-    max 1
-      (height - strip
-      - transcript_bottom_height ~width ~height state)
-  in
+  let view = transcript_view_height state in
   let max_offset = max 0 (total - view) in
   let offset =
     match state.transcript_offset with
@@ -27094,7 +27145,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       let w = width state and h = height state in
       let theme = (tui state).Tui.theme in
       let state =
-        if kind <> `Drag then state
+        (* indicator hover tooltip is a no-button hover
+           affordance; indicator_at renders a full plain frame
+           to find the info-bar row, so running it on every
+           selection-drag motion doubled the frame cost
+           (user 2026-12-31 drag-selection lag) *)
+        if kind <> `Drag || state.mouse_press <> None then state
         else
           match indicator_at state ~x ~y with
           | Some (e, command) ->
@@ -27110,12 +27166,19 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       in
       (* transcript scrollbar (opentui ScrollBar: draggable thumb,
          track press jumps): track column at the content column's
-         right edge, same geometry as the image overlay *)
+         right edge, same geometry as the image overlay. The
+         geometry needs transcript_metrics (history chunk pass),
+         so compute it only for the events that can use it --
+         a thumb drag or a left press -- not per selection
+         motion. *)
       let scrollbar =
         if
           (not state.screens.session_scrollbar)
           || state.dialog <> None || state.panel <> None
           || state.connect_view <> None || is_home state
+          || not
+               ((state.scrollbar_drag <> None && kind = `Drag)
+               || kind = `Press `Left)
         then None
         else
           let layout = layout_of ~width:w state in
@@ -27216,7 +27279,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         then
           let layout = layout_of ~width:w state in
           let strip = if layout.tabs_horizontal then 1 else 0 in
-          let _, view, _, _ = transcript_metrics state in
+          let view = transcript_view_height state in
           if y <= strip then Some (-1, x, now -. 0.05)
           else if y >= strip + view then Some (1, x, now -. 0.05)
           else None
@@ -27276,7 +27339,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         else None
       in
       let jump_hit =
-        state.dialog = None && state.panel = None
+        (* hover (latest_hovered) and plain-click only: the hit
+           test renders a full plain frame, and a selection
+           drag through the bottom half paid it per motion *)
+        (plain_click || state.mouse_press = None)
+        && state.dialog = None && state.panel = None
         && state.connect_view = None && not (is_home state)
         && away_from_bottom state && y > h / 2
         && jump_latest_at
