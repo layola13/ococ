@@ -27718,8 +27718,42 @@ let serve_with_events paths (options : Service.serve_options) server_ctx =
                     with _ -> ());
                    stdin_closed := true)
                  ());
+          (* Managed-serve parent watchdog: cxu-web spawns
+             serve with OCOC_SERVE_PARENT_PID=<TUI pid> so
+             closing the terminal does not leave a backend
+             driving sessions/compaction as an orphan. An
+             explicitly started serve has no env and stays
+             resident until stopped. *)
+          let parent_dead = ref false in
+          (match Sys.getenv_opt "OCOC_SERVE_PARENT_PID" with
+           | Some text -> (
+               match int_of_string_opt text with
+               | Some parent when parent > 1 ->
+                   ignore
+                     (Thread.create
+                        (fun () ->
+                          let alive () =
+                            (* reparented to init: the plugin
+                               host that spawned us is gone *)
+                            Unix.getppid () > 1
+                            &&
+                            try
+                              Unix.kill parent 0;
+                              true
+                            with
+                            | Unix.Unix_error (Unix.ESRCH, _, _) ->
+                                false
+                            | _ -> true
+                          in
+                          while alive () do
+                            Unix.sleepf 1.0
+                          done;
+                          parent_dead := true)
+                        ())
+               | _ -> ())
+           | None -> ());
           let should_stop () =
-            if !stdin_closed || !signal_stop then true
+            if !stdin_closed || !signal_stop || !parent_dead then true
             else
               begin
                 if resolved.mode = Service.Service_mode && not !replaced

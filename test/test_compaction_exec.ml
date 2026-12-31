@@ -203,6 +203,83 @@ let () =
     Session.history session5
     |> List.filter (function Message.Compaction _ -> true | _ -> false)
   in
-  assert (List.length compactions = 2);
+  (* Duplicate admission during the run coalesces into the
+     first compaction (double-compaction field bug): one
+     divider, not two. *)
+  assert (List.length compactions = 1);
+
+  (* Anti-loop breaker: overflow / save-limit re-trigger right
+     after a completed compaction (no assistant since) is
+     Skipped, no second summary call, no second divider. *)
+  let store6 = Session_store.create_store () in
+  let deep6 = Session_deep.make_state () in
+  let session6 = make_session store6 in
+  let id6 = Session.id session6 in
+  let calls6 = ref 0 in
+  let ops6 =
+    Compaction_exec.default_ops
+      ~summarize:(fun ~session_id:_ ~messages:_ ->
+        incr calls6;
+        Ok { Compaction_exec.text = summary_text; usage = None })
+  in
+  let exec6 = Compaction_exec.create ~deep:deep6 ~store:store6 ~ops:ops6 in
+  ignore (Compaction_exec.compact exec6 ~session_id:id6 ());
+  assert (!calls6 = 1);
+  Session.add_user session6 "continue";
+  assert (Compaction_exec.overflow exec6 ~session_id:id6 = Compaction_exec.Skipped);
+  assert (
+    Compaction_exec.compact_for_limit exec6 ~session_id:id6
+      ~model:{ Message.id = "m1"; providerID = "prov"; variant = None }
+      ~save_label:false
+    = Compaction_exec.Skipped);
+  assert (!calls6 = 1);
+  let compactions6 =
+    Session.history session6
+    |> List.filter (function Message.Compaction _ -> true | _ -> false)
+  in
+  assert (List.length compactions6 = 1);
+
+  (* Cross-process claim: a foreign process holding the session
+     claim blocks wake/auto here; the pending compaction stays
+     in the inbox for the owner, then drains once released. *)
+  let store7 = Session_store.create_store () in
+  let deep7 = Session_deep.make_state () in
+  let session7 = make_session store7 in
+  let id7 = Session.id session7 in
+  let calls7 = ref 0 in
+  let ops7 =
+    Compaction_exec.default_ops
+      ~summarize:(fun ~session_id:_ ~messages:_ ->
+        incr calls7;
+        Ok { Compaction_exec.text = summary_text; usage = None })
+  in
+  let exec7 = Compaction_exec.create ~deep:deep7 ~store:store7 ~ops:ops7 in
+  ignore
+    (Session_deep.admit_compaction deep7 store7 ~session_id:id7
+       ~id:"msg_foreign" ());
+  (match Unix.fork () with
+   | 0 ->
+       ignore (Session_claim.acquire id7);
+       Unix.sleep 10;
+       exit 0
+   | child ->
+       let rec wait_foreign tries =
+         if Session_claim.foreign_active id7 then ()
+         else if tries <= 0 then assert false
+         else begin
+           Unix.sleepf 0.05;
+           wait_foreign (tries - 1)
+         end
+       in
+       wait_foreign 100;
+       Compaction_exec.wake exec7 ~session_id:id7 ();
+       assert (Compaction_exec.auto exec7 ~session_id:id7 = Compaction_exec.Skipped);
+       assert (!calls7 = 0);
+       assert (List.length (Session_deep.inbox_list deep7 id7) = 1);
+       Unix.kill child Sys.sigkill;
+       ignore (Unix.waitpid [] child));
+  Compaction_exec.wake exec7 ~session_id:id7 ();
+  assert (!calls7 = 1);
+  assert (Session_deep.inbox_list deep7 id7 = []);
 
   print_endline "test_compaction_exec ok"

@@ -611,10 +611,32 @@ let spawn_serve port =
           let devnull =
             Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
           in
+          (* Managed serve: it must not outlive the terminal
+             that asked for it (field 2026-12-31: all
+             terminals closed, backend still executing and
+             compacting). Pass the TUI pid (this plugin
+             host's parent); serve's parent watchdog exits
+             when it dies. An explicitly started serve has
+             no such env and stays resident. *)
+          let env =
+            Unix.environment () |> Array.to_list
+            |> List.filter (fun entry ->
+                   not
+                     (String.length entry > 22
+                     && String.sub entry 0 22
+                        = "OCOC_SERVE_PARENT_PID="))
+            |> fun entries ->
+            Array.of_list
+              (entries
+              @ [
+                  "OCOC_SERVE_PARENT_PID="
+                  ^ string_of_int (Unix.getppid ());
+                ])
+          in
           let pid =
-            Unix.create_process bin
+            Unix.create_process_env bin
               [| bin; "serve"; "--port"; string_of_int port |]
-              devnull log log
+              env devnull log log
           in
           Unix.close devnull;
           Unix.close log;

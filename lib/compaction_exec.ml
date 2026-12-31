@@ -707,9 +707,12 @@ let run_native ops ~session_id ~agent ~model ~entries ~window ~budget ~spend =
    the current chat model (never the compaction agent, never
    native). The bool labels the divider as a save-model
    summary; a forced chat model is not labelled $. *)
-let execute ops store ~session_id ~reason ~input_id ?held ?lists
-    ?summary_model ?(force = false) () =
-  match Session_store.get store session_id with
+let execute_locked ops store ~session_id ~reason ~input_id ?held ?lists
+    ?summary_model ?(force = false) ~reload () =
+  match
+    if reload then Session_store.reload store session_id
+    else Session_store.get store session_id
+  with
   | None -> Skipped
   | Some session ->
       let entries = entries_of session in
@@ -766,8 +769,65 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists
               entries
         | plan -> plan
       in
+      (* Anti-loop circuit breaker (field: 2 then 3 Compaction
+         dividers, compaction re-triggering itself). A
+         non-manual run (auto / overflow / cxu-save limit)
+         never compacts again when the latest completed
+         compaction already covers this tail: no assistant
+         response since it and either it completed within
+         120s, or the new split would keep exactly the same
+         tail it kept. Manual /compact is explicit user
+         intent and stays exempt; cross-process duplicates
+         are stopped by the session claim in [execute]. *)
+      let loop_guard split =
+        if reason = "manual" && summary_model = None then false
+        else
+          let history = Session.history session in
+          let rec latest index found = function
+            | [] -> found
+            | Message.Compaction
+                {
+                  base;
+                  status = Message.Compaction_completed _;
+                  _;
+                }
+              :: rest ->
+                latest (index + 1) (Some (index, base)) rest
+            | _ :: rest -> latest (index + 1) found rest
+          in
+          match latest 0 None history with
+          | None -> false
+          | Some (index, base) ->
+              let assistant_since =
+                history
+                |> List.filteri (fun i _ -> i > index)
+                |> List.exists (function
+                     | Message.Assistant _ -> true
+                     | _ -> false)
+              in
+              if assistant_since then false
+              else
+                let recent =
+                  Int64.sub (Message.now_ms ()) base.Message.time_created
+                  < 120_000L
+                in
+                let same_tail =
+                  match (split, base.Message.metadata) with
+                  | Some split, Some fields -> (
+                      match
+                        ( split.Compaction.keep_id,
+                          List.assoc_opt "keepID" fields )
+                      with
+                      | Some keep, Some (Message.String previous) ->
+                          keep = previous
+                      | _ -> false)
+                  | _ -> false
+                in
+                recent || same_tail
+      in
       (match plan with
        | Compaction.Skipped -> Skipped
+       | Compaction.Proceed { split; _ } when loop_guard split -> Skipped
        | Compaction.Proceed { split; prompt; budget; _ } -> (
            let reason = if reason = "manual" then "manual" else "auto" in
            let message_id =
@@ -958,7 +1018,19 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists
                               ]
                         | None -> acquired.metadata
                       in
-                      match merge_metadata listed acquired_metadata with
+                      (* completedAt lets a duplicate manual
+                         admission minted while this run was in
+                         flight coalesce instead of compacting
+                         again at the next boundary. *)
+                      match
+                        merge_metadata listed
+                          (merge_metadata acquired_metadata
+                             [
+                               ( "completedAt",
+                                 Message.Int
+                                   (Int64.to_int (Message.now_ms ())) );
+                             ])
+                      with
                       | [] -> None
                       | fields -> Some fields
                     in
@@ -1019,6 +1091,26 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists
                     ops.clear_media session_id;
                     ops.persist session;
                     Completed { summary })))
+
+(* Cross-process ownership: compaction is execution. Two
+   terminals on one session must not both compact it (field:
+   tab switch + new terminal produced two, then three,
+   Compaction dividers). Acquire the same Session_claim the
+   turn drive holds -- re-entrant in-process, so auto
+   compaction inside a turn is unaffected; a foreign owner
+   means Skipped and the pending inbox item stays for the
+   owner's boundary. A fresh acquire reloads the session
+   first: this process may hold a pre-compaction copy. *)
+let execute ops store ~session_id ~reason ~input_id ?held ?lists
+    ?summary_model ?(force = false) () =
+  let already_owned = Session_claim.owned_by_self session_id in
+  if not (Session_claim.acquire session_id) then Skipped
+  else
+    Fun.protect
+      ~finally:(fun () -> Session_claim.release session_id)
+      (fun () ->
+        execute_locked ops store ~session_id ~reason ~input_id ?held
+          ?lists ?summary_model ~force ~reload:(not already_owned) ())
 
 (* ---------- wake + drain (execution.ts + run-coordinator.ts) ---------- *)
 
@@ -1246,6 +1338,65 @@ let consume_boundary t ~session_id ~reach =
       match Session_deep.find_inbox t.deep item.plan_id with
       | None -> false
       | Some inbox_item ->
+          (* Duplicate manual admission coalesces: a second
+             terminal pressing /compact while the first run
+             was in flight (its pending row was already
+             consumed, so admission minted a new one) must
+             not compact the same tail again at the next
+             boundary. A completed compaction within 120s
+             with no assistant response since already covers
+             it; drop the row, no second divider. An explicit
+             re-compact after a new assistant reply, or after
+             the window, still runs. *)
+          let already_covered =
+            match Session_store.get t.store session_id with
+            | None -> false
+            | Some session ->
+                let history = Session.history session in
+                let rec latest index found = function
+                  | [] -> found
+                  | Message.Compaction
+                      {
+                        base;
+                        status = Message.Compaction_completed _;
+                        _;
+                      }
+                    :: rest ->
+                      latest (index + 1) (Some (index, base)) rest
+                  | _ :: rest -> latest (index + 1) found rest
+                in
+                (match latest 0 None history with
+                 | None -> false
+                 | Some (index, base) ->
+                     let admitted_before_completion =
+                       match base.Message.metadata with
+                       | Some fields -> (
+                           match List.assoc_opt "completedAt" fields with
+                           | Some (Message.Int completed_at) ->
+                               inbox_item.time_created
+                               < Int64.of_int completed_at
+                           | _ -> false)
+                       | None -> false
+                     in
+                     admitted_before_completion
+                     || (Int64.sub (Message.now_ms ())
+                           base.Message.time_created
+                         < 120_000L
+                         && not
+                              (history
+                              |> List.filteri (fun i _ -> i > index)
+                              |> List.exists (function
+                                   | Message.Assistant _ -> true
+                                   | _ -> false))))
+          in
+          if already_covered then begin
+            Session_deep.remove_inbox t.deep inbox_item.id;
+            t.ops.publish
+              (Inbox_delivered
+                 { session_id; inbox_id = inbox_item.id });
+            true
+          end
+          else begin
           (* Delivery consumes the row and opens the running
              compaction message in the same step
              (message-updater Compaction.Started). *)
@@ -1304,7 +1455,8 @@ let consume_boundary t ~session_id ~reach =
           in
           Session_deep.mark_active t.deep session_id false;
           ignore outcome;
-          true)
+          true
+          end)
   | _ -> false
 
 (* Drain eligible compaction controls until the boundary parks,
@@ -1348,21 +1500,32 @@ let wake t ~session_id ?(promotable = Session_runner.Promotable_input) () =
            | Some Session_runner.Promotable_input -> Session_runner.Promotable_input
            | _ -> promotable)
   | None ->
-      let pending = ref None in
-      Hashtbl.replace t.active session_id pending;
-      let rec loop promotable =
-        drain t ~session_id ~promotable ();
-        match !pending with
-        | Some next ->
-            pending := None;
-            loop next
-        | None -> ()
-      in
-      (try loop promotable
-       with exn ->
-         Hashtbl.remove t.active session_id;
-         raise exn);
-      Hashtbl.remove t.active session_id
+      (* Foreign owner: leave the pending compaction in the
+         inbox for the owner's boundary; consuming it here
+         would append a second running divider and run a
+         second summary over a stale copy. *)
+      let already_owned = Session_claim.owned_by_self session_id in
+      if Session_claim.acquire session_id then
+        Fun.protect
+          ~finally:(fun () -> Session_claim.release session_id)
+          (fun () ->
+            if not already_owned then
+              ignore (Session_store.reload t.store session_id);
+            let pending = ref None in
+            Hashtbl.replace t.active session_id pending;
+            let rec loop promotable =
+              drain t ~session_id ~promotable ();
+              match !pending with
+              | Some next ->
+                  pending := None;
+                  loop next
+              | None -> ()
+            in
+            (try loop promotable
+             with exn ->
+               Hashtbl.remove t.active session_id;
+               raise exn);
+            Hashtbl.remove t.active session_id)
 
 (* Session.compact: admit (staged revert commits first, one
    pending per session) then wake. Returns the admitted item. *)
@@ -1383,7 +1546,16 @@ let compact t ~session_id ?id ?delivery () =
    as active so a wake during the summary coalesces. *)
 let run_trigger t ~session_id ~reason ?summary_model () =
   if is_active t session_id then Skipped
-  else begin
+  else
+    let already_owned = Session_claim.owned_by_self session_id in
+    if not (Session_claim.acquire session_id) then Skipped
+    else
+    Fun.protect
+      ~finally:(fun () -> Session_claim.release session_id)
+      (fun () ->
+        if not already_owned then
+          ignore (Session_store.reload t.store session_id);
+        begin
     let pending = ref None in
     Hashtbl.replace t.active session_id pending;
     cancel_timer t session_id;
@@ -1404,7 +1576,7 @@ let run_trigger t ~session_id ~reason ?summary_model () =
      | Some promotable -> wake t ~session_id ~promotable ()
      | None -> ());
     outcome
-  end
+        end)
 
 let auto t ~session_id = run_trigger t ~session_id ~reason:"auto" ()
 
@@ -1812,6 +1984,8 @@ let precompute t ~session_id ?estimate_total ?idle () =
 (* resume: take a ready idle summary before promoting the next
    prompt. Opportunistic: never waits, never pays for a fallback. *)
 let resume t ~session_id =
+  if Session_claim.foreign_active session_id then false
+  else begin
   cancel_timer t session_id;
   match Hashtbl.find_opt t.precomputed session_id with
   | Some held -> (
@@ -1860,5 +2034,6 @@ let resume t ~session_id =
           | _ -> false)
       | _ -> false)
   | None -> false
+  end
 
 let held t session_id = Hashtbl.find_opt t.precomputed session_id

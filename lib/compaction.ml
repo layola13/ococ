@@ -1062,6 +1062,15 @@ let estimate_request ?(system = []) ?(tools = []) entries =
    measured prompt already covers it. *)
 let estimate_prompt ?(system = []) ?(tools = []) ~model entries =
   let anchor_index = last_index_where (has_measured_prompt model) entries in
+  (* A measured prompt from before the latest completed
+     compaction describes the pre-compaction window; anchoring
+     on it makes the post-compaction estimate stay over the
+     ceiling and re-triggers compaction in a loop. Only a
+     response measured after the checkpoint anchors. *)
+  let anchor_index =
+    let latest = last_index_where is_completed_compaction entries in
+    if anchor_index <= latest then -1 else anchor_index
+  in
   if anchor_index < 0 then
     { measured = 0; estimated = estimate_request ~system ~tools entries }
   else
@@ -1105,8 +1114,33 @@ let estimate_context ?system ?tools ~model entries =
    native window has no measured response after it yet. *)
 let due ~model ~ceiling ~estimate entries =
   let last = match List.rev entries with [] -> None | e :: _ -> Some e in
+  (* Anti-loop: a compaction that just completed must not
+     re-trigger before a measured response lands after it
+     (the estimate may still read over the ceiling from the
+     kept tail / stale anchor, and two terminals can each
+     re-check). Two minutes is far beyond one step boundary;
+     a genuinely still-huge window compacts again after it. *)
+  let recently_compacted =
+    let latest = last_index_where is_completed_compaction entries in
+    if latest < 0 then false
+    else
+      let measured_after =
+        entries
+        |> List.filteri (fun index entry ->
+               index > latest && has_measured_prompt model entry)
+        |> List.length
+      in
+      measured_after = 0
+      &&
+      match List.nth entries latest with
+      | Compaction message ->
+          Int64.sub (Message.now_ms ()) message.base.time_created
+          < 120_000L
+      | Message _ -> false
+  in
   match last with
   | Some entry when is_completed_compaction entry -> false
+  | _ when recently_compacted -> false
   | _ ->
       let measured = last_index_where (has_measured_prompt model) entries in
       let native = last_index_where is_native_compaction entries in
