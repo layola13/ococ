@@ -1,0 +1,328 @@
+shard	source	lines	target
+1	lib/ai_freeform.ml	562	rt/src/ai_freeform.rt
+1	lib/ai_media_jobs.ml	2190	rt/src/ai_media_jobs.rt + parts rt/src/ai_media_jobs/pNN.rt
+1	lib/background_jobs.ml	516	rt/src/background_jobs.rt
+1	lib/cli.ml	36011	rt/src/cli.rt + parts rt/src/cli/pNN.rt
+1	lib/config_observers.ml	310	rt/src/config_observers.rt
+1	lib/config_wire.ml	124	rt/src/config_wire.rt
+1	lib/editor_context.ml	269	rt/src/editor_context.rt
+1	lib/effort_updates.ml	734	rt/src/effort_updates.rt
+1	lib/handoff_signal.ml	33	rt/src/handoff_signal.rt
+1	lib/hashcons_obj.ml	94	rt/src/hashcons_obj.rt
+1	lib/host_metrics.ml	356	rt/src/host_metrics.rt
+1	lib/identity.ml	1278	rt/src/identity.rt + parts rt/src/identity/pNN.rt
+1	lib/jsonc_edit.ml	780	rt/src/jsonc_edit.rt
+1	lib/model_ref.ml	72	rt/src/model_ref.rt
+1	lib/plugin.ml	1446	rt/src/plugin.rt + parts rt/src/plugin/pNN.rt
+1	lib/plugin_js.ml	864	rt/src/plugin_js.rt + parts rt/src/plugin_js/pNN.rt
+1	lib/plugin_ocaml.ml	157	rt/src/plugin_ocaml.rt
+1	lib/plugin_wiring.ml	2622	rt/src/plugin_wiring.rt + parts rt/src/plugin_wiring/pNN.rt
+1	lib/provider_alibaba.ml	1040	rt/src/provider_alibaba.rt + parts rt/src/provider_alibaba/pNN.rt
+1	lib/provider_plugins.ml	1152	rt/src/provider_plugins.rt + parts rt/src/provider_plugins/pNN.rt
+1	lib/provider_zai_venice.ml	1081	rt/src/provider_zai_venice.rt + parts rt/src/provider_zai_venice/pNN.rt
+1	lib/schema_contracts.ml	655	rt/src/schema_contracts.rt
+1	lib/server9.ml	393	rt/src/server9.rt
+1	lib/service.ml	2439	rt/src/service.rt + parts rt/src/service/pNN.rt
+1	lib/session_asset.ml	950	rt/src/session_asset.rt + parts rt/src/session_asset/pNN.rt
+1	lib/session_diff.ml	201	rt/src/session_diff.rt
+1	lib/session_view.ml	182	rt/src/session_view.rt
+1	lib/tool_glob.ml	449	rt/src/tool_glob.rt
+1	lib/tool_grep.ml	627	rt/src/tool_grep.rt
+1	lib/tui_graphics.ml	228	rt/src/tui_graphics.rt
+1	lib/wellknown.ml	423	rt/src/wellknown.rt
+1	lib/worktree.ml	1632	rt/src/worktree.rt + parts rt/src/worktree/pNN.rt
+1	sqrequest/bear_chacha.ml	256	rt/sqrequest/bear_chacha.rt
+1	sqrequest/bear_mlkem.mli	48	rt/sqrequest/bear_mlkem.rt
+1	sqrequest/sq_platform.ml	60	rt/sqrequest/sq_platform.rt
+1	sqrequest/sq_tls.ml	1975	rt/sqrequest/sq_tls.rt + parts
+2	lib/ai_http_runtime.ml	808	rt/src/ai_http_runtime.rt
+2	lib/aisdk_native.ml	1015	rt/src/aisdk_native.rt + parts rt/src/aisdk_native/pNN.rt
+2	lib/browser_rpc.ml	2192	rt/src/browser_rpc.rt + parts rt/src/browser_rpc/pNN.rt
+2	lib/browser_tools.ml	2449	rt/src/browser_tools.rt + parts rt/src/browser_tools/pNN.rt
+2	lib/bun_path.ml	57	rt/src/bun_path.rt
+2	lib/claude_agent.ml	2029	rt/src/claude_agent.rt + parts rt/src/claude_agent/pNN.rt
+2	lib/codemode.ml	1088	rt/src/codemode.rt + parts rt/src/codemode/pNN.rt
+2	lib/codemode_fetch.ml	187	rt/src/codemode_fetch.rt
+2	lib/codemode_path.ml	481	rt/src/codemode_path.rt
+2	lib/codemode_schema.ml	613	rt/src/codemode_schema.rt
+2	lib/command_service.ml	76	rt/src/command_service.rt
+2	lib/config_update.ml	310	rt/src/config_update.rt
+2	lib/connect_exec.ml	641	rt/src/connect_exec.rt
+2	lib/flag_service.ml	170	rt/src/flag_service.rt
+2	lib/free_models.ml	521	rt/src/free_models.rt
+2	lib/fuzzy.ml	1052	rt/src/fuzzy.rt + parts rt/src/fuzzy/pNN.rt
+2	lib/generation.ml	337	rt/src/generation.rt
+2	lib/instruction_builtins.ml	119	rt/src/instruction_builtins.rt
+2	lib/media_limit.ml	698	rt/src/media_limit.rt
+2	lib/message_json.ml	1240	rt/src/message_json.rt + parts rt/src/message_json/pNN.rt
+2	lib/mini_service.ml	2624	rt/src/mini_service.rt + parts rt/src/mini_service/pNN.rt
+2	lib/port_owner.ml	256	rt/src/port_owner.rt
+2	lib/provider_compact.ml	769	rt/src/provider_compact.rt
+2	lib/provider_refresh.ml	41	rt/src/provider_refresh.rt
+2	lib/pty_protocol.ml	67	rt/src/pty_protocol.rt
+2	lib/qr.ml	416	rt/src/qr.rt
+2	lib/repository_cache.ml	231	rt/src/repository_cache.rt
+2	lib/runner_multistep.ml	223	rt/src/runner_multistep.rt
+2	lib/state_group.ml	135	rt/src/state_group.rt
+2	lib/tool_edit.ml	1356	rt/src/tool_edit.rt + parts rt/src/tool_edit/pNN.rt
+2	lib/tool_namespace.ml	1462	rt/src/tool_namespace.rt + parts rt/src/tool_namespace/pNN.rt
+2	lib/tui.ml	1771	rt/src/tui.rt + parts rt/src/tui/pNN.rt
+2	lib/tui_app.ml	35087	rt/src/tui_app.rt + parts rt/src/tui_app/pNN.rt
+2	lib/tui_slash.ml	363	rt/src/tui_slash.rt
+2	lib/turn.ml	876	rt/src/turn.rt + parts rt/src/turn/pNN.rt
+2	lib/worktree_wire.ml	447	rt/src/worktree_wire.rt
+3	bin/main.ml	67	rt/src/main.rt
+3	lib/acp.ml	3548	rt/src/acp.rt + parts rt/src/acp/pNN.rt
+3	lib/agent.ml	828	rt/src/agent.rt
+3	lib/ai_executor.ml	532	rt/src/ai_executor.rt
+3	lib/ai_request_transport.ml	106	rt/src/ai_request_transport.rt
+3	lib/browser_connection.ml	1827	rt/src/browser_connection.rt + parts rt/src/browser_connection/pNN.rt
+3	lib/browser_stream_mux.ml	1017	rt/src/browser_stream_mux.rt + parts rt/src/browser_stream_mux/pNN.rt
+3	lib/browser_stream_wire.ml	332	rt/src/browser_stream_wire.rt
+3	lib/claude_agent_proc.ml	443	rt/src/claude_agent_proc.rt
+3	lib/completions.ml	87	rt/src/completions.rt
+3	lib/console_watch.ml	2090	rt/src/console_watch.rt + parts rt/src/console_watch/pNN.rt
+3	lib/decision.ml	1096	rt/src/decision.rt + parts rt/src/decision/pNN.rt
+3	lib/event_logger.ml	48	rt/src/event_logger.rt
+3	lib/file_preview.ml	878	rt/src/file_preview.rt + parts rt/src/file_preview/pNN.rt
+3	lib/gc_policy.ml	373	rt/src/gc_policy.rt
+3	lib/mcp_wiring.ml	3028	rt/src/mcp_wiring.rt + parts rt/src/mcp_wiring/pNN.rt
+3	lib/media_limit_wire.ml	231	rt/src/media_limit_wire.rt
+3	lib/mime.ml	476	rt/src/mime.rt
+3	lib/mini_live.ml	4353	rt/src/mini_live.rt + parts rt/src/mini_live/pNN.rt
+3	lib/models_catalog.ml	3729	rt/src/models_catalog.rt + parts rt/src/models_catalog/pNN.rt
+3	lib/oauth_page.ml	192	rt/src/oauth_page.rt
+3	lib/priten_auto.ml	295	rt/src/priten_auto.rt
+3	lib/provider_env.ml	165	rt/src/provider_env.rt
+3	lib/provider_responses.ml	2270	rt/src/provider_responses.rt + parts rt/src/provider_responses/pNN.rt
+3	lib/push_sender.ml	751	rt/src/push_sender.rt
+3	lib/server_seed.ml	1066	rt/src/server_seed.rt + parts rt/src/server_seed/pNN.rt
+3	lib/session_environment.ml	20	rt/src/session_environment.rt
+3	lib/stats_debug.ml	1627	rt/src/stats_debug.rt + parts rt/src/stats_debug/pNN.rt
+3	lib/store_wiring.ml	627	rt/src/store_wiring.rt
+3	lib/subscription_models.ml	1185	rt/src/subscription_models.rt + parts rt/src/subscription_models/pNN.rt
+3	lib/tool_bash.ml	1343	rt/src/tool_bash.rt + parts rt/src/tool_bash/pNN.rt
+3	lib/tool_cd_classify.ml	603	rt/src/tool_cd_classify.rt
+3	lib/tui_dialog.ml	4888	rt/src/tui_dialog.rt + parts rt/src/tui_dialog/pNN.rt
+3	lib/tui_feature.ml	2634	rt/src/tui_feature.rt + parts rt/src/tui_feature/pNN.rt
+3	lib/tui_indicator.ml	141	rt/src/tui_indicator.rt
+3	lib/tui_message.ml	15187	rt/src/tui_message.rt + parts rt/src/tui_message/pNN.rt
+3	lib/tui_program_status.ml	413	rt/src/tui_program_status.rt
+3	lib/v1_migration.ml	2464	rt/src/v1_migration.rt + parts rt/src/v1_migration/pNN.rt
+3	lib/video_generation.ml	730	rt/src/video_generation.rt
+3	lib/web_shell_snapshot.ml	47	rt/src/web_shell_snapshot.rt
+3	lib/websocket.ml	262	rt/src/websocket.rt
+3	lib/x25519.ml	227	rt/src/x25519.rt
+4	lib/ai_loop.ml	826	rt/src/ai_loop.rt
+4	lib/app.ml	16	rt/src/app.rt
+4	lib/auth_models.ml	438	rt/src/auth_models.rt
+4	lib/catalog_fetch.ml	1254	rt/src/catalog_fetch.rt + parts rt/src/catalog_fetch/pNN.rt
+4	lib/cli_wire.ml	1299	rt/src/cli_wire.rt + parts rt/src/cli_wire/pNN.rt
+4	lib/config.ml	1083	rt/src/config.rt + parts rt/src/config/pNN.rt
+4	lib/config_load.ml	5001	rt/src/config_load.rt + parts rt/src/config_load/pNN.rt
+4	lib/editor_transport.ml	1017	rt/src/editor_transport.rt + parts rt/src/editor_transport/pNN.rt
+4	lib/error_summary.ml	75	rt/src/error_summary.rt
+4	lib/form_elicitation.ml	540	rt/src/form_elicitation.rt
+4	lib/formatter.ml	748	rt/src/formatter.rt
+4	lib/fs_util.ml	69	rt/src/fs_util.rt
+4	lib/http_engine.ml	724	rt/src/http_engine.rt
+4	lib/i18n.ml	288	rt/src/i18n.rt
+4	lib/kv.ml	191	rt/src/kv.rt
+4	lib/machine_iroh.ml	494	rt/src/machine_iroh.rt
+4	lib/managed_policy.ml	128	rt/src/managed_policy.rt
+4	lib/memdiag.ml	170	rt/src/memdiag.rt
+4	lib/mini.ml	3930	rt/src/mini.rt + parts rt/src/mini/pNN.rt
+4	lib/model_preference.ml	331	rt/src/model_preference.rt
+4	lib/network_guard.ml	51	rt/src/network_guard.rt
+4	lib/openapi.ml	402	rt/src/openapi.rt
+4	lib/provider_google_inter.ml	1889	rt/src/provider_google_inter.rt + parts rt/src/provider_google_inter/pNN.rt
+4	lib/provider_transport.ml	2127	rt/src/provider_transport.rt + parts rt/src/provider_transport/pNN.rt
+4	lib/run_cmd.ml	1608	rt/src/run_cmd.rt + parts rt/src/run_cmd/pNN.rt
+4	lib/runner_routing.ml	4626	rt/src/runner_routing.rt + parts rt/src/runner_routing/pNN.rt
+4	lib/server_auth.ml	124	rt/src/server_auth.rt
+4	lib/server_gap.ml	14701	rt/src/server_gap.rt + parts rt/src/server_gap/pNN.rt
+4	lib/session_cmd.ml	1043	rt/src/session_cmd.rt + parts rt/src/session_cmd/pNN.rt
+4	lib/shell_analysis.ml	3516	rt/src/shell_analysis.rt + parts rt/src/shell_analysis/pNN.rt
+4	lib/system_prompt.ml	876	rt/src/system_prompt.rt + parts rt/src/system_prompt/pNN.rt
+4	lib/tool_namespace_wire.ml	2850	rt/src/tool_namespace_wire.rt + parts rt/src/tool_namespace_wire/pNN.rt
+4	lib/tool_schema_projection.ml	392	rt/src/tool_schema_projection.rt
+4	lib/tool_web.ml	2644	rt/src/tool_web.rt + parts rt/src/tool_web/pNN.rt
+4	lib/tui_find.ml	258	rt/src/tui_find.rt
+4	lib/tui_keybind.ml	573	rt/src/tui_keybind.rt
+4	lib/tui_notty.ml	2568	rt/src/tui_notty.rt + parts rt/src/tui_notty/pNN.rt
+4	lib/tui_slot.ml	220	rt/src/tui_slot.rt
+4	lib/tui_themes.ml	2208	rt/src/tui_themes.rt + parts rt/src/tui_themes/pNN.rt
+4	lib/upstream_session.ml	45	rt/src/upstream_session.rt
+4	lib/usage_limits.ml	639	rt/src/usage_limits.rt
+4	sqrequest/sq_dns.ml	240	rt/sqrequest/sq_dns.rt
+5	lib/ai_speech.ml	399	rt/src/ai_speech.rt
+5	lib/artifact_provider.ml	518	rt/src/artifact_provider.rt
+5	lib/auth_login.ml	2428	rt/src/auth_login.rt + parts rt/src/auth_login/pNN.rt
+5	lib/browser_egress.ml	1066	rt/src/browser_egress.rt + parts rt/src/browser_egress/pNN.rt
+5	lib/catalog_marshal.ml	11985	rt/src/catalog_marshal.rt + parts rt/src/catalog_marshal/pNN.rt
+5	lib/connect.ml	3136	rt/src/connect.rt + parts rt/src/connect/pNN.rt
+5	lib/context_usage.ml	152	rt/src/context_usage.rt
+5	lib/file_access.ml	318	rt/src/file_access.rt
+5	lib/frontend_plugin.ml	272	rt/src/frontend_plugin.rt
+5	lib/fuzzy_accents.ml	617	rt/src/fuzzy_accents.rt
+5	lib/goal_wire.ml	454	rt/src/goal_wire.rt
+5	lib/js_subset.ml	680	rt/src/js_subset.rt
+5	lib/json.ml	857	rt/src/json.rt + parts rt/src/json/pNN.rt
+5	lib/location.ml	47	rt/src/location.rt
+5	lib/location_watcher_policy.ml	58	rt/src/location_watcher_policy.rt
+5	lib/machine.ml	777	rt/src/machine.rt
+5	lib/machine_link.ml	5726	rt/src/machine_link.rt + parts rt/src/machine_link/pNN.rt
+5	lib/mcp_skill.ml	421	rt/src/mcp_skill.rt
+5	lib/media_lowering.ml	1443	rt/src/media_lowering.rt + parts rt/src/media_lowering/pNN.rt
+5	lib/migrations.ml	2186	rt/src/migrations.rt + parts rt/src/migrations/pNN.rt
+5	lib/provider3_wire.ml	541	rt/src/provider3_wire.rt
+5	lib/provider_media.ml	3567	rt/src/provider_media.rt + parts rt/src/provider_media/pNN.rt
+5	lib/provider_meta.ml	735	rt/src/provider_meta.rt
+5	lib/provider_openai.ml	2581	rt/src/provider_openai.rt + parts rt/src/provider_openai/pNN.rt
+5	lib/provider_options_v1.ml	72	rt/src/provider_options_v1.rt
+5	lib/reference.ml	230	rt/src/reference.rt
+5	lib/repository.ml	343	rt/src/repository.rt
+5	lib/responses_ws.ml	1147	rt/src/responses_ws.rt + parts rt/src/responses_ws/pNN.rt
+5	lib/session_execution.ml	127	rt/src/session_execution.rt
+5	lib/session_mention.ml	252	rt/src/session_mention.rt
+5	lib/session_usage.ml	185	rt/src/session_usage.rt
+5	lib/shared_cache.ml	198	rt/src/shared_cache.rt
+5	lib/skill_builtins.ml	1964	rt/src/skill_builtins.rt + parts rt/src/skill_builtins/pNN.rt
+5	lib/snapshot.ml	909	rt/src/snapshot.rt + parts rt/src/snapshot/pNN.rt
+5	lib/sqlite_store.ml	4059	rt/src/sqlite_store.rt + parts rt/src/sqlite_store/pNN.rt
+5	lib/token_price.ml	1039	rt/src/token_price.rt + parts rt/src/token_price/pNN.rt
+5	lib/tool_patch.ml	1270	rt/src/tool_patch.rt + parts rt/src/tool_patch/pNN.rt
+5	lib/tool_read.ml	1719	rt/src/tool_read.rt + parts rt/src/tool_read/pNN.rt
+5	lib/tool_wire.ml	33	rt/src/tool_wire.rt
+5	lib/tui_pixel.ml	4775	rt/src/tui_pixel.rt + parts rt/src/tui_pixel/pNN.rt
+5	lib/verbosity.ml	101	rt/src/verbosity.rt
+5	sqrequest/sqrequest.ml	2824	rt/sqrequest/sqrequest.rt + parts
+6	lib/ai_async_tools.ml	502	rt/src/ai_async_tools.rt
+6	lib/ai_core.ml	3060	rt/src/ai_core.rt + parts rt/src/ai_core/pNN.rt
+6	lib/ai_job_outcomes.ml	213	rt/src/ai_job_outcomes.rt
+6	lib/blob_store.ml	709	rt/src/blob_store.rt
+6	lib/codemode_agents_wire.ml	763	rt/src/codemode_agents_wire.rt
+6	lib/codemode_ocaml.ml	1180	rt/src/codemode_ocaml.rt + parts rt/src/codemode_ocaml/pNN.rt
+6	lib/config_watch.ml	195	rt/src/config_watch.rt
+6	lib/debug_log.ml	263	rt/src/debug_log.rt
+6	lib/drive_ui.ml	288	rt/src/drive_ui.rt
+6	lib/embedding.ml	898	rt/src/embedding.rt + parts rt/src/embedding/pNN.rt
+6	lib/generate_ops.ml	5860	rt/src/generate_ops.rt + parts rt/src/generate_ops/pNN.rt
+6	lib/html_entities.ml	2145	rt/src/html_entities.rt + parts rt/src/html_entities/pNN.rt
+6	lib/image_decode.ml	428	rt/src/image_decode.rt
+6	lib/image_resize.ml	641	rt/src/image_resize.rt
+6	lib/image_web_preview.ml	159	rt/src/image_web_preview.rt
+6	lib/instructions.ml	4818	rt/src/instructions.rt + parts rt/src/instructions/pNN.rt
+6	lib/keyed_mutex.ml	115	rt/src/keyed_mutex.rt
+6	lib/mcp.ml	4348	rt/src/mcp.rt + parts rt/src/mcp/pNN.rt
+6	lib/mcp_remote.ml	3321	rt/src/mcp_remote.rt + parts rt/src/mcp_remote/pNN.rt
+6	lib/npm_config.ml	83	rt/src/npm_config.rt
+6	lib/oauth_refresh.ml	334	rt/src/oauth_refresh.rt
+6	lib/prompt_attach.ml	3580	rt/src/prompt_attach.rt + parts rt/src/prompt_attach/pNN.rt
+6	lib/provider_bedrock.ml	2634	rt/src/provider_bedrock.rt + parts rt/src/provider_bedrock/pNN.rt
+6	lib/provider_error.ml	835	rt/src/provider_error.rt
+6	lib/provider_gateway.ml	14	rt/src/provider_gateway.rt
+6	lib/provider_gemini.ml	1117	rt/src/provider_gemini.rt + parts rt/src/provider_gemini/pNN.rt
+6	lib/pty_info.ml	57	rt/src/pty_info.rt
+6	lib/pty_socket.ml	605	rt/src/pty_socket.rt
+6	lib/save_limit.ml	61	rt/src/save_limit.rt
+6	lib/session_blob.ml	248	rt/src/session_blob.rt
+6	lib/session_runner.ml	1065	rt/src/session_runner.rt + parts rt/src/session_runner/pNN.rt
+6	lib/shutdown_deadline.ml	146	rt/src/shutdown_deadline.rt
+6	lib/simulated_provider.ml	966	rt/src/simulated_provider.rt + parts rt/src/simulated_provider/pNN.rt
+6	lib/skill_discovery.ml	371	rt/src/skill_discovery.rt
+6	lib/tool_hooks.ml	2202	rt/src/tool_hooks.rt + parts rt/src/tool_hooks/pNN.rt
+6	lib/tool_media.ml	519	rt/src/tool_media.rt
+6	lib/tool_model_policy.ml	40	rt/src/tool_model_policy.rt
+6	lib/tui_attention_sounds.ml	414	rt/src/tui_attention_sounds.rt
+6	lib/tui_data.ml	2529	rt/src/tui_data.rt + parts rt/src/tui_data/pNN.rt
+6	lib/tui_dialogs.ml	1328	rt/src/tui_dialogs.rt + parts rt/src/tui_dialogs/pNN.rt
+6	lib/tui_plugin_js.ml	1590	rt/src/tui_plugin_js.rt + parts rt/src/tui_plugin_js/pNN.rt
+6	lib/tui_wiring.ml	9688	rt/src/tui_wiring.rt + parts rt/src/tui_wiring/pNN.rt
+6	lib/web_bundle.ml	1888	rt/src/web_bundle.rt + parts rt/src/web_bundle/pNN.rt
+7	bin/pty_daemon_main.ml	4	rt/src/pty_daemon_main.rt
+7	lib/ai_llm_request.ml	205	rt/src/ai_llm_request.rt
+7	lib/ai_tool_stream.ml	196	rt/src/ai_tool_stream.rt
+7	lib/bus.ml	286	rt/src/bus.rt
+7	lib/c_flags.ml	41	rt/src/c_flags.rt
+7	lib/catalog_snapshot.ml	7865	rt/src/catalog_snapshot.rt + parts rt/src/catalog_snapshot/pNN.rt
+7	lib/codemode_inventory.ml	62	rt/src/codemode_inventory.rt
+7	lib/compaction_exec.ml	2039	rt/src/compaction_exec.rt + parts rt/src/compaction_exec/pNN.rt
+7	lib/drive_manifest.ml	179	rt/src/drive_manifest.rt
+7	lib/file_mutation.ml	80	rt/src/file_mutation.rt
+7	lib/goal.ml	744	rt/src/goal.rt
+7	lib/home_memory.ml	391	rt/src/home_memory.rt
+7	lib/http_server.ml	3516	rt/src/http_server.rt + parts rt/src/http_server/pNN.rt
+7	lib/i18n_catalog.ml	332	rt/src/i18n_catalog.rt
+7	lib/live_overlay.ml	127	rt/src/live_overlay.rt
+7	lib/openapi_snapshot.ml	726	rt/src/openapi_snapshot.rt
+7	lib/permission.ml	1237	rt/src/permission.rt + parts rt/src/permission/pNN.rt
+7	lib/platform.ml	2487	rt/src/platform.rt + parts rt/src/platform/pNN.rt
+7	lib/plugin_sdk.ml	2750	rt/src/plugin_sdk.rt + parts rt/src/plugin_sdk/pNN.rt
+7	lib/private_executable.ml	120	rt/src/private_executable.rt
+7	lib/protocol.ml	586	rt/src/protocol.rt
+7	lib/provider_mistral.ml	1299	rt/src/provider_mistral.rt + parts rt/src/provider_mistral/pNN.rt
+7	lib/provider_packages.ml	246	rt/src/provider_packages.rt
+7	lib/proxy_flag.ml	1084	rt/src/proxy_flag.rt + parts rt/src/proxy_flag/pNN.rt
+7	lib/pty.ml	4420	rt/src/pty.rt + parts rt/src/pty/pNN.rt
+7	lib/runner_provider.ml	6528	rt/src/runner_provider.rt + parts rt/src/runner_provider/pNN.rt
+7	lib/server_media.ml	1626	rt/src/server_media.rt + parts rt/src/server_media/pNN.rt
+7	lib/session_store.ml	851	rt/src/session_store.rt + parts rt/src/session_store/pNN.rt
+7	lib/shell_result.ml	259	rt/src/shell_result.rt
+7	lib/sqrequest.ml	882	rt/src/sqrequest.rt + parts rt/src/sqrequest/pNN.rt
+7	lib/startup_target.ml	58	rt/src/startup_target.rt
+7	lib/stream.ml	639	rt/src/stream.rt
+7	lib/tool_loop.ml	2854	rt/src/tool_loop.rt + parts rt/src/tool_loop/pNN.rt
+7	lib/tool_output.ml	481	rt/src/tool_output.rt
+7	lib/tool_task.ml	984	rt/src/tool_task.rt + parts rt/src/tool_task/pNN.rt
+7	lib/tui_automations.ml	1782	rt/src/tui_automations.rt + parts rt/src/tui_automations/pNN.rt
+7	lib/tui_effects.ml	1056	rt/src/tui_effects.rt + parts rt/src/tui_effects/pNN.rt
+7	lib/tui_live.ml	2415	rt/src/tui_live.rt + parts rt/src/tui_live/pNN.rt
+7	lib/tui_screens.ml	5378	rt/src/tui_screens.rt + parts rt/src/tui_screens/pNN.rt
+7	lib/tui_sidebar.ml	4014	rt/src/tui_sidebar.rt + parts rt/src/tui_sidebar/pNN.rt
+7	lib/unicode_norm.ml	533	rt/src/unicode_norm.rt
+7	sqrequest/bear_mlkem.ml	401	rt/sqrequest/bear_mlkem.rt
+7	sqrequest/bear_tls_server.mli	447	rt/sqrequest/bear_tls_server.rt
+8	lib/ai_media_outcomes.ml	257	rt/src/ai_media_outcomes.rt
+8	lib/api_with.ml	403	rt/src/api_with.rt
+8	lib/codemode_exec.ml	7330	rt/src/codemode_exec.rt + parts rt/src/codemode_exec/pNN.rt
+8	lib/codex_clean.ml	65	rt/src/codex_clean.rt
+8	lib/compaction.ml	2287	rt/src/compaction.rt + parts rt/src/compaction/pNN.rt
+8	lib/config_discovery.ml	193	rt/src/config_discovery.rt
+8	lib/config_model.ml	52	rt/src/config_model.rt
+8	lib/credential.ml	439	rt/src/credential.rt
+8	lib/credential_chain.ml	855	rt/src/credential_chain.rt + parts rt/src/credential_chain/pNN.rt
+8	lib/cxu_web.ml	2511	rt/src/cxu_web.rt + parts rt/src/cxu_web/pNN.rt
+8	lib/cxu_web_api.ml	2898	rt/src/cxu_web_api.rt + parts rt/src/cxu_web_api/pNN.rt
+8	lib/form_present.ml	1485	rt/src/form_present.rt + parts rt/src/form_present/pNN.rt
+8	lib/fs_search.ml	319	rt/src/fs_search.rt
+8	lib/identity_wire.ml	235	rt/src/identity_wire.rt
+8	lib/job_recovery.ml	969	rt/src/job_recovery.rt + parts rt/src/job_recovery/pNN.rt
+8	lib/logging.ml	158	rt/src/logging.rt
+8	lib/mcp_resilience.ml	224	rt/src/mcp_resilience.rt
+8	lib/message.ml	586	rt/src/message.rt
+8	lib/oauth_exec.ml	4766	rt/src/oauth_exec.rt + parts rt/src/oauth_exec/pNN.rt
+8	lib/plugin_transform.ml	1221	rt/src/plugin_transform.rt + parts rt/src/plugin_transform/pNN.rt
+8	lib/project_id.ml	301	rt/src/project_id.rt
+8	lib/prompt_guard.ml	43	rt/src/prompt_guard.rt
+8	lib/provider_anthropic.ml	1933	rt/src/provider_anthropic.rt + parts rt/src/provider_anthropic/pNN.rt
+8	lib/provider_cohere.ml	1093	rt/src/provider_cohere.rt + parts rt/src/provider_cohere/pNN.rt
+8	lib/push_crypto.ml	149	rt/src/push_crypto.rt
+8	lib/release.ml	887	rt/src/release.rt + parts rt/src/release/pNN.rt
+8	lib/server_events.ml	2711	rt/src/server_events.rt + parts rt/src/server_events/pNN.rt
+8	lib/server_handlers.ml	7444	rt/src/server_handlers.rt + parts rt/src/server_handlers/pNN.rt
+8	lib/server_sse.ml	641	rt/src/server_sse.rt
+8	lib/session.ml	538	rt/src/session.rt
+8	lib/session_claim.ml	393	rt/src/session_claim.rt
+8	lib/session_deep.ml	2051	rt/src/session_deep.rt + parts rt/src/session_deep/pNN.rt
+8	lib/session_search.ml	1404	rt/src/session_search.rt + parts rt/src/session_search/pNN.rt
+8	lib/shell_cleanup.ml	101	rt/src/shell_cleanup.rt
+8	lib/shell_registry.ml	491	rt/src/shell_registry.rt
+8	lib/tool_updates.ml	91	rt/src/tool_updates.rt
+8	lib/tui_attention.ml	711	rt/src/tui_attention.rt
+8	lib/tui_input.ml	3566	rt/src/tui_input.rt + parts rt/src/tui_input/pNN.rt
+8	lib/tui_theme.ml	751	rt/src/tui_theme.rt
+8	lib/tui_util.ml	3706	rt/src/tui_util.rt + parts rt/src/tui_util/pNN.rt
+8	lib/variant.ml	1051	rt/src/variant.rt + parts rt/src/variant/pNN.rt
+8	sqrequest/bear_chacha.mli	23	rt/sqrequest/bear_chacha.rt
+8	sqrequest/bear_tls_server.ml	4895	rt/sqrequest/bear_tls_server.rt + parts
