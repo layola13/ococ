@@ -1826,40 +1826,46 @@ let catalog_providers dispatch =
   in
   match call dispatch ~method_:"GET" ~path:"/api/model" () with
   | Ok (Json.Array models) ->
+      (* linear dedup: the catalog carries ~10k models and
+         exists+append per model made /api/providers
+         quadratic per provider (user 2026-12-31 list
+         loading slow) *)
       let order = ref [] in
       let by_provider = Hashtbl.create 16 in
+      let seen = Hashtbl.create 1024 in
+      let relay_set = Hashtbl.create 16 in
+      List.iter (fun id -> Hashtbl.replace relay_set id ()) relay_ids;
       List.iter
         (fun entry ->
           match (str_field "id" entry, str_field "providerID" entry) with
           | Some model_id, Some provider_id
             when model_id <> "" && provider_id <> ""
-                 && not (List.mem provider_id relay_ids)
+                 && not (Hashtbl.mem relay_set provider_id)
                  && decode_relay_entry provider_id = None ->
-              let existing =
-                match Hashtbl.find_opt by_provider provider_id with
-                | Some models -> models
-                | None ->
-                    order := provider_id :: !order;
-                    []
-              in
-              if
-                not
-                  (List.exists
-                     (fun (id, _) -> id = model_id)
-                     existing)
-              then
+              let key = provider_id ^ "\000" ^ model_id in
+              if not (Hashtbl.mem seen key) then begin
+                Hashtbl.replace seen key ();
+                let existing =
+                  match Hashtbl.find_opt by_provider provider_id with
+                  | Some models -> models
+                  | None ->
+                      order := provider_id :: !order;
+                      []
+                in
                 Hashtbl.replace by_provider provider_id
-                  (existing
-                  @ [ ( model_id,
-                        str_field_default "name" model_id entry ) ])
+                  (( model_id,
+                     str_field_default "name" model_id entry )
+                  :: existing)
+              end
           | _ -> ())
         models;
       List.rev !order
       |> List.map (fun provider_id ->
              let models =
-               Option.value
-                 (Hashtbl.find_opt by_provider provider_id)
-                 ~default:[]
+               List.rev
+                 (Option.value
+                    (Hashtbl.find_opt by_provider provider_id)
+                    ~default:[])
              in
              let model_ids = List.map fst models in
              obj
@@ -2064,6 +2070,18 @@ let cli_installations_json ?kinds () =
        (fun ((kind, _, _, _) as entry) ->
          (kind, status_of entry))
        selected)
+(* Per-session usage records cache keyed by the session's
+   time.updated: /api/usage/* used to re-fetch and re-scan
+   every message of every session per request (N+1, user
+   2026-12-31 list loading slow). A session whose updated
+   stamp is unchanged cannot have new usage records; a
+   price-book reload (store identity change) clears it. *)
+let usage_records_cache :
+    (Token_price.store
+    * (string, float * (float * Json.t) list) Hashtbl.t)
+    option
+    ref =
+  ref None
 
 let handle_http dispatch ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
@@ -2581,11 +2599,40 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                   | Some (Json.Array items) -> items
                   | _ -> [])
             in
+            let prices = Token_price.load_cached () in
+            let table =
+              match !usage_records_cache with
+              | Some (store, table) when store == prices -> table
+              | _ ->
+                  let table = Hashtbl.create 64 in
+                  usage_records_cache := Some (prices, table);
+                  table
+            in
             sessions
             |> List.concat_map (fun session ->
                    match str_field "id" session with
-                   | Some id -> session_records id
-                   | None -> [])
+                   | None -> []
+                   | Some id -> (
+                       let updated =
+                         match Json.find "time" session with
+                         | Some time ->
+                             Option.bind
+                               (Json.find "updated" time)
+                               Json.as_float
+                         | None -> None
+                       in
+                       match updated with
+                       | Some stamp -> (
+                           match Hashtbl.find_opt table id with
+                           | Some (cached_stamp, records)
+                             when cached_stamp = stamp ->
+                               records
+                           | _ ->
+                               let records = session_records id in
+                               Hashtbl.replace table id
+                                 (stamp, records);
+                               records)
+                       | None -> session_records id))
             |> List.sort (fun (a, _) (b, _) -> compare a b)
       in
       match path with
