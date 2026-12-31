@@ -12845,6 +12845,136 @@ let pv_size payload =
       else pv_first [ positive "rows"; positive "cols" ]
   | Some _ -> pv_expected "object" [ pv_k "size" ]
 
+(* String with isMinLength(1) / NonEmptyString: empty reports the
+   length check, a non-string reports plain string. *)
+let pv_min_string ?(required = false) ?(prefix = []) payload name =
+  match Json.find name payload with
+  | None -> if required then pv_missing (prefix @ [ pv_k name ]) else None
+  | Some (Json.String "") ->
+      pv_expected "a value with a length of at least 1"
+        (prefix @ [ pv_k name ])
+  | Some (Json.String _) -> None
+  | Some _ -> pv_expected "string" (prefix @ [ pv_k name ])
+
+(* Automation.Target: { session: Session.ID } with subagent/model
+   absent, or { subagent: Agent.ID, model? } with session absent;
+   model is "providerID/modelID" with an optional "#variant". *)
+let pv_automation_target action =
+  let at = [ pv_k "action"; pv_k "to" ] in
+  let model_ok value =
+    match String.index_opt value '/' with
+    | Some slash when slash > 0 ->
+        let rest =
+          String.sub value (slash + 1) (String.length value - slash - 1)
+        in
+        (not (String.contains (String.sub value 0 slash) '#'))
+        &&
+        (match String.index_opt rest '#' with
+         | None -> rest <> ""
+         | Some hash ->
+             hash > 0 && hash < String.length rest - 1
+             && not
+                  (String.contains
+                     (String.sub rest (hash + 1)
+                        (String.length rest - hash - 1))
+                     '#'))
+    | _ -> false
+  in
+  match Json.find "to" action with
+  | None -> None
+  | Some (Json.Object _ as target) -> (
+      match
+        ( Json.find "session" target,
+          Json.find "subagent" target,
+          Json.find "model" target )
+      with
+      | Some _, Some _, _ | Some _, None, Some _ | None, None, _ ->
+          pv_expected "Automation.Target" at
+      | Some (Json.String id), None, None
+        when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+          None
+      | Some _, None, None ->
+          pv_expected "Session.ID" (at @ [ pv_k "session" ])
+      | None, Some (Json.String _), model -> (
+          match model with
+          | None -> None
+          | Some (Json.String value) when model_ok value -> None
+          | Some (Json.String _) ->
+              pv_expected
+                "a string matching the RegExp ^[^/#]+/[^#]+(?:#[^#]+)?$"
+                (at @ [ pv_k "model" ])
+          | Some _ -> pv_expected "string" (at @ [ pv_k "model" ]))
+      | None, Some _, _ -> pv_expected "Agent.ID" (at @ [ pv_k "subagent" ]))
+  | Some _ -> pv_expected "Automation.Target" at
+
+(* Automation.Trigger tagged union, variant fields in schema order;
+   an unknown or missing tag reports the union itself. *)
+let pv_automation_trigger ~creating payload =
+  let at = [ pv_k "trigger" ] in
+  match Json.find "trigger" payload with
+  | None -> if creating then pv_missing at else None
+  | Some (Json.Object _ as trigger) -> (
+      match Json.find "type" trigger with
+      | Some (Json.String "at") ->
+          pv_first
+            [ pv_req_string ~prefix:at trigger "at";
+              pv_opt_string ~prefix:at trigger "tz" ]
+      | Some (Json.String "every") ->
+          pv_first
+            [ pv_req_string ~expected:"Automation.Duration" ~prefix:at
+                trigger "every";
+              pv_opt_string ~prefix:at trigger "tz" ]
+      | Some (Json.String "cron") ->
+          pv_first
+            [ pv_req_string ~prefix:at trigger "cron";
+              pv_opt_string ~prefix:at trigger "tz" ]
+      | Some (Json.String "event") ->
+          pv_first
+            [ pv_min_string ~required:true ~prefix:at trigger "server";
+              pv_min_string ~required:true ~prefix:at trigger "event";
+              (match Json.find "args" trigger with
+               | None -> None
+               | Some (Json.Object fields) ->
+                   let rec json_ok = function
+                     | Json.Number text -> (
+                         match float_of_string_opt text with
+                         | Some value -> Float.is_finite value
+                         | None -> false)
+                     | Json.Array items -> List.for_all json_ok items
+                     | Json.Object fields ->
+                         List.for_all (fun (_, v) -> json_ok v) fields
+                     | _ -> true
+                   in
+                   List.find_map
+                     (fun (key, value) ->
+                       if json_ok value then None
+                       else
+                         pv_expected "JSON value"
+                           (at @ [ pv_k "args"; pv_k key ]))
+                     fields
+               | Some _ -> pv_expected "object" (at @ [ pv_k "args" ])) ]
+      | _ -> pv_expected "Automation.Trigger" at)
+  | Some _ -> pv_expected "Automation.Trigger" at
+
+(* Automation.ActionInput tagged union, variant fields in schema
+   order; an unknown or missing tag reports the union itself. *)
+let pv_automation_action ~creating payload =
+  let at = [ pv_k "action" ] in
+  match Json.find "action" payload with
+  | None -> if creating then pv_missing at else None
+  | Some (Json.Object _ as action) -> (
+      match Json.find "type" action with
+      | Some (Json.String "prompt") ->
+          pv_first
+            [ pv_min_string ~required:true ~prefix:at action "prompt";
+              pv_automation_target action ]
+      | Some (Json.String "code") ->
+          pv_min_string ~required:true ~prefix:at action "code"
+      | Some (Json.String "shell") ->
+          pv_min_string ~required:true ~prefix:at action "command"
+      | _ -> pv_expected "Automation.Action" at)
+  | Some _ -> pv_expected "Automation.Action" at
+
 (* Payload decode table for the operations this module owns, in
    schema field order. *)
 let pv_validate operation (request : Http_server.request) params =
@@ -13343,23 +13473,13 @@ let pv_validate operation (request : Http_server.request) params =
              | Some _ ->
                  pv_expected "Session.ID" [ pv_k "sessionID" ]);
             pv_opt_string ~expected:"AbsolutePath" p "directory";
-            (if creating then pv_req_string p "name"
-             else pv_opt_string p "name");
-            (match Json.find "trigger" p with
-             | None ->
-                 if creating then pv_missing [ pv_k "trigger" ] else None
-             | Some (Json.Object _ as trigger) -> (
-                 match Json.find "type" trigger with
-                 | Some (Json.String _) -> None
-                 | _ ->
-                     pv_expected "Automation.Trigger" [ pv_k "trigger" ])
-             | Some _ ->
-                 pv_expected "Automation.Trigger" [ pv_k "trigger" ]);
-            (match Json.find "action" p with
-             | None ->
-                 if creating then pv_missing [ pv_k "action" ] else None
-             | Some (Json.Object _) -> None
-             | Some _ -> pv_expected "Automation.Action" [ pv_k "action" ]);
+            (* CreateInput/Update in schema field order: name
+               (String minLength 1), trigger (tagged union variant
+               fields), action (tagged union variant fields), then
+               expires/timeout. *)
+            pv_min_string ~required:creating p "name";
+            pv_automation_trigger ~creating p;
+            pv_automation_action ~creating p;
             (match Json.find "expires" p with
              | None | Some (Json.String _) -> None
              | Some (Json.Bool false) when not creating -> None
