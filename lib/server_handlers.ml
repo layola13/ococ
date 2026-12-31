@@ -6207,11 +6207,6 @@ let bad_path_segment (request : Http_server.request) =
 let pv_validate operation (request : Http_server.request) =
   let q name = Http_server.query_param request name in
   let q_error message = Some (kind_error "Query" message) in
-  let q_dup name =
-    if List.length (List.filter (fun (n, _) -> n = name) request.query) > 1
-    then q_error (Printf.sprintf "Expected string\n  at [%S]" name)
-    else None
-  in
   let q_enum name expected values =
     match q name with
     | None -> None

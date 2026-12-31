@@ -12807,7 +12807,6 @@ let pv_opt_nonnegative_int ?(prefix = []) payload name =
    { rows, cols } (schema/src/pty.ts) while
    PersistentPty.CreateInput/UpdateInput are { cols, rows }
    (schema/src/persistent-pty.ts). *)
-let pv_size ?(cols_first = false) payload =
 (* Push.Time is NonNegativeInt (schema/src/push.ts): required
    expiresAt on register, optional until on Bell/Settings. *)
 let pv_req_nonnegative_int payload name =
@@ -12825,7 +12824,7 @@ let pv_push_device_settings payload =
         [ "all"; "attention"; "none" ] settings "default"
   | Some _ -> pv_expected "Push.DeviceSettings" [ pv_k "settings" ]
 
-let pv_size payload =
+let pv_size ?(cols_first = false) payload =
   match Json.find "size" payload with
   | None -> None
   | Some (Json.Object _ as size) ->
