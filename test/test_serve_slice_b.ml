@@ -224772,4 +224772,803 @@ let () =
         "Ok[1] Tool_call c1400 f {} native=google={\"thoughtSignature\":\"cs1400\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1400 native=google={\"thoughtSignature\":\"rs1400\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1400\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1401 Ai_core two-hundred-ninety-seventh
+     deep boundary remainder: rotation D1398
+     Ai_core two-hundred-ninety-sixth/D1399
+     Provider_openai two-hundred-ninety-sixth/D1400
+     Provider_gemini two-hundred-ninety-sixth, this
+     Ai_core two-hundred-ninety-seventh, next
+     D1402 Provider_openai two-hundred-ninety-seventh;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1398-D1400 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred ninety-six prior faces still has
+     a full remainder (167/256 values differ
+     from D1398 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1398 with
+     1401/2802 values (gen1401 flips 190/190
+     gen572 pairs forward a->b, same direction
+     as D1395, opposite D1398; pair142 reverse
+     per D1398 state, four-tier missing measured
+     forward-noexc 1 pair142,
+     reverse-noexc 186,
+     forward+single best 0 pair142,
+     reverse+single best 185 pair0, unique zero
+     tier forward+single-exception,
+     see gen1401.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1401 = Ai_core in
+   let module M1401 = Ai_core.Media in
+   let module C1401 = Ai_core.Cache_policy in
+   let js1401 = Json.to_string in
+   let parse1401 s1401 =
+     match Json.parse s1401 with Ok j1401 -> j1401 | Error _ -> failwith s1401
+   in
+   let b1401 = string_of_bool in
+   let mjs1401 =
+     let rec go1401 = function
+       | Message.Null -> "null"
+       | Message.Bool x1401 -> string_of_bool x1401
+       | Message.Int i1401 -> string_of_int i1401
+       | Message.Float f1401 -> string_of_float f1401
+       | Message.String s1401 -> "\"" ^ s1401 ^ "\""
+       | Message.Array xs1401 ->
+           "[" ^ String.concat "," (List.map go1401 xs1401) ^ "]"
+       | Message.Object fs1401 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1401, v1401) -> "\"" ^ k1401 ^ "\":" ^ go1401 v1401) fs1401)
+           ^ "}"
+     in
+     go1401
+   in
+   let fo1401 = function None -> "None" | Some f1401 -> string_of_float f1401 in
+   let hex1401 s1401 =
+     String.concat ""
+       (List.init (String.length s1401)
+          (fun i1401 -> Printf.sprintf "%02x" (Char.code s1401.[i1401])))
+   in
+   let collected1401 = ref [] in
+   let p1401 _label1401 v1401 = collected1401 := v1401 :: !collected1401 in
+  (
+  (* token *)
+  p1401 "sub zero neg" (fo1401 (A1401.subtract_tokens (Some 0.) (Some (-1401.))));
+  p1401 "sub inf neginf" (fo1401 (A1401.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1401 "sub nan" (fo1401 (A1401.subtract_tokens (Some nan) (Some nan)));
+  p1401 "sub tiny" (fo1401 (A1401.subtract_tokens (Some 2802.) (Some 1401.5)));
+  p1401 "sum frac pair" (fo1401 (A1401.sum_tokens [Some 1401.5; Some (-1401.5); None]));
+  p1401 "sum big" (fo1401 (A1401.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1401 "sum two none" (fo1401 (A1401.sum_tokens [None; None]));
+  p1401 "sum cancel" (fo1401 (A1401.sum_tokens [Some 2.401; Some (-1.401); Some 2802.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1401 "visible neg o" (string_of_float (A1401.visible_output_tokens (usage (Some 2802.) (Some 2802.))));
+  p1401 "visible r half" (string_of_float (A1401.visible_output_tokens (usage (Some (-1401.)) (Some 0.))));
+  p1401 "visible neg pos r" (string_of_float (A1401.visible_output_tokens (usage None None)));
+  p1401 "visible none r" (string_of_float (A1401.visible_output_tokens (usage (Some 1401.) (Some (-2802.)))));
+  (* tool result *)
+  p1401 "trv text type" (js1401 (A1401.tool_result_value ~result_type:"error" (Json.String "e1401")));
+  p1401 "trv default type" (js1401 (A1401.tool_result_value (Json.Array [Json.Number "1401"])));
+  p1401 "trv empty type" (js1401 (A1401.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1401 "trv caps error" (js1401 (A1401.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1401 ("is_trv2 "^s) (b1401 (A1401.is_tool_result_value (parse1401 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1401"}|};
+     {|{"type":"content","value":1401}|}; {|{"type":"content","value":[{"type":"file","uri":"u1401"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1401|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1401 ("san2 "^l) (hex1401 (A1401.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1401");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1401 "sanjson str top" (js1401 (A1401.sanitize_json (Json.String "a1401\xed\xb0\x80")));
+  p1401 "sanjson key surrogate" (js1401 (A1401.sanitize_json (Json.Object [("k1401\xed\xa0\x80",Json.String "v1401")])));
+  p1401 "sanjson nested arr" (js1401 (A1401.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1401",Json.Array [Json.Object [("c1401",Json.String "\xed\xb0\x801401")]])]])])));
+  (* allow *)
+  p1401 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1401.Allow.atom lor A1401.Allow.collection) (A1401.Allow.all land A1401.Allow.special) (A1401.Allow.bool land A1401.Allow.str) (lnot 1401) (A1401.Allow.infinity land A1401.Allow.neg_infinity) (A1401.Allow.arr lor A1401.Allow.obj) (A1401.Allow.num land A1401.Allow.bool) (A1401.Allow.str lor A1401.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1401 ("repair2 "^String.escaped s) (String.escaped (A1401.repair_json s)))
+    [{|{"i":1401,}|}; "{'j':2802}"; {|"\udc00\ud800"|}; {|"\u1401"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1401 (match allow with None -> A1401.parse_partial s | Some a -> A1401.parse_partial ~allow:a s)
+    with A1401.Partial_json m -> "Partial:"^m | A1401.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1401 ("pp2 "^String.escaped s) (pp s))
+    ["0x1401"; "[1401,2802)"; {|{"a":1401)}|}; "\"x1401\"z"; "[1401:2802]"; "null1401"; "true1401"; "false1401";
+     "[.1401]"; "+1401"; "1401e+"; ".1401"; "\"t1401"; "[1401,2802;]"; {|{'a':1401}|};
+     "[1401e999]"; "\t[1401]\r"];
+  p1401 "pp allow num str2" (pp ~allow:A1401.Allow.num "true");
+  p1401 "pp allow str num2" (pp ~allow:A1401.Allow.str "null");
+  p1401 "pp allow arr obj2" (pp ~allow:A1401.Allow.arr "{\"a\":1401}");
+  p1401 "pp allow obj arr2" (pp ~allow:A1401.Allow.obj "\"s1401\"");
+  p1401 "pp allow inf neg2" (pp ~allow:A1401.Allow.infinity "-Infinity");
+  p1401 "pp allow neginf pos2" (pp ~allow:A1401.Allow.neg_infinity "Infinity");
+  p1401 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1401 "pp allow atom arr2" (pp ~allow:A1401.Allow.atom "{\"a\":1401}");
+  (* merge *)
+  p1401 "merge patch scalar over obj" (js1401 (A1401.merge_json (parse1401 {|{"a":1401}|}) (parse1401 {|{"a":{"b":2802}}|})));
+  p1401 "merge arr over arr" (js1401 (A1401.merge_json (parse1401 {|{"a":[1401]}|}) (parse1401 {|{"a":1401}|})));
+  p1401 "merge empty obj patch" (js1401 (A1401.merge_json (parse1401 {|{"a":1401}|}) (parse1401 {|{}|})));
+  p1401 "merge null base" (js1401 (A1401.merge_json Json.Null (parse1401 {|{"a":1401}|})));
+  p1401 "merge deep keep sibling" (js1401 (A1401.merge_json (parse1401 {|{"a":{"b":1401,"c":2802}}|}) (parse1401 {|{"a":{"c":4203}}|})));
+  p1401 "merge when in patch only" (js1401 (A1401.merge_json (parse1401 {|{"when":{"x":1401},"a":1401}|}) (parse1401 {|{"a":2802}|})));
+  p1401 "merge num base obj patch" (js1401 (A1401.merge_json (Json.String "s1401") (parse1401 {|{"a":1401}|})));
+  (* cost_matches *)
+  let cm w facts = match A1401.cost_matches (parse1401 w) facts with None -> "None" | Some v -> b1401 v in
+  p1401 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1401 "cm all both true" (cm {|{"all":[{"x":{"equals":1401}},{"y":{"equals":2802}}]}|} [("x",A1401.Fact_number 1401.);("y",A1401.Fact_number 1401.)]);
+  p1401 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1401}},{"y":{"equals":2802}}]}|} [("y",A1401.Fact_number 2802.)]);
+  p1401 "cm not missing" (cm {|{"not":{"x":{"equals":1401}}}|} [("x",A1401.Fact_number 1401.)]);
+  p1401 "cm not scalar" (cm {|{"not":"x1401"}|} []);
+  p1401 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1401.Fact_number 1401.)]);
+  p1401 "cm equals num vs str" (cm {|{"x":{"equals":1401}}|} [("x",A1401.Fact_string "1401")]);
+  p1401 "cm in nums" (cm {|{"x":{"in":[1401,2802]}}|} [("x",A1401.Fact_number 2802.)]);
+  p1401 "cm lt str bound" (cm {|{"x":{"lt":1401}}|} [("x",A1401.Fact_number 1401.)]);
+  p1401 "cm gte eq bound" (cm {|{"x":{"gte":2802}}|} [("x",A1401.Fact_number 1401.)]);
+  p1401 "cm lte over" (cm {|{"x":{"lte":2802}}|} [("x",A1401.Fact_number 2802.)]);
+  p1401 "cm unknown key cond" (cm {|{"x":{"neq":1401}}|} [("x",A1401.Fact_number 2802.)]);
+  (* override/factor *)
+  p1401 "override overrides null" (js1401 (A1401.cost_override (parse1401 {|{"price":1401,"overrides":null}|}) []));
+  p1401 "override string item" (js1401 (A1401.cost_override (parse1401 {|{"price":1401,"overrides":["x1401"]}|}) []));
+  p1401 "override no when match" (js1401 (A1401.cost_override (parse1401 {|{"price":1401,"overrides":[{"when":{"x":{"equals":1}},"price":2802},{"price":4203}]}|}) []));
+  p1401 "override when missing fact" (js1401 (A1401.cost_override (parse1401 {|{"price":1401,"overrides":[{"when":{"x":{"equals":1401}},"price":2802},{"price":4203}]}|}) []));
+  let cf f path = string_of_float (A1401.cost_factor_at (parse1401 f) path) in
+  p1401 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1401 "cf deep num" (cf {|{"a":{"b":2802}}|} ["a";"b"]);
+  p1401 "cf scalar mid path" (cf {|{"a":1401}|} ["a";"b"]);
+  p1401 "cf numeric string" (cf {|{"a":"x1401"}|} ["a"]);
+  p1401 "cf empty path obj" (cf {|1401|} []);
+  p1401 "cf arr leaf" (cf {|{"a":[1401,2802]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1401.estimate_cost (parse1401 cost) u facts) in
+  let u = A1401.empty_cost_usage in
+  p1401 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2802.; cache_read_input_tokens=Some 2802.} []);
+  p1401 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1401 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1401.; reasoning_tokens=Some 2802.} []);
+  p1401 "est websearch zero" (est {|{"webSearch":{"price":1401}}|} {u with web_searches=Some 2.} []);
+  p1401 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1401}]}|}
+    {u with input_tokens=Some 1401.} [("x",A1401.Fact_number 1.)]);
+  p1401 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1401}}}|} {u with media=[("audio","input",[("seconds",2802.)])]} []);
+  p1401 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1401000.; input_tokens=Some 2802.} []);
+  p1401 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1401.Fact_string s->s|A1401.Fact_number n->string_of_float n|A1401.Fact_bool x->b1401 x))
+    (A1401.cost_facts ~usage:usg ~body:(parse1401 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1401 "facts tier string" (facts {|{"service_tier":"flex1401","speed":"fast1401"}|} Turn.empty_usage None);
+  p1401 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1401 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2802.; cacheReadInputTokens=Some 2802.} None);
+  p1401 "trim no slash" (String.escaped (A1401.trim_base_url "http://h1401/api/"));
+  p1401 "trim empty" (String.escaped (A1401.trim_base_url "/"));
+  p1401 "encode reserved" (A1401.encode_uri_component "a+b=c&d");
+  p1401 "encode tilde bang" (A1401.encode_uri_component "!1401*()");
+  p1401 "encode space pct" (A1401.encode_uri_component "x@y:z1401");
+  List.iter (fun s -> p1401 ("valid2 "^s) (b1401 (A1401.valid_url s)))
+    ["http://h1401:80/x"; "wss://h/x1401"; "https://h/%2"; "http://h1401-";
+     "https://h/p#1401"; "http://[::1]"; "http://h:0"; "http://.h1401"];
+  p1401 "query append second" (A1401.apply_query "http://h/p#frag" [("z",["1401"])]);
+  p1401 "query empty val" (A1401.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1401 "query dup keys list" (A1401.apply_query "http://h/p?a=0" [("a",["1401";"2802"])]);
+  p1401 "query multi vals2" (A1401.apply_query "http://h/p" [("a",[]);("b",["1401"])]);
+  p1401 "render slash path" (match A1401.endpoint_render ~base_url:"http://h/api/" ~path:"v1401" () with Ok s->s|Error e->e);
+  p1401 "render query list" (match A1401.endpoint_render ~base_url:"http://h/" ~path:"/v1401" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1401 "render no base path" (match A1401.endpoint_render ~base_url:"" ~path:"/v1401" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1401.history_message = { role; content } in
+  let call id name ns pe = A1401.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1401.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1401.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1401.History_text t -> "text:"^t | A1401.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1401.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1401 r.result | A1401.History_file j -> "file:"^js1401 j) m.content)^"]") msgs) in
+  let txt v = parse1401 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1401 "norm call result same msg" (show (A1401.normalize_tool_history [msg "assistant" [A1401.History_text "first1401"]; msg "assistant" [call "c1401" "f1401" None false];
+    msg "tool" [res "c1401" "f1401" None false (txt "ok1401")]]));
+  p1401 "norm pe call only" (show (A1401.normalize_tool_history [msg "assistant" [call "1401" "h1401" (Some "ns1401") true]; msg "tool" [res "1401" "h1401" (Some "ns1401") true (txt "ok1401")]]));
+  p1401 "norm dup result" (show (A1401.normalize_tool_history [msg "assistant" [call "1401" "f" None false; call "2802" "g" None true];
+    msg "tool" [res "1401" "f" None false (txt "a1401"); res "2802" "g" None true (txt "dup1401")]]));
+  p1401 "norm system only" (show (A1401.normalize_tool_history [msg "system" [A1401.History_text "dev1401"]]));
+  p1401 "norm file part" (show (A1401.normalize_tool_history [msg "user" [A1401.History_file (parse1401 {|{"uri":"u1401.png","mime":"image/png"}|})]]));
+  p1401 "norm ns mismatch" (show (A1401.normalize_tool_history [msg "assistant" [call "1401" "f" (Some "a1401") false];
+    msg "tool" [res "1401" "f" None false (txt "x1401")]]));
+  p1401 "norm assistant mid" (show (A1401.normalize_tool_history [msg "assistant" [A1401.History_text "mid1401"]; msg "tool" [res "1401" "f" None false (txt "x1401")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1401.Fold_text t -> "T:"^t.text | A1401.Fold_reasoning r -> "R:"^r.text
+    | A1401.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1401.Fold_tool_result r -> "Res:"^r.id
+    | A1401.Fold_compaction c -> "Comp:"^c.provider) (A1401.fold_content st)) in
+  let fold evs = let st = A1401.fold_empty () in List.iter (fun e -> ignore (A1401.fold_reduce st e)) evs; st in
+  p1401 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1401";text="a1401";native=None};
+    Turn.Reasoning_delta{id="2802";text="r1401";native=None}; Turn.Text_delta{id="1401";text="b1401";native=None}]));
+  p1401 "fold complete stop" (match A1401.fold_complete (fold [Turn.Text_delta{id="1";text="yo1401";native=None};
+    Turn.Text_delta{id="1";text="more1401";native=None}]) with Some _ -> "some" | None -> "none");
+  p1401 "fold partial reasoning" (match A1401.partial_of_fold (fold [Turn.Reasoning_delta{id="1401";text="part1401";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1401 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1401a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1401b";name="g1401";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1401.fold_tool_call) -> c.id) (A1401.fold_tool_calls st)));
+  p1401 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1401 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1401";native=None}]));
+  p1401 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1401 = A1401.Auth in
+  p1401 "secret placeholder2" (b1401 (A1401.Secret.is_placeholder (A1401.Secret.make "placeholder1401")) ^ b1401 (A1401.Secret.is_placeholder (A1401.Secret.make ""))
+    ^ A1401.Secret.to_string (A1401.Secret.make "sk-1401") ^ js1401 (A1401.Secret.to_json (A1401.Secret.make "sk-1401")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1401.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1401 "auth get header exact" (match Au1401.get_header [("X-A","1401");("x-a","2802")] "x-a" with Some v -> v | None -> "none");
+  p1401 "auth set replace dup" (hdrs (Au1401.set_header [("X-A","1401");("x-a","2802")] "X-A" "4203"));
+  p1401 "auth remove exact" (hdrs (Au1401.remove_header [("X-A","1401");("X-B","2802")] "x-b"));
+  p1401 "auth bearer value" (apply (Au1401.bearer "tok1401") []);
+  p1401 "auth header empty name" (apply (Au1401.header "X-1401" "") []);
+  p1401 "auth api_key env first" (apply (Au1401.from_authentication ~env:(fun n -> if n="K2" then Some "v1401" else None) (Au1401.api_key ["K1";"K2"]) None) []);
+  p1401 "auth api_key env none" (apply (Au1401.from_authentication ~env:(fun _ -> Some "env1401") (Au1401.api_key ["K1401"]) None) []);
+  p1401 "auth api_key explicit none" (apply (Au1401.from_authentication ~env:(fun _ -> Some "env1401") (Au1401.api_key ["K"]) (Some (Some "tok1401"))) []);
+  p1401 "auth custom error" (apply (Au1401.custom (fun hs -> Ok hs)) [("a1401","b1401")]);
+  p1401 "auth and_then both ok" (apply (Au1401.and_then (Au1401.header "a" "1401") (Au1401.header "a" "2802")) []);
+  p1401 "auth or_else second" (apply (Au1401.or_else (Au1401.custom (fun _ -> Error (Au1401.missing "x1401"))) (Au1401.header "c" "2802")) []);
+  p1401 "auth to_ai_error named" (let (t,m) = Au1401.to_ai_error (Au1401.missing "K1401") in t^":"^m);
+  p1401 "auth config env set" (apply (Au1401.credential_bearer (Au1401.config ~env:(fun _ -> Some "env1401") "K1401")) []);
+  (* media *)
+  p1401 "kind forms4" (String.concat "," (List.map M1401.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1401 ("detect2 "^l) (match M1401.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1401","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1401 ("ext2 "^s) (match M1401.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1401 "filetype upper ext" (match M1401.file_media_type "junk1401" "photo1401.PNG" with Some t -> t | None -> "none");
+  p1401 "filetype dotfile" (match M1401.file_media_type "junk1401" "noext1401" with Some t -> t | None -> "none");
+  let asset a = a.M1401.media_type ^ "|" ^ (match a.M1401.source with M1401.Bytes r -> "bytes:"^hex1401 r.data | M1401.Base64 r -> "b64:"^r.data | M1401.Url r -> "url:"^r.url | M1401.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1401.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1401 ("dataurl4 "^s) (tryasset (fun () -> M1401.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1401 "parse data url b64" (match M1401.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1401 ("isb64d "^String.escaped s) (b1401 (M1401.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1401 ("decodeheadd "^String.escaped s) (hex1401 (M1401.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1401 "b64 encode3" (String.concat "," (List.map M1401.base64_encode [""; "a"; "ab"; "\x00\x01"; "2802"]));
+  p1401 "make string url" (tryasset (fun () -> M1401.make (M1401.String_input "https://h/x1401.jpg")));
+  p1401 "make bytes png" (tryasset (fun () -> M1401.make (M1401.Bytes_input "GIF89a1401")));
+  p1401 "image data url" (tryasset (fun () -> M1401.image (M1401.String_input "https://h/x1401.mp4")));
+  p1401 "inline bytes2" (match M1401.inline (M1401.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1401 "inline url" (match M1401.inline (M1401.url ~media_type:"video/mp4" "https://h/i1401.mp4") with Some _ -> "some" | None -> "none");
+  p1401 "is_image forms2" (String.concat "," (List.map (fun mt -> b1401 (M1401.is_image_asset (M1401.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1401 "source b64 json" (js1401 (M1401.source_to_json (M1401.Base64 {data="QQ==";media_type="image/gif"})));
+  p1401 "source ref json" (js1401 (M1401.source_to_json (M1401.Ref {provider="openai";id="f1401";media_type=Some "image/png"})));
+  p1401 "source of json ref" (match M1401.source_of_json (parse1401 {|{"type":"url","url":"https://h/z1401.png"}|}) with Some s -> js1401 (M1401.source_to_json s) | None -> "none");
+  p1401 "asset json plain" (js1401 (M1401.asset_to_json (M1401.bytes ~media_type:"image/gif" "GIF89a")));
+  p1401 "local https ok" (match M1401.local_file_rejection (M1401.url "file:///tmp/x1401.png") with Some m -> m | None -> "none");
+  p1401 "expires set" (fo1401 (M1401.expires_at (M1401.url ~expires_at:1401. "https://h/x")));
+  p1401 "from tool file https" (asset (M1401.from_tool_file ~uri:"https://h/t1401.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1401.No_explicit -> "none" | C1401.Explicit_all -> "all" | C1401.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1401 ("gateway4 "^s) (expl (C1401.gateway_cache s)))
+    ["anthropic/claude-1401"; "azure/gpt-1401"; "vertex/gemini-1401"; "cohere/x1401"; "xai/x1401"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1401.r_tools r.C1401.r_system
+    (match r.C1401.r_messages with None -> "none" | Some C1401.Latest_user_message -> "user" | Some C1401.Latest_assistant -> "asst" | Some (C1401.Tail n) -> "tail"^string_of_int n) in
+  p1401 "resolve object tail" (resolved (C1401.resolve (Some (C1401.Object {tools=Some true;system=Some true;messages=Some (Some (C1401.Tail 0));ttl=Some "1h"}))));
+  p1401 "resolve object none-msg" (resolved (C1401.resolve (Some (C1401.Object {tools=Some true;system=Some true;messages=Some (Some C1401.Latest_assistant);ttl=Some "24h"}))));
+  p1401 "resolve absent" (resolved (C1401.resolve None));
+  p1401 "select no-explicit auto" (resolved (C1401.select_policy C1401.No_explicit None));
+  p1401 "select targets auto2" (resolved (C1401.select_policy (C1401.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1401.part = { kind; cache } in
+  let hint ttl : C1401.hint = { ttl } in
+  let req tools system messages cache explicit : C1401.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1401:C1401.part) = p1401.kind^(match p1401.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1401.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1401.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1401.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1401.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1401.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1401.messages)^"]" in
+  let msgc role kinds : C1401.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1401 "cache auto tools sys" (showreq (C1401.apply (req [C1401.Tool{name="b1401";cache=None};C1401.Namespace{name="ns1401";tools=[C1401.Tool{name="a1401";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1401.Auto) C1401.Explicit_all)));
+  p1401 "cache manual tool hint2" (showreq (C1401.with_manual (req [C1401.Tool{name="t1401";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1401.Explicit_all)
+    {C1401.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1401 "cache manual mixed oob" (showreq (C1401.with_manual (req [] [] [] None C1401.Explicit_all)
+    {C1401.tool_hints=[(-1,hint None)];system_hints=[(1401,hint None)];message_hints=[((0,1401),hint None)]}));
+  p1401 "breakpoints cap0" (let bp = C1401.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1401.max_breakpoints);
+  p1401 "cache control hint5m" (let bp = C1401.new_breakpoints () in
+    match C1401.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1401 j | None -> "none");
+  p1401 "cache control drain" (let bp = C1401.new_breakpoints ~cap:2 () in
+    let first = C1401.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1401.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1401 "places none policy" (b1401 (C1401.places_markers (req [] [] [] None C1401.No_explicit)));
+  p1401 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1401 v) (C1401.openai_ttl_fields C1401.Explicit_all (Some (C1401.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1401 "manual of applied2" (let r = C1401.apply (req [C1401.Tool{name="t1401";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1401.Auto) C1401.Explicit_all) in
+    let m = C1401.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1401 "partial to json2" (js1401 (A1401.partial_to_json {A1401.text=""}));
+  p1401 "partial of json text" (match A1401.partial_of_json (parse1401 {|{"text":"hi1401"}|}) with Some x -> x.text | None -> "none");
+  p1401 "partial of json scalar" (match A1401.partial_of_json (parse1401 {|{"text":1401}|}) with Some x -> x.text | None -> "none");
+  p1401 "with partial set" (let e = {A1401.reason_tag="Y1401";message="m1401";partial=None} in
+    match (A1401.with_partial e (Some {A1401.text=""})).partial with Some x -> x.text | None -> "none");
+  p1401 "with partial keep" (let e = {A1401.reason_tag="Y1401";message="m1401";partial=Some {A1401.text=""}} in
+    match (A1401.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1401 = A1401.Extraction in
+  p1401 "ext consts2" (E1401.provider ^ "|" ^ E1401.route_name ^ "|" ^ string_of_int (List.length E1401.answer_types));
+  p1401 "ext endpoint plain" (E1401.endpoint_path "/a/b1401/" ^ "|" ^ E1401.endpoint_path "");
+  p1401 "ext body plain" (js1401 (E1401.body ~model_id:"m1401" ~input:"" ~fields:[] ()));
+  p1401 "ext validate bogus" (match E1401.validate_fields [("f1401", parse1401 {|{"type":"bogus1401"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1401 "ext is answer3" (String.concat "," (List.map (fun t -> b1401 (E1401.is_answer_type t)) ["boolean";"estimate";"bogus1401";""]));
+  let dec t s = match E1401.decode_answer t (parse1401 s) with Ok j -> js1401 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1401 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1401}|}); ("number",{|{"value":"1401"}|});
+     ("date",{|{"value":1401}|}); ("list",{|{"value":"x1401"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1401.decode_response ~fields (parse1401 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1401 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1401 u.inputTokens^"/"^fo1401 u.outputTokens^"/"^fo1401 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1401 "ext resp two fields" (resp [("f",parse1401 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1401"}}}}|});
+  p1401 "ext resp extra answer" (resp [("f",parse1401 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1401}}}}|});
+  p1401 "ext resp empty env" (resp [("f",parse1401 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1401 = A1401.Compaction in
+  p1401 "comp part full" (match Cp1401.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1401");("encrypted",Message.String "enc1401")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1401 "comp part summary only2" (match Cp1401.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1401")]) with
+    Some c -> c.provider | None -> "none");
+  p1401 "comp part null" (match Cp1401.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1401 "comp resp with usage" (match Cp1401.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1401 (u <> None) | None -> "none");
+  p1401 "comp resp scalar" (match Cp1401.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1401 "comp can forms2" (String.concat "," (List.map (fun m -> b1401 (Cp1401.can_compact ?mechanism:m Cp1401.no_compact_api))
+    [Some "endpoint"; Some "trigger1401"; Some ""]));
+  p1401 "comp unsupported trigger2" (match Cp1401.unsupported_compaction ~provider:"p1401" ~route:"r1401" ~mechanism:"endpoint1401" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1401 "comp unsupported endpoint2" (match Cp1401.unsupported_compaction ~provider:"p1401" ~route:"r1401" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1401 = A1401.Request_encoding in
+  p1401 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1401.of_string s with Some e -> Re1401.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1401 "enc threshold2" (string_of_int (Re1401.fast_gzip_threshold / 1401));
+  p1401 "enc headers gzip" (let (hs, body) = Re1401.headers ~encoding:Re1401.Zstd "hi1401" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1401 "enc compress small" (match Re1401.compress "x1401" (Some Re1401.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1401 "enc compress none enc" (match Re1401.compress "x1401" (Some Re1401.None_encoding) with Some _ -> "some" | None -> "none");
+  p1401 "enc decompress plain" (match Re1401.decompress Re1401.Gzip "not-gzip1401" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1401 = A1401.Route_adapter in
+  let proto : (Json.t, string, int) R1401.protocol = { id="p1401";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1401.http ~name:"n1401" ~kind:"k1401" ~protocol:proto ~path:"v1401" in
+  let model = { R1401.id="m1401"; provider="prov1401"; api } in
+  let reqh = R1401.request ~model:{model with api=R1401.with_base_url api "http://h/base1401/"} ~prompt:"hi1401" in
+  p1401 "route compile slash" (match R1401.compile reqh with Ok pr -> pr.url ^ " " ^ js1401 pr.body | Error e -> e.message);
+  p1401 "route terminal ok" (match R1401.require_terminal ~route:"r1401"
+      [Turn.Text_delta{id="1";text="hi1401";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1401 "route terminal no finish" (match R1401.require_terminal ~route:"r1401"
+      [Turn.Text_delta{id="1";text="hi1401";native=None}; Turn.Text_delta{id="2";text="more1401";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1401 "route stream empty" (match R1401.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1401 "route generate finish2" (match R1401.generate ~send:(fun ~url:_ ~body:_ -> "a1401\nb1401\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1401 = List.rev !collected1401 in
+   let slice1401 a1401 b1401 =
+     List.filteri (fun i1401 _ -> i1401 >= a1401 && i1401 < b1401) all1401
+   in
+   check "D1401 1 token sub sum"
+     (slice1401 0 8 =
+      [
+        "1401.";
+        "0.";
+        "nan";
+        "1400.5";
+        "0.";
+        "-inf";
+        "None";
+        "2803." ])
+   ;
+   check "D1401 2 visible tool-result"
+     (slice1401 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4203.";
+        "{\"type\":\"error\",\"value\":\"e1401\"}";
+        "{\"type\":\"json\",\"value\":[1401]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1401 3 is-value sanitize"
+     (slice1401 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1401 4 sanitize json allow repair"
+     (slice1401 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1401 5 repair parse-partial"
+     (slice1401 32 40 =
+      [
+        "780d0a7931343031";
+        "0b1b";
+        "e29da4";
+        "\"a1401\239\191\189\"";
+        "{\"k1401\239\191\189\":\"v1401\"}";
+        "{\"a\":[{\"b1401\":[{\"c1401\":\"\239\191\1891401\"}]}]}";
+        "511 496 0 -1402 0 12 0 13";
+        "{\\\"i\\\":1401,}" ])
+   ;
+   check "D1401 6 parse-partial shapes"
+     (slice1401 40 48 =
+      [
+        "{'j':2802}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1401\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1401]";
+        "{}" ])
+   ;
+   check "D1401 7 parse-partial allow merge"
+     (slice1401 48 56 =
+      [
+        "\"x1401\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1401" ])
+   ;
+   check "D1401 8 merge cost-matches"
+     (slice1401 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1401\"";
+        "[1401]";
+        "{}";
+        "[1401e999]";
+        "[1401]";
+        "true";
+        "null" ])
+   ;
+   check "D1401 9 cost-matches ops"
+     (slice1401 64 72 =
+      [
+        "{\"a\":1401}";
+        "\"s1401\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1401}";
+        "{\"a\":{\"b\":2802}}";
+        "{\"a\":1401}" ])
+   ;
+   check "D1401 10 override factor"
+     (slice1401 72 80 =
+      [
+        "{\"a\":1401}";
+        "{\"a\":1401}";
+        "{\"a\":{\"b\":1401,\"c\":4203}}";
+        "{\"when\":{\"x\":1401},\"a\":2802}";
+        "{\"a\":1401}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1401 11 factor estimate"
+     (slice1401 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1401 12 estimate facts trim encode"
+     (slice1401 88 96 =
+      [
+        "false";
+        "{\"price\":1401,\"overrides\":null}";
+        "{\"price\":1401,\"overrides\":[\"x1401\"]}";
+        "{\"price\":1401,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2802},{\"price\":4203}]}";
+        "{\"price\":1401,\"overrides\":[{\"when\":{\"x\":{\"equals\":1401}},\"price\":2802},{\"price\":4203}]}";
+        "1.";
+        "2802.";
+        "1401." ])
+   ;
+   check "D1401 13 encode valid-url"
+     (slice1401 96 104 =
+      [
+        "1.";
+        "1401.";
+        "1.";
+        "0.";
+        "0.";
+        "2802.";
+        "2.802";
+        "2802." ])
+   ;
+   check "D1401 14 valid-url query endpoint"
+     (slice1401 104 112 =
+      [
+        "3925602.";
+        "1401.";
+        "inf";
+        "serviceTier=flex1401,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2802.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1401/api";
+        "" ])
+   ;
+   check "D1401 15 endpoint normalize"
+     (slice1401 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1401*()";
+        "x%40y%3Az1401";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1401 16 normalize fold"
+     (slice1401 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1401";
+        "http://h/p?b=";
+        "http://h/p?a=1401&a=2802";
+        "http://h/p?b=1401";
+        "http://h/apiv1401" ])
+   ;
+   check "D1401 17 fold secret auth"
+     (slice1401 128 136 =
+      [
+        "http://h/v1401?";
+        "InvalidRequest: Invalid request URL: /v1401";
+        "assistant:[text:first1401] | assistant:[call:c1401/f1401] | tool:[res:c1401/f1401={\"type\":\"text\",\"value\":\"ok1401\"}]";
+        "assistant:[call:1401/h1401] | tool:[res:1401/h1401={\"type\":\"text\",\"value\":\"ok1401\"}]";
+        "assistant:[call:1401/f,call:2802/g] | tool:[res:1401/f={\"type\":\"text\",\"value\":\"a1401\"},res:2802/g={\"type\":\"text\",\"value\":\"dup1401\"}]";
+        "system:[text:dev1401]";
+        "user:[file:{\"uri\":\"u1401.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1401/f] | tool:[res:1401/f={\"type\":\"text\",\"value\":\"x1401\"}]" ])
+   ;
+   check "D1401 18 auth headers api-key"
+     (slice1401 136 144 =
+      [
+        "assistant:[text:mid1401] | tool:[res:1401/f={\"type\":\"text\",\"value\":\"x1401\"}]";
+        "T:a1401b1401,R:r1401";
+        "none";
+        "None";
+        "t1401a,t1401b";
+        "";
+        "T:ab1401";
+        "R:r" ])
+   ;
+   check "D1401 19 auth custom media kind"
+     (slice1401 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1401";
+        "x-a=4203";
+        "X-A=1401";
+        "Ok authorization=Bearer tok1401";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1401";
+        "Ok authorization=Bearer env1401" ])
+   ;
+   check "D1401 20 media detect extension"
+     (slice1401 152 160 =
+      [
+        "Ok authorization=Bearer tok1401";
+        "Ok a1401=b1401";
+        "Ok a=2802";
+        "Ok c=2802";
+        "Authentication:Missing auth credential: K1401";
+        "Ok authorization=Bearer env1401";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1401 21 media data-url base64"
+     (slice1401 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1401 22 base64 make inline"
+     (slice1401 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1401 23 inline source asset"
+     (slice1401 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1401 24 asset gateway resolve"
+     (slice1401 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjgwMg==";
+        "application/octet-stream|url:https://h/x1401.jpg";
+        "image/gif|bytes:47494638396131343031";
+        "application/octet-stream|url:https://h/x1401.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1401 25 resolve select cache"
+     (slice1401 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1401\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1401.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1401.";
+        "audio/mpeg|url:https://h/t1401.mp3";
+        "all" ])
+   ;
+   check "D1401 26 cache manual breakpoints"
+     (slice1401 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1401 27 breakpoints places partial"
+     (slice1401 208 216 =
+      [
+        "false true none";
+        "tools[b1401,ns1401(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1401] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1401 28 partial extraction"
+     (slice1401 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1401";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1401 29 extraction decode response"
+     (slice1401 224 232 =
+      [
+        "//a/b1401/|/";
+        "{\"model\":\"m1401\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1401 30 compaction encoding"
+     (slice1401 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1401\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1401/-";
+        "none";
+        "none" ])
+   ;
+   check "D1401 31 encoding route"
+     (slice1401 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1401";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1496";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1401 32 route terminal stream"
+     (slice1401 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1401/v1401 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
