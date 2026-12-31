@@ -30,9 +30,16 @@ let plugin_tools = plugin_surface_tools(ctx.clone()); let mut definitions = crat
 ); let denied_actions: Vec<String> = definitions .iter() .map(|definition| definition.permission_action.clone()) .filter(|action| crate::permission::is_action_denied(&policy, action))
 .collect(); let model_pair = if model.id.is_empty() { None } else { match crate::models_catalog::find_model( &ctx.catalog, &model.providerID, &model.id, ) {
 Some(info) => Some((info.id, info.model_id)), None => Some((model.id.clone(), model.id.clone())), } }; let delegate = { let store = ctx.store.clone();
-let ops = crate::tool_task::subagent::StoreOps { get: Box::new(move |id: &str| { crate::session_store::get(&store, id) }), create: Box::new(|_, _, _, _| {
-panic!("RT-STUB: depth_reached StoreOps.create") }), append_user_message: Box::new(|_, _| { panic!("RT-STUB: depth_reached StoreOps.append_user_message") }), touch: Box::new(|_| {
-panic!("RT-STUB: depth_reached StoreOps.touch") }), }; !crate::permission::is_action_denied(&policy, "subagent") && crate::tool_task::subagent::depth_reached( &ops,
+let store_create = ctx.store.clone(); let store_append = ctx.store.clone();
+let ops = crate::tool_task::subagent::StoreOps { get: Box::new(move |id: &str| { crate::session_store::get(&store, id) }),
+create: Box::new(move |parent_id: &str, agent: &str, model: Option<crate::message::ModelRef>, title: &str| {
+crate::session_store::create(&store_create, None, Some(parent_id.to_string()), None, Some(agent.to_string()), model, Some(title.to_string()), None, None, None, None)
+.map_err(|error| crate::tool_task::subagent::CreateError::Other(format!("{:?}", error))) }),
+append_user_message: Box::new(move |session_id: &str, text: &str| {
+rt_ignore(crate::session_store::append_message(&store_append, session_id, crate::message::user(None, None, None, None, None, None, text.to_string()))); }),
+/* session_store has no pub touch-by-id; p10's StoreOps touch is
+   likewise a no-op (depth_reached only reads via get). */
+touch: Box::new(|_| {}), }; !crate::permission::is_action_denied(&policy, "subagent") && crate::tool_task::subagent::depth_reached( &ops,
 subagent_depth_limit(ctx.clone()), session, ) .is_none() }; let local = session.location.workspaceID.is_none(); let mut tools = crate::runner_provider::model_tools( mode.clone(), wait,
 if mode.agents { crate::codemode_agents_wire::expected_output(session) .map(|output| output.json) } else { None }, crate::permission::is_action_denied(&policy, "execute"),
 gated_tools_of(ctx.clone()) .registered .iter() .any(|name| name == "todowrite"), websearch_available(ctx.clone()), flag("env_secrets"), flag("subagent_join"),

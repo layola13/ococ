@@ -731,13 +731,16 @@ macro_rules! tui_wiring_run_p06 {
                                             string_cat("\x1b[?2026l\x1b[2J\x1b[H", string_concat("\r\n", lines))))
                                         }
                                         }
-                                        }; { let mut wait = |_unit: ()| {
+                                        }; { let wait_slot: RecursiveSlot<dyn Fn(()) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via wait_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let wait: RecursiveFn<dyn Fn(()) -> () + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
                                         { paint(()); match crate::tui_notty::reader_event((reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                         None | Some(End) => {
                                         Quit
                                         }, Some(Resize(_)) => {
-                                        wait(())
+                                        ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                         }, Some(event) => {
                                         ({ let mut key = match event {
                                             event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */ =>
@@ -745,7 +748,7 @@ macro_rules! tui_wiring_run_p06 {
                                             }, _ => { None
                                             }
                                             }; match key { None => {
-                                            wait(())
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }, Some(key) => {
                                             { let mut (ctrl, name) = if (key == "ctrl+c") {
                                             (true, "c")
@@ -766,27 +769,27 @@ macro_rules! tui_wiring_run_p06 {
                                             { copy_state = (if crate::tui_effects::copy_to_clipboard(issue_url) {
                                             crate::tui_screens::CrashCopyState::Crash_copied
                                             }  else { crate::tui_screens::CrashCopyState::Crash_copy_failed
-                                            }); wait(())
+                                            }); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, crate::tui_screens::CrashKeyAction::Crash_move(next) => {
-                                            { selected = next; wait(())
+                                            { selected = next; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, crate::tui_screens::CrashKeyAction::Crash_scroll(delta) => {
-                                            { scroll = max_generic(0, (((scroll).clone() /* deref */ + delta))); wait(())
+                                            { scroll = max_generic(0, (((scroll).clone() /* deref */ + delta))); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, crate::tui_screens::CrashKeyAction::Crash_scroll_page(delta) =>
                                             { { let mut (_, height) = crate::notty_unix::term::size((term).clone() /* deref */); {
-                                            scroll = max_generic(0, (((scroll).clone() /* deref */ + ((delta *height))))); wait(())
+                                            scroll = max_generic(0, (((scroll).clone() /* deref */ + ((delta *height))))); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }
                                             }, crate::tui_screens::CrashKeyAction::Crash_scroll_home => {
-                                            { scroll = 0; wait(())
+                                            { scroll = 0; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, crate::tui_screens::CrashKeyAction::Crash_scroll_end => {
-                                            { scroll = max_int; wait(())
+                                            { scroll = max_int; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, crate::tui_screens::CrashKeyAction::Crash_activate | crate::tui_screens::CrashKeyAction::Crash_none =>
-                                            { wait(())
+                                            { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }
@@ -798,8 +801,8 @@ macro_rules! tui_wiring_run_p06 {
                                         }
                                         }
                                         }
-                                        };
-                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                                        }) }; *wait_slot.lock() = Some(wait.clone());
+                                        /* wait filled into wait_slot above */;
                                         wait(())
                                         }
                                         }

@@ -898,8 +898,8 @@ pub fn parse_command(
 
 // OCaml: ?timeout_s -> argv -> (code, stdout, stderr) option.
 // Spawn/pipe/select is C-shim.
-pub fn run_capture(_timeout_s: i64, _argv: Vec<String>) -> Option<(i64, String, String)> {
-    panic!("RT-STUB: run_capture subprocess spawn (C shim)")
+pub fn run_capture(timeout_s: i64, argv: Vec<String>) -> Option<(i64, String, String)> {
+    super::p39::run_capture_timed(timeout_s, argv)
 }
 // RT-STUB-BODY: pub fn run_capture(arg0: RtAny /* pattern: timeout_s = 300 */, argv: RtAny) -> RtAny {
 // RT-STUB-BODY:       match argv {

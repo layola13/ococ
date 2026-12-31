@@ -14,8 +14,9 @@
    there is unchanged.
 
    The socket/DNS syscalls (UDP query, system getaddrinfo) stay
-   loud RT-STUBs until the C shim is wired into this crate;
-   the pure packet encode/parse and nameserver discovery are
+   loud RT-STUBs: this sqrequest crate has no crate::cshim
+   module, and cshim has no socket/getaddrinfo surface anyway.
+   The pure packet encode/parse and nameserver discovery are
    real.  Addresses are std::net::SocketAddr, the shape the
    sq_tls/sqrequest callers already consume.  */
 
@@ -181,8 +182,9 @@ pub fn parse_answers(msg: &[u8], qtype: i64) -> Vec<String> {
 
 // RT-STUB: Unix.socket/SOCK_DGRAM + setsockopt_float SO_RCVTIMEO
 // + sendto/recvfrom (udp_query). OCaml catches every failure
-// into []; the stub panics loudly instead of faking a miss
-// until the C shim lands in this crate.
+// into []; the stub panics loudly instead of faking a miss.
+// No route today: sqrequest has no crate::cshim module and
+// cshim exposes no socket surface.
 // OCaml: udp_query ~server ~host ~qtype.
 pub fn udp_query(server: &str, host: &str, qtype: i64) -> Vec<String> {
     let _packet = query_packet(0, host, qtype);
@@ -240,9 +242,10 @@ pub fn literal_addrs(
     }
 }
 
-// RT-STUB: Unix.getaddrinfo (system resolver). Loud until the
-// C shim lands; callers map Err to ENOTFOUND, so a silent Err
-// here would fake a resolution failure.
+// RT-STUB: Unix.getaddrinfo (system resolver). Loud: sqrequest
+// has no crate::cshim module and cshim has no getaddrinfo
+// surface; callers map Err to ENOTFOUND, so a silent Err here
+// would fake a resolution failure.
 pub fn stub_unix_getaddrinfo(
     host: &str,
     port: i64,

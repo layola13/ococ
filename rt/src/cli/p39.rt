@@ -869,8 +869,81 @@ pub fn write_file_atomic(path: &str, text: &str) {
 
 // OCaml: (Unix.process_status, output); status encoded as exit
 // code (128 + signal for WSIGNALED/WSTOPPED). Spawn is C-shim.
-pub fn run_capture(_argv: Vec<String>) -> (i64, String) {
-    panic!("RT-STUB: run_capture subprocess spawn (C shim)")
+pub fn run_capture(argv: Vec<String>) -> (i64, String) {
+    // Merged stdout+stderr through one pipe; spawn failure is
+    // WEXITED(127) with whatever output was captured (none),
+    // exactly the OCaml Unix_error handler.
+    if argv.is_empty() {
+        return (127, String::new());
+    }
+    let (read_fd, write_fd) = match crate::cshim::pipe() {
+        Ok(pair) => pair,
+        Err(_) => return (127, String::new()),
+    };
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: Some(crate::platform::process::noninteractive_env(
+            &rt_unix_environment(),
+        )),
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Fd(write_fd),
+        stderr: crate::cshim::Stdio::Fd(write_fd),
+    });
+    let _ = crate::cshim::close(write_fd);
+    let child = match child {
+        Ok(child) => child,
+        Err(_) => {
+            let _ = crate::cshim::close(read_fd);
+            return (127, String::new());
+        }
+    };
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    let mut output = String::new();
+    let mut pipe_file = unsafe { std::fs::File::from_raw_fd(read_fd) };
+    let _ = pipe_file.read_to_string(&mut output);
+    drop(pipe_file);
+    let code = match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(code)) => code as i64,
+        Ok(crate::cshim::ExitStatus::Signaled(signal)) => 128 + signal as i64,
+        Ok(crate::cshim::ExitStatus::Stopped(signal)) => 128 + signal as i64,
+        Ok(crate::cshim::ExitStatus::Continued) => 127,
+        Err(_) => 127,
+    };
+    (code, output)
+}
+pub fn run_capture_timed(timeout_s: i64, argv: Vec<String>) -> Option<(i64, String, String)> {
+    // Separate stdout/stderr pipes drained by reader threads; the
+    // deadline kills the child (SIGKILL) and captured output still
+    // returns, as the OCaml drain loop did. Spawn failure is None.
+    if argv.is_empty() { return None; }
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions { argv,
+        env: Some(crate::platform::process::noninteractive_env(&rt_unix_environment())),
+        cwd: None, stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe, stderr: crate::cshim::Stdio::Pipe }).ok()?;
+    let drain = |fd: Option<i32>| std::thread::spawn(move || {
+        use std::io::Read; use std::os::unix::io::FromRawFd;
+        let mut text = String::new();
+        if let Some(fd) = fd { let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+            let _ = file.read_to_string(&mut text); }
+        text });
+    let out_thread = drain(child.stdout); let err_thread = drain(child.stderr);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_s.max(0) as u64);
+    let status = loop { match child.try_wait() {
+        Ok(Some(status)) => break Some(status),
+        Ok(None) => { if std::time::Instant::now() >= deadline {
+                let _ = child.kill(9); break child.wait().ok(); }
+            std::thread::sleep(std::time::Duration::from_millis(10)); }
+        Err(_) => break None, } };
+    let stdout = out_thread.join().unwrap_or_default();
+    let stderr = err_thread.join().unwrap_or_default();
+    let code = match status {
+        Some(crate::cshim::ExitStatus::Exited(code)) => code as i64,
+        Some(crate::cshim::ExitStatus::Signaled(signal)) => 128 + signal as i64,
+        Some(crate::cshim::ExitStatus::Stopped(signal)) => 128 + signal as i64,
+        _ => return None, };
+    Some((code, stdout, stderr))
 }
 // RT-STUB-BODY: pub fn run_capture(argv: RtAny) -> RtAny {
 // RT-STUB-BODY:       let out_path = rt_filename_temp_file("opencode-plugin-", ".log") ;

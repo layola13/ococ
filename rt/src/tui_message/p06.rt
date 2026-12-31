@@ -356,7 +356,7 @@ pub fn render_table(file_link: Option<&dyn Fn(&str) -> Option<String>>, file_lin
     out.push(border_line("└", "┴", "┘"));
     out
 }
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub struct MarkdownLineEntry {
     pub ml_theme: crate::tui_theme::Tui_theme,
     pub ml_lines: Vec<String>,
@@ -609,7 +609,7 @@ pub fn entity_at(env: &InlineEnv, i: i64) -> Option<(String, i64)> {
 }
 
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub struct InlineSlot {
     pub is_node: InlineNode,
     pub is_prev: Option<usize>,

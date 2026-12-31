@@ -771,7 +771,7 @@ pub fn parse_agent_markdown(
             Json::Object(vec![(name.clone(), Json::Object(inner))]),
         )])
     };
-    let (normalized, _diagnostics) = config_load::normalize_legacy(&document);
+    let (normalized, _diagnostics) = config_load::normalize_legacy(document);
     match config::decode(&normalized) {
         Ok((config, _)) => {
             let agent = config

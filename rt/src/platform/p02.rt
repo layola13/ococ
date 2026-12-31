@@ -32,10 +32,11 @@ pub mod process {
     // Rattle std has no process::Command/Child and no fork:
     // spawn/kill/waitpid/pipe/set_nonblock route through the C
     // shim (crate::cshim, rt/C-SHIM.md), select/fd classification
-    // through libc directly below. fork_child/fork_detached stay
-    // loud RT-STUBs (no faithful route for an arbitrary closure),
-    // as do the Windows ConPTY/console shapes. Never fake
-    // success.
+    // through libc directly below. The shim has landed with
+    // spawn/spawn_setsid, but it has no fork binding, and an
+    // arbitrary closure cannot cross exec, so fork_child /
+    // fork_detached stay loud RT-STUBs, as do the Windows
+    // ConPTY/console shapes. Never fake success.
 
     pub type Fd = i32;
 
@@ -627,13 +628,15 @@ pub mod process {
             std::thread::spawn(f);
         } else {
             // RT-STUB: double-fork of an arbitrary closure has no
-            // faithful route here: the C shim has no fork binding,
-            // a thread would share process state (the OCaml
-            // grandchild is reparented and cannot corrupt the
-            // parent, and its exit cannot reap the parent's other
-            // children), and re-execing self cannot carry the
-            // closure. Stay loud until the shim grows fork or the
-            // caller gets a self re-exec entry protocol.
+            // faithful route here. The C shim has landed with
+            // spawn/spawn_setsid (exec of a program), but no fork
+            // binding, and a closure cannot cross exec; a thread
+            // would share process state (the OCaml grandchild is
+            // reparented and cannot corrupt the parent, and its
+            // exit cannot reap the parent's other children), and
+            // re-execing self cannot carry the closure either.
+            // Stay loud until the shim grows fork or the caller
+            // gets a self re-exec entry protocol.
             let _ = f;
             panic!(
                 "RT-STUB: process::fork_detached (double-fork closure), no fork in C shim"
@@ -778,11 +781,12 @@ pub mod process {
             panic!("Unix.fork not implemented")
         } else {
             // RT-STUB: same blocker as fork_detached: the C shim
-            // has no fork binding and re-execing self cannot
-            // carry an arbitrary closure (the pty daemon caller
-            // needs its in-process state). The Windows re-exec
-            // path in lib/pty.ml is the model if this grows a
-            // self-entry protocol.
+            // has landed with spawn/spawn_setsid but no fork
+            // binding, an arbitrary closure cannot cross exec,
+            // and re-execing self cannot carry it (the pty daemon
+            // caller needs its in-process state). The Windows
+            // re-exec path in lib/pty.ml is the model if this
+            // grows a self-entry protocol.
             panic!(
                 "RT-STUB: process::fork_child (fork closure), no fork in C shim"
             )

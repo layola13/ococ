@@ -2,8 +2,7 @@
 // Part p05: WebSocket carrier and worker side.
 // Raw fd read/write go through ManuallyDrop<File> (the fd stays
 // owned by the caller / ws_close); shutdown/close via cshim.
-// ws_client_carrier (socket connect + handshake) stays a loud
-// RT-STUB.
+// ws_client_carrier connects via std TcpStream (round 6).
 use super::*;
 
 // --- WebSocket carrier (handlers/machine.ts upgrade/carrier) ---
@@ -277,9 +276,64 @@ pub fn ws_server_carrier(
     }))
 }
 
-pub fn ws_client_carrier(_host: String, _port: i64, _path: String) -> Carrier {
-    // RT-STUB: Unix.socket/connect on raw fds until the C shim
-    // lands; loud panic, never fake success.
-    panic!("RT-STUB ws_client_carrier (Unix.socket/connect)")
+pub fn ws_client_carrier(host: String, port: i64, path: String) -> Carrier {
+    // OCaml: Unix.socket PF_INET SOCK_STREAM, set_close_on_exec,
+    // connect (inet_addr_of_string host, port); Unix_error
+    // propagates to the caller. Here a connect failure panics
+    // with the real error, never a fake carrier.
+    use std::os::unix::io::IntoRawFd;
+    let stream = std::net::TcpStream::connect((host.as_str(), port as u16))
+        .unwrap_or_else(|error| {
+            panic!("ws_client_carrier connect {}:{}: {}", host, port, error)
+        });
+    let fd = stream.into_raw_fd() as i64;
+    let _ = crate::cshim::set_cloexec(fd as i32, true);
+    let key = base64_encode(&random_bytes(16));
+    let request = format!(
+        "GET {} HTTP/1.1\r\nHost: {}:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        path, host, port, key
+    );
+    crate::http_server::write_all(fd as i32, &request);
+    let state = WsState {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(WsStateInner {
+            fd,
+            mask_outgoing: true,
+            buffer: vec![],
+            closed: false,
+        })),
+        send_mutex: std::sync::Arc::new(std::sync::Mutex::new(())),
+    };
+    // Read the response head up to CRLFCRLF; bytes past it stay
+    // buffered for ws_receive. EOF before the head is Closed.
+    let head = loop {
+        let found = {
+            let inner = state.inner.lock();
+            inner
+                .buffer
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+        };
+        match found {
+            Some(index) => {
+                let mut inner = state.inner.lock();
+                let head = inner.buffer[..index].to_vec();
+                inner.buffer = inner.buffer[index + 4..].to_vec();
+                break head;
+            }
+            None => {
+                if !ws_fill(state.clone()) {
+                    panic!("Closed");
+                }
+            }
+        }
+    };
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let status = head.lines().next().unwrap_or("");
+    let ok = status.len() >= 12 && &status[9..12] == "101";
+    if !ok {
+        let _ = crate::cshim::close(fd as i32);
+        panic!("Refused");
+    }
+    ws_carrier(state)
 }
 

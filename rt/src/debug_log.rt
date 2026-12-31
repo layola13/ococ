@@ -67,13 +67,20 @@ pub fn dirname(path: &str) -> &str {
     }
 }
 
-// RT-TODO: Unix.localtime has no std equivalent; broken-down local
-// time via a named stub (libc localtime_r in the fix phase).
-// RT-STUB: Unix.localtime
+// Unix.localtime through crate::cshim (libc localtime_r, TZ
+// honoured). Failure is loud: a fabricated UTC reading would
+// silently misdate every debug log line.
 #[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct Tm { pub tm_year: i64, pub tm_mon: i64, pub tm_mday: i64,
     pub tm_hour: i64, pub tm_min: i64, pub tm_sec: i64 }
-pub fn localtime(_t: f64) -> Tm { panic!("RT-STUB: Unix.localtime (no crate::cshim localtime/TZ yet)") }
+pub fn localtime(t: f64) -> Tm {
+    match crate::cshim::localtime(t) {
+        Ok(tm) => Tm { tm_year: tm.tm_year, tm_mon: tm.tm_mon,
+            tm_mday: tm.tm_mday, tm_hour: tm.tm_hour,
+            tm_min: tm.tm_min, tm_sec: tm.tm_sec },
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
+}
 pub fn gettimeofday() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64()).unwrap_or(0.0)

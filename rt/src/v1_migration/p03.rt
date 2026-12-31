@@ -193,6 +193,7 @@ pub struct ResolvedDirectory {
     pub path: String,
 }
 
+#[derive(Drop)]
 pub struct Options {
     pub data_dir: String,
     pub next_database_path: Option<String>,

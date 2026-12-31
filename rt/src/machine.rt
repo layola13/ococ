@@ -277,7 +277,7 @@ pub fn format_expiry(expires: i64, now: i64) -> String {
 
 pub fn url_hostname(url: &str) -> String {
     let split: Option<(String, String, String)> =
-        crate::service::split_url(url.to_string());
+        crate::service::split_url(url);
     match split {
         Some((_, authority, _)) => {
             let authority = match authority.rfind('@') {
@@ -312,7 +312,7 @@ pub fn format_add(name: &str, join: &str, expires: i64, reach: &[Reach],
         }).collect()
     };
     let is_loopback = |url: &str| -> bool {
-        let loopback: bool = crate::service::is_loopback(url_hostname(url));
+        let loopback: bool = crate::service::is_loopback(&url_hostname(url));
         loopback
     };
     let access = if reach.iter().any(|r| matches!(r, Reach::Iroh)) {
@@ -426,7 +426,7 @@ pub fn machine_reach(urls: &[String]) -> Vec<Reach> {
                 let ws_scheme = if scheme == "https" { "wss" } else { "ws" };
                 let href = format!("{}://{}{}", ws_scheme, authority, link_path);
                 let loopback: bool =
-                    crate::service::is_loopback(url_hostname(raw));
+                    crate::service::is_loopback(&url_hostname(raw));
                 parsed.push((href, loopback));
             }
         }

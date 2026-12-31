@@ -204,11 +204,15 @@ pub fn effort_plan(protocol: crate::effort_updates::Protocol, model_id: String,
     let messages: Vec<crate::effort_updates::Message> = markers.iter()
         .map(|(effort, previous)| crate::effort_updates::Message::Effort {
             effort: effort.clone(), previous: previous.clone() }).collect();
-    let request: crate::effort_updates::Request =
-        crate::effort_updates::make_request(model_id, protocol, updates_override,
-            thinking, context_management, reasoning_mode, body_reasoning_mode,
-            persistent_reasoning.unwrap_or(false), messages);
-    let supports: bool = crate::effort_updates::supports(request);
+    let mut request: crate::effort_updates::Request =
+        crate::effort_updates::make_request(&model_id, protocol, messages);
+    request.updates_override = updates_override;
+    request.thinking = thinking;
+    request.context_management = context_management;
+    request.reasoning_mode = reasoning_mode;
+    request.body_reasoning_mode = body_reasoning_mode;
+    request.persistent_reasoning = persistent_reasoning.unwrap_or(false);
+    let supports: bool = crate::effort_updates::supports(&request);
     if !supports { return (false, current); }
     let (last_effort, _) = markers[markers.len() - 1].clone();
     if last_effort != current { return (false, current); }

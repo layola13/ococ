@@ -9,8 +9,7 @@ pub const no_results: &str = "No search results found. Please try a different qu
 pub fn description(year: Option<i64>) -> String {
     let year = match year {
         Some(year) => year,
-        // RT-STUB path: unix_localtime panics loud until the C shim
-        // grows localtime/TZ; never fake a UTC year.
+        // unix_localtime via crate::cshim; never fake a UTC year.
         None => unix_localtime(unix_time()).tm_year + 1900,
     };
     format!(

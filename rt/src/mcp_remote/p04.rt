@@ -252,12 +252,14 @@ pub fn unix_read(fd: i64, buf: &mut [u8]) -> Result<usize, String> {
     }
 }
 
-// RT-STUB: Platform.Process.select [fd] [] [] timeout (no crate::cshim select yet)
+// Platform.Process.select [fd] [] [] timeout through
+// crate::cshim: Ok(true) readable, Ok(false) timeout.
 pub fn platform_process_select_readable(
-    _fd: i64,
-    _timeout_secs: f64,
+    fd: i64,
+    timeout_secs: f64,
 ) -> Result<bool, String> {
-    panic!("RT-STUB: Platform.Process.select (no crate::cshim select yet)")
+    crate::cshim::select_readable(fd as i32, timeout_secs)
+        .map_err(|error| format!("Platform.Process.select: {}", error.message()))
 }
 
 #[derive(Clone, Copy, Debug, Drop)]

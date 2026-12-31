@@ -373,7 +373,7 @@ pub fn idle(t: &GoalWire, session_id: &str, background: &Vec<crate::goal::Backgr
             Ok(false) => break,
             Err(message) => {
                 (t.ops.log_warning)(&format!("goal continuation failed: {}", message));
-                pause_active(t, session_id, crate::goal::error_pause_reason());
+                pause_active(t, session_id, &crate::goal::error_pause_reason());
                 break;
             }
         }
@@ -442,7 +442,7 @@ pub fn watch(t: &Arc<GoalWire>, session_id: &str) {
                         &session_id_owned,
                         &goal,
                         crate::goal::Status::Paused,
-                        crate::goal::wait_pause_reason(),
+                        &crate::goal::wait_pause_reason(),
                     )
                 }),
             );
@@ -487,7 +487,7 @@ pub fn on_event(t: &Arc<GoalWire>, session_id: &str, event: crate::goal::Executi
 
 // ---- startup sweep ----
 pub fn sweep(t: &GoalWire) {
-    for (key, value) in (t.ops.storage.scan)(crate::goal::storage_prefix()) {
+    for (key, value) in (t.ops.storage.scan)(&crate::goal::storage_prefix()) {
         let session_id = key[crate::goal::storage_prefix().len()..].to_string();
         let goal = crate::goal::state_of_json(&value);
         match crate::goal::sweep(
@@ -503,7 +503,7 @@ pub fn sweep(t: &GoalWire) {
                     &session_id,
                     &goal,
                     crate::goal::Status::Paused,
-                    crate::goal::restart_pause_reason(),
+                    &crate::goal::restart_pause_reason(),
                 );
             }
             crate::goal::SweepAction::Sweep_keep => {}

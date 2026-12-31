@@ -23,7 +23,7 @@ pub struct Entry {
     pub key: String,
     pub value: String,
     pub initial: String,
-    pub changed: Box<dyn Fn(&str) -> String + Send + Unconditional + Drop>,
+    pub changed: Box<dyn Fn(&str) -> String + Send + Sync + Unconditional + Drop>,
 }
 
 pub fn box_lines(lines: &[String]) -> String {

@@ -692,9 +692,91 @@ pub fn uninstall_command(args: Vec<String>) -> i64 {
    to stdout as it arrives, stops when stdout closes. Returns
    (status, status_text) or None when unreachable. The fd
    read/write/waitpid/kill loop is a C-shim site. */
-pub fn http_stream( _method_: &str, _url: &str, _headers: Vec<(String, String)>,
-    _body: Option<String>, ) -> Option<(i64, String)> {
-    panic!("RT-STUB: http_stream fd streaming (C shim)")
+pub fn http_stream( method_: &str, url: &str, headers: Vec<(String, String)>,
+    body: Option<String>, ) -> Option<(i64, String)> {
+    // Streaming curl -i -N: header blocks consumed (proxy CONNECT
+    // and 1xx skipped), body chunks written to stdout as they
+    // arrive; stdout closing (EPIPE) kills the child with TERM.
+    use std::io::{Read, Write};
+    use std::os::unix::io::FromRawFd;
+    let curl_argv = {
+        let headers = headers.clone(); let body = body.clone();
+        let method_ = method_.to_string(); let url = url.to_string();
+        move |_config: &str| {
+            let mut header_args: Vec<String> = headers.iter()
+                .flat_map(|(name, value)| vec!["-H".to_string(), format!("{}: {}", name, value)])
+                .collect();
+            match &body {
+                Some(body) => { header_args.push("-H".to_string());
+                    header_args.push(format!("content-length: {}", body.len()));
+                    header_args.push("-H".to_string()); header_args.push("expect:".to_string()); }
+                None => header_args.extend(bodyless_length_args(&method_)), }
+            let mut argv: Vec<String> = ["curl", "-sS", "-i", "-N", "-X", method_.as_str()]
+                .iter().map(|arg| arg.to_string()).collect();
+            argv.extend(header_args);
+            if body.is_some() { argv.push("--data-binary".to_string()); argv.push("@-".to_string()); }
+            argv.push(url.clone()); argv } };
+    let mut spawned = crate::http_engine::spawn(
+        None, body.as_deref(), method_, url, &headers, body.as_deref(), 0, &curl_argv).ok()?;
+    let pid = spawned.pid;
+    let mut stdout_r = unsafe { std::fs::File::from_raw_fd(spawned.out) };
+    let _ = crate::cshim::signal_ignore(13);
+    let mut pending = String::new();
+    let mut status: Option<(i64, String)> = None;
+    let mut last: Option<u8> = None;
+    let mut output_closed = false;
+    let mut chunk = [0u8; 16384];
+    loop {
+        match stdout_r.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let text = String::from_utf8_lossy(&chunk[..n]).into_owned();
+                if status.is_none() {
+                    pending.push_str(&text);
+                    // Consume header blocks until the final one.
+                    loop {
+                        let header_end = pending.find("\r\n\r\n").map(|i| i + 4)
+                            .or_else(|| pending.find("\n\n").map(|i| i + 2));
+                        let start = match header_end { Some(start) => start, None => break };
+                        let line = pending.lines().next().unwrap_or("").trim().to_string();
+                        let mut parts = line.split(' ');
+                        let _version = parts.next();
+                        let code = parts.next().and_then(|code| code.parse::<i64>().ok());
+                        let rest: Vec<&str> = parts.collect();
+                        match code {
+                            Some(code) => {
+                                pending = pending[start..].to_string();
+                                if (100..200).contains(&code)
+                                    || line.contains("Connection established") { continue; }
+                                status = Some((code, rest.join(" ")));
+                                if !pending.is_empty() && !output_closed {
+                                    match std::io::stdout().write_all(pending.as_bytes())
+                                        .and_then(|_| std::io::stdout().flush()) {
+                                        Ok(()) => last = pending.bytes().last(),
+                                        Err(_) => { output_closed = true;
+                                            let _ = crate::cshim::kill_pid(pid as i32, 15); } } }
+                                pending.clear(); break; }
+                            None => break, } }
+                } else if !output_closed {
+                    match std::io::stdout().write_all(text.as_bytes())
+                        .and_then(|_| std::io::stdout().flush()) {
+                        Ok(()) => last = text.bytes().last(),
+                        Err(_) => { output_closed = true;
+                            let _ = crate::cshim::kill_pid(pid as i32, 15); } } }
+                if output_closed { break; } }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break, } }
+    if let Some(writer) = spawned.writer.take() { let _ = writer.join(); }
+    let _ = crate::cshim::close(spawned.err_fd);
+    drop(stdout_r);
+    let _ = crate::cshim::wait_pid(pid as i32, 0);
+    match status {
+        Some((code, text)) => {
+            if last != Some(b'\n') && last.is_some() && !output_closed {
+                let _ = std::io::stdout().write_all(b"\n");
+                let _ = std::io::stdout().flush(); }
+            Some((code, text)) }
+        None => None, }
 }
 
 pub fn url_hostname(url: &str) -> Option<String> {

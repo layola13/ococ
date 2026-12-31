@@ -507,7 +507,7 @@ pub type InlineCtx = (crate::tui_theme::Color, bool, bool, bool, bool);
 /* OCaml INAtom carries a render closure; here the closure's
    captured data is an AtomRender case and inline_render_atom
    (p04) interprets it against the inline environment. */
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub enum AtomRender {
     ARPlain { shown: String },
     ARCode { shown: String, inner: String, raw: String, mention: Option<(String, String)>, file: Option<String> },
@@ -521,7 +521,7 @@ pub enum AtomRender {
     ARMention { text: String, id: String },
     ARFile { cand: String, target: String },
 }
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub enum InlineNode {
     INAtom(String, AtomRender),
     INEm(String, Vec<InlineNode>),

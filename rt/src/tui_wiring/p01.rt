@@ -9,6 +9,15 @@ use super::*;
 // inlines std equivalents (Vec/String/HashMap/thread) per call site.
 // Labelled/optional args are positional at call sites (270 sites).
 pub use crate::json::Json;
+// Recursive closure slot: the closure is stored in the slot
+// after definition and self-calls clone it out of the slot
+// before calling (never call while holding the lock).
+pub type RecursiveFn<F> = std::sync::Arc<F>;
+pub type RecursiveSlot<F> =
+    std::sync::Arc<std::sync::Mutex<Option<RecursiveFn<F>>>>;
+pub fn recursive_slot<F>() -> RecursiveSlot<F> {
+    std::sync::Arc::new(std::sync::Mutex::new(None))
+}
 pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.append(&mut tail); v }
 pub fn list_append<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> { a.append(&mut b); a }
 pub fn string_cat(a: String, b: String) -> String { a + &b }
@@ -203,9 +212,27 @@ pub fn sys_rename(a: String, b: String) {
     std::fs::rename(&a, &b).unwrap_or_else(|e| panic!("Sys_error: {}", e));
 }
 pub fn sys_command(cmd: String) -> i64 {
-    // RT-STUB: rattle std has no std::process::Command; shell spawn not yet implemented
-    let _ = cmd;
-    panic!("RT-STUB: sys_command (sh -c) not yet implemented")
+    // Sys.command through crate::cshim: /bin/sh -c with inherited
+    // stdio, waited synchronously. Exit status shape as OCaml:
+    // the exit code, or 128 + signal when killed by a signal.
+    let opts = crate::cshim::SpawnOptions {
+        argv: vec!["/bin/sh".to_string(), "-c".to_string(), cmd],
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Inherit,
+        stdout: crate::cshim::Stdio::Inherit,
+        stderr: crate::cshim::Stdio::Inherit,
+    };
+    let child = match crate::cshim::spawn(&opts) {
+        Ok(child) => child,
+        Err(error) => panic!("Sys.command: {}", error.message()),
+    };
+    match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(code)) => code as i64,
+        Ok(crate::cshim::ExitStatus::Signaled(sig)) => 128 + sig as i64,
+        Ok(other) => panic!("Sys.command: unexpected wait status {:?}", other),
+        Err(error) => panic!("Sys.command wait: {}", error.message()),
+    }
 }
 pub fn unix_gettimeofday() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)

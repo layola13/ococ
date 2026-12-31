@@ -654,7 +654,7 @@ pub fn group_anchor_id(level: i64, kind: GroupKind, entries: &Vec<TranscriptEntr
     }
     None
 }
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub struct SummarySpan {
     pub span_key: String,
     pub span_offset: i64,

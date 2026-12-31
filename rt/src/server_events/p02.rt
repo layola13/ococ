@@ -337,7 +337,7 @@ pub fn install_bus_hooks(producer: &T) {
         }
     }));
     let form_producer = producer.clone();
-    crate::session_deep::set_form_event_hook(std::rc::Rc::new(move |event| {
+    crate::session_deep::set_form_event_hook(std::sync::Arc::new(move |event| {
         match event {
             crate::session_deep::FormEvent::Form_created(entry) =>
                 form_created(&form_producer, &entry),

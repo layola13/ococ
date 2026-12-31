@@ -1,7 +1,6 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 use super::*;
 use super::{p02::*, p03::*, p04::*};
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
 // /* Built-in themes beyond "opencode", custom theme discovery, system
 // theme generation and the theme list, mirroring opencode.

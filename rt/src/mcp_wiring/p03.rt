@@ -226,6 +226,7 @@ pub fn connect_locked(
     }
 }
 
+#[derive(Drop)]
 pub enum PoolClaim {
     Joined(std::sync::Arc<PoolSlot>),
     Waiting(std::sync::Arc<PoolOpening>),

@@ -254,17 +254,18 @@ pub fn oauth_error_fields( body: &str, ) -> (Option<String>, Option<String>) {
     }
 }
 
+#[derive(Drop)]
 pub struct Authorization {
     pub url: String, pub instructions: String, pub notice: Option<String>, pub paste: bool,
-    pub expires_at: Option<i64>, pub poll: Box<dyn Fn() -> Option<Outcome>>, pub submit: Option<Box<dyn Fn(&str) -> Result<(), String>>>, pub cancel: Box<dyn Fn()>,
+    pub expires_at: Option<i64>, pub poll: Box<dyn Fn() -> Option<Outcome> + Drop>, pub submit: Option<Box<dyn Fn(&str) -> Result<(), String> + Drop>>, pub cancel: Box<dyn Fn() + Drop>,
 }
 
 // OCaml: authorization ?notice ?(paste = false) ?expires_at ~url
 // ~instructions ~poll ?submit ?(cancel = fun () -> ()) ().
 // Positional in declaration order; callers pass the defaults.
 pub fn authorization( notice: Option<String>, paste: bool, expires_at: Option<i64>,
-    url: String, instructions: String, poll: Box<dyn Fn() -> Option<Outcome>>, submit: Option<Box<dyn Fn(&str) -> Result<(), String>>>,
-    cancel: Box<dyn Fn()>, ) -> Authorization {
+    url: String, instructions: String, poll: Box<dyn Fn() -> Option<Outcome> + Drop>, submit: Option<Box<dyn Fn(&str) -> Result<(), String> + Drop>>,
+    cancel: Box<dyn Fn() + Drop>, ) -> Authorization {
     Authorization {
         url, instructions, notice, paste, expires_at, poll, submit, cancel,
     }

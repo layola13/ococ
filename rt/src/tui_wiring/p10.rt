@@ -156,7 +156,10 @@ macro_rules! tui_wiring_run_p10 {
                                             }
                                             }
                                             }
-                                            }; { let mut wait = |_unit: ()| {
+                                            }; { let wait_slot: RecursiveSlot<dyn Fn(()) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via wait_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let wait: RecursiveFn<dyn Fn(()) -> () + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
                                             { run_effect(()); state = crate::tui_app::set_form_prompt((state).clone() /* deref */,
                                             (Some((view).clone() /* deref */))); if /* no frame per pasted char (see permission ask) */ (!(pasting).clone() /* deref */) {
                                             { draw(true, ()); if match deadline {
@@ -168,21 +171,21 @@ macro_rules! tui_wiring_run_p10 {
                                             { finish(crate::form_present::Outcome::Cancelled)
                                             }  else { match crate::tui_notty::reader_event(0.1, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
-                                            None => { wait(())
+                                            None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }, Some(End) => {
                                             finish(crate::form_present::Outcome::Cancelled)
                                             }, Some(event @ Resize(_)) => {
                                             { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); { state = next; wait(())
+                                            event); { state = next; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }
                                             }, Some(event @ ColorScheme(_)) => {
                                             { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
-                                            event); { state = next; wait(())
+                                            event); { state = next; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }
                                             }, Some(event @ Hover((x, y))) if ((((!(in_owner(())))) || overlay_open(())) || mouse_outside_form(x,
-                                            y)) => { { navigate(event); wait(())
+                                            y)) => { { navigate(event); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, Some(Hover((x, y))) => {
                                             { let mut (next, outcome, _action) = crate::tui_app::form_mouse_step_action((state).clone() /* deref */,
@@ -194,13 +197,13 @@ macro_rules! tui_wiring_run_p10 {
                                             }); (match outcome {
                                             Some(outcome) => {
                                             finish(outcome)
-                                            }, None => { wait(())
+                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }
                                             }
                                             }, Some(event @ Mouse((_, (x, y), _))) if ((((!(in_owner(())))) || overlay_open(())) || mouse_outside_form(x,
-                                            y)) => { { navigate(event); wait(())
+                                            y)) => { { navigate(event); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, Some(Mouse((kind, (x, y), _))) => {
                                             { let mut (next, outcome, action) = /* form.tsx mouse: option hover/down selects, up confirms; tab up switches (see Tui_app.form_mouse_step) */ crate::tui_app::form_mouse_step_action((state).clone() /* deref */,
@@ -218,24 +221,24 @@ macro_rules! tui_wiring_run_p10 {
                                             }); (match outcome {
                                             Some(outcome) => {
                                             finish(outcome)
-                                            }, None => { wait(())
+                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }
                                             }
                                             }, Some(Paste(Start)) if (in_owner(()) && (!(overlay_open(())))) =>
-                                            { { pasting = true; buffer_clear(paste_buffer); wait(())
+                                            { { pasting = true; buffer_clear(paste_buffer); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, Some(Paste(End)) if (pasting).clone() /* deref */ => {
                                             { pasting = false; {
                                             let mut text = buffer_contents(paste_buffer); {
                                             buffer_clear(paste_buffer); if (text == "") {
-                                            wait(())
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }  else { { let mut (next, outcome) = crate::form_present::paste_view((view).clone() /* deref */,
                                             text); { view = next; (match outcome {
                                             Some(outcome) => {
                                             finish(outcome)
-                                            }, None => { wait(())
+                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }
@@ -258,7 +261,7 @@ macro_rules! tui_wiring_run_p10 {
                                             }
                                             }
                                             }
-                                            }); wait(())
+                                            }); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             })
                                             }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if (((in_owner(()) && (!(overlay_open(())))) && crate::tui_app::leader_pending((state).clone() /* deref */)) && {
                                             let mut key = match crate::tui_notty::text_of_event(event) {
@@ -309,17 +312,17 @@ macro_rules! tui_wiring_run_p10 {
                                             text); { view = next; (match outcome {
                                             Some(outcome) => {
                                             finish(outcome)
-                                            }, None => { wait(())
+                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }
                                             }
                                             }
-                                            }, _ => { wait(())
+                                            }, _ => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if ((((!(in_owner(())))) || overlay_open(())) || crate::tui_app::form_navigation_key((state).clone() /* deref */,
-                                            event)) => { { navigate(event); wait(())
+                                            event)) => { { navigate(event); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) =>
                                             { { let mut textual =
@@ -374,7 +377,7 @@ macro_rules! tui_wiring_run_p10 {
                                             }
                                             }
                                             }; if (key == crate::form_present::ViewKey::Char_key("")) {
-                                            wait(())
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }  else { { let mut (next, outcome) = crate::form_present::step_view((view).clone() /* deref */,
                                             key); { view = crate::tui_app::clamp_form_review_scroll((state).clone() /* deref */,
                                             next);
@@ -385,7 +388,7 @@ macro_rules! tui_wiring_run_p10 {
                                             (match outcome {
                                             Some(outcome) => {
                                             finish(outcome)
-                                            }, None => { wait(())
+                                            }, None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             })
                                             }
@@ -399,8 +402,8 @@ macro_rules! tui_wiring_run_p10 {
                                             };
                                             }
                                             }
-                                            };
-                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; wait(())
+                                            }) }; *wait_slot.lock() = Some(wait.clone());
+                                            /* wait filled into wait_slot above */; wait(())
                                             }
                                             }
                                             }

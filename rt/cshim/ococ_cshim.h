@@ -120,6 +120,48 @@ int ocsh_mktime(const long long *fields, double *out_t);
  * ocsh_localtime sees a changed TZ (Unix.putenv shape). */
 int ocsh_putenv(const char *name, const char *value);
 
+/* CSPRNG bytes into buf[0..len): getrandom(2), /dev/urandom
+ * fallback (sq_stubs.c caml_sq_random_bytes POSIX shape).
+ * Returns 0 or -errno; on failure the buffer contents are
+ * unspecified and must not be used. len == 0 succeeds. */
+int ocsh_random_bytes(unsigned char *buf, size_t len);
+
+/* Unix.socketpair PF_UNIX SOCK_STREAM: both ends FD_CLOEXEC
+ * (the OCaml call sites set close-on-exec right after creating
+ * the pair; doing it atomically here only removes the race). */
+int ocsh_socketpair(int *out_a, int *out_b);
+
+/* Unix.shutdown: how 0 = SHUT_RD, 1 = SHUT_WR, 2 = SHUT_RDWR
+ * (OCaml SHUTDOWN_RECEIVE/SEND/ALL order). Other how: -EINVAL. */
+int ocsh_shutdown(int fd, int how);
+
+/* Platform.Process.select [fd] [] [] timeout, single-fd readable
+ * form: waits up to timeout_secs (negative waits forever, like
+ * Unix.select with a negative timeout) for fd to become readable.
+ * *out_ready is 1 when readable (including EOF/error pending,
+ * which select reports as readable), 0 on timeout. EINTR is
+ * retried against the original deadline, matching the OCaml
+ * callers' remaining-time recomputation. fd >= FD_SETSIZE fails
+ * loudly with -EINVAL instead of overflowing fd_set. */
+int ocsh_select_readable(int fd, double timeout_secs, int *out_ready);
+
+/* Unix.lockf fd F_LOCK/F_ULOCK 0: flock(2) LOCK_EX (blocking) /
+ * LOCK_UN on the whole file. lock != 0 takes, 0 releases. */
+int ocsh_flock(int fd, int lock);
+
+/* Signal delivery through a self-pipe, for Sys.signal Handle:
+ * ocsh_signal_pipe creates the pipe once (both ends FD_CLOEXEC,
+ * write end nonblocking) and returns its read fd in *out_read_fd;
+ * repeat calls return the same fd. ocsh_signal_watch(sig) installs
+ * a handler that writes the signal number as one byte to the pipe
+ * (async-signal-safe; a full pipe drops the byte, the pending
+ * bytes still wake the reader). The reader thread owns dispatch
+ * to the registered handler, so no Rattle code runs in signal
+ * context. Watch replaces any previous disposition for sig;
+ * restore with ocsh_signal_ignore/default. */
+int ocsh_signal_pipe(int *out_read_fd);
+int ocsh_signal_watch(int sig);
+
 #ifdef __cplusplus
 }
 #endif

@@ -298,7 +298,12 @@ pub fn sent_key(id: &str) -> String {
 // 5xx/transport retries up to [attempts] with 1s between.
 pub fn deliver(env: &Env, silent: bool, id: &str, message: &str, target: &Target) {
     let _ = id;
-    let sealed = crate::push_crypto::seal(&target.secret, &target.device_id, message);
+    let sealed = crate::push_crypto::seal(
+        target.secret.clone(),
+        target.device_id.clone(),
+        message.to_string(),
+        None,
+    );
     if let Some(sealed_box) = sealed {
         let mut fields: Vec<(String, Json)> =
             vec![("box".to_string(), Json::String(sealed_box))];

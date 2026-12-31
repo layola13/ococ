@@ -254,7 +254,7 @@ pub fn workspace_of(credential: &Option<CredentialValue>) -> Result<String, Stri
             match workspace {
                 None => Err("OpenCode Console's sign-in names no workspace".to_string()),
                 Some(workspace) => {
-                    let server = crate::connect::console_server(&metadata);
+                    let server = crate::connect::console_server(metadata.clone());
                     if server == crate::connect::console_default_server {
                         Ok(format!("console:{}", workspace))
                     } else {

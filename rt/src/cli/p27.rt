@@ -538,8 +538,9 @@ pub fn oauth_env(ctx: &mut Context) -> std::rc::Rc<crate::oauth_exec::Env> {
             Some(crate::json::Json::String(url)) => Some(url),
             _ => None,
         });
+    let transport = oauth_transport();
     std::rc::Rc::new(crate::oauth_exec::Env {
-        transport: oauth_transport(),
+        transport: std::rc::Rc::new(move |request| transport(request)),
         user_agent: user_agent(()),
         now_ms: std::rc::Rc::new(|| (rt_unix_gettimeofday() * 1000.0) as i64),
         sleep_ms: std::rc::Rc::new(|ms: i64| rt_unix_sleepf(ms as f64 / 1000.0)),
@@ -617,6 +618,16 @@ pub fn oauth_env(ctx: &mut Context) -> std::rc::Rc<crate::oauth_exec::Env> {
     })
 }
 
+/* Identity's Send-safe env: same transport/clock as oauth_env,
+   in the Arc<dyn Fn + Send + Sync + Drop> shape identity::Service
+   closures capture (oauth_exec::Env stays Rc-based). */
+pub fn identity_env(_ctx: &mut Context) -> std::sync::Arc<crate::identity::Env> {
+    std::sync::Arc::new(crate::identity::Env {
+        transport: oauth_transport(),
+        now_ms: std::sync::Arc::new(|| (rt_unix_gettimeofday() * 1000.0) as i64),
+    })
+}
+
 pub fn oauth_executor(ctx: &mut Context) -> crate::oauth_exec::Executor {
     crate::oauth_exec::create(&oauth_env(ctx))
 }
@@ -625,12 +636,12 @@ pub fn oauth_executor(ctx: &mut Context) -> crate::oauth_exec::Executor {
    credentials persist under the identity integration. */
 pub fn build_identity_service(ctx: &mut Context) -> crate::identity::Service {
     let wired = ctx.wired.clone();
-    let credentials = std::rc::Rc::new(std::cell::RefCell::new(ctx.credentials.clone()));
+    let credentials = std::sync::Arc::new(std::sync::Mutex::new(ctx.credentials.clone()));
     crate::cli_wire::identity_service(
-        &oauth_env(ctx),
+        &identity_env(ctx),
         ctx.config_entries.clone(),
         ctx.credentials.clone(),
-        std::rc::Rc::new(
+        std::sync::Arc::new(
             move |integration_id: &str, value: &crate::credential::Value| {
                 match &wired {
                     Some(wired) => crate::store_wiring::credential_create(
@@ -645,7 +656,7 @@ pub fn build_identity_service(ctx: &mut Context) -> crate::identity::Service {
                     .map_err(|error| crate::store_wiring::error_to_string(&error)),
                     None => {
                         rt_ignore(crate::credential::create(
-                            &mut credentials.borrow_mut(),
+                            &mut credentials.lock(),
                             None,
                             None,
                             Some(true),
@@ -688,7 +699,7 @@ pub fn identity_oauth_connect(
             .map(|(_, info)| info)
         {
             Some(crate::identity::Info::Oidc(identity)) => {
-                match crate::identity::authorize(&oauth_env(ctx), identity_id, &identity) {
+                match crate::identity::authorize(&identity_env(ctx), identity_id, &identity) {
                     Err(message) => Some(Err(message)),
                     Ok(authorization) => {
                         let attempt_id = format!(

@@ -1,6 +1,5 @@
 use super::*;
 use super::helpers::*;
-use std::rc::Rc;
 
 // --- form (core/src/form.ts) ---
 
@@ -137,7 +136,8 @@ pub enum FormEvent {
     Form_cancelled(FormEntry),
 }
 
-pub type FormEventHook = Rc<dyn Fn(FormEvent) + Drop>;
+pub type FormEventHook =
+    std::sync::Arc<dyn Fn(FormEvent) + Drop + Send + Sync>;
 thread_local! {
     pub static FORM_EVENT_HOOK: std::cell::RefCell<Option<FormEventHook>> =
         std::cell::RefCell::new(None);

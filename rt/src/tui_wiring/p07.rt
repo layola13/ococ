@@ -106,14 +106,17 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }; { add(first); { let mut other = None;
-                                        { let mut drain = |_unit: ()| {
+                                        { let drain_slot: RecursiveSlot<dyn Fn(()) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via drain_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let drain: RecursiveFn<dyn Fn(()) -> () + Send + Sync + Drop> = { let drain_slot = drain_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
                                         if (buffer_length(buf) >= 4_000_000) {
                                         ()
                                         }  else { match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                         Some(event) if (burst_text_of_event(event) != None) => {
                                         { events = cons(event, (events).clone() /* deref */);
-                                        add(event); drain(())
+                                        add(event); ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                         }
                                         }, Some(event) => {
                                         other = Some(event)
@@ -121,8 +124,8 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }
-                                        };
-                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                                        }) }; *drain_slot.lock() = Some(drain.clone());
+                                        /* drain filled into drain_slot above */;
                                         { drain(()); if (buffer_length(buf) >= 32) {
                                         Burst((buffer_contents(buf), (other).clone() /* deref */))
                                         }  else { Events((list_rev((events).clone() /* deref */), (other).clone() /* deref */))
@@ -252,7 +255,10 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }; { let mut deadline = (unix_gettimeofday() + 0.025);
-                                        { let mut drain = |mut event: String /* RT-TODO: param type */, mut plain_left: String /* RT-TODO: param type */| {
+                                        { let drain_slot: RecursiveSlot<dyn Fn(String, String) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via drain_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let drain: RecursiveFn<dyn Fn(String, String) -> () + Send + Sync + Drop> = { let drain_slot = drain_slot.clone(); std::sync::Arc::new(move |mut event: String /* RT-TODO: param type */, mut plain_left: String /* RT-TODO: param type */| {
                                         { let mut action = step(event);
                                         { result = action; {
                                         let mut pasting = (current.live.app.pasting).clone() /* deref */;
@@ -269,7 +275,7 @@ macro_rules! tui_wiring_run_p07 {
                                             ()
                                             }  else { if ((pre_events).clone() /* deref */ != Vec::new()) {
                                             { { let mut queued = list_hd((pre_events).clone() /* deref */); {
-                                            pre_events = list_tl((pre_events).clone() /* deref */); drain(queued,
+                                            pre_events = list_tl((pre_events).clone() /* deref */); ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued,
                                             plain_left)
                                             }
                                             }
@@ -277,11 +283,11 @@ macro_rules! tui_wiring_run_p07 {
                                             }  else { match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                             Some(queued @ Key(_)) => {
-                                            drain(queued, plain_left)
+                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued, plain_left)
                                             }, Some(queued @ Paste(End)) if pasting => {
-                                            drain(queued, plain_left)
+                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued, plain_left)
                                             }, Some(queued @ Paste(Start)) if (!pasting) => {
-                                            drain(queued, plain_left)
+                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(queued, plain_left)
                                             }, Some(other) => {
                                             result = step(other)
                                             },
@@ -299,8 +305,8 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }
-                                        };
-                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                                        }) }; *drain_slot.lock() = Some(drain.clone());
+                                        /* drain filled into drain_slot above */;
                                         let mut pre_events = Vec::new();
                                         if
                                         /* unbracketed-paste burst mid-turn: same coalescing as the idle
@@ -386,7 +392,10 @@ macro_rules! tui_wiring_run_p07 {
                                                footer and returning re-shows it; view/setting actions
                                                execute, submits park as steer for their session's drive */
                                             Some(request.session_id))); {
-                                            let mut wait = |_unit: ()| {
+                                            let wait_slot: RecursiveSlot<dyn Fn(()) -> (String, Option<String>) + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via wait_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let wait: RecursiveFn<dyn Fn(()) -> (String, Option<String>) + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |_unit: ()| {
                                             if
                                             /* no frame per pasted char: the paste lands whole at Paste
                                                End, which repaints (same freeze class as the drive poller,
@@ -398,7 +407,7 @@ macro_rules! tui_wiring_run_p07 {
                                                waiting for a keypress. */
                                             crate::tui_notty::reader_event(0.25, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
-                                            None => { wait(())
+                                            None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }, Some(event) => {
                                             { let mut action =
                                             /* step under the state lock like the main loop and the drive
@@ -417,11 +426,11 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             }, crate::tui_app::Action::Submit(text) => {
                                             { state = crate::tui_app::queue_submitted((state).clone() /* deref */,
-                                            text); wait(())
+                                            text); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, action => { {
                                             { let _ = ((execute_action_ref(false, action)).clone() /* deref */);
-                                            }; wait(())
+                                            }; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }
                                             }
@@ -430,8 +439,8 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             };
                                             }
-                                            };
-                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; wait(())
+                                            }) }; *wait_slot.lock() = Some(wait.clone());
+                                            /* wait filled into wait_slot above */; wait(())
                                             }
                                             }
                                             })))
@@ -584,7 +593,10 @@ macro_rules! tui_wiring_run_p07 {
                                             { animating = false; thread_join(ticker)
                                             }
                                             })), ((| (): () | {
-                                            { let mut drive_loop = |mut prompt: String /* RT-TODO: param type */| {
+                                            { let drive_loop_slot: RecursiveSlot<dyn Fn(String) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via drive_loop_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let drive_loop: RecursiveFn<dyn Fn(String) -> () + Send + Sync + Drop> = { let drive_loop_slot = drive_loop_slot.clone(); std::sync::Arc::new(move |mut prompt: String /* RT-TODO: param type */| {
                                             { let mut (next, result) = crate::tui_app::drive(state, ((| _: String /* RT-TODO: param type */ | {
                                             draw(())
                                             })), ask, poll_event, on_pending_action, hooks.on_turn_settled,
@@ -598,7 +610,7 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             }), (state).clone() /* deref */) {
                                             (next, crate::tui_app::Action::Submit(text)) => {
-                                            { state = next; drive_loop(text)
+                                            { state = next; ({ let __recursive = drive_loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(text)
                                             }
                                             }, (next, _) => {
                                             state = next
@@ -608,8 +620,8 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             }
                                             }
-                                            };
-                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; drive_loop(prompt)
+                                            }) }; *drive_loop_slot.lock() = Some(drive_loop.clone());
+                                            /* drive_loop filled into drive_loop_slot above */; drive_loop(prompt)
                                             }
                                             })))
                                         }
@@ -815,7 +827,10 @@ macro_rules! tui_wiring_run_p07 {
                                         ref_new(false); { let mut diff_refresh_queued = false;
                                         { let mut $stats_refresh_running = false;
                                         { let mut $stats_refresh_queued = false;
-                                        { let mut $refresh_lane = | mut kind: String /* RT-TODO: param type */, mut label: String /* RT-TODO: param type */,
+                                        { let refresh_lane_slot: RecursiveSlot<dyn Fn(String, String, String, String, ()) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via refresh_lane_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let $refresh_lane: RecursiveFn<dyn Fn(String, String, String, String, ()) -> () + Send + Sync + Drop> = { let refresh_lane_slot = refresh_lane_slot.clone(); std::sync::Arc::new(move | mut kind: String /* RT-TODO: param type */, mut label: String /* RT-TODO: param type */,
                                             mut running: String /* RT-TODO: param type */, mut queued: String /* RT-TODO: param type */,
                                             (): () | { { mutex_lock(refresh_mutex);
                                         if (running).clone() /* deref */ {
@@ -843,7 +858,7 @@ macro_rules! tui_wiring_run_p07 {
                                             }); running = false; {
                                             let mut rerun = (queued).clone() /* deref */; {
                                             queued = false; mutex_unlock(refresh_mutex); if rerun {
-                                            $refresh_lane(kind, label, running, queued, ());
+                                            ({ let __recursive = refresh_lane_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(kind, label, running, queued, ());
                                             }
                                             }
                                             }
@@ -856,8 +871,8 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }
-                                        }
-                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                                        }) }; *refresh_lane_slot.lock() = Some($refresh_lane.clone());
+                                        /* $refresh_lane filled into refresh_lane_slot above */;
                                         { let mut refresh_models = | (): () | {
                                         $refresh_lane(Models, "refresh.models", $models_refresh_running, models_refresh_queued,
                                             ())

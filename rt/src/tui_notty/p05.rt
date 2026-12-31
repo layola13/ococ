@@ -15,8 +15,9 @@ use super::{p01::*, p02::*, p03::*, p04::*};
    the term size updates and this reader is notified with the
    fresh winsize in the same delivery.
 
-   RT-TODO: Winch.add is a loud RT-STUB in the index shim (cshim
-   has no signal-handler install); resize is picked up by the
+   RT-TODO: Winch.add is a loud RT-STUB in the index shim
+   (cshim signal surface is ignore/default only, no handler
+   install); resize is picked up by the
    winsize poll in take_resize/reader_pending instead, which
    the ML already does as a safety net. Stdin is read by a
    dedicated thread into a channel (no select in cshim), which

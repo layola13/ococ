@@ -14,7 +14,7 @@ use super::DiffRow::*;
 use super::GroupKind::*;
 use super::TranscriptNode::*;
 use super::AnchorTarget::*;
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub enum DiffRow {
     Hunk(String),
     Added(i64 , String),
@@ -254,7 +254,7 @@ pub fn diff_lines(color: bool, theme: &crate::tui_theme::Tui_theme, view: DiffVi
 pub fn indent3(lines: Vec<String>) -> Vec<String> {
     map_tail(|l: String| "   ".to_string() + &l, lines)
 }
-#[derive(Clone, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FindView {
     pub fv_query: String,
     pub fv_current: Option<(String , String , i64)>,

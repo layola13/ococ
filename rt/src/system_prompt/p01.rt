@@ -801,8 +801,8 @@ pub fn codemode_catalog(entries: Vec<CatalogEntry>) -> String {
     format!("{}\n{}", header, blocks.join("\n"))
 }
 
-// Unix.tm shape (fields used here); localtime itself is a loud stub
-// until the C shim is wired into main.rt.
+// Unix.tm shape (fields used here); localtime via crate::cshim
+// (rt/C-SHIM.md), loud on failure, never a fabricated UTC date.
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Tm {
     pub tm_wday: i64,
@@ -811,7 +811,14 @@ pub struct Tm {
     pub tm_year: i64,
 }
 
-// RT-STUB: Unix.localtime
-pub fn stub_unix_localtime(_time: f64) -> Tm {
-    panic!("RT-STUB: Unix.localtime")
+pub fn stub_unix_localtime(time: f64) -> Tm {
+    match crate::cshim::localtime(time) {
+        Ok(tm) => Tm {
+            tm_wday: tm.tm_wday,
+            tm_mon: tm.tm_mon,
+            tm_mday: tm.tm_mday,
+            tm_year: tm.tm_year,
+        },
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
 }

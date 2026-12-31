@@ -75,13 +75,14 @@ pub fn lock_filename(id: &str) -> String {
     )
 }
 
-// RT-STUB: Unix.lockf (flock F_LOCK/F_ULOCK) — no std equivalent;
-// the file is opened/created 0o600 exactly as the OCaml, but the
-// advisory lock itself is not taken. Loud at compile-fix time:
-// replace with a real flock extern.
-fn stub_lockf(_fd: &std::fs::File, _lock: bool) {
-    // RT-STUB: Unix.lockf
-    panic!("RT-STUB: Unix.lockf (no crate::cshim flock yet)");
+// Unix.lockf fd F_LOCK/F_ULOCK 0 through crate::cshim flock:
+// blocking exclusive advisory lock on the whole file, released
+// on unlock or close, exactly the OCaml semantics.
+fn stub_lockf(fd: &std::fs::File, lock: bool) {
+    use std::os::unix::io::AsRawFd;
+    if let Err(error) = crate::cshim::flock(fd.as_raw_fd(), lock) {
+        panic!("Unix.lockf: {}", error.message());
+    }
 }
 
 pub fn with_file_lock<T: Drop, F: FnOnce() -> T + Drop>(lock_dir: Option<&str>, id: &str, f: F) -> T {

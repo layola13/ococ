@@ -339,19 +339,25 @@ pub struct SocketAttach {
     pub deliver: DeliverFn,
     pub ended: EndedFn,
 }
+// Unix.socketpair PF_UNIX SOCK_STREAM through crate::cshim;
+// both ends are close-on-exec from creation.
 pub fn unix_socketpair() -> (i64, i64) {
-    panic!("RT-STUB: Unix.socketpair PF_UNIX SOCK_STREAM (no crate::cshim socketpair yet); socket attach transport not yet implemented")
+    match crate::cshim::socketpair() {
+        Ok((a, b)) => (a as i64, b as i64),
+        Err(error) => panic!("Unix.socketpair: {}", error.message()),
+    }
 }
+// Unix.shutdown fd SHUTDOWN_ALL through crate::cshim.
 pub fn unix_shutdown(fd: i64) {
-    let _ = fd;
-    panic!("RT-STUB: Unix.shutdown SHUTDOWN_ALL (no crate::cshim shutdown yet)")
+    if let Err(message) = try_unix_shutdown(fd) {
+        panic!("{}", message);
+    }
 }
-// Fallible form for ignore-error cleanup sites: honest Err carrying
-// the stub text, never fake success; unix_shutdown stays loud.
+// Fallible form for ignore-error cleanup sites: honest Err with
+// the real errno, never fake success; unix_shutdown stays loud.
 pub fn try_unix_shutdown(fd: i64) -> Result<(), String> {
-    let _ = fd;
-    Err("RT-STUB: Unix.shutdown SHUTDOWN_ALL (no crate::cshim shutdown yet)"
-        .to_string())
+    crate::cshim::shutdown(fd as i32, crate::cshim::Shutdown::All)
+        .map_err(|error| format!("Unix.shutdown: {}", error.message()))
 }
 pub fn attach_socket(
     version: &str, elicitation: Option<Arc<ElicitationHandler>>,
@@ -364,7 +370,7 @@ pub fn attach_socket(
     let (ours, theirs) = unix_socketpair();
     // Both ends are internal: a spawned child inheriting [theirs]
     // would keep the attach transport from ever seeing EOF.
-    // RT-TODO: Unix.set_close_on_exec ours/theirs (no rattle std route yet).
+    // crate::cshim::socketpair sets close-on-exec on both ends.
     let (stderr_read, stderr_write) = unix_pipe();
     crate::platform::process::set_nonblock(stderr_read as i32);
     try_unix_close(stderr_write);

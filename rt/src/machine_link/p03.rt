@@ -726,11 +726,11 @@ pub fn send_message(connection: Connection, json: crate::json::Json) {
         Some(session) => {
             mux::send_control(session, crate::json::to_string(&json).into_bytes())
         }
-        None => write_frames(
+        None => refused(write_frames(
             carrier,
             ciphers,
             crate::json::to_string(&json).into_bytes(),
-        ),
+        )),
     }
 }
 
@@ -813,9 +813,12 @@ pub fn reader_loop(registry: Registry, connection: Connection) {
         if !alive {
             break;
         }
-        // read_frames panics Refused/Closed where OCaml raises;
-        // the OCaml try/with ends the loop the same way.
-        let bytes = read_frames(carrier, ciphers);
+        // OCaml try/with around read_frames ends the loop on
+        // Refused/Closed; Err does the same here.
+        let bytes = match read_frames(carrier, ciphers) {
+            Ok(bytes) => bytes,
+            Err(_) => break,
+        };
         // Control messages are JSON text: lossy at this boundary.
         match crate::json::parse(&String::from_utf8_lossy(&bytes)) {
             Ok(json) => {

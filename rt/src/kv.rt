@@ -211,7 +211,8 @@ pub fn scan_all(
 }
 
 pub mod leader_lease {
-    #[derive(Clone, Debug, PartialEq, Drop)]
+    // No Debug/PartialEq: db is a live SqliteStore handle.
+    #[derive(Clone, Drop)]
     pub struct T {
         pub db: crate::sqlite_store::SqliteStore,
         pub key: String,

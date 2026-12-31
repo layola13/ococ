@@ -203,6 +203,7 @@ pub enum AttachOutcome {
     Replaced,
 }
 
+#[derive(Drop)]
 pub struct Handle {
     pub handle_session_id: String,
     pub handle_connection_id: String,
@@ -211,11 +212,13 @@ pub struct Handle {
     pub handle_condition: Condvar,
 }
 
+#[derive(Drop)]
 pub struct PendingState {
     pub settlement: Option<Result<Json, Error>>,
     pub cancelled: bool,
     pub waiter_done: bool,
 }
+#[derive(Drop)]
 pub struct Pending {
     pub request_id: String,
     pub command: Json,
@@ -229,6 +232,7 @@ pub enum TunnelStatus {
     Tunnel_connecting,
     Tunnel_open,
 }
+#[derive(Drop)]
 pub struct TunnelInner {
     pub tunnel_status: TunnelStatus,
     pub fd: Option<std::net::TcpStream>,
@@ -240,11 +244,13 @@ pub struct TunnelInner {
     pub evicted: bool,
     pub active_ops: i64,
 }
+#[derive(Drop)]
 pub struct Tunnel {
     pub tunnel_id: String,
     pub inner: Mutex<TunnelInner>,
 }
 
+#[derive(Drop)]
 pub struct AttachmentInner {
     pub attempt: i64,
     pub status: Status,
@@ -257,6 +263,7 @@ pub struct AttachmentInner {
     pub stream: Option<Arc<crate::browser_stream_mux::Mux>>,
     pub stream_attached: bool,
 }
+#[derive(Drop)]
 pub struct Attachment {
     pub session_id: String,
     pub connection_id: String,
@@ -266,6 +273,7 @@ pub struct Attachment {
     pub inner: Mutex<AttachmentInner>,
 }
 
+#[derive(Drop)]
 pub struct RegistryState {
     pub sessions: HashMap<String, Arc<Attachment>>,
     pub next_attempt: i64,
@@ -281,6 +289,7 @@ pub type ReservedPorts = Arc<dyn Fn() -> Vec<i64> + Send + Sync + Drop>;
 pub type OnAttachmentClosed =
     Arc<dyn Fn(String, String, i64) + Send + Sync + Drop>;
 
+#[derive(Drop)]
 pub struct RegistryInner {
     pub state: Mutex<RegistryState>,
     pub publish_mutex: Mutex<()>,

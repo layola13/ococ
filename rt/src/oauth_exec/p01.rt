@@ -47,20 +47,20 @@ pub struct HttpResponse {
 #[derive(Clone)]
 pub struct Env {
     pub transport:
-        Rc<dyn Fn(HttpRequest) -> Result<HttpResponse, String>>, pub user_agent: String, pub now_ms: Rc<dyn Fn() -> i64>, pub sleep_ms: Rc<dyn Fn(i64)>,
-    pub getenv: Rc<dyn Fn(&str) -> Option<String>>,
+        Rc<dyn Fn(HttpRequest) -> Result<HttpResponse, String> + Drop>, pub user_agent: String, pub now_ms: Rc<dyn Fn() -> i64 + Drop>, pub sleep_ms: Rc<dyn Fn(i64) + Drop>,
+    pub getenv: Rc<dyn Fn(&str) -> Option<String> + Drop>,
     // Persist a settled credential (Integration settle).
     pub save: Rc<
-        dyn Fn( String, Option<String>, CredentialValue, ) -> Result<(), String>, >,
+        dyn Fn( String, Option<String>, CredentialValue, ) -> Result<(), String> + Drop>,
     // Plugin storage (chatgpt host id / expired clients, google
     // reconsent flag).
-    pub storage_get: Rc<dyn Fn(&str) -> Option<Json>>, pub storage_set: Rc<dyn Fn(String, Json)>,
+    pub storage_get: Rc<dyn Fn(&str) -> Option<Json> + Drop>, pub storage_set: Rc<dyn Fn(String, Json) + Drop>,
     // Active stored credential, for chatgpt reconnect detection.
     pub active_credential:
-        Rc<dyn Fn(&str) -> Option<CredentialValue>>,
+        Rc<dyn Fn(&str) -> Option<CredentialValue> + Drop>,
     // Command argv for a command method, from the integration list.
     pub command_of:
-        Rc<dyn Fn(String, String) -> Option<Vec<String>>>,
+        Rc<dyn Fn(String, String) -> Option<Vec<String>> + Drop>,
     // Configured LiteLLM baseURL (settings), if any.
     pub litellm_base_url: Option<String>,
 }

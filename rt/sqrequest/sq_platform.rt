@@ -52,11 +52,26 @@ pub fn is_windows() -> bool {
 
 pub mod random {
     // BCryptGenRandom on Windows, /dev/urandom on POSIX
-    // (sq_stubs.c caml_sq_random_bytes). No Rattle std CSPRNG
-    // surface yet: loud RT-STUB per rt/C-SHIM.md until the C
-    // shim lands; never fake randomness.
-    pub fn bytes(_n: i64) -> Vec<u8> {
-        panic!("RT-STUB caml_sq_random_bytes")
+    // (sq_stubs.c caml_sq_random_bytes). Wired to the C shim
+    // (rt/cshim ocsh_random_bytes: getrandom(2) + /dev/urandom
+    // fallback; sqrequest links the same ococ_cshim.o into its
+    // image, and this crate has no crate::cshim module, so the
+    // symbol is declared here). Failure panics loudly with the
+    // errno, the OCaml failwith shape; never fake randomness.
+    unsafe extern "C" {
+        fn ocsh_random_bytes(buf: *mut u8, len: usize) -> i32;
+    }
+
+    pub fn bytes(n: i64) -> Vec<u8> {
+        if n < 0 {
+            panic!("random_bytes: negative length");
+        }
+        let mut buf = vec![0u8; n as usize];
+        let rc = unsafe { ocsh_random_bytes(buf.as_mut_ptr(), buf.len()) };
+        if rc != 0 {
+            panic!("random_bytes: ocsh_random_bytes failed errno {}", -rc);
+        }
+        buf
     }
 
     // OCaml Bytes.to_string (bytes n): binary string, here the

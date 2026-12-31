@@ -19,16 +19,17 @@ fn now_seconds() -> f64 {
         .map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
-// RT-STUB: Unix.read on a raw fd; loud, not faked.
+// RT-STUB: Unix.read on a raw fd; crate::cshim has no
+// read/write/open surface (checked rt/src/cshim.rt), loud.
 pub fn stub_unix_read(_fd: i32, _buf: &mut [u8]) -> i64 {
-    panic!("RT-STUB: Unix.read")
+    panic!("RT-STUB: Unix.read (no read surface in crate::cshim)")
 }
 
 /* Wait for one key. [timeout] bounds the wait (None = the next
    key or a resize, surfaced as Other so loops repaint); a
    timeout returns None so the caller can tick/drain events.
    EOF surfaces as Eof once the queue drains.
-   Platform select is itself an RT-STUB in platform::process. */
+   Platform select is platform::process's surface, not cshim's. */
 pub fn read_key_timeout(fd: i32, timeout: Option<f64>) -> Option<Key> {
     let start_size = terminal_size();
     let deadline = timeout.map(|seconds| now_seconds() + seconds);
@@ -111,8 +112,8 @@ pub fn read_all_stdin() -> String {
 
 /* Split-footer loop skeleton: scrollback printed once and only
    appended to; footer repainted in place. No alternate screen.
-   Terminal raw mode goes through platform::terminal (RT-STUB
-   there until the C shim lands), so run is loud at that point
+   Terminal raw mode goes through platform::terminal, which is
+   not yet wired to cshim term_raw, so run is loud at that point
    rather than faking a raw terminal. */
 pub fn run(options: Option<Options>,
            session: crate::session::Session) -> i64 {
@@ -168,8 +169,8 @@ pub fn run(options: Option<Options>,
     }
     /* Windows: console VT raw mode; POSIX: the exact termios
        transform (icanon/echo/isig/ixon/icrnl off, vmin 1,
-       vtime 0). platform::terminal::create is RT-STUB until
-       the C shim lands; the transform is opaque bytes there. */
+       vtime 0). platform::terminal::create is not yet wired to
+       cshim term_raw; the transform is opaque bytes there. */
     let term_mode = crate::platform::terminal::create(
         input_fd,
         crate::platform::terminal::WindowsMode::Raw_no_isig,
@@ -281,17 +282,24 @@ pub fn run(options: Option<Options>,
     0
 }
 
-// RT-STUB: Unix.close/isatty/openfile/write (see run/probe notes)
-pub fn stub_unix_close(_fd: i32) {
-    panic!("RT-STUB: Unix.close")
+// Unix.close/isatty via crate::cshim (rt/C-SHIM.md), loud on
+// error (the OCaml raises Unix_error). Unix.openfile/write
+// stay loud RT-STUBs: cshim has no open/write surface.
+pub fn stub_unix_close(fd: i32) {
+    if let Err(error) = crate::cshim::close(fd) {
+        panic!("Unix.close: {}", error.message());
+    }
 }
-pub fn stub_unix_isatty(_fd: i32) -> bool {
-    panic!("RT-STUB: Unix.isatty")
+pub fn stub_unix_isatty(fd: i32) -> bool {
+    match crate::cshim::isatty(fd) {
+        Ok(tty) => tty,
+        Err(error) => panic!("Unix.isatty: {}", error.message()),
+    }
 }
 pub fn stub_unix_openfile(_path: &str, _flags: Vec<i64>, _perm: i64)
     -> i32 {
-    panic!("RT-STUB: Unix.openfile")
+    panic!("RT-STUB: Unix.openfile (no open surface in crate::cshim)")
 }
 pub fn stub_unix_write(_fd: i32, _buf: &[u8]) -> i64 {
-    panic!("RT-STUB: Unix.write")
+    panic!("RT-STUB: Unix.write (no write surface in crate::cshim)")
 }

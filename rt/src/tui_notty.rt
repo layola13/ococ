@@ -328,8 +328,8 @@ pub mod notty {
 pub use notty::unescape::{Arrow, Direction, Key, Mod, MouseKind, PasteKind};
 
 // Terminal handle (Notty_unix.Term.t): raw-mode/alt-screen state is
-// owned by create_term/release_term; termios itself is RT-STUB
-// until the C shim lands in main.rt.
+// owned by create_term/release_term; termios goes through
+// crate::cshim term_raw/term_restore.
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Term {
     pub mouse: bool,
@@ -338,8 +338,9 @@ pub struct Term {
 // Local shims for modules that do not exist in the tree yet
 // (crate::unix / crate::ocaml_std / crate::notty_unix have no
 // main.rt entry). RT-TODO: unify when those modules land; fd
-// numbers and queue/uchar semantics are real, termios/pty ops are
-// loud RT-STUBs, never fake success.
+// numbers and queue/uchar semantics are real, termios/winsize
+// go through crate::cshim, and the ops cshim has no surface
+// for (SIGWINCH handler, Term.event) stay loud RT-STUBs.
 pub mod unix {
     pub type FileDescr = i64;
     pub const stdin: FileDescr = 0;
@@ -412,8 +413,8 @@ pub mod notty_unix {
             match crate::cshim::term_raw(0) {
                 Ok(saved) => *super::saved_termios().lock() = Some(saved),
                 Err(error) => panic!(
-                    "RT-STUB: Notty_unix.Term.create term_raw failed: {:?}",
-                    error),
+                    "Notty_unix.Term.create term_raw failed: {}",
+                    error.message()),
             }
             let mut seq = String::from("\u{1b}[?1049h\u{1b}[?25l");
             if mouse {
@@ -469,17 +470,18 @@ pub mod notty_unix {
             }
         }
         pub mod winch {
-            // RT-STUB: SIGWINCH handler registration (signal via C
-            // shim has no handler-install entry); reader_event
-            // polls winsize on its timeout instead.
+            // RT-STUB: SIGWINCH handler registration. cshim's
+            // signal surface is signal_ignore/signal_default
+            // only -- no handler-install entry -- so this stays
+            // loud; reader_event polls winsize instead.
             pub fn add<F: Fn((i64, i64)) + Drop>(_fd: i64, _handler: F)
                 -> Winch {
-                panic!("RT-STUB: Notty_unix.Term.Winch.add (signals)")
+                panic!("RT-STUB: Notty_unix.Term.Winch.add (no signal-handler surface in crate::cshim)")
             }
             #[derive(Clone, Copy, Debug, PartialEq, Drop)]
             pub struct Winch;
             pub fn remove(_winch: Winch) {
-                panic!("RT-STUB: Notty_unix.Term.Winch.remove (signals)")
+                panic!("RT-STUB: Notty_unix.Term.Winch.remove (no signal-handler surface in crate::cshim)")
             }
         }
     }

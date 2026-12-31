@@ -401,10 +401,7 @@ pub fn resolve_directory(directory: &str) -> Option<crate::v1_migration::Resolve
 
 pub fn v1_options(data_dir: &str) -> crate::v1_migration::Options {
     // (V1_migration.default_options ~data_dir) with resolve_directory
-    // and on_warning overridden; constructed directly because
-    // v1_migration::Options has no Drop derive yet, so the default
-    // value's replaced fields cannot be dropped (assumption:
-    // owning module adds +Drop to the Box<dyn Fn> fields).
+    // and on_warning overridden, constructed directly.
     crate::v1_migration::Options {
         data_dir: data_dir.to_string(),
         next_database_path: None,
@@ -427,14 +424,11 @@ pub fn run_v1_migration(db_path: &str, data_dir: &str) -> Result<crate::v1_migra
         match crate::sqlite_store::open_store(None, Some(false), db_path.to_string()) {
             Err(error) => Err(error),
             Ok(db) => {
-                // RT-STUB: v1_migration::Options has no Drop
-                // (Box<dyn Fn> fields without +Drop), so no
-                // options value can be created and disposed of
-                // here; run_layer is unreachable until the
-                // owning module adds +Drop. Loud, not fake.
-                let _ = data_dir;
+                let options = v1_options(data_dir);
+                let result = crate::v1_migration::run_layer(
+                    db.clone(), &options);
                 crate::sqlite_store::close(db);
-                panic!("RT-STUB: v1_migration::run_layer blocked on Options Drop (owning module)")
+                result
             }
         }
     }
@@ -455,8 +449,8 @@ pub fn start_v1_migration(db_path: String, data_dir: String) {
             // in the forked child; failure is logged, never fatal.
             // run_v1_migration already returns Result, so propagate
             // it and log loud instead of pretending to catch: a
-            // panic (e.g. its RT-STUB) aborts only this
-            // fork_detached grandchild, not the server.
+            // panic aborts only this fork_detached grandchild,
+            // not the server.
             match run_v1_migration(&db_path, &data_dir) {
                 Ok(_) => {}
                 Err(error) => eprintln!(

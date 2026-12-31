@@ -22,7 +22,7 @@ macro_rules! tui_wiring_run_p11 {
     (
         $action:ident, $diff_load_generation:ident, $diff_load_slot:ident, $directory:ident, $draw:ident,
         $execute_action_ref:ident, $execute_goal_command:ident, $exn:ident, $hooks:ident, $idle:ident,
-        $idle_action_queue:ident, $initial_prompt:ident, $loop_:ident, $message:ident, $needs_draw:ident,
+        $idle_action_queue:ident, $initial_prompt:ident, $loop_:ident, $loop_slot:ident, $message:ident, $needs_draw:ident,
         $plugin_command_release:ident, $plugin_command_try_acquire:ident, $plugin_dialog_answer:ident,
         $plugin_theme_previous:ident, $pty_attachments:ident, $pty_current:ident, $pty_output:ident,
         $pty_registry:ident, $refresh:ident, $resume_term:ident, $run_async_command:ident,
@@ -803,11 +803,17 @@ macro_rules! tui_wiring_run_p11 {
                                             }
                                             }
                                             }
-                                            }; { let mut $loop_ = | _unit: () | {
+                                            }; { let $loop_slot: RecursiveSlot<dyn Fn(()) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via $loop_slot: self-calls in the p14
+                                               loop_ body fragment go through the slot; captured-state
+                                               ownership is body-layer debt (move closure) */
+                                            let loop_slot_fill = $loop_slot.clone();
+                                            let $loop_: RecursiveFn<dyn Fn(()) -> () + Send + Sync + Drop> = std::sync::Arc::new(move | _unit: () | {
         $($rest)*
 
-                                            }
-                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; $loop_(())
+                                            });
+                                            *loop_slot_fill.lock() = Some($loop_.clone());
+                                            $loop_(())
                                             }
                                             }
                                             };

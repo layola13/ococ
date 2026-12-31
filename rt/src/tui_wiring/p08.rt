@@ -494,7 +494,10 @@ macro_rules! tui_wiring_run_p08 {
                                             }
                                             }
                                             }; { let mut shown_dialog = None; {
-                                            let mut wait = |mut dialog: String /* RT-TODO: param type */| { /* RT-TODO: recursive closure self-call needs slot/loop at body layer */
+                                            let wait_slot: RecursiveSlot<dyn Fn(String) -> Json + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via wait_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let wait: RecursiveFn<dyn Fn(String) -> Json + Send + Sync + Drop> = { let wait_slot = wait_slot.clone(); std::sync::Arc::new(move |mut dialog: String /* RT-TODO: param type */| {
                                             { (
                                             /* Rebuilding state every poll defeated draw's unchanged-state
                                                skip: a full frame render every 100ms (and per hover event)
@@ -519,7 +522,7 @@ macro_rules! tui_wiring_run_p08 {
                                             }); match /* ui.dialog.clear/set are live while open (dialog.tsx): poll the host between terminal events */ request.clear_poll(()) {
                                             Clear => { Json::Null
                                             }, Set((size, centered)) => {
-                                            wait(crate::tui_plugin_js::DialogRequest /* RT-TODO: record type inferred (ambiguous) */ {
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::tui_plugin_js::DialogRequest /* RT-TODO: record type inferred (ambiguous) */ {
                                             size: (match size {
                                             "large" => { crate::tui_dialog::Size::Large
                                             }, "xlarge" => {
@@ -567,8 +570,8 @@ macro_rules! tui_wiring_run_p08 {
                                             }
                                             }
                                             })), dialog.options); if (animated == dialog.options) {
-                                            wait(dialog)
-                                            }  else { wait(crate::ai_freeform::Custom /* RT-TODO: record type inferred (ambiguous) */ {
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
+                                            }  else { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::ai_freeform::Custom /* RT-TODO: record type inferred (ambiguous) */ {
                                             options: animated, .. (dialog).clone()
                                             }
                                             /* RT-TODO: record update */)
@@ -585,17 +588,17 @@ macro_rules! tui_wiring_run_p08 {
                                             { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
                                             event); state = crate::tui_app::open_plugin_dialog(next, dialog)
                                             }
-                                            }))); shown_dialog = None; wait(dialog)
+                                            }))); shown_dialog = None; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }, Paste(Start) => {
-                                            { pasting = true; buffer_clear(paste_buffer); wait(dialog)
+                                            { pasting = true; buffer_clear(paste_buffer); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }, Paste(End) => {
                                             { pasting = false; {
                                             let mut text = buffer_contents(paste_buffer); {
                                             buffer_clear(paste_buffer); if (text == "") {
-                                            wait(dialog)
-                                            }  else { wait((insert_paste(dialog, text)))
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
+                                            }  else { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })((insert_paste(dialog, text)))
                                             }
                                             }
                                             }
@@ -605,20 +608,20 @@ macro_rules! tui_wiring_run_p08 {
                                             { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
                                             event); state = crate::tui_app::open_plugin_dialog(next, dialog)
                                             }
-                                            }))); shown_dialog = None; wait(dialog)
+                                            }))); shown_dialog = None; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }, Hover((x, y)) => {
                                             ({ let mut (dialog, action) = crate::tui_dialog::mouse_step((crate::tui_app::width((state).clone() /* deref */)),
                                             (crate::tui_app::height((state).clone() /* deref */)), dialog,
                                             crate::tui_dialog::MouseKind::Mouse_move, x, y); match action {
                                             crate::tui_dialog::MouseAction::Mouse_continue => {
-                                            wait(dialog)
-                                            }, _ => { wait(dialog)
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
+                                            }, _ => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }
                                             })
                                             }, Mouse((Press(Scroll(direction)), _, _)) => {
-                                            wait((crate::tui_dialog::wheel_step((crate::tui_app::width((state).clone() /* deref */)),
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })((crate::tui_dialog::wheel_step((crate::tui_app::width((state).clone() /* deref */)),
                                             (crate::tui_app::height((state).clone() /* deref */)), dialog,
                                             (match direction {
                                             Down => { 3
@@ -635,19 +638,19 @@ macro_rules! tui_wiring_run_p08 {
                                             }, _ => { None
                                             }
                                             }; match mouse_kind {
-                                            None => { wait(dialog)
+                                            None => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }, Some(mouse_kind) => {
                                             ({ let mut (dialog, action) = crate::tui_dialog::mouse_step((crate::tui_app::width((state).clone() /* deref */)),
                                             (crate::tui_app::height((state).clone() /* deref */)), dialog,
                                             mouse_kind, x, y); match action {
                                             crate::tui_dialog::MouseAction::Mouse_continue => {
-                                            wait(dialog)
+                                            ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }, crate::tui_dialog::MouseAction::Mouse_close => {
                                             Json::Null
                                             }, crate::tui_dialog::MouseAction::Mouse_footer(index) => {
                                             if (request.kind == "alert") {
                                             Json::Null
-                                            }  else { { { trigger_action(dialog, index); wait(dialog)
+                                            }  else { { { trigger_action(dialog, index); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }
                                             }
@@ -683,7 +686,7 @@ macro_rules! tui_wiring_run_p08 {
                                             buffer_add_char(paste_buffer, '\t')
                                             }, _ => { ()
                                             }
-                                            }); wait(dialog)
+                                            }); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             })
                                             }, event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */ =>
                                             { ({ let mut key = if
@@ -716,10 +719,10 @@ macro_rules! tui_wiring_run_p08 {
                                             }
                                             }; match (request.kind, key, action_index) {
                                             ("select", _, Some(index)) => {
-                                            { trigger_action(dialog, index); wait(dialog)
+                                            { trigger_action(dialog, index); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }, ("confirm", crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Tab,
-                                            _) => { wait(crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
+                                            _) => { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
                                             selected: (if (dialog.selected == 1) {
                                             0
                                             }  else { 1
@@ -745,7 +748,7 @@ macro_rules! tui_wiring_run_p08 {
                                             { Json::String(dialog.filter)
                                             }, ("prompt", crate::tui_dialog::Key::Enter, _) if request.multiline =>
                                             { { let mut cursor = /* Enter adds a line in the multiline textbox; Ctrl+S (or clicking Submit) submits */ max_generic(0,
-                                            (min_generic((string_length(dialog.filter)), dialog.filter_cursor))); wait(crate::tui_dialog::State {
+                                            (min_generic((string_length(dialog.filter)), dialog.filter_cursor))); ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::tui_dialog::State {
                                             filter: string_cat(string_sub(dialog.filter, 0, cursor), string_cat("\n",
                                             string_sub(dialog.filter, cursor, ((string_length(dialog.filter) - cursor))))),
                                             filter_cursor: (cursor + 1), .. (dialog).clone()
@@ -757,7 +760,7 @@ macro_rules! tui_wiring_run_p08 {
                                             }, ("alert" | "show", crate::tui_dialog::Key::Enter, _) =>
                                             { Json::Null
                                             }, (_, crate::tui_dialog::Key::Ctrl_c, _) if (dialog.filter != "") =>
-                                            { wait(crate::tui_dialog::State {
+                                            { ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(crate::tui_dialog::State {
                                             filter: "", filter_cursor: 0, selected: 0, .. (dialog).clone()
                                             }
                                             /* RT-TODO: record update */)
@@ -797,7 +800,7 @@ macro_rules! tui_wiring_run_p08 {
                                             })
                                             }, _ => { dialog
                                             }
-                                            }; wait(dialog)
+                                            }; ({ let __recursive = wait_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(dialog)
                                             }
                                             }
                                             }
@@ -825,7 +828,7 @@ macro_rules! tui_wiring_run_p08 {
                                             }, _ => { ()
                                             }
                                             }
-                                            };
+                                            }) }; *wait_slot.lock() = Some(wait.clone());
                                              let mut answer = |mut _dialog: String /* RT-TODO: param type */,
                                             mut value: String /* RT-TODO: param type */| {
                                             match request.kind {

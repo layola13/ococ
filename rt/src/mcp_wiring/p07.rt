@@ -2,6 +2,7 @@
 // pool slot/state types (split from part 2 for the line limit).
 use super::*;
 
+#[derive(Drop)]
 pub struct PoolSlot {
     pub s_key: String,
     pub s_connection: Connection,
@@ -20,6 +21,7 @@ pub enum PoolUnpoolable {
     Legacy,
 }
 
+#[derive(Drop)]
 pub struct PoolState {
     pub slots: std::collections::HashMap<
         String,
@@ -56,6 +58,7 @@ pub enum PoolOutcome {
     Pool_failed(String, Option<crate::mcp::ConnectRefusal>),
 }
 
+#[derive(Drop)]
 pub struct PoolOpening {
     pub outcome: std::sync::Mutex<Option<PoolOutcome>>,
     // pool.ts outcome carries the refusal so waiting holders fail

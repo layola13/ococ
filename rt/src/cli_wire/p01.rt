@@ -282,9 +282,10 @@ pub fn goal_storage(db: Option<crate::sqlite_store::SqliteStore>) -> crate::goal
 
 /* Watchdog timers (FiberMap in the original): deadlines checked on
    SIGALRM; arming replaces any previous timer for the session.
-   RT-STUB: no SIGALRM in rattle std (signal route is the C shim,
-   rt/C-SHIM.md), so install_timers always takes the OCaml Windows
-   fallback: a 1s poll thread. */
+   crate::cshim's signal surface is signal_ignore/signal_default
+   only -- no handler install, no alarm() -- so install_timers
+   takes the OCaml Windows fallback, a real 1s poll thread that
+   fires due timers; only the SIGALRM wakeup shape is missing. */
 pub type TimerCallback = Box<dyn FnOnce() + Send + Drop>;
 
 pub fn timers() -> &'static std::sync::Mutex<Vec<(String, f64, TimerCallback)>> {

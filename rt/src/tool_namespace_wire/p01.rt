@@ -3,7 +3,7 @@
 // translation, samples inspected. RT-TODO marks unannotated param/return
 // types, labelled/optional-arg order, global-value accessors, local-rec
 // captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// compile/fix loop. Strings/comments preserved.
 use crate::json::Json;
 use super::p02::*;
 use super::p03::*;
@@ -16,10 +16,14 @@ pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pu
 pub fn abs_i64(n: i64) -> i64 { n.abs() }
 pub fn array_to_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs }
 pub fn char_code(c: u8) -> i64 { c as i64 }
-// RT-STUB: close_in
-pub fn close_in_stub<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: close_in") }
-// RT-STUB: close_out
-pub fn close_out_stub<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: close_out") }
+// Channels are modelled as their path String at the call sites
+// (ic/oc: String): open_in_bin/open_out_bin validate/create the
+// real file, really_input_string/output_string read/append it
+// through std::fs, and close_in/close_out have no fd to release
+// (each operation opens and drops its own handle). Failures are
+// loud Sys_error panics, as the OCaml raises.
+pub fn close_in_stub(_ic: String) {}
+pub fn close_out_stub(_oc: String) {}
 pub fn compare_generic<T: PartialOrd + Drop>(a: T, b: T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
 pub fn cons<T: Clone + Drop>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
 pub fn filename_concat(a: impl AsRef<str> + Drop, b: impl AsRef<str> + Drop) -> String { let a = a.as_ref(); let b = b.as_ref(); if b.starts_with('/') { b.to_string() } else if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) } }
@@ -34,8 +38,12 @@ pub fn hashtbl_create<K: Eq + std::hash::Hash + Drop, V: Drop>(_n: i64) -> std::
 pub fn hashtbl_find_opt<K: Eq + std::hash::Hash + Drop, V: Clone + Drop>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
 pub fn hashtbl_remove<K: Eq + std::hash::Hash + Drop, V: Drop>(tbl: &mut std::collections::HashMap<K, V>, k: K) { tbl.remove(&k); }
 pub fn hashtbl_replace<K: Eq + std::hash::Hash + Drop, V: Drop>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
-// RT-STUB: in_channel_length
-pub fn in_channel_length_stub<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: in_channel_length") }
+pub fn in_channel_length_stub(ic: String) -> i64 {
+    match std::fs::metadata(&ic) {
+        Ok(md) => md.len() as i64,
+        Err(e) => panic!("Sys_error: {}: {}", ic, e),
+    }
+}
 pub fn int64_compare(a: i64, b: i64) -> i64 { a.cmp(&b) as i64 }
 pub fn int64_of_string_opt(s: impl AsRef<str> + Drop) -> Option<i64> { s.as_ref().trim().parse().ok() }
 pub fn int64_rem(a: i64, b: i64) -> i64 { a % b }
@@ -68,19 +76,45 @@ pub fn list_tl<T: Drop>(xs: Vec<T>) -> Vec<T> { xs.into_iter().skip(1).collect()
 pub fn max_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a >= b { a } else { b } }
 pub fn min_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a <= b { a } else { b } }
 pub fn mod_float(a: f64, b: f64) -> f64 { a % b }
-// RT-STUB: open_in_bin
-pub fn open_in_bin_stub<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: open_in_bin") }
-// RT-STUB: open_out_bin
-pub fn open_out_bin_stub<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: open_out_bin") }
+pub fn open_in_bin_stub(path: String) -> String {
+    match std::fs::File::open(&path) {
+        Ok(_file) => path,
+        Err(e) => panic!("Sys_error: {}: {}", path, e),
+    }
+}
+pub fn open_out_bin_stub(path: String) -> String {
+    match std::fs::File::create(&path) {
+        Ok(_file) => path,
+        Err(e) => panic!("Sys_error: {}: {}", path, e),
+    }
+}
 pub fn option_bind<T: Drop, U: Drop, F: Fn(T) -> Option<U> + Drop>(opt: Option<T>, f: F) -> Option<U> { opt.and_then(f) }
 pub fn option_fold<T: Drop, A: Drop, F: Fn(A, T) -> A + Drop>(f: F, init: A, opt: Option<T>) -> A { match opt { Some(v) => f(init, v), None => init } }
 pub fn option_iter<T: Drop, F: Fn(T) + Drop>(f: F, opt: Option<T>) { if let Some(v) = opt { f(v); } }
 pub fn option_map<T: Drop, U: Drop, F: Fn(T) -> U + Drop>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
 pub fn option_value<T: Drop>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
-// RT-STUB: output_string
-pub fn output_string_stub<A0: Drop, A1: Drop, T: Drop>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: output_string") }
-// RT-STUB: really_input_string
-pub fn really_input_string_stub<A0: Drop, A1: Drop, T: Drop>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: really_input_string") }
+pub fn output_string_stub(oc: String, content: String) {
+    use std::io::Write;
+    // Append: open_out_bin truncated, sequential output_string
+    // calls append in order, as on a real out_channel.
+    let mut file = std::fs::OpenOptions::new().append(true).open(&oc)
+        .unwrap_or_else(|e| panic!("Sys_error: {}: {}", oc, e));
+    file.write_all(content.as_bytes())
+        .unwrap_or_else(|e| panic!("Sys_error: {}: {}", oc, e));
+}
+pub fn really_input_string_stub(ic: String, len: i64) -> String {
+    if len < 0 {
+        panic!("Invalid_argument: really_input_string");
+    }
+    let bytes = std::fs::read(&ic)
+        .unwrap_or_else(|e| panic!("Sys_error: {}: {}", ic, e));
+    if (bytes.len() as i64) < len {
+        // OCaml really_input_string raises End_of_file on a
+        // short read; loud, never a silently truncated string.
+        panic!("End_of_file: really_input_string {}", ic);
+    }
+    String::from_utf8_lossy(&bytes[..len as usize]).into_owned()
+}
 pub fn ref_new<T: Drop>(v: T) -> T { v }
 pub fn result_map<T: Drop, U: Drop, E: Drop, F: Fn(T) -> U + Drop>(f: F, r: Result<T, E>) -> Result<U, E> { r.map(f) }
 pub fn snd_pair<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
@@ -103,13 +137,73 @@ pub fn sys_getenv_opt(name: impl AsRef<str> + Drop) -> Option<String> { std::env
 pub fn sys_is_directory(p: impl AsRef<str> + Drop) -> bool { std::path::Path::new(p.as_ref()).is_dir() }
 pub fn sys_readdir(p: impl AsRef<str> + Drop) -> Vec<String> { std::fs::read_dir(p.as_ref()).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect()).unwrap_or_default() /* RT-TODO: Sys.readdir raises on error */ }
 pub fn sys_remove(p: impl AsRef<str> + Drop) -> Result<(), String> { std::fs::remove_file(p.as_ref()).map_err(|e| format!("Sys.remove: {}", e)) }
-// RT-STUB: Unix.gmtime
-pub fn unix_gmtime<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: Unix.gmtime") }
-// RT-STUB: Unix.localtime
-pub fn unix_localtime<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: Unix.localtime") }
+// Unix.gmtime: civil-from-days conversion (Howard Hinnant);
+// cshim has no gmtime entry and UTC needs no zone database.
+// Non-finite input is loud, never a fabricated epoch reading.
+pub fn unix_gmtime(seconds: f64) -> UnixTm {
+    if !seconds.is_finite() {
+        panic!("Unix.gmtime: non-finite time {}", seconds);
+    }
+    let total = seconds.floor() as i64;
+    let days = total.div_euclid(86400);
+    let day_secs = total.rem_euclid(86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let mday = doy - (153 * mp + 2) / 5 + 1;
+    let mon = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if mon <= 2 { y + 1 } else { y };
+    let jan1 = {
+        let yy = year - 1;
+        let era = yy.div_euclid(400);
+        let yoe = yy - era * 400;
+        era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + 306 - 719468
+    };
+    UnixTm {
+        tm_sec: day_secs % 60,
+        tm_min: (day_secs % 3600) / 60,
+        tm_hour: day_secs / 3600,
+        tm_mday: mday,
+        tm_mon: mon - 1,
+        tm_year: year - 1900,
+        tm_wday: (days + 4).rem_euclid(7),
+        tm_yday: days - jan1,
+        tm_isdst: false,
+    }
+}
+// Unix.localtime via crate::cshim (rt/C-SHIM.md); loud on
+// failure, never a fabricated UTC reading.
+pub fn unix_localtime(seconds: f64) -> UnixTm {
+    match crate::cshim::localtime(seconds) {
+        Ok(tm) => UnixTm {
+            tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour,
+            tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year,
+            tm_wday: tm.tm_wday, tm_yday: tm.tm_yday,
+            tm_isdst: tm.tm_isdst,
+        },
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
+}
 pub fn unix_lstat(p: impl AsRef<str> + Drop) -> Result<UnixStats, String> { unix_stat_impl(p.as_ref()) }
-// RT-STUB: Unix.mktime
-pub fn unix_mktime<A0: Drop, T: Drop>(_a0: A0) -> T { panic!("RT-STUB: Unix.mktime") }
+// Unix.mktime via crate::cshim: (time, normalized tm). The
+// shim returns the time only, so the normalized tm is
+// localtime of that instant in the same zone mktime read.
+pub fn unix_mktime(tm: UnixTm) -> (f64, UnixTm) {
+    let shim_tm = crate::cshim::Tm {
+        tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour,
+        tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year,
+        tm_wday: tm.tm_wday, tm_yday: tm.tm_yday,
+        tm_isdst: tm.tm_isdst,
+    };
+    match crate::cshim::mktime(&shim_tm) {
+        Ok(t) => (t, unix_localtime(t)),
+        Err(error) => panic!("Unix.mktime: {}", error.message()),
+    }
+}
 pub fn unix_putenv(name: impl AsRef<str> + Drop, value: impl AsRef<str> + Drop) { if let Err(e) = crate::cshim::putenv(name.as_ref(), value.as_ref()) { panic!("Unix_error: {} ({})", e.op, e.errno); } }
 pub fn unix_realpath(p: impl AsRef<str> + Drop) -> String { std::fs::canonicalize(p.as_ref()).map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|_| p.as_ref().to_string()) }
 pub fn unix_rename(a: impl AsRef<str> + Drop, b: impl AsRef<str> + Drop) { std::fs::rename(a.as_ref(), b.as_ref()).expect("Unix.rename"); }

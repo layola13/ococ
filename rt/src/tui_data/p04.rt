@@ -512,7 +512,7 @@ pub fn turn_diff_files(history: &[crate::message::Message], active: bool,
 // tools none.
 pub fn stats_input_of_store(store: &crate::session_store::SessionStore)
         -> crate::tui_feature::StatsInput {
-    // RT-STUB: Unix.localtime / Unix.mktime (Jan 1 local epoch)
+    // Jan 1 local epoch via crate::cshim localtime/mktime.
     let from_ms = jan1_local_ms();
     let to_ms = gettimeofday() * 1000.0;
     crate::tui_feature::stats_of_sessions(
@@ -522,7 +522,20 @@ pub fn stats_input_of_store(store: &crate::session_store::SessionStore)
         from_ms, to_ms,
         &crate::session_store::list_all(store, 100000))
 }
-pub fn jan1_local_ms() -> f64 { panic!("RT-STUB: Unix.localtime/mktime (no crate::cshim localtime/TZ yet)") }
+pub fn jan1_local_ms() -> f64 {
+    let now = match crate::cshim::localtime(gettimeofday()) {
+        Ok(tm) => tm,
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    };
+    let jan1 = crate::cshim::Tm {
+        tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 1, tm_mon: 0,
+        tm_year: now.tm_year, tm_wday: 0, tm_yday: 0, tm_isdst: false,
+    };
+    match crate::cshim::mktime(&jan1) {
+        Ok(t) => t * 1000.0,
+        Err(error) => panic!("Unix.mktime: {}", error.message()),
+    }
+}
 
 // config/index.tsx leader.timeout / v1 leader_timeout:
 // Schema.Int > 0, default 2000; invalid values fall back

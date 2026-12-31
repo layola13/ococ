@@ -119,7 +119,7 @@ pub struct Item {
 }
 // Argument bundle for make_item (OCaml labelled/optional args;
 // field names/types aligned with tui_dialogs::MakeItem, superset).
-#[derive(Default, Drop)]
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct MakeItem {
     pub value: String,
     pub title: String,
@@ -369,7 +369,7 @@ pub fn model_collapsed_visible(expanded: Vec<String>, items: Vec<Item>) -> Vec<I
 }
 // Argument bundle for create (OCaml labelled/optional args;
 // field names/types aligned with tui_dialogs::CreateDialog, superset).
-#[derive(Default, Drop)]
+#[derive(Clone, Debug, PartialEq, Default, Drop)]
 pub struct CreateDialog {
     pub flat: bool,
     pub filter_threshold: Option<f64>,

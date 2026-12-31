@@ -1,7 +1,6 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 use super::*;
 use super::{p01::*, p03::*, p04::*};
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
 pub fn migrate_v1_new_designs(name: String, resolved: &V1Resolved, mode: Mode) -> crate::tui_theme::TuiTheme {
     let get = |key: &str| v1_get(resolved, key);
@@ -187,9 +186,11 @@ pub fn deep_merge(base: crate::json::Json, overlay: crate::json::Json) -> crate:
    [Invalid theme: <name> <value> is an invalid value]
    (themeDecodeError), never a silently transparent token. The
    requested mode falls back to the available one (select.ts). */
-// RT-TODO: exception Invalid_theme of String; raises panic with
-// message until resolve_v2 threads Result through check_* (the
-// OCaml try/with there turns it into Error "Invalid theme: ...").
+// OCaml exception Invalid_theme of String is Result Err(value)
+// here, threaded through check_*/fields_of/require and the p03
+// resolvers; resolve_v2 maps it to
+// Error "Invalid theme: <name> <value> is an invalid value",
+// exactly the OCaml try/with there.
 pub fn invalid_theme_value(json: &crate::json::Json) -> String {
     match json {
         crate::json::Json::String(s) => format!("{:?}", s),
@@ -201,12 +202,12 @@ pub fn invalid_theme_value(json: &crate::json::Json) -> String {
     }
 }
 
-pub fn invalid(json: &crate::json::Json) -> ! {
-    panic!("Invalid_theme: {}", invalid_theme_value(json))
+pub fn invalid<T>(json: &crate::json::Json) -> Result<T, String> {
+    Err(invalid_theme_value(json))
 }
 
-pub fn invalid_word(_unit: ()) -> ! {
-    panic!("Invalid_theme: value")
+pub fn invalid_word<T>(_unit: ()) -> Result<T, String> {
+    Err("value".to_string())
 }
 
 pub fn is_hex_color(s: &str) -> bool {
@@ -215,11 +216,11 @@ pub fn is_hex_color(s: &str) -> bool {
         && digits.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-pub fn check_color_value(json: &crate::json::Json) {
+pub fn check_color_value(json: &crate::json::Json) -> Result<(), String> {
     match json {
         crate::json::Json::String(s)
             if s == "transparent" || is_hex_color(s)
-                || (s.len() > 1 && s.starts_with('$')) => {}
+                || (s.len() > 1 && s.starts_with('$')) => Ok(()),
         _ => invalid(json),
     }
 }
@@ -228,9 +229,9 @@ pub fn hue_step_names() -> Vec<String> {
     steps().into_iter().map(|step| step.to_string()).collect()
 }
 
-pub fn check_hue_color_value(json: &crate::json::Json) {
+pub fn check_hue_color_value(json: &crate::json::Json) -> Result<(), String> {
     match json {
-        crate::json::Json::String(s) if is_hex_color(s) => {}
+        crate::json::Json::String(s) if is_hex_color(s) => Ok(()),
         crate::json::Json::String(s) => {
             let prefix = "$hue.";
             let ok = s.len() > prefix.len() && s.starts_with(prefix)
@@ -239,15 +240,17 @@ pub fn check_hue_color_value(json: &crate::json::Json) {
                         && hue_step_names().contains(&s[dot + 1..].to_string()),
                     None => false,
                 };
-            if !ok { invalid(json); }
+            if !ok { return invalid(json); }
+            Ok(())
         }
         _ => invalid(json),
     }
 }
 
-pub fn fields_of(json: &crate::json::Json) -> Vec<(String, crate::json::Json)> {
+pub fn fields_of(json: &crate::json::Json)
+    -> Result<Vec<(String, crate::json::Json)>, String> {
     match json {
-        crate::json::Json::Object(fields) => fields.clone(),
+        crate::json::Json::Object(fields) => Ok(fields.clone()),
         _ => invalid(json),
     }
 }
@@ -256,59 +259,63 @@ pub fn field(fields: &[(String, crate::json::Json)], key: &str) -> Option<crate:
     fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
 
-pub fn require(fields: &[(String, crate::json::Json)], key: &str) -> crate::json::Json {
+pub fn require(fields: &[(String, crate::json::Json)], key: &str)
+    -> Result<crate::json::Json, String> {
     match field(fields, key) {
-        Some(value) => value,
-        None => panic!("Invalid_theme: undefined"),
+        Some(value) => Ok(value),
+        None => Err("undefined".to_string()),
     }
 }
 
-fn undefined_if(complete: bool) {
-    if complete { panic!("Invalid_theme: undefined"); }
+fn undefined_if(complete: bool) -> Result<(), String> {
+    if complete { Err("undefined".to_string()) } else { Ok(()) }
 }
 
-pub fn check_stateful(complete: bool, json: &crate::json::Json) {
-    let fields = fields_of(json);
+pub fn check_stateful(complete: bool, json: &crate::json::Json) -> Result<(), String> {
+    let fields = fields_of(json)?;
     match field(&fields, "base") {
-        Some(value) => check_color_value(&value),
-        None => undefined_if(complete),
+        Some(value) => check_color_value(&value)?,
+        None => undefined_if(complete)?,
     }
     for state in ["hovered", "focused", "pressed", "selected", "disabled"] {
         if let Some(value) = field(&fields, &format!("${}", state)) {
-            check_color_value(&value);
+            check_color_value(&value)?;
         }
     }
+    Ok(())
 }
 
-pub fn check_action(complete: bool, json: &crate::json::Json) {
-    let fields = fields_of(json);
+pub fn check_action(complete: bool, json: &crate::json::Json) -> Result<(), String> {
+    let fields = fields_of(json)?;
     for variant in ["primary", "secondary", "destructive"] {
         match field(&fields, variant) {
-            Some(value) => check_stateful(complete, &value),
-            None => undefined_if(complete),
+            Some(value) => check_stateful(complete, &value)?,
+            None => undefined_if(complete)?,
         }
     }
+    Ok(())
 }
 
-pub fn check_feedback(complete: bool, muted: bool, json: &crate::json::Json) {
-    let fields = fields_of(json);
+pub fn check_feedback(complete: bool, muted: bool, json: &crate::json::Json) -> Result<(), String> {
+    let fields = fields_of(json)?;
     for kind in ["error", "warning", "success", "info"] {
         match field(&fields, kind) {
             Some(value) => {
-                let kind_fields = fields_of(&value);
+                let kind_fields = fields_of(&value)?;
                 match field(&kind_fields, "base") {
-                    Some(base) => check_color_value(&base),
-                    None => undefined_if(complete),
+                    Some(base) => check_color_value(&base)?,
+                    None => undefined_if(complete)?,
                 }
                 if muted {
                     if let Some(value) = field(&kind_fields, "muted") {
-                        check_color_value(&value);
+                        check_color_value(&value)?;
                     }
                 }
             }
-            None => undefined_if(complete),
+            None => undefined_if(complete)?,
         }
     }
+    Ok(())
 }
 
 pub fn syntax_tokens() -> Vec<&'static str> {
@@ -322,214 +329,225 @@ pub fn markdown_tokens() -> Vec<&'static str> {
         "imageText", "codeBlock"]
 }
 
-pub fn check_tokens(complete: bool, json: &crate::json::Json) {
-    let fields = fields_of(json);
-    let section = |key: &str, check: &dyn Fn(&crate::json::Json)| {
+pub fn check_tokens(complete: bool, json: &crate::json::Json) -> Result<(), String> {
+    let fields = fields_of(json)?;
+    let section = |key: &str,
+                   check: &dyn Fn(&crate::json::Json) -> Result<(), String>|
+     -> Result<(), String> {
         match field(&fields, key) {
             Some(value) => check(&value),
             None => undefined_if(complete),
         }
     };
     section("text", &|value| {
-        let text = fields_of(value);
-        let color = |key: &str, required: bool| {
+        let text = fields_of(value)?;
+        let color = |key: &str, required: bool| -> Result<(), String> {
             match field(&text, key) {
                 Some(value) => check_color_value(&value),
                 None => undefined_if(required),
             }
         };
-        color("base", complete);
-        color("muted", complete);
-        color("faint", false);
-        color("selection", false);
+        color("base", complete)?;
+        color("muted", complete)?;
+        color("faint", false)?;
+        color("selection", false)?;
         match field(&text, "action") {
-            Some(value) => check_action(complete, &value),
-            None => undefined_if(complete),
+            Some(value) => check_action(complete, &value)?,
+            None => undefined_if(complete)?,
         }
         match field(&text, "formfield") {
-            Some(value) => check_stateful(complete, &value),
-            None => undefined_if(complete),
+            Some(value) => check_stateful(complete, &value)?,
+            None => undefined_if(complete)?,
         }
         match field(&text, "feedback") {
-            Some(value) => check_feedback(complete, true, &value),
-            None => undefined_if(complete),
+            Some(value) => check_feedback(complete, true, &value)?,
+            None => undefined_if(complete)?,
         }
-    });
+        Ok(())
+    })?;
     section("background", &|value| {
-        let background = fields_of(value);
+        let background = fields_of(value)?;
         match field(&background, "base") {
-            Some(value) => check_color_value(&value),
-            None => undefined_if(complete),
+            Some(value) => check_color_value(&value)?,
+            None => undefined_if(complete)?,
         }
         if let Some(value) = field(&background, "selection") {
-            check_color_value(&value);
+            check_color_value(&value)?;
         }
         match field(&background, "raised") {
             Some(value) => {
-                let raised = fields_of(&value);
+                let raised = fields_of(&value)?;
                 for key in ["base", "high", "max"] {
                     match field(&raised, key) {
-                        Some(value) => check_color_value(&value),
-                        None => undefined_if(complete),
+                        Some(value) => check_color_value(&value)?,
+                        None => undefined_if(complete)?,
                     }
                 }
             }
-            None => undefined_if(complete),
+            None => undefined_if(complete)?,
         }
         match field(&background, "action") {
-            Some(value) => check_action(complete, &value),
-            None => undefined_if(complete),
+            Some(value) => check_action(complete, &value)?,
+            None => undefined_if(complete)?,
         }
         match field(&background, "formfield") {
-            Some(value) => check_stateful(complete, &value),
-            None => undefined_if(complete),
+            Some(value) => check_stateful(complete, &value)?,
+            None => undefined_if(complete)?,
         }
         match field(&background, "feedback") {
-            Some(value) => check_feedback(complete, false, &value),
-            None => undefined_if(complete),
+            Some(value) => check_feedback(complete, false, &value)?,
+            None => undefined_if(complete)?,
         }
-    });
+        Ok(())
+    })?;
     for key in ["border", "scrollbar"] {
         section(key, &|value| {
-            let fields = fields_of(value);
+            let fields = fields_of(value)?;
             match field(&fields, "base") {
-                Some(value) => check_color_value(&value),
-                None => undefined_if(complete),
+                Some(value) => check_color_value(&value)?,
+                None => undefined_if(complete)?,
             }
-        });
+            Ok(())
+        })?;
     }
     section("diff", &|value| {
-        let diff = fields_of(value);
-        let group = |key: &str, keys: &[&str]| {
+        let diff = fields_of(value)?;
+        let group = |key: &str, keys: &[&str]| -> Result<(), String> {
             match field(&diff, key) {
                 Some(value) => {
-                    let fields = fields_of(&value);
+                    let fields = fields_of(&value)?;
                     for key in keys {
                         match field(&fields, key) {
-                            Some(value) => check_color_value(&value),
-                            None => undefined_if(complete),
+                            Some(value) => check_color_value(&value)?,
+                            None => undefined_if(complete)?,
                         }
                     }
                 }
-                None => undefined_if(complete),
+                None => undefined_if(complete)?,
             }
+            Ok(())
         };
-        group("text", &["added", "removed", "context", "hunkHeader"]);
-        group("background", &["added", "removed", "context"]);
-        group("highlight", &["added", "removed"]);
+        group("text", &["added", "removed", "context", "hunkHeader"])?;
+        group("background", &["added", "removed", "context"])?;
+        group("highlight", &["added", "removed"])?;
         match field(&diff, "lineNumber") {
             Some(value) => {
-                let fields = fields_of(&value);
+                let fields = fields_of(&value)?;
                 match field(&fields, "text") {
-                    Some(value) => check_color_value(&value),
-                    None => undefined_if(complete),
+                    Some(value) => check_color_value(&value)?,
+                    None => undefined_if(complete)?,
                 }
                 match field(&fields, "background") {
                     Some(value) => {
-                        let fields = fields_of(&value);
+                        let fields = fields_of(&value)?;
                         for key in ["added", "removed"] {
                             match field(&fields, key) {
-                                Some(value) => check_color_value(&value),
-                                None => undefined_if(complete),
+                                Some(value) => check_color_value(&value)?,
+                                None => undefined_if(complete)?,
                             }
                         }
                     }
-                    None => undefined_if(complete),
+                    None => undefined_if(complete)?,
                 }
             }
-            None => undefined_if(complete),
+            None => undefined_if(complete)?,
         }
-    });
+        Ok(())
+    })?;
     if let Some(value) = field(&fields, "find") {
-        let find = fields_of(&value);
+        let find = fields_of(&value)?;
         if let Some(value) = field(&find, "text") {
-            if let Some(value) = field(&fields_of(&value), "current") {
-                check_color_value(&value);
+            if let Some(value) = field(&fields_of(&value)?, "current") {
+                check_color_value(&value)?;
             }
         }
         if let Some(value) = field(&find, "background") {
-            let fields = fields_of(&value);
+            let fields = fields_of(&value)?;
             for key in ["match", "current"] {
                 if let Some(value) = field(&fields, key) {
-                    check_color_value(&value);
+                    check_color_value(&value)?;
                 }
             }
         }
     }
-    let hue_section = |key: &str, tokens: Vec<&str>| {
+    let hue_section = |key: &str, tokens: Vec<&str>| -> Result<(), String> {
         section(key, &|value| {
-            let fields = fields_of(value);
+            let fields = fields_of(value)?;
             for token in &tokens {
                 match field(&fields, token) {
-                    Some(value) => check_hue_color_value(&value),
-                    None => undefined_if(complete),
+                    Some(value) => check_hue_color_value(&value)?,
+                    None => undefined_if(complete)?,
                 }
             }
-        });
+            Ok(())
+        })
     };
-    hue_section("syntax", syntax_tokens());
-    hue_section("markdown", markdown_tokens());
+    hue_section("syntax", syntax_tokens())?;
+    hue_section("markdown", markdown_tokens())
 }
 
-pub fn check_dialog(json: &crate::json::Json) {
-    let fields = fields_of(json);
-    check_tokens(false, json);
+pub fn check_dialog(json: &crate::json::Json) -> Result<(), String> {
+    let fields = fields_of(json)?;
+    check_tokens(false, json)?;
     if let Some(footer) = field(&fields, "@footer") {
-        check_tokens(false, &footer);
+        check_tokens(false, &footer)?;
     }
+    Ok(())
 }
 
-pub fn check_categorical(json: &crate::json::Json) {
+pub fn check_categorical(json: &crate::json::Json) -> Result<(), String> {
     match json {
         crate::json::Json::Array(items) if !items.is_empty() => {
             for item in items {
                 match item {
                     crate::json::Json::String(name) if !name.is_empty() => {}
-                    item => invalid(item),
+                    item => return invalid(item),
                 }
             }
+            Ok(())
         }
         _ => invalid(json),
     }
 }
 
-pub fn check_hues(json: &crate::json::Json) {
-    let fields = fields_of(json);
+pub fn check_hues(json: &crate::json::Json) -> Result<(), String> {
+    let fields = fields_of(json)?;
     for name in ["accent", "interactive", "neutral"] {
         if !fields.iter().any(|(k, _)| k == name) {
-            invalid_word(());
+            return invalid_word(());
         }
     }
     for (name, value) in &fields {
         if name.is_empty() {
-            invalid_word(());
+            return invalid_word(());
         }
         match value {
             crate::json::Json::String(s) => {
                 let prefix = "$hue.";
                 if !(s.len() > prefix.len() && s.starts_with(prefix)) {
-                    invalid(value);
+                    return invalid(value);
                 }
             }
             crate::json::Json::Object(scale) => {
                 for (step, color) in scale {
                     if !hue_step_names().contains(step) {
-                        invalid_word(());
+                        return invalid_word(());
                     }
                     match color {
                         crate::json::Json::String(s) if is_hex_color(s) => {}
-                        _ => invalid_word(()),
+                        _ => return invalid_word(()),
                     }
                 }
                 for step in hue_step_names() {
                     if !scale.iter().any(|(k, _)| *k == step) {
-                        invalid_word(());
+                        return invalid_word(());
                     }
                 }
             }
-            _ => invalid(value),
+            _ => return invalid(value),
         }
     }
+    Ok(())
 }
 
 /* expand.ts defaults injected into a token tree before merging /

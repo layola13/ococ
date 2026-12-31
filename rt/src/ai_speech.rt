@@ -371,7 +371,7 @@ pub fn classify_cartesia_frame(frame: &str) -> Option<StreamError> {
   match crate::json::parse(frame) {
     Ok(json)
       if crate::json::find("type", &json)
-        == Some(&crate::json::Json::String("error".to_string())) =>
+        == Some(crate::json::Json::String("error".to_string())) =>
     {
       let title = match crate::json::find("title", &json) {
         Some(crate::json::Json::String(s)) => s.clone(),

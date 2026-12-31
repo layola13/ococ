@@ -4,7 +4,7 @@ use super::*;
 
 // ---------- auth CLI operations (cli/cmd/mcp.ts) ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum AuthPlan {
     Not_found,
     Not_capable,
@@ -100,7 +100,7 @@ pub fn plan_auth(registry: &Registry, name: &str) -> AuthPlan {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AuthStart {
     pub authorize_url: String,
     pub redirect_uri: String,
@@ -588,7 +588,7 @@ pub fn prompt(
 
 // ---------- resources ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ResourceCatalog {
     pub resources: Vec<crate::mcp::Resource>,
     pub templates: Vec<crate::mcp::ResourceTemplate>,

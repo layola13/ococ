@@ -112,9 +112,110 @@ pub enum SignalHandler {
     Handle(Box<dyn Fn(i64) + Send + Sync + Drop>),
 }
 
-// RT-STUB: Sys.signal handler install (crate::cshim has ignore/default only)
-pub fn sys_signal(_signum: i64, _handler: SignalHandler) -> Result<SignalHandler, String> {
-    panic!("RT-STUB: Sys.signal handler install (no crate::cshim signal handler yet)")
+// Sys.signal through crate::cshim: Default/Ignore install the
+// disposition directly; Handle registers the closure here and
+// arms the cshim self-pipe handler, whose deliveries a watcher
+// thread dispatches to the registered closure. No Rattle code
+// runs in signal context, and a handler that blocks (the ask
+// footer) blocks only the watcher thread, as OCaml's handler
+// runs on the main thread between bytecodes.
+// RT-TODO: a disposition installed outside sys_signal (e.g. the
+// cshim terminal-restore handler) is not tracked as previous;
+// Handle replaces it for that signal.
+#[derive(Clone, Drop)]
+enum RegisteredHandler {
+    Default,
+    Ignore,
+    Handle(Arc<dyn Fn(i64) + Send + Sync + Drop>),
+}
+
+static SIGNAL_REGISTRY: std::sync::Mutex<Vec<(i64, RegisteredHandler)>> =
+    std::sync::Mutex::new(Vec::new());
+static SIGNAL_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn registered_previous(signum: i64) -> RegisteredHandler {
+    SIGNAL_REGISTRY
+        .lock()
+        .iter()
+        .find(|(n, _)| *n == signum)
+        .map(|(_, handler)| handler.clone())
+        .unwrap_or(RegisteredHandler::Default)
+}
+
+fn register_handler(signum: i64, handler: RegisteredHandler) {
+    let mut registry = SIGNAL_REGISTRY.lock();
+    registry.retain(|(n, _)| *n != signum);
+    registry.push((signum, handler));
+}
+
+fn ensure_signal_watcher() -> Result<(), String> {
+    if SIGNAL_WATCHER_STARTED.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let fd = crate::cshim::signal_pipe()
+        .map_err(|error| format!("Sys.signal: {}", error.message()))?;
+    std::thread::spawn(move || {
+        use std::io::Read;
+        use std::os::unix::io::FromRawFd;
+        // The pipe fd is process-wide and never closed; borrow it.
+        let mut pipe = std::mem::ManuallyDrop::new(unsafe {
+            std::fs::File::from_raw_fd(fd)
+        });
+        let mut buf = [0u8; 64];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(count) => {
+                    for byte in &buf[..count] {
+                        let signum = *byte as i64;
+                        let handler = match registered_previous(signum) {
+                            RegisteredHandler::Handle(handler) => Some(handler),
+                            _ => None,
+                        };
+                        if let Some(handler) = handler {
+                            handler(signum);
+                        }
+                    }
+                }
+                // EINTR and friends: keep watching; a dead pipe
+                // (Ok(0)) is the only exit.
+                Err(_) => continue,
+            }
+        }
+    });
+    Ok(())
+}
+
+pub fn sys_signal(signum: i64, handler: SignalHandler) -> Result<SignalHandler, String> {
+    let previous = match registered_previous(signum) {
+        RegisteredHandler::Default => SignalHandler::Default,
+        RegisteredHandler::Ignore => SignalHandler::Ignore,
+        RegisteredHandler::Handle(handler) => {
+            SignalHandler::Handle(Box::new(move |n| handler(n)))
+        }
+    };
+    let result = match handler {
+        SignalHandler::Default => {
+            register_handler(signum, RegisteredHandler::Default);
+            crate::cshim::signal_default(signum as i32)
+        }
+        SignalHandler::Ignore => {
+            register_handler(signum, RegisteredHandler::Ignore);
+            crate::cshim::signal_ignore(signum as i32)
+        }
+        SignalHandler::Handle(handler) => {
+            ensure_signal_watcher()?;
+            register_handler(
+                signum,
+                RegisteredHandler::Handle(Arc::from(handler)),
+            );
+            crate::cshim::signal_watch(signum as i32)
+        }
+    };
+    match result {
+        Ok(()) => Ok(previous),
+        Err(error) => Err(format!("Sys.signal: {}", error.message())),
+    }
 }
 
 // OCaml create with optional labelled arguments; None takes the

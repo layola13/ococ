@@ -4,11 +4,14 @@
 pub mod persistent {
     pub use super::super::p03::persistent::*;
     use super::super::p01::*;
+    use crate::json::Json;
 
     // Server-side registry: terminals live in the daemon when a
-    // root is given. Daemon transport (unix socket, spawn,
-    // handoff) is a loud RT-STUB until the C shim lands; the
-    // local (in-process) paths below are real.
+    // root is given. The C shim has landed (spawn/pty), but the
+    // daemon's unix-socket transport + protocol are not in the
+    // shim yet, so daemon-backed paths stay loud RT-STUBs: we
+    // do not spawn a daemon we cannot talk to. The local
+    // (in-process) paths below are real.
     pub fn make(
         on_event: Option<Box<dyn Fn(&str, crate::json::Json) + Drop>>,
         root: Option<String>,
@@ -33,19 +36,20 @@ pub mod persistent {
 
     fn daemon_stub(operation: &str) -> ! {
         panic!(
-            "RT-STUB: persistent-pty daemon {} (unix-socket transport/daemon spawn) not landed",
+            "RT-STUB: persistent-pty daemon {} not landed: cshim spawn/pty landed, missing unix-socket transport + daemon protocol in shim; not spawning a daemon we cannot talk to",
             operation
         )
     }
 
     pub fn poll(registry: &mut Registry) {
         if registry.daemon.is_some() {
-            // Daemon-backed poll is a no-op tick in OCaml when no
-            // daemon is running yet; starting one is stubbed.
-            // RT-TODO: daemon poll via C shim.
+            // Daemon-backed poll is a no-op tick in OCaml (the
+            // daemon polls its own terminals/pipes); it never
+            // starts the daemon.
             return;
         }
         poll_local(registry);
+        poll_pipes(registry);
     }
 
     pub fn list(
@@ -396,90 +400,486 @@ pub mod persistent {
         })
     }
 
-    // --- pipe processes ---
+    // --- pipe processes (index.ts createPipe et al.) ---
 
     #[derive(Clone, Drop)]
     pub struct PipeCreateInput {
+        // command[0] is the program, the rest are its args
+        // (OCaml pipe_create_input program/args).
         pub command: Vec<String>,
         pub cwd: String,
         pub env: Vec<(String, String)>,
-        pub group_id: Option<String>,
+        pub group_id: String,
+        pub output_path: String,
+        pub metadata: Json,
+    }
+
+    fn jnum(value: i64) -> Json {
+        Json::Number(value.to_string())
+    }
+
+    fn js(value: &str) -> Json {
+        Json::String(value.to_string())
+    }
+
+    fn field(key: &str, value: Json) -> (String, Json) {
+        (key.to_string(), value)
+    }
+
+    fn jint(process: &Json, key: &str) -> Option<i64> {
+        crate::json::find(key, process)
+            .and_then(|value| crate::json::as_int(&value))
+    }
+
+    fn jstr(process: &Json, key: &str) -> Option<String> {
+        crate::json::find(key, process)
+            .and_then(|value| crate::json::as_string(&value))
+    }
+
+    pub fn process_json_of_pipe(pipe: &PipeProcess) -> Json {
+        let lifecycle = match pipe.lifecycle.as_str() {
+            "exited" => {
+                let mut fields = vec![
+                    field("status", js("exited")),
+                    field("exit_code", match pipe.pipe_exit_code {
+                        Some(code) => jnum(code),
+                        None => Json::Null,
+                    }),
+                ];
+                if let Some(signal) = &pipe.pipe_signal {
+                    fields.push(field("signal", js(signal)));
+                }
+                Json::Object(fields)
+            }
+            "failed" => Json::Object(vec![
+                field("status", js("failed")),
+                field("message", js(pipe.fail_message.as_deref().unwrap_or(""))),
+            ]),
+            _ => Json::Object(vec![field("status", js("running"))]),
+        };
+        let mut pipe_fields = vec![
+            field("output_path", js(&pipe.output_path)),
+            field("output_lines", jnum(pipe.output_lines)),
+        ];
+        if let Some(error) = &pipe.output_error {
+            pipe_fields.push(field("output_error", js(error)));
+        }
+        pipe_fields.push(field("metadata", pipe.metadata.clone()));
+        Json::Object(vec![
+            field("id", jnum(pipe.pipe_id)),
+            field("mode", js("pipe")),
+            field("pid", match pipe.pipe_pid {
+                Some(pid) => jnum(pid),
+                None => Json::Null,
+            }),
+            field("command", Json::Array(pipe.pipe_command.iter().map(|a| js(a)).collect())),
+            field("cwd", js(&pipe.pipe_cwd)),
+            field("group_id", js(&pipe.group_id)),
+            field("lifecycle", lifecycle),
+            field("output_head", jnum(0)),
+            field("output_tail", jnum(pipe.output_tail)),
+            field("started_at", jnum(pipe.pipe_started_at)),
+            field("exited_at", match pipe.pipe_exited_at {
+                Some(at) => jnum(at),
+                None => Json::Null,
+            }),
+            field("pipe", Json::Object(pipe_fields)),
+        ])
+    }
+
+    pub fn pipe_info_of_process(process: &Json) -> Json {
+        let pipe = crate::json::find("pipe", process).unwrap_or(Json::Null);
+        let lifecycle = crate::json::find("lifecycle", process).unwrap_or(Json::Null);
+        let mut lifecycle_fields = vec![field(
+            "status",
+            js(&jstr(&lifecycle, "status").unwrap_or_else(|| "running".to_string())),
+        )];
+        if let Some(code) = jint(&lifecycle, "exit_code") {
+            lifecycle_fields.push(field("exitCode", jnum(code)));
+        }
+        if let Some(signal) = jstr(&lifecycle, "signal") {
+            lifecycle_fields.push(field("signal", js(&signal)));
+        }
+        if let Some(message) = jstr(&lifecycle, "message") {
+            lifecycle_fields.push(field("message", js(&message)));
+        }
+        let mut fields = vec![field("id", jnum(jint(process, "id").unwrap_or(0)))];
+        if let Some(pid) = jint(process, "pid") {
+            fields.push(field("pid", jnum(pid)));
+        }
+        fields.push(field("command", crate::json::find("command", process)
+            .unwrap_or(Json::Array(Vec::new()))));
+        fields.push(field("cwd", js(&jstr(process, "cwd").unwrap_or_default())));
+        fields.push(field("groupID", js(&jstr(process, "group_id").unwrap_or_default())));
+        fields.push(field("lifecycle", Json::Object(lifecycle_fields)));
+        fields.push(field("outputTail", jnum(jint(process, "output_tail").unwrap_or(0))));
+        fields.push(field("outputLines", jnum(jint(&pipe, "output_lines").unwrap_or(0))));
+        fields.push(field("outputPath", js(&jstr(&pipe, "output_path").unwrap_or_default())));
+        if let Some(error) = jstr(&pipe, "output_error") {
+            fields.push(field("outputError", js(&error)));
+        }
+        fields.push(field("metadata", crate::json::find("metadata", &pipe)
+            .unwrap_or(Json::Object(Vec::new()))));
+        fields.push(field("startedAt", jnum(jint(process, "started_at").unwrap_or(0))));
+        if let Some(at) = jint(process, "exited_at") {
+            fields.push(field("exitedAt", jnum(at)));
+        }
+        Json::Object(fields)
+    }
+
+    pub fn exited_json_of_pipe(pipe: &PipeProcess) -> Json {
+        let mut fields = vec![
+            field("type", js("exited")),
+            field("exit_code", match pipe.pipe_exit_code {
+                Some(code) => jnum(code),
+                None => Json::Null,
+            }),
+        ];
+        if let Some(signal) = &pipe.pipe_signal {
+            fields.push(field("signal", js(signal)));
+        }
+        fields.push(field("final_offset", jnum(pipe.output_tail)));
+        fields.push(field("output_lines", jnum(pipe.output_lines)));
+        if let Some(error) = &pipe.output_error {
+            fields.push(field("output_error", js(error)));
+        }
+        fields.push(field("exited_at", jnum(pipe.pipe_exited_at.unwrap_or_else(now_ms))));
+        Json::Object(fields)
+    }
+
+    fn executable(path: &str) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+
+    fn resolve_program(
+        env: &[(String, String)],
+        program: &str,
+    ) -> Option<String> {
+        if program.contains('/') {
+            if executable(program) {
+                Some(program.to_string())
+            } else {
+                None
+            }
+        } else {
+            let path = env
+                .iter()
+                .find(|(key, _)| key == "PATH")
+                .map(|(_, value)| value.clone())
+                .unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".to_string());
+            for dir in path.split(':') {
+                let candidate = if dir.is_empty() {
+                    program.to_string()
+                } else {
+                    format!("{}/{}", dir, program)
+                };
+                if executable(&candidate) {
+                    return Some(candidate);
+                }
+            }
+            None
+        }
+    }
+
+    // mkdir_p in lib/pty.ml: recursive, 0o700, EEXIST tolerated.
+    fn mkdir_p(path: &str) -> Result<(), String> {
+        if path.is_empty() || path == "." || std::path::Path::new(path).exists()
+        {
+            return Ok(());
+        }
+        let parent = std::path::Path::new(path)
+            .parent()
+            .map(|parent| parent.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        mkdir_p(&parent)?;
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700);
+        match builder.create(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub fn create_pipe(
-        _registry: &mut Registry,
-        _input: PipeCreateInput,
-    ) -> Result<crate::json::Json, String> {
-        daemon_stub("create_pipe (subprocess)");
+        registry: &mut Registry,
+        input: PipeCreateInput,
+    ) -> Result<Json, String> {
+        if registry.daemon.is_some() {
+            daemon_stub("create_pipe");
+        }
+        // create_pipe_local in lib/pty.ml.
+        if !input.cwd.starts_with('/') {
+            return Err("cwd must be absolute".to_string());
+        }
+        let output_is_symlink = std::fs::symlink_metadata(&input.output_path)
+            .map(|metadata| metadata.file_type().is_symlink())
+            .unwrap_or(false);
+        if output_is_symlink {
+            return Err("output_path is a symlink".to_string());
+        }
+        let program = input.command.first().cloned().unwrap_or_default();
+        if program.is_empty()
+            || resolve_program(&input.env, &program).is_none()
+        {
+            return Err(format!("{}: No such file or directory", program));
+        }
+        let parent = std::path::Path::new(&input.output_path)
+            .parent()
+            .map(|parent| {
+                if parent.as_os_str().is_empty() {
+                    ".".to_string()
+                } else {
+                    parent.to_string_lossy().into_owned()
+                }
+            })
+            .unwrap_or_else(|| ".".to_string());
+        mkdir_p(&parent)?;
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::io::AsRawFd;
+        let output = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o644)
+            .open(&input.output_path)
+            .map_err(|error| error.to_string())?;
+        // setsid, stdin /dev/null, stdout/stderr to the output
+        // file, env replaced. Deviation from OCaml: cwd_optional
+        // ignored a chdir failure there; the cshim reports it
+        // (error pipe) and it surfaces as Err here. argv is the
+        // command as given (argv[0] = program, as in OCaml);
+        // execvp searches the env PATH resolve_program checked.
+        let child = crate::cshim::spawn_setsid(&crate::cshim::SpawnOptions {
+            argv: input.command.clone(),
+            env: Some(
+                input
+                    .env
+                    .iter()
+                    .map(|(key, value)| format!("{}={}", key, value))
+                    .collect(),
+            ),
+            cwd: Some(input.cwd.clone()),
+            stdin: crate::cshim::Stdio::Null,
+            stdout: crate::cshim::Stdio::Fd(output.as_raw_fd()),
+            stderr: crate::cshim::Stdio::Fd(output.as_raw_fd()),
+        })
+        .map_err(|error| error.message())?;
+        drop(output);
+        let pipe_id = registry.next_id;
+        registry.next_id += 1;
+        let pipe = PipeProcess {
+            pipe_id,
+            pipe_pid: Some(child.pid as i64),
+            pipe_command: input.command.clone(),
+            pipe_cwd: input.cwd.clone(),
+            group_id: input.group_id.clone(),
+            lifecycle: "running".to_string(),
+            pipe_exit_code: None,
+            pipe_signal: None,
+            fail_message: None,
+            output_tail: 0,
+            output_path: input.output_path.clone(),
+            output_lines: 0,
+            output_error: None,
+            metadata: input.metadata.clone(),
+            pipe_started_at: now_ms(),
+            pipe_exited_at: None,
+            counted_offset: 0,
+        };
+        let info = pipe_info_of_process(&process_json_of_pipe(&pipe));
+        registry.pipes.push(pipe);
+        Ok(info)
     }
 
-    pub fn wait_pipe(
-        _registry: &mut Registry,
-        _pipe_id: i64,
-    ) -> Result<crate::json::Json, String> {
-        daemon_stub("wait_pipe (subprocess)");
+    fn count_pipe_output_inner(pipe: &mut PipeProcess) -> Result<(), String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(&pipe.output_path)
+            .map_err(|error| error.to_string())?;
+        file.seek(SeekFrom::Start(pipe.counted_offset.max(0) as u64))
+            .map_err(|error| error.to_string())?;
+        let mut chunk = vec![0u8; 65536];
+        loop {
+            let read = file
+                .read(&mut chunk)
+                .map_err(|error| error.to_string())?;
+            if read == 0 {
+                return Ok(());
+            }
+            for byte in &chunk[..read] {
+                if *byte == b'\n' {
+                    pipe.output_lines += 1;
+                }
+            }
+            pipe.counted_offset += read as i64;
+            pipe.output_tail = pipe.counted_offset;
+        }
     }
 
-    pub fn signal_pipe(
-        _registry: &mut Registry,
-        _pipe_id: i64,
-        _signal: &str,
-    ) -> bool {
-        daemon_stub("signal_pipe (subprocess)");
+    pub fn count_pipe_output(pipe: &mut PipeProcess) {
+        if let Err(message) = count_pipe_output_inner(pipe) {
+            if pipe.output_error.is_none() {
+                pipe.output_error = Some(message);
+            }
+        }
     }
 
-    pub fn set_pipe_metadata(
-        _registry: &mut Registry,
-        _pipe_id: i64,
-        _metadata: crate::json::Json,
-    ) -> bool {
-        daemon_stub("set_pipe_metadata");
+    pub fn poll_pipes(registry: &mut Registry) {
+        for pipe in registry.pipes.iter_mut() {
+            count_pipe_output(pipe);
+            if pipe.lifecycle != "running" {
+                continue;
+            }
+            let pid = match pipe.pipe_pid {
+                Some(pid) => pid,
+                None => continue,
+            };
+            match crate::cshim::wait_pid(pid as i32, 1) {
+                // WNOHANG
+                Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
+                    pipe.lifecycle = "exited".to_string();
+                    pipe.pipe_exit_code = Some(code as i64);
+                    pipe.pipe_exited_at = Some(now_ms());
+                    count_pipe_output(pipe);
+                }
+                Ok(Some(crate::cshim::ExitStatus::Signaled(signal))) => {
+                    pipe.lifecycle = "exited".to_string();
+                    pipe.pipe_signal = Some(signal_name(signal as i64));
+                    pipe.pipe_exited_at = Some(now_ms());
+                    count_pipe_output(pipe);
+                }
+                Ok(Some(crate::cshim::ExitStatus::Stopped(_)))
+                | Ok(Some(crate::cshim::ExitStatus::Continued))
+                | Ok(None) => {}
+                // ECHILD: already reaped elsewhere.
+                Err(error) if error.errno == 10 => {
+                    pipe.lifecycle = "exited".to_string();
+                    pipe.pipe_exited_at = Some(now_ms());
+                }
+                Err(_) => {}
+            }
+        }
     }
 
-    pub fn terminate_pipe(
-        _registry: &mut Registry,
-        _pipe_id: i64,
-    ) -> bool {
-        daemon_stub("terminate_pipe (subprocess)");
-    }
-
-    pub fn list_pipes(
-        registry: &Registry,
-    ) -> Vec<crate::json::Json> {
+    fn pipe_index(registry: &Registry, pipe_id: i64) -> Option<usize> {
         registry
             .pipes
             .iter()
-            .map(|pipe| {
-                crate::json::Json::Object(vec![
-                    (
-                        "pipeID".to_string(),
-                        crate::json::Json::Number(pipe.pipe_id.to_string()),
-                    ),
-                    (
-                        "lifecycle".to_string(),
-                        crate::json::Json::String(pipe.lifecycle.clone()),
-                    ),
-                ])
-            })
-            .collect()
+            .position(|pipe| pipe.pipe_id == pipe_id)
+    }
+
+    pub fn wait_pipe(
+        registry: &mut Registry,
+        pipe_id: i64,
+    ) -> Result<Json, String> {
+        if registry.daemon.is_some() {
+            daemon_stub("wait_pipe");
+        }
+        let index = pipe_index(registry, pipe_id)
+            .ok_or_else(|| format!("terminal {} not found", pipe_id))?;
+        while registry.pipes[index].lifecycle == "running" {
+            poll_pipes(registry);
+            if registry.pipes[index].lifecycle == "running" {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        Ok(exited_json_of_pipe(&registry.pipes[index]))
+    }
+
+    pub fn signal_pipe(
+        registry: &mut Registry,
+        pipe_id: i64,
+        signal: &str,
+    ) -> Result<(), String> {
+        if registry.daemon.is_some() {
+            daemon_stub("signal_pipe");
+        }
+        let index = pipe_index(registry, pipe_id)
+            .ok_or_else(|| format!("terminal {} not found", pipe_id))?;
+        match (signal_of_name(signal), registry.pipes[index].pipe_pid) {
+            (Some(number), Some(pid)) => {
+                crate::platform::process::kill_tree(
+                    pid,
+                    crate::platform::process::Signal::Number(number),
+                );
+                Ok(())
+            }
+            _ => Err(format!("terminal {} not found", pipe_id)),
+        }
+    }
+
+    pub fn set_pipe_metadata(
+        registry: &mut Registry,
+        pipe_id: i64,
+        metadata: Json,
+    ) -> Result<(), String> {
+        if registry.daemon.is_some() {
+            daemon_stub("set_pipe_metadata");
+        }
+        let index = pipe_index(registry, pipe_id)
+            .ok_or_else(|| format!("terminal {} not found", pipe_id))?;
+        registry.pipes[index].metadata = metadata;
+        Ok(())
+    }
+
+    pub fn terminate_pipe(
+        registry: &mut Registry,
+        pipe_id: i64,
+    ) -> Result<(), String> {
+        if registry.daemon.is_some() {
+            daemon_stub("terminate_pipe");
+        }
+        let index = pipe_index(registry, pipe_id)
+            .ok_or_else(|| format!("terminal {} not found", pipe_id))?;
+        if registry.pipes[index].lifecycle == "running" {
+            if let Some(pid) = registry.pipes[index].pipe_pid {
+                crate::platform::process::kill_tree(
+                    pid,
+                    crate::platform::process::Signal::Term,
+                );
+            }
+        }
+        registry.pipes.retain(|pipe| pipe.pipe_id != pipe_id);
+        Ok(())
+    }
+
+    pub fn list_pipes(
+        registry: &mut Registry,
+    ) -> Result<Vec<Json>, String> {
+        if registry.daemon.is_some() {
+            daemon_stub("list_pipes");
+        }
+        poll_pipes(registry);
+        Ok(registry
+            .pipes
+            .iter()
+            .map(|pipe| pipe_info_of_process(&process_json_of_pipe(pipe)))
+            .collect())
     }
 
     pub fn signal_name(signal: i64) -> String {
         match signal {
-            1 => "SIGHUP".to_string(),
+            15 => "SIGTERM".to_string(),
             2 => "SIGINT".to_string(),
             9 => "SIGKILL".to_string(),
-            15 => "SIGTERM".to_string(),
+            1 => "SIGHUP".to_string(),
             other => format!("SIG{}", other),
         }
     }
 
+    // OCaml signal_of_name: only the three full names, no
+    // SIGHUP and no bare-name aliases.
     pub fn signal_of_name(name: &str) -> Option<i64> {
         match name {
-            "SIGHUP" | "HUP" => Some(1),
-            "SIGINT" | "INT" => Some(2),
-            "SIGKILL" | "KILL" => Some(9),
-            "SIGTERM" | "TERM" => Some(15),
+            "SIGTERM" => Some(15),
+            "SIGINT" => Some(2),
+            "SIGKILL" => Some(9),
             _ => None,
         }
     }
@@ -487,7 +887,7 @@ pub mod persistent {
     // --- daemon server ---
 
     pub fn serve_daemon(_root: &str, _name: &str) {
-        daemon_stub("serve_daemon (unix socket + forkpty)");
+        daemon_stub("serve_daemon (unix-socket server)");
     }
 
     pub fn daemon_main(argv: Vec<String>) -> i32 {

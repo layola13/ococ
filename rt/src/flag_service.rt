@@ -13,18 +13,18 @@ use crate::config_load::Entry;
 // RT-TODO: mirror of server_seed::FlagState until that module exports it
 #[derive(Clone, Drop)]
 pub struct FlagState { pub enabled: bool, pub source: String }
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
-// OCaml type t. Shared (Rc<RefCell<..>>) because the
-// subscribe_updated callback and subscribers capture the service.
+// OCaml type t. Shared (Arc<Mutex<..>>) because the
+// subscribe_updated callback and subscribers capture the service
+// and may fire from config-watcher threads.
 #[derive(Drop)]
 pub struct FlagService {
-    pub entries: Box<dyn Fn() -> Vec<Entry> + Send + Unconditional + Drop>,
+    pub entries: Box<dyn Fn() -> Vec<Entry> + Send + Sync + Unconditional + Drop>,
     pub channel: String,
-    pub getenv: Box<dyn Fn(&str) -> Option<String> + Send + Unconditional + Drop>,
+    pub getenv: Box<dyn Fn(&str) -> Option<String> + Send + Sync + Unconditional + Drop>,
     pub current: Vec<(String, FlagState)>,
-    pub subscribers: Vec<Box<dyn Fn(&[String]) + Unconditional + Drop>>,
+    pub subscribers: Vec<Arc<dyn Fn(&[String]) + Send + Sync + Unconditional + Drop>>,
 }
 
 fn assoc_opt<'a>(
@@ -35,12 +35,25 @@ fn assoc_opt<'a>(
 }
 
 pub fn resolve(t: &FlagService) -> Vec<(String, FlagState)> {
-    crate::server_seed::resolve_flags(&*t.getenv, &t.channel, (t.entries)())
+    // server_seed::FlagState and flag_service::FlagState are
+    // mirrors; map across (same as cli gated_tools_of).
+    crate::server_seed::resolve_flags(&*t.getenv, &t.channel, &(t.entries)())
+        .into_iter()
+        .map(|(name, state)| {
+            (
+                name,
+                FlagState {
+                    enabled: state.enabled,
+                    source: state.source,
+                },
+            )
+        })
+        .collect()
 }
 
-pub fn refresh(t: &Rc<RefCell<FlagService>>) {
-    let (next, changed, subscribers) = {
-        let service = t.borrow();
+pub fn refresh(t: &Arc<Mutex<FlagService>>) {
+    let (changed, subscribers) = {
+        let mut service = t.lock();
         let next = resolve(&service);
         let changed: Vec<String> = next
             .iter()
@@ -51,18 +64,16 @@ pub fn refresh(t: &Rc<RefCell<FlagService>>) {
                 _ => None,
             })
             .collect();
-        (next, changed, service.subscribers.len())
+        service.current = next;
+        (changed, service.subscribers.clone())
     };
-    t.borrow_mut().current = next;
     if !changed.is_empty() {
         // OCaml: List.iter (fun subscriber -> subscriber changed)
-        // t.subscribers. Index loop so a subscriber may itself
-        // touch the service, as in OCaml.
-        for index in 0..subscribers {
-            let service = t.borrow();
-            if let Some(subscriber) = service.subscribers.get(index) {
-                subscriber(&changed);
-            }
+        // t.subscribers. Subscribers are cloned out and called
+        // unlocked so a subscriber may itself touch the service,
+        // as in OCaml.
+        for subscriber in &subscribers {
+            subscriber(&changed);
         }
     }
 }
@@ -70,16 +81,16 @@ pub fn refresh(t: &Rc<RefCell<FlagService>>) {
 // OCaml: make ~entries ~channel ?(getenv = Sys.getenv_opt)
 //        ~subscribe_updated ()
 pub fn make(
-    entries: Box<dyn Fn() -> Vec<Entry> + Send + Unconditional + Drop>,
+    entries: Box<dyn Fn() -> Vec<Entry> + Send + Sync + Unconditional + Drop>,
     channel: String,
-    getenv: Option<Box<dyn Fn(&str) -> Option<String> + Send + Unconditional + Drop>>,
-    subscribe_updated: impl FnOnce(Box<dyn FnMut() + Unconditional + Drop>),
-) -> Rc<RefCell<FlagService>> {
-    let getenv: Box<dyn Fn(&str) -> Option<String> + Send + Unconditional + Drop> = match getenv {
+    getenv: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync + Unconditional + Drop>>,
+    subscribe_updated: impl FnOnce(Box<dyn FnMut() + Send + Sync + Unconditional + Drop>),
+) -> Arc<Mutex<FlagService>> {
+    let getenv: Box<dyn Fn(&str) -> Option<String> + Send + Sync + Unconditional + Drop> = match getenv {
         Some(getenv) => getenv,
         None => Box::new(|key| std::env::var(key).ok()),
     };
-    let t = Rc::new(RefCell::new(FlagService {
+    let t = Arc::new(Mutex::new(FlagService {
         entries,
         channel,
         getenv,
@@ -87,8 +98,8 @@ pub fn make(
         subscribers: Vec::new(),
     }));
     {
-        let resolved = resolve(&t.borrow());
-        t.borrow_mut().current = resolved;
+        let resolved = resolve(&t.lock());
+        t.lock().current = resolved;
     }
     {
         let t = t.clone();
@@ -114,7 +125,7 @@ pub fn enabled(t: &FlagService, key: &str) -> bool {
     }
 }
 
-pub fn on_changes(t: &mut FlagService, subscriber: Box<dyn Fn(&[String]) + Unconditional + Drop>) {
+pub fn on_changes(t: &mut FlagService, subscriber: Arc<dyn Fn(&[String]) + Send + Sync + Unconditional + Drop>) {
     t.subscribers.push(subscriber);
 }
 
@@ -128,27 +139,28 @@ pub const SESSION_SEARCH_ID: &str = "opencode.config.session-search";
 // carries sqlite_fts when its enabled value actually flips, so a
 // repeated config.updated does not restart it.
 pub fn start_session_search(
-    flags: &Rc<RefCell<FlagService>>,
-    start: Box<dyn Fn() + Send + Unconditional + Drop>,
+    flags: &Arc<Mutex<FlagService>>,
+    start: Box<dyn Fn() + Send + Sync + Unconditional + Drop>,
 ) {
-    let start: Rc<dyn Fn() + Unconditional + Drop + Send> = Rc::new(move || start());
+    let start: Arc<dyn Fn() + Send + Sync + Unconditional + Drop> =
+        Arc::new(move || start());
     {
         let flags = flags.clone();
         let start = start.clone();
         let subscriber_flags = flags.clone();
         on_changes(
-            &mut flags.borrow_mut(),
-            Box::new(move |keys: &[String]| {
+            &mut flags.lock(),
+            Arc::new(move |keys: &[String]| {
                 let flags = &subscriber_flags;
                 if keys.iter().any(|key| key == "sqlite_fts") {
-                    if enabled(&flags.borrow(), "sqlite_fts") {
+                    if enabled(&flags.lock(), "sqlite_fts") {
                         start()
                     }
                 }
             }),
         );
     }
-    if enabled(&flags.borrow(), "sqlite_fts") {
+    if enabled(&flags.lock(), "sqlite_fts") {
         start()
     }
 }

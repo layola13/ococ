@@ -69,6 +69,13 @@ unsafe extern "C" {
     fn ocsh_localtime(t: f64, fields: *mut i64) -> i32;
     fn ocsh_mktime(fields: *const i64, out_t: *mut f64) -> i32;
     fn ocsh_putenv(name: *const c_char, value: *const c_char) -> i32;
+    fn ocsh_random_bytes(buf: *mut u8, len: usize) -> i32;
+    fn ocsh_socketpair(out_a: *mut i32, out_b: *mut i32) -> i32;
+    fn ocsh_shutdown(fd: i32, how: i32) -> i32;
+    fn ocsh_select_readable(fd: i32, timeout_secs: f64, out_ready: *mut i32) -> i32;
+    fn ocsh_flock(fd: i32, lock: i32) -> i32;
+    fn ocsh_signal_pipe(out_read_fd: *mut i32) -> i32;
+    fn ocsh_signal_watch(sig: i32) -> i32;
 }
 
 /// A failed shim call: the operation and the real errno (positive).
@@ -500,4 +507,77 @@ pub fn putenv(name: &str, value: &str) -> Result<(), Error> {
     check("putenv", unsafe {
         ocsh_putenv(name_c.as_c_str().as_ptr(), value_c.as_c_str().as_ptr())
     })
+}
+
+/// CSPRNG bytes (sq_stubs.c caml_sq_random_bytes shape):
+/// getrandom(2) with /dev/urandom fallback in the shim. A
+/// failure is a loud Err with the real errno; the partially
+/// filled buffer is dropped, never returned as randomness.
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, Error> {
+    let mut buf = vec![0u8; n];
+    check("random_bytes", unsafe {
+        ocsh_random_bytes(buf.as_mut_ptr(), buf.len())
+    })?;
+    Ok(buf)
+}
+
+/// Unix.socketpair PF_UNIX SOCK_STREAM, both ends close-on-exec.
+pub fn socketpair() -> Result<(RawFd, RawFd), Error> {
+    let mut a: RawFd = -1;
+    let mut b: RawFd = -1;
+    check("socketpair", unsafe { ocsh_socketpair(&mut a, &mut b) })?;
+    Ok((a, b))
+}
+
+/// Unix.shutdown_command in OCaml constructor order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum Shutdown {
+    Receive,
+    Send,
+    All,
+}
+
+/// Unix.shutdown fd command.
+pub fn shutdown(fd: RawFd, how: Shutdown) -> Result<(), Error> {
+    let how = match how {
+        Shutdown::Receive => 0,
+        Shutdown::Send => 1,
+        Shutdown::All => 2,
+    };
+    check("shutdown", unsafe { ocsh_shutdown(fd, how) })
+}
+
+/// Platform.Process.select [fd] [] [] timeout: Ok(true) when fd
+/// is readable (EOF/error pending counts, as select reports it),
+/// Ok(false) on timeout. Negative timeout waits forever.
+pub fn select_readable(fd: RawFd, timeout_secs: f64) -> Result<bool, Error> {
+    let mut ready: i32 = 0;
+    check("select_readable", unsafe {
+        ocsh_select_readable(fd, timeout_secs, &mut ready)
+    })?;
+    Ok(ready != 0)
+}
+
+/// Unix.lockf fd F_LOCK/F_ULOCK 0: blocking exclusive flock /
+/// release. The lock is tied to the open file description and
+/// drops on close, exactly like the OCaml.
+pub fn flock(fd: RawFd, lock: bool) -> Result<(), Error> {
+    check("flock", unsafe { ocsh_flock(fd, lock as i32) })
+}
+
+/// Signal self-pipe read fd (created once, process-wide). Each
+/// delivered watched signal arrives as one byte holding the
+/// signal number; the reader thread dispatches from there, so
+/// no Rattle code runs in signal context.
+pub fn signal_pipe() -> Result<RawFd, Error> {
+    let mut fd: RawFd = -1;
+    check("signal_pipe", unsafe { ocsh_signal_pipe(&mut fd) })?;
+    Ok(fd)
+}
+
+/// Install the self-pipe handler for sig (Sys.signal Handle
+/// route): deliveries land on signal_pipe(). Replaces the
+/// previous disposition; signal_ignore/signal_default restore.
+pub fn signal_watch(sig: i32) -> Result<(), Error> {
+    check("signal_watch", unsafe { ocsh_signal_watch(sig) })
 }

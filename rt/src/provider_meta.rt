@@ -300,14 +300,14 @@ pub fn responses_body(
     base_request.tools = Vec::new();
     // lowered below against the Meta tool list
     base_request.tool_choice = None;
-    let base: crate::message::Json = crate::provider_responses::body(base_request);
+    let base: crate::message::Json = crate::provider_responses::body(&base_request);
     if tools.is_empty() {
         return Ok(base);
     }
     let custom: Vec<(String, crate::ai_freeform::Custom)> =
         crate::provider_responses::custom_tools(
-            tools.iter().cloned().map(openai_tool).collect::<Vec<_>>(),
-            request.freeform_formats.clone(),
+            &tools.iter().cloned().map(openai_tool).collect::<Vec<_>>(),
+            &request.freeform_formats,
         );
     let mut lowered: Vec<crate::message::Json> = Vec::new();
     for tool in tools.iter().cloned() {
@@ -333,11 +333,11 @@ pub fn responses_body(
     if let Some(choice) = request.tool_choice.clone() {
         let custom: Vec<(String, crate::ai_freeform::Custom)> =
             crate::provider_responses::custom_tools(
-                tools.iter().cloned().map(openai_tool).collect::<Vec<_>>(),
-                request.freeform_formats.clone(),
+                &tools.iter().cloned().map(openai_tool).collect::<Vec<_>>(),
+                &request.freeform_formats,
             );
         let value: crate::message::Json =
-            crate::provider_responses::lower_tool_choice(custom, choice);
+            crate::provider_responses::lower_tool_choice(&custom, &choice);
         body = set_field("tool_choice".to_string(), Some(value), body);
     }
     Ok(body)
@@ -457,7 +457,7 @@ pub fn messages_body(
     let mut base_request = request.clone();
     base_request.tools = Vec::new();
     base_request.tool_choice = None;
-    let mut base: crate::message::Json = crate::provider_anthropic::body(base_request);
+    let mut base: crate::message::Json = crate::provider_anthropic::body(&base_request);
     if let Some(crate::message::Json::Array(messages)) =
         field("messages", &base)
     {
@@ -549,8 +549,9 @@ pub fn create_parser(
     let include_raw = include_raw.unwrap_or(false);
     let custom_tools = custom_tools.unwrap_or_default();
     let inner: crate::provider_responses::Parser = crate::provider_responses::create_parser(
-        metadata_key.to_string(),
+        metadata_key,
         include_raw,
+        None,
         custom_tools,
     );
     Parser {
@@ -869,7 +870,7 @@ pub fn step_json(
         }
         let payload: String = crate::provider_openai::json_to_string(&json);
         let events: Result<Vec<crate::turn::Event>, Error> =
-            crate::provider_responses::step(parser.inner.clone(), payload);
+            crate::provider_responses::step(&mut parser.inner, &payload);
         return match events {
             Err(error) => Err(error),
             Ok(events) => {
@@ -880,7 +881,7 @@ pub fn step_json(
     }
     let payload: String = crate::provider_openai::json_to_string(&json);
     let events: Result<Vec<crate::turn::Event>, Error> =
-        crate::provider_responses::step(parser.inner.clone(), payload);
+        crate::provider_responses::step(&mut parser.inner, &payload);
     match events {
         Err(error) => Err(error),
         Ok(events) => {
@@ -961,8 +962,8 @@ pub struct MessagesParser {
 
 pub fn create_messages_parser(include_raw: Option<bool>) -> MessagesParser {
     let inner: crate::provider_anthropic::Parser = crate::provider_anthropic::create_parser(
-        metadata_key.to_string(),
-        include_raw.unwrap_or(false),
+        Some(metadata_key.to_string()),
+        include_raw,
     );
     MessagesParser { inner }
 }
@@ -972,7 +973,7 @@ pub fn messages_step(
     payload: String,
 ) -> Result<Vec<crate::turn::Event>, Error> {
     let events: Result<Vec<crate::turn::Event>, Error> =
-        crate::provider_anthropic::step(parser.inner.clone(), payload);
+        crate::provider_anthropic::step(&mut parser.inner, &payload);
     events
 }
 
@@ -981,7 +982,7 @@ pub fn messages_parse_sse(
     body: String,
 ) -> Result<Vec<crate::turn::Event>, Error> {
     let events: Result<Vec<crate::turn::Event>, Error> =
-        crate::provider_anthropic::parse_sse(metadata_key.to_string(), include_raw, body);
+        crate::provider_anthropic::parse_sse(Some(metadata_key.to_string()), include_raw, &body);
     events
 }
 

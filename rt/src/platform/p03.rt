@@ -19,9 +19,18 @@ pub mod terminal {
     //   behaviour is verbatim.
     // - Windows: the console counterpart (see lib/platform.ml).
     //
-    // RT-STUB: termios tcgetattr/tcsetattr and Win32 console mode
-    // route through the C shim (rt/C-SHIM.md); create/apply/restore
-    // panic loudly until it lands. Pure mode transforms are real.
+    // POSIX is real via libc tcgetattr/tcsetattr declared below.
+    // The C shim (crate::cshim, rt/C-SHIM.md) has landed, but its
+    // termios surface is only the cfmakeraw preset (term_raw /
+    // term_restore); an arbitrary caller transform of the captured
+    // termios needs tcgetattr/tcsetattr on the opaque bytes, so
+    // this module binds libc directly (same pattern as
+    // platform::process in p02).  Win32 console mode has not
+    // landed: create/apply/restore return a loud RT-STUB Err on
+    // Windows, never a fake Ok.  Failures are Result Err carrying
+    // the op name and real errno, the shape of OCaml's Unix_error
+    // at these sites; callers map/swallow exactly where OCaml
+    // caught it.  Pure mode transforms are real.
 
     #[derive(Clone, Copy, PartialEq, Eq, Drop)]
     pub enum WindowsMode {
@@ -85,10 +94,11 @@ pub mod terminal {
         original | ENABLE_VIRTUAL_TERMINAL_PROCESSING
     }
 
+    #[derive(Drop)]
     pub struct Terminal {
         pub fd: i32,
         // POSIX captured termios; None on Windows. Opaque bytes
-        // until the C shim lands.
+        // (TERMIOS_CAP buffer, libc struct termios at its head).
         pub saved_tc: Option<Vec<u8>>,
         pub applied_tc: Option<Vec<u8>>,
         // Windows captured console modes; -1 = not a console
@@ -104,26 +114,119 @@ pub mod terminal {
 
     pub fn cp_utf8() -> i64 { 65001 }
 
-    pub fn create<F: Fn(&[u8]) -> Vec<u8>>(
-        _fd: i32,
+    // libc termios surface.  struct termios is opaque here: the
+    // buffer is TERMIOS_CAP bytes (glibc struct termios is 60,
+    // musl 60, macOS 72; 128 covers all with headroom) and only
+    // tcgetattr/tcsetattr and the caller's byte transform touch
+    // it.  TCSANOW is 0 on Linux and macOS.
+    const TERMIOS_CAP: usize = 128;
+    const TCSANOW: i32 = 0;
+
+    unsafe extern "C" {
+        #[link_name = "__errno_location"]
+        fn errno_location() -> *mut i32;
+        #[link_name = "tcgetattr"]
+        fn libc_tcgetattr(fd: i32, termios: *mut u8) -> i32;
+        #[link_name = "tcsetattr"]
+        fn libc_tcsetattr(fd: i32, action: i32, termios: *const u8) -> i32;
+    }
+
+    fn errno() -> i32 {
+        unsafe { *errno_location() }
+    }
+
+    fn windows_stub(op: &str) -> String {
+        format!(
+            "RT-STUB: terminal::{} (Win32 console mode not landed)",
+            op
+        )
+    }
+
+    // Capture only, exactly like OCaml: tcgetattr into saved_tc,
+    // applied_tc = transform(saved); nothing is applied until
+    // apply.  tcgetattr failure (non-tty fd) is Err, the
+    // Unix_error OCaml raised here.
+    pub fn create<F: Fn(&[u8]) -> Vec<u8> + Drop>(
+        fd: i32,
         _windows: WindowsMode,
-        _transform: F,
-    ) -> Terminal {
-        panic!(
-            "RT-STUB: terminal::create (tcgetattr/console mode), C shim not landed (rt/C-SHIM.md)"
-        )
+        transform: F,
+    ) -> Result<Terminal, String> {
+        if crate::platform::is_windows() {
+            return Err(windows_stub("create"));
+        }
+        let mut saved_tc = vec![0u8; TERMIOS_CAP];
+        let rc = unsafe { libc_tcgetattr(fd, saved_tc.as_mut_ptr()) };
+        if rc != 0 {
+            return Err(format!(
+                "terminal::create tcgetattr(fd={}) failed: errno {}",
+                fd,
+                errno()
+            ));
+        }
+        let mut applied_tc = transform(&saved_tc);
+        // A short transform result must not make tcsetattr read
+        // past the Vec: pad the tail from the captured bytes, so
+        // bytes the transform did not specify keep saved values.
+        if applied_tc.len() < TERMIOS_CAP {
+            let tail = saved_tc[applied_tc.len()..].to_vec();
+            applied_tc.extend_from_slice(&tail);
+        }
+        Ok(Terminal {
+            fd,
+            saved_tc: Some(saved_tc),
+            applied_tc: Some(applied_tc),
+            saved_in_mode: -1,
+            applied_in_mode: -1,
+            saved_out_mode: -1,
+            saved_err_mode: -1,
+            saved_cp: -1,
+            saved_out_cp: -1,
+        })
     }
 
-    pub fn apply(_t: &Terminal) {
-        panic!(
-            "RT-STUB: terminal::apply (tcsetattr/console mode), C shim not landed (rt/C-SHIM.md)"
-        )
+    fn tcsetattr_from(
+        t: &Terminal,
+        tc: &Option<Vec<u8>>,
+        op: &str,
+    ) -> Result<(), String> {
+        if crate::platform::is_windows() {
+            return Err(windows_stub(op));
+        }
+        match tc {
+            // POSIX create always captures Some; None is the
+            // Windows-shaped record, whose console-mode apply /
+            // restore has not landed.  Loud Err, never fake Ok.
+            None => Err(windows_stub(op)),
+            Some(bytes) => {
+                // Stage through a full TERMIOS_CAP buffer so a
+                // hand-built short Vec cannot make tcsetattr read
+                // out of bounds.
+                let mut buf = vec![0u8; TERMIOS_CAP];
+                let n = bytes.len().min(TERMIOS_CAP);
+                buf[..n].copy_from_slice(&bytes[..n]);
+                let rc = unsafe {
+                    libc_tcsetattr(t.fd, TCSANOW, buf.as_ptr())
+                };
+                if rc != 0 {
+                    Err(format!(
+                        "terminal::{} tcsetattr(fd={}, TCSANOW) failed: errno {}",
+                        op,
+                        t.fd,
+                        errno()
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+        }
     }
 
-    pub fn restore(_t: &Terminal) {
-        panic!(
-            "RT-STUB: terminal::restore (tcsetattr/console mode), C shim not landed (rt/C-SHIM.md)"
-        )
+    pub fn apply(t: &Terminal) -> Result<(), String> {
+        tcsetattr_from(t, &t.applied_tc, "apply")
+    }
+
+    pub fn restore(t: &Terminal) -> Result<(), String> {
+        tcsetattr_from(t, &t.saved_tc, "restore")
     }
 
     // Controlling-terminal device for input when stdin is piped:

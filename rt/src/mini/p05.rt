@@ -290,14 +290,19 @@ pub fn parse_osc_color_reply(text: &str)
 
 /* Query on [fd] (already raw, echo off). Non-tty or no answer
    within [timeout] seconds yields [(None, None)].
-   RT-STUB: Unix.isatty/read/write have no std surface here and
-   crate::cshim must not be called from this module yet, so the
-   probe is loud rather than faking (None, None). */
+   Unix.isatty goes through crate::cshim, so the non-tty arm is
+   real; the tty arm needs Unix.read/write, which cshim has no
+   surface for, so it stays a loud RT-STUB rather than faking
+   a no-answer (None, None) on a real terminal. */
 pub fn probe_terminal_colors(timeout: Option<f64>, fd: i32)
     -> (Option<(i64, i64, i64)>, Option<(i64, i64, i64)>) {
     let _ = timeout.unwrap_or(0.15);
-    let _ = fd;
-    panic!("RT-STUB: Unix.isatty/read/write (OSC color probe)")
+    match crate::cshim::isatty(fd) {
+        Ok(false) => (None, None),
+        Ok(true) => panic!(
+            "RT-STUB: Unix.read/write (OSC color probe; no read/write surface in crate::cshim)"),
+        Err(error) => panic!("Unix.isatty: {}", error.message()),
+    }
 }
 
 /* Tokens occupying the context window after the most recent

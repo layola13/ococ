@@ -239,14 +239,73 @@ pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
 pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
 pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
 pub fn rt_lazy_force<A: Drop>(x: A) -> A { x } // RT-TODO: Lazy.t representation
-pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
-pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+// Digest.string/to_hex: pure MD5 (RFC 1321), same shape as
+// codemode_exec's rt_md5_bytes. Digest.t is the raw 16 bytes;
+// here each byte rides as the char of the same code point and
+// to_hex masks back to a byte, so the pair round-trips.
+fn rt_md5_bytes(data: &[u8]) -> [u8; 16] {
+    const S: [u32; 64] = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+    const K: [u32; 64] = [0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391];
+    let mut msg = data.to_vec();
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 { msg.push(0); }
+    msg.extend_from_slice(&bit_len.to_le_bytes());
+    let (mut a0, mut b0, mut c0, mut d0): (u32, u32, u32, u32) =
+        (0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476);
+    for chunk in msg.chunks(64) {
+        let mut m = [0u32; 16];
+        for i in 0..16 {
+            m[i] = u32::from_le_bytes([chunk[i*4], chunk[i*4+1], chunk[i*4+2], chunk[i*4+3]]);
+        }
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5*i + 1) % 16),
+                2 => (b ^ c ^ d, (3*i + 5) % 16),
+                _ => (c ^ (b | !d), (7*i) % 16),
+            };
+            let tmp = d;
+            d = c;
+            c = b;
+            b = b.wrapping_add(
+                a.wrapping_add(f).wrapping_add(K[i]).wrapping_add(m[g]).rotate_left(S[i]),
+            );
+            a = tmp;
+        }
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&a0.to_le_bytes());
+    out[4..8].copy_from_slice(&b0.to_le_bytes());
+    out[8..12].copy_from_slice(&c0.to_le_bytes());
+    out[12..16].copy_from_slice(&d0.to_le_bytes());
+    out
+}
+pub fn rt_digest_string(s: &str) -> String {
+    rt_md5_bytes(s.as_bytes()).iter().map(|b| *b as char).collect()
+}
+pub fn rt_digest_to_hex(s: &str) -> String {
+    s.chars().map(|c| format!("{:02x}", c as u32 & 0xff)).collect()
+}
 pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
 pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
-pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
-pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
+// Mutex.lock/unlock/try_lock + Condition.wait stay loud stubs:
+// the &Mutex<()> shape cannot hold a guard between lock and
+// unlock (cli parts store Mutex<()> fields, e.g. p03 catalog_
+// mutex, p07 statics), so a correct implementation needs the
+// RtMutex bool+condvar representation other modules adopted,
+// which changes these signatures and the field types in cli/*.rt
+// -- outside this file. Locking and dropping the guard here
+// would fake mutual exclusion.
+pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime (needs RtMutex type change in cli/*.rt)") }
+pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime (needs RtMutex type change in cli/*.rt)") }
 pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
-pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
+pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait guard pairing (needs RtMutex type change in cli/*.rt)") }
 pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
 pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
 pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
@@ -257,22 +316,46 @@ pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } /
 pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
 pub fn rt_ksprintf<A: Drop, F: Fn(String) -> A + Drop>(f: F, s: String) -> A { f(s) }
 // cli-only rt_* helpers (OCaml Unix/Sys/Filename/List/Option semantics).
-// RT-STUB: subprocess/pty/termios/signal sites panic loudly until the
-// C shim (rt/C-SHIM.md) lands; no fake success.
+// Subprocess/pty/termios/signal helpers go through crate::cshim
+// (rt/C-SHIM.md); remaining RT-STUBs below name their blocker
+// (channel/mutex type debt, no cshim socket surface). No fake
+// success anywhere.
 pub type RtRef<T> = std::sync::Arc<std::sync::Mutex<T>>;
 pub type rt_hashtbl_t<K: std::hash::Hash + Eq + Drop, V: Drop> = std::collections::HashMap<K, V>;
-pub fn rt_buffer_add_channel(_b: &mut String, _ch: RtAny, _n: i64) { panic!("RT-STUB: Buffer.add_channel") }
+// Buffer.add_channel: channel is RtAny=String type debt (the
+// original channel comes from Unix.open_process_in, which also
+// cannot ride in a String); no fd/child to read from here.
+pub fn rt_buffer_add_channel(_b: &mut String, _ch: RtAny, _n: i64) { panic!("RT-STUB: Buffer.add_channel channel type debt (RtAny=String)") }
 pub fn rt_buffer_add_subbytes(b: &mut String, s: &[u8], off: i64, len: i64) { b.push_str(&String::from_utf8_lossy(&s[off as usize..(off + len) as usize])); }
 pub fn rt_filename_extension(p: &str) -> String { std::path::Path::new(p).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default() }
 pub fn rt_filename_is_relative(p: &str) -> bool { std::path::Path::new(p).is_relative() }
 pub fn rt_filename_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
-pub fn rt_filename_temp_file(_prefix: &str, _suffix: &str) -> String { panic!("RT-STUB: Filename.temp_file") }
+// Filename.temp_file: OCaml creates the file (0o600) under the
+// temp dir with a random middle and returns its name; retry on
+// collision, loud Sys_error after repeated failure.
+pub fn rt_filename_temp_file(prefix: &str, suffix: &str) -> String {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let dir = std::env::temp_dir();
+    for _ in 0..100 {
+        let rand = match crate::cshim::random_bytes(6) {
+            Ok(bytes) => bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>(),
+            Err(error) => panic!("Sys_error: Filename.temp_file: {}", error.message()),
+        };
+        let path = dir.join(format!("{}{}{}", prefix, rand, suffix));
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(_file) => return path.to_string_lossy().to_string(),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => panic!("Sys_error: Filename.temp_file {}: {}", path.to_string_lossy(), error),
+        }
+    }
+    panic!("Sys_error: Filename.temp_file: cannot create unique file in {}", dir.to_string_lossy())
+}
 pub fn rt_list_filteri<A: Drop, F: Fn(i64, &A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect() }
 pub fn rt_list_map2<A: Drop, B: Drop, C: Drop, F: Fn(A, B) -> C + Drop>(f: F, xs: Vec<A>, ys: Vec<B>) -> Vec<C> { xs.into_iter().zip(ys.into_iter()).map(|(a, b)| f(a, b)).collect() }
 pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
 pub fn rt_list_sort_uniq<A: Ord + Drop>(mut xs: Vec<A>) -> Vec<A> { xs.sort(); xs.dedup(); xs }
 pub fn rt_list_stable_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
-pub fn rt_mutex_try_lock(_m: &std::sync::Mutex<()>) -> bool { panic!("RT-STUB: Mutex.try_lock guard lifetime") }
+pub fn rt_mutex_try_lock(_m: &std::sync::Mutex<()>) -> bool { panic!("RT-STUB: Mutex.try_lock guard lifetime (needs RtMutex type change in cli/*.rt)") }
 pub fn rt_option_iter<A: Drop, F: Fn(A) + Drop>(f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
 pub fn rt_option_join<A: Drop>(x: Option<Option<A>>) -> Option<A> { x.flatten() }
 pub fn rt_option_some<A: Drop>(x: A) -> Option<A> { Some(x) }
@@ -281,51 +364,246 @@ pub fn rt_string_ends_with<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(s: S, suf
 pub fn rt_string_starts_with<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(s: S, prefix: T) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
 pub fn rt_sys_argv() -> Vec<String> { std::env::args().collect() }
 pub fn rt_sys_chdir(p: &str) { std::env::set_current_dir(p).unwrap_or_else(|_| panic!("Sys_error: chdir")); }
-pub fn rt_sys_command(_cmd: &str) -> i64 { panic!("RT-STUB: Sys.command subprocess (C shim)") }
+// Sys.command: /bin/sh -c with inherited stdio (OCaml shape);
+// exit code, or 128+signal when killed by a signal.
+pub fn rt_sys_command(cmd: &str) -> i64 {
+    let opts = crate::cshim::SpawnOptions {
+        argv: vec!["/bin/sh".to_string(), "-c".to_string(), cmd.to_string()],
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Inherit,
+        stdout: crate::cshim::Stdio::Inherit,
+        stderr: crate::cshim::Stdio::Inherit,
+    };
+    let child = match crate::cshim::spawn(&opts) {
+        Ok(child) => child,
+        Err(error) => panic!("Sys_error: Sys.command: {}", error.message()),
+    };
+    match child.wait() {
+        Ok(crate::cshim::ExitStatus::Exited(code)) => code as i64,
+        Ok(crate::cshim::ExitStatus::Signaled(sig)) => 128 + sig as i64,
+        Ok(other) => panic!("Sys_error: Sys.command: unexpected wait status {:?}", other),
+        Err(error) => panic!("Sys_error: Sys.command wait: {}", error.message()),
+    }
+}
 pub fn rt_sys_executable_name() -> String { std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default() }
 pub fn rt_sys_rename(a: &str, b: &str) { std::fs::rename(a, b).unwrap_or_else(|_| panic!("Sys_error: rename")); }
-pub fn rt_sys_set_signal(_signum: i64, _handler: RtAny) -> RtAny { panic!("RT-STUB: Sys.set_signal (C shim)") }
+// Sys.set_signal: handler is RtAny text; "Signal_ignore" and
+// "Signal_default" go through the C shim, Signal_handle (a
+// closure) cannot ride in a String and stays loud. Returns the
+// previous handler as tracked here; before the first set it
+// reports Signal_default (the shim has no query surface, and
+// the original call site ignores the result).
+pub static rt_signal_previous: std::sync::Mutex<Vec<(i64, String)>> =
+    std::sync::Mutex::new(Vec::new());
+pub fn rt_sys_set_signal(signum: i64, handler: RtAny) -> RtAny {
+    let result = if handler.contains("Signal_ignore") {
+        crate::cshim::signal_ignore(signum as i32)
+    } else if handler.contains("Signal_default") {
+        crate::cshim::signal_default(signum as i32)
+    } else {
+        panic!("RT-STUB: Sys.set_signal handler {:?} (Signal_handle closure cannot ride in RtAny=String)", handler)
+    };
+    if let Err(error) = result {
+        panic!("Invalid_argument: Sys.set_signal {}: {}", signum, error.message());
+    }
+    let mut previous = rt_signal_previous.lock();
+    let old = previous.iter().find(|(sig, _)| *sig == signum)
+        .map(|(_, h)| h.clone()).unwrap_or_else(|| "Signal_default".to_string());
+    previous.retain(|(sig, _)| *sig != signum);
+    previous.push((signum, handler));
+    old
+}
 pub fn rt_sys_sigint() -> i64 { 2 }
 pub fn rt_sys_sigpipe() -> i64 { 13 }
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RtUnixStat { pub st_kind: String, pub st_mtime: f64, pub st_size: i64 }
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RtUnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64 }
-pub fn rt_unix_accept(_fd: i64) -> (i64, String) { panic!("RT-STUB: Unix.accept") }
-pub fn rt_unix_bind(_fd: i64, _addr: RtAny) { panic!("RT-STUB: Unix.bind") }
+// Unix.socket/bind/listen/accept/setsockopt stay loud stubs:
+// crate::cshim has no socket surface, and std::net only offers
+// fused TcpListener::bind (no unbound socket fd to bind/listen
+// in separate steps, no setsockopt), so an i64 fd here would be
+// fabricated. Needs cshim socket/bind/listen/accept/setsockopt.
+pub fn rt_unix_accept(_fd: i64) -> (i64, String) { panic!("RT-STUB: Unix.accept (no crate::cshim socket surface)") }
+pub fn rt_unix_bind(_fd: i64, _addr: RtAny) { panic!("RT-STUB: Unix.bind (no crate::cshim socket surface)") }
 pub fn rt_unix_chdir(p: &str) { rt_sys_chdir(p); }
-pub fn rt_unix_close(_fd: i64) { panic!("RT-STUB: Unix.close fd ownership") }
-pub fn rt_unix_close_process_in(_ch: RtAny) -> i64 { panic!("RT-STUB: Unix.close_process_in subprocess (C shim)") }
+pub fn rt_unix_close(fd: i64) {
+    if let Err(error) = crate::cshim::close(fd as i32) {
+        panic!("Unix_error: close {}: {}", fd, error.message());
+    }
+}
+// Unix.open_process_in/close_process_in and out_channel_of_descr
+// stay loud stubs: the channel is RtAny=String and cannot hold
+// the child pid + pipe fd (or fd) the close/read side needs.
+pub fn rt_unix_close_process_in(_ch: RtAny) -> i64 { panic!("RT-STUB: Unix.close_process_in channel type debt (RtAny=String cannot hold child+pipe)") }
 pub fn rt_unix_environment() -> Vec<String> { std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect() }
 pub fn rt_unix_error_message(e: &str) -> String { e.to_string() }
-pub fn rt_unix_geteuid() -> i64 { panic!("RT-STUB: Unix.geteuid") }
-pub fn rt_unix_gethostbyname(_h: &str) -> RtAny { panic!("RT-STUB: Unix.gethostbyname") }
+// Unix.geteuid/getppid: no cshim surface; /proc/self/status
+// carries both (Uid: real effective saved fs). Loud on any
+// parse failure, never a guessed id.
+fn rt_proc_status_field(name: &str) -> Vec<i64> {
+    let text = std::fs::read_to_string("/proc/self/status")
+        .unwrap_or_else(|e| panic!("Unix_error: /proc/self/status: {}", e));
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix(name) {
+            let fields: Vec<i64> = rest.split_whitespace()
+                .filter_map(|w| w.parse::<i64>().ok()).collect();
+            if !fields.is_empty() { return fields; }
+        }
+    }
+    panic!("Unix_error: {} not in /proc/self/status", name)
+}
+pub fn rt_unix_geteuid() -> i64 {
+    let uid = rt_proc_status_field("Uid:");
+    if uid.len() < 2 { panic!("Unix_error: Uid line in /proc/self/status has no effective uid"); }
+    uid[1]
+}
+// Unix.gethostbyname/h_addr_list pair: host_entry rides in
+// RtAny as the comma-joined resolved IP literals (the only
+// field callers read is h_addr_list); resolution failure is
+// OCaml's Not_found, loud. Same to_socket_addrs route p36 uses.
+pub fn rt_unix_gethostbyname(h: &str) -> RtAny {
+    use std::net::ToSocketAddrs as _;
+    match format!("{}:0", h).to_socket_addrs() {
+        Ok(addrs) => {
+            let mut ips: Vec<String> = addrs.map(|a| a.ip().to_string()).collect();
+            ips.sort();
+            ips.dedup();
+            if ips.is_empty() { panic!("Not_found: Unix.gethostbyname {}", h); }
+            ips.join(",")
+        }
+        Err(_) => panic!("Not_found: Unix.gethostbyname {}", h),
+    }
+}
 pub fn rt_unix_gethostname() -> String { std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default() }
 pub fn rt_unix_getpid() -> i64 { std::process::id() as i64 }
-pub fn rt_unix_getppid() -> i64 { panic!("RT-STUB: Unix.getppid") }
+pub fn rt_unix_getppid() -> i64 { rt_proc_status_field("PPid:")[0] }
 pub fn rt_unix_gettimeofday() -> f64 { rt_sys_time() }
-pub fn rt_unix_gmtime(_t: f64) -> RtUnixTm { panic!("RT-STUB: Unix.gmtime") }
-pub fn rt_unix_h_addr_list(_e: RtAny) -> Vec<String> { panic!("RT-STUB: Unix.h_addr_list") }
+pub fn rt_unix_gmtime(t: f64) -> RtUnixTm {
+    // Civil-from-days (Howard Hinnant algorithm), UTC; no
+    // cshim gmtime surface. tm_mon 0-11, tm_year since 1900.
+    if !t.is_finite() { panic!("Unix_error: gmtime non-finite time {}", t); }
+    let secs = t.floor() as i64;
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    RtUnixTm {
+        tm_sec: tod % 60, tm_min: (tod / 60) % 60, tm_hour: tod / 3600,
+        tm_mday: d, tm_mon: m - 1, tm_year: year - 1900,
+    }
+}
+pub fn rt_unix_h_addr_list(e: RtAny) -> Vec<String> {
+    if e.is_empty() { return Vec::new(); }
+    e.split(',').map(|ip| ip.to_string()).collect()
+}
 pub fn rt_unix_inet_addr_loopback() -> String { "127.0.0.1".to_string() }
-pub fn rt_unix_isatty(_fd: i64) -> bool { panic!("RT-STUB: Unix.isatty termios (C shim)") }
-pub fn rt_unix_kill(_pid: i64, _sig: i64) { panic!("RT-STUB: Unix.kill signal (C shim)") }
-pub fn rt_unix_listen(_fd: i64, _backlog: i64) { panic!("RT-STUB: Unix.listen") }
-pub fn rt_unix_localtime(_t: f64) -> RtUnixTm { panic!("RT-STUB: Unix.localtime") }
+pub fn rt_unix_isatty(fd: i64) -> bool {
+    // OCaml Unix.isatty is Val_bool(isatty(fd)): false on any
+    // error (ENOTTY, EBADF), never raises.
+    match crate::cshim::isatty(fd as i32) { Ok(v) => v, Err(_) => false }
+}
+pub fn rt_unix_kill(pid: i64, sig: i64) {
+    // Raw signal numbers (rt_sys_sigint/sigpipe shape here).
+    if let Err(error) = crate::cshim::kill_pid(pid as i32, sig as i32) {
+        panic!("Unix_error: kill {} {}: {}", pid, sig, error.message());
+    }
+}
+pub fn rt_unix_listen(_fd: i64, _backlog: i64) { panic!("RT-STUB: Unix.listen (no crate::cshim socket surface)") }
+pub fn rt_unix_localtime(t: f64) -> RtUnixTm {
+    match crate::cshim::localtime(t) {
+        Ok(tm) => RtUnixTm { tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour, tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year },
+        Err(error) => panic!("Unix_error: localtime: {}", error.message()),
+    }
+}
 pub fn rt_unix_lstat(p: &str) -> RtUnixStat { rt_unix_stat(p) }
 pub fn rt_unix_mkdir(p: &str, _perm: i64) { std::fs::create_dir(p).unwrap_or_else(|_| panic!("Unix_error: mkdir")); }
-pub fn rt_unix_open_process_in(_cmd: &str) -> RtAny { panic!("RT-STUB: Unix.open_process_in subprocess (C shim)") }
-pub fn rt_unix_openfile(_p: &str, _flags: RtAny, _perm: i64) -> i64 { panic!("RT-STUB: Unix.openfile fd ownership") }
-pub fn rt_unix_out_channel_of_descr(_fd: i64) -> RtAny { panic!("RT-STUB: Unix.out_channel_of_descr") }
-pub fn rt_unix_pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe subprocess (C shim)") }
-pub fn rt_unix_putenv(_k: &str, _v: &str) { panic!("RT-STUB: Unix.putenv (no std::env::set_var)") }
-pub fn rt_unix_read(_fd: i64, _buf: &mut Vec<u8>, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.read fd ownership") }
+pub fn rt_unix_open_process_in(_cmd: &str) -> RtAny { panic!("RT-STUB: Unix.open_process_in channel type debt (RtAny=String cannot hold child+pipe)") }
+// Unix.openfile: flags ride in RtAny as space/comma-separated
+// OCaml flag names (O_RDONLY/O_WRONLY/O_RDWR/O_CREAT/O_TRUNC/
+// O_APPEND/O_EXCL/O_CLOEXEC/O_NONBLOCK); unknown names panic
+// loud rather than being dropped. The returned raw fd is the
+// caller's to close (rt_unix_close); perm applies on create.
+pub fn rt_unix_openfile(p: &str, flags: RtAny, perm: i64) -> i64 {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::os::unix::io::IntoRawFd as _;
+    let mut opts = std::fs::OpenOptions::new();
+    let mut access = 0;
+    for flag in flags.split(|c: char| c == ' ' || c == ',' || c == ';' || c == '[' || c == ']') {
+        match flag {
+            "" => {}
+            "O_RDONLY" => { opts.read(true); access += 1; }
+            "O_WRONLY" => { opts.write(true); access += 1; }
+            "O_RDWR" => { opts.read(true).write(true); access += 1; }
+            "O_CREAT" => { opts.create(true); }
+            "O_TRUNC" => { opts.truncate(true); }
+            "O_APPEND" => { opts.append(true); }
+            "O_EXCL" => { opts.create_new(true); }
+            "O_CLOEXEC" => { opts.custom_flags(0o2000000); } // O_CLOEXEC
+            "O_NONBLOCK" => { opts.custom_flags(0o4000); } // O_NONBLOCK
+            other => panic!("Unix_error: openfile {}: unknown flag {:?}", p, other),
+        }
+    }
+    if access != 1 {
+        panic!("Unix_error: openfile {}: flags {:?} need exactly one of O_RDONLY/O_WRONLY/O_RDWR", p, flags);
+    }
+    match opts.mode(perm as u32).open(p) {
+        Ok(file) => file.into_raw_fd() as i64,
+        Err(error) => panic!("Unix_error: openfile {}: {}", p, error),
+    }
+}
+pub fn rt_unix_out_channel_of_descr(_fd: i64) -> RtAny { panic!("RT-STUB: Unix.out_channel_of_descr channel type debt (RtAny=String cannot hold fd)") }
+pub fn rt_unix_pipe() -> (i64, i64) {
+    // cshim pipe sets close-on-exec on both ends (the original
+    // call sites are Unix.pipe ~cloexec:true).
+    match crate::cshim::pipe() {
+        Ok((read_fd, write_fd)) => (read_fd as i64, write_fd as i64),
+        Err(error) => panic!("Unix_error: pipe: {}", error.message()),
+    }
+}
+pub fn rt_unix_putenv(k: &str, v: &str) {
+    // setenv + tzset via cshim, so TZ changes reach localtime.
+    if let Err(error) = crate::cshim::putenv(k, v) {
+        panic!("Unix_error: putenv {}: {}", k, error.message());
+    }
+}
+// Unix.read/write on a raw fd: ManuallyDrop<File> borrows the
+// fd without owning it (caller still closes via rt_unix_close);
+// works for files, pipes and sockets alike. Bounds are checked
+// loud (OCaml Invalid_argument), errors are Unix_error.
+pub fn rt_unix_read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    if off < 0 || len < 0 || off + len > buf.len() as i64 {
+        panic!("Invalid_argument: Unix.read off {} len {} buf {}", off, len, buf.len());
+    }
+    let mut file = std::mem::ManuallyDrop::new(
+        unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    match file.read(&mut buf[off as usize..(off + len) as usize]) {
+        Ok(count) => count as i64,
+        Err(error) => panic!("Unix_error: read {}: {}", fd, error),
+    }
+}
 pub fn rt_unix_realpath(p: &str) -> String { std::fs::canonicalize(p).map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|_| panic!("Unix_error: realpath")) }
 pub fn rt_unix_rename(a: &str, b: &str) { rt_sys_rename(a, b); }
 pub fn rt_unix_rmdir(p: &str) { std::fs::remove_dir(p).unwrap_or_else(|_| panic!("Unix_error: rmdir")); }
-pub fn rt_unix_set_close_on_exec(_fd: i64) { panic!("RT-STUB: Unix.set_close_on_exec") }
-pub fn rt_unix_setsockopt(_fd: i64, _opt: RtAny, _v: RtAny) { panic!("RT-STUB: Unix.setsockopt") }
+pub fn rt_unix_set_close_on_exec(fd: i64) {
+    if let Err(error) = crate::cshim::set_cloexec(fd as i32, true) {
+        panic!("Unix_error: set_close_on_exec {}: {}", fd, error.message());
+    }
+}
+pub fn rt_unix_setsockopt(_fd: i64, _opt: RtAny, _v: RtAny) { panic!("RT-STUB: Unix.setsockopt (no crate::cshim socket surface)") }
 pub fn rt_unix_sleepf(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
-pub fn rt_unix_socket(_domain: RtAny, _kind: RtAny, _proto: i64) -> i64 { panic!("RT-STUB: Unix.socket") }
+pub fn rt_unix_socket(_domain: RtAny, _kind: RtAny, _proto: i64) -> i64 { panic!("RT-STUB: Unix.socket (no crate::cshim socket surface)") }
 pub fn rt_unix_stat(p: &str) -> RtUnixStat { let m = std::fs::metadata(p).unwrap_or_else(|_| panic!("Unix_error: stat")); RtUnixStat { st_kind: if m.is_dir() { "S_DIR".to_string() } else { "S_REG".to_string() }, st_mtime: m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0), st_size: m.len() as i64 } }
 pub fn rt_unix_stderr() -> i64 { 2 }
 pub fn rt_unix_stdin() -> i64 { 0 }
@@ -338,9 +616,52 @@ pub fn rt_unix_tm_mon(t: &RtUnixTm) -> i64 { t.tm_mon }
 pub fn rt_unix_tm_sec(t: &RtUnixTm) -> i64 { t.tm_sec }
 pub fn rt_unix_tm_year(t: &RtUnixTm) -> i64 { t.tm_year }
 pub fn rt_unix_unlink(p: &str) { std::fs::remove_file(p).unwrap_or_else(|_| panic!("Unix_error: unlink")); }
-pub fn rt_unix_waitpid(_flags: RtAny, _pid: i64) -> (i64, RtAny) { panic!("RT-STUB: Unix.waitpid subprocess (C shim)") }
-pub fn rt_unix_write(_fd: i64, _buf: &[u8], _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.write fd ownership") }
-pub fn rt_unix_write_substring(_fd: i64, _s: &str, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.write_substring fd ownership") }
+// Unix.waitpid: flags ride in RtAny as space/comma-separated
+// names (WNOHANG/WUNTRACED; empty blocks); status text is the
+// OCaml process_status constructor shape. WNOHANG with no
+// state change is OCaml's (0, WEXITED 0). cshim wait_pid does
+// not report the reaped pid, so for pid <= 0 the returned pid
+// is the argument, not the exact reaped pid (RT-TODO, same as
+// http_server).
+pub fn rt_unix_waitpid(flags: RtAny, pid: i64) -> (i64, RtAny) {
+    let mut options: i32 = 0;
+    for flag in flags.split(|c: char| c == ' ' || c == ',' || c == ';' || c == '[' || c == ']') {
+        match flag {
+            "" => {}
+            "WNOHANG" => options |= 1,
+            "WUNTRACED" => options |= 2,
+            other => panic!("Unix_error: waitpid: unknown flag {:?}", other),
+        }
+    }
+    match crate::cshim::wait_pid(pid as i32, options) {
+        Ok(None) => (0, "WEXITED 0".to_string()),
+        Ok(Some(crate::cshim::ExitStatus::Exited(code))) =>
+            (pid, format!("WEXITED {}", code)),
+        Ok(Some(crate::cshim::ExitStatus::Signaled(sig))) =>
+            (pid, format!("WSIGNALED {}", sig)),
+        Ok(Some(crate::cshim::ExitStatus::Stopped(sig))) =>
+            (pid, format!("WSTOPPED {}", sig)),
+        Ok(Some(crate::cshim::ExitStatus::Continued)) =>
+            (pid, "WCONTINUED".to_string()),
+        Err(error) => panic!("Unix_error: waitpid {}: {}", pid, error.message()),
+    }
+}
+pub fn rt_unix_write(fd: i64, buf: &[u8], off: i64, len: i64) -> i64 {
+    use std::io::Write as _;
+    use std::os::unix::io::FromRawFd as _;
+    if off < 0 || len < 0 || off + len > buf.len() as i64 {
+        panic!("Invalid_argument: Unix.write off {} len {} buf {}", off, len, buf.len());
+    }
+    let mut file = std::mem::ManuallyDrop::new(
+        unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    match file.write(&buf[off as usize..(off + len) as usize]) {
+        Ok(count) => count as i64,
+        Err(error) => panic!("Unix_error: write {}: {}", fd, error),
+    }
+}
+pub fn rt_unix_write_substring(fd: i64, s: &str, off: i64, len: i64) -> i64 {
+    rt_unix_write(fd, s.as_bytes(), off, len)
+}
 
 // OCaml stdlib surface used unqualified in cli bodies.
 pub fn print_endline(s: &str) { println!("{}", s); }

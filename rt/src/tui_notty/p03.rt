@@ -57,9 +57,9 @@ pub fn term_mode_state() -> &'static std::sync::Mutex<TermModeState> {
 
 pub fn disable_cr_translation(_unit: ()) {
     // RT-TODO: Platform.Terminal.create/apply (icrnl/inlcr/igncr
-    // clearing) is platform's RT-STUB until its termios transform
-    // lands; cshim term_raw (cfmakeraw) already clears ICRNL on
-    // POSIX, so CR arrives untranslated on the create_term path.
+    // clearing) is not yet wired to cshim in platform; cshim
+    // term_raw (cfmakeraw) already clears ICRNL on POSIX, so CR
+    // arrives untranslated on the create_term path.
     term_mode_state().lock().saved_term_mode = true;
 }
 
@@ -115,8 +115,9 @@ pub fn install_term_restore(_unit: ()) {
    original for restore.  POSIX no-op. */
 pub fn console_setup(_fd: i64, _mouse: bool) -> i64 {
     // RT-STUB: caml_notty_console_setup (Win32 console mode);
-    // POSIX callers never reach it (is_windows gate).
-    panic!("RT-STUB: console_setup (Win32 console mode)")
+    // cshim has no Win32 console surface. POSIX callers never
+    // reach it (is_windows gate).
+    panic!("RT-STUB: console_setup (Win32 console mode, no surface in crate::cshim)")
 }
 
 pub fn now_seconds() -> f64 {

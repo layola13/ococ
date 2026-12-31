@@ -15,7 +15,7 @@ use crate::json::Json;
 
 // RT-STUB: Unix.localtime / Unix.mktime have no std equivalent; the C
 // shim (rt/cshim/ococ_cshim.c) is the route. Loud, never fake success.
-#[derive(Clone, Copy, Drop)]
+#[derive(Clone, Copy, Drop, PartialEq)]
 pub struct UnixTm {
     pub tm_sec: i64,
     pub tm_min: i64,

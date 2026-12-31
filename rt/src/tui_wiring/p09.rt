@@ -136,7 +136,10 @@ macro_rules! tui_wiring_run_p09 {
                                         }; { let mut edit_amount = | mut title: String /* RT-TODO: param type */,
                                         mut description: String /* RT-TODO: param type */, mut value: String /* RT-TODO: param type */,
                                         mut allow_empty: String /* RT-TODO: param type */, mut apply: String /* RT-TODO: param type */ | {
-                                        { let mut ask = |mut value: String /* RT-TODO: param type */, mut error: String /* RT-TODO: param type */| {
+                                        { let ask_slot: RecursiveSlot<dyn Fn(String, String) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via ask_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let ask: RecursiveFn<dyn Fn(String, String) -> () + Send + Sync + Drop> = { let ask_slot = ask_slot.clone(); std::sync::Arc::new(move |mut value: String /* RT-TODO: param type */, mut error: String /* RT-TODO: param type */| {
                                         { let mut description = match error {
                                         None => { description
                                         }, Some(error) => {
@@ -150,18 +153,21 @@ macro_rules! tui_wiring_run_p09 {
                                         }  else { (match crate::token_price::parse_amount(text) {
                                             Some(amount) => {
                                             apply((Some(amount)))
-                                            }, None => { ask(text, (Some("Enter a non-negative number (per million tokens).")))
+                                            }, None => { ({ let __recursive = ask_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(text, (Some("Enter a non-negative number (per million tokens).")))
                                             }
                                             })
                                         }
                                         }
                                         }
                                         }
-                                        };
-                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                                        }) }; *ask_slot.lock() = Some(ask.clone());
+                                        /* ask filled into ask_slot above */;
                                         ask(value, None)
                                         }
-                                        }; { let mut loop_ = |mut selected: String /* RT-TODO: param type */| {
+                                        }; { let loop_slot: RecursiveSlot<dyn Fn(String) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via loop_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let loop_: RecursiveFn<dyn Fn(String) -> () + Send + Sync + Drop> = { let loop_slot = loop_slot.clone(); std::sync::Arc::new(move |mut selected: String /* RT-TODO: param type */| {
                                         { let mut model = (current).clone() /* deref */;
                                         { let mut price = draft_of(model);
                                         { let mut symbol = crate::token_price::currency_symbol(price.currency);
@@ -286,7 +292,7 @@ macro_rules! tui_wiring_run_p09 {
                                             current = list_nth(models, picked)
                                             }, None => { ()
                                             }
-                                            }); loop_(0)
+                                            }); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(0)
                                             }
                                             }, 1 => { { update(crate::token_price::Price {
                                             currency: (match price.currency {
@@ -297,7 +303,7 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             }), .. (price).clone()
                                             }
-                                            /* RT-TODO: record update */); loop_(index)
+                                            /* RT-TODO: record update */); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 2 => { { edit_rate("Input price", price.base.input, ((| mut v: String /* RT-TODO: param type */ | {
                                             crate::token_price::Price {
@@ -307,7 +313,7 @@ macro_rules! tui_wiring_run_p09 {
                                             /* RT-TODO: record update */, .. (price).clone()
                                             }
                                             /* RT-TODO: record update */
-                                            }))); loop_(index)
+                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 3 => { { edit_rate("Output price", price.base.output, ((| mut v: String /* RT-TODO: param type */ | {
                                             crate::token_price::Price {
@@ -317,7 +323,7 @@ macro_rules! tui_wiring_run_p09 {
                                             /* RT-TODO: record update */, .. (price).clone()
                                             }
                                             /* RT-TODO: record update */
-                                            }))); loop_(index)
+                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 4 => { { edit_rate("Cache read price", price.base.cache_read,
                                             ((| mut v: String /* RT-TODO: param type */ | {
@@ -328,7 +334,7 @@ macro_rules! tui_wiring_run_p09 {
                                             /* RT-TODO: record update */, .. (price).clone()
                                             }
                                             /* RT-TODO: record update */
-                                            }))); loop_(index)
+                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 5 => { { edit_rate("Cache write price", price.base.cache_write,
                                             ((| mut v: String /* RT-TODO: param type */ | {
@@ -339,7 +345,7 @@ macro_rules! tui_wiring_run_p09 {
                                             /* RT-TODO: record update */, .. (price).clone()
                                             }
                                             /* RT-TODO: record update */
-                                            }))); loop_(index)
+                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 6 => { { edit_amount("Tier threshold tokens", "Step context (input + cache read + cache write) above this many tokens uses the tier prices. Empty turns the tier off.",
                                             (match tier_threshold {
@@ -358,7 +364,7 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             /* RT-TODO: record update */)
                                             }
-                                            }))); loop_(index)
+                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 7 | 8 | 9 | 10 => {
                                             { let mut (title, value, set) = match index {
@@ -393,7 +399,7 @@ macro_rules! tui_wiring_run_p09 {
                                             .. (price).clone()
                                             }
                                             /* RT-TODO: record update */
-                                            }))); loop_(index)
+                                            }))); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }
                                             }, 11 => { { let mut result =
@@ -454,7 +460,7 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             })
                                             }
-                                            }); loop_(index)
+                                            }); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }
                                             }
@@ -487,7 +493,7 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             })
                                             }
-                                            }); loop_(index)
+                                            }); ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             }, 13 => { { hashtbl_iter((/* save every edited model, then recompute */ (| mut name: String /* RT-TODO: param type */,
                                             (): () | { store = crate::token_price::set((store).clone() /* deref */,
@@ -526,7 +532,7 @@ macro_rules! tui_wiring_run_p09 {
                                                printexc_to_string(exn)))))) */
                                             )
                                             }
-                                            }, _ => { loop_(index)
+                                            }, _ => { ({ let __recursive = loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(index)
                                             }
                                             })
                                         }
@@ -543,8 +549,8 @@ macro_rules! tui_wiring_run_p09 {
                                         }
                                         }
                                         }
-                                        };
-                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                                        }) }; *loop_slot.lock() = Some(loop_.clone());
+                                        /* loop_ filled into loop_slot above */;
                                         loop_(2)
                                         }
                                         }

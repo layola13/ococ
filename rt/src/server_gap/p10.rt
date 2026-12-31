@@ -767,7 +767,7 @@ let directory = location_directory(state, request);
            Some((forbidden("Invalid client MCP connect token request".to_string()))) } else { 
 
             let token = crate::pty::ticket::issue(
-                &mut state.tickets,
+                &mut *state.tickets.lock(),
                 crate::pty::ticket::Scope {
                     pty_id: None,
                     mcp_client: Some(name),

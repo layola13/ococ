@@ -202,12 +202,14 @@ pub fn group_by_session(events: &[Event]) -> Vec<(String, Vec<Event>)> {
 
 // A session's status changes waiting to wake it: since when, the
 // latest's arrival.
+#[derive(Drop)]
 pub struct Held {
     pub events: std::sync::Mutex<Vec<Event>>,
     pub first: f64,
     pub last: std::sync::Mutex<f64>,
 }
 
+#[derive(Drop)]
 pub struct Settler {
     pub waiting:
         std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Held>>>,

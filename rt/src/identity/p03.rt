@@ -6,22 +6,24 @@ use super::p01::*;
 use super::p02::*;
 use crate::credential::Value as CredentialValue;
 use crate::mcp_remote;
-use crate::oauth_exec::{self, Env};
-use std::cell::RefCell;
+use crate::oauth_exec;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
-// RT-TODO: env/identity ownership for the returned poll/submit/
-// cancel closures: OCaml captures the env record and identity by
-// reference; here env arrives as Rc<Env> and identity is cloned
-// into an Rc so the closures can outlive this call. Callers and
-// oauth_exec::Env (Rc<dyn Fn> fields, Clone) must agree.
-type Respond = Rc<dyn Fn(i64, String, String)>;
+// env/identity ownership for the returned poll/submit/cancel
+// closures: OCaml captures the env record and identity by
+// reference; here env arrives as Arc<Env> (identity's own
+// Send-safe Env, p02) and identity/metadata are cloned into
+// Arcs so the closures can outlive this call. Respond stays
+// Rc: oauth_exec::CallbackRequest.respond is Rc<dyn Fn..>
+// (single-threaded loopback flow, no Send bound on poll).
+type Respond = Rc<dyn Fn(i64, String, String) + Drop>;
 type Received = Option<
     Result<(String, Option<String>, Option<Respond>), String>,
 >;
 
 pub fn authorize(
-    env: &Rc<Env>,
+    env: &Arc<Env>,
     id: &str,
     identity: &Oidc,
 ) -> Result<oauth_exec::Authorization, String> {
@@ -90,10 +92,10 @@ pub fn authorize(
         Err(_) => url,
     };
 
-    let received: Rc<RefCell<Received>> = Rc::new(RefCell::new(None));
-    let server = Rc::new(RefCell::new(Some(server)));
-    let identity_rc = Rc::new(identity.clone());
-    let metadata_rc = Rc::new(metadata);
+    let received: Arc<Mutex<Received>> = Arc::new(Mutex::new(None));
+    let server = Arc::new(Mutex::new(Some(server)));
+    let identity_arc = Arc::new(identity.clone());
+    let metadata_arc = Arc::new(metadata);
 
     // handle: one loopback callback request.
     let handle = {
@@ -151,8 +153,8 @@ pub fn authorize(
             match error {
                 Some(error) => {
                     let cancelled = param("error") == Some("access_denied".to_string());
-                    if received.borrow().is_none() {
-                        *received.borrow_mut() = Some(Err(error.clone()));
+                    if received.lock().is_none() {
+                        *received.lock() = Some(Err(error.clone()));
                     }
                     (request.respond)(
                         400,
@@ -166,8 +168,8 @@ pub fn authorize(
                 }
                 None => match param("code") {
                     None => {
-                        if received.borrow().is_none() {
-                            *received.borrow_mut() = Some(Err(
+                        if received.lock().is_none() {
+                            *received.lock() = Some(Err(
                                 "Missing authorization code".to_string(),
                             ));
                         }
@@ -181,8 +183,8 @@ pub fn authorize(
                         );
                     }
                     Some(code) if code.is_empty() => {
-                        if received.borrow().is_none() {
-                            *received.borrow_mut() = Some(Err(
+                        if received.lock().is_none() {
+                            *received.lock() = Some(Err(
                                 "Missing authorization code".to_string(),
                             ));
                         }
@@ -196,17 +198,17 @@ pub fn authorize(
                         );
                     }
                     Some(code) => {
-                        if received.borrow().is_some() {
+                        if received.lock().is_some() {
                             (request.respond)(
                                 409,
                                 "text/plain".to_string(),
                                 "OAuth callback already received".to_string(),
                             );
                         } else {
-                            // RT-TODO: CallbackRequest.respond shape:
-                            // assumed Rc<dyn Fn(i64, String, String)>
-                            // so it can be stored until poll settles.
-                            *received.borrow_mut() = Some(Ok((
+                            // CallbackRequest.respond is
+                            // Rc<dyn Fn(i64, String, String) + Drop>,
+                            // stored until poll settles.
+                            *received.lock() = Some(Ok((
                                 code,
                                 param("iss"),
                                 Some(request.respond.clone()),
@@ -217,13 +219,13 @@ pub fn authorize(
             }
         }
     };
-    let handle = Rc::new(handle);
+    let handle = Arc::new(handle);
 
     // exchange: code (+ iss) for a credential.
     let exchange = {
         let env = env.clone();
-        let identity = identity_rc.clone();
-        let metadata = metadata_rc.clone();
+        let identity = identity_arc.clone();
+        let metadata = metadata_arc.clone();
         let redirect_uri = redirect_uri.clone();
         let verifier = verifier.clone();
         move |code: &str,
@@ -287,7 +289,7 @@ pub fn authorize(
             // drain every queued callback request
             loop {
                 let request = {
-                    let server_ref = server.borrow();
+                    let server_ref = server.lock();
                     match server_ref.as_ref() {
                         Some(server) => oauth_exec::poll_loopback(server),
                         None => None,
@@ -298,11 +300,11 @@ pub fn authorize(
                     None => break,
                 }
             }
-            let current = received.borrow().clone();
+            let current = received.lock().clone();
             match current {
                 None => None,
                 Some(Err(message)) => {
-                    if let Some(server) = server.borrow().as_ref() {
+                    if let Some(server) = server.lock().as_ref() {
                         oauth_exec::close_loopback(server);
                     }
                     Some(oauth_exec::Outcome::Failed(message))
@@ -317,7 +319,7 @@ pub fn authorize(
                                     oauth_exec::page_success(Some(&name)),
                                 );
                             }
-                            if let Some(server) = server.borrow().as_ref() {
+                            if let Some(server) = server.lock().as_ref() {
                                 oauth_exec::close_loopback(server);
                             }
                             Some(oauth_exec::Outcome::Settled(label, value))
@@ -333,7 +335,7 @@ pub fn authorize(
                                     ),
                                 );
                             }
-                            if let Some(server) = server.borrow().as_ref() {
+                            if let Some(server) = server.lock().as_ref() {
                                 oauth_exec::close_loopback(server);
                             }
                             Some(oauth_exec::Outcome::Failed(message))
@@ -354,7 +356,7 @@ pub fn authorize(
             match oauth_exec::pasted(&state, text) {
                 Err(error) => Err(error),
                 Ok(oauth_exec::Pasted::Provider_error(params, error)) => {
-                    if received.borrow().is_none() {
+                    if received.lock().is_none() {
                         let detail = match params
                             .iter()
                             .find(|(k, _)| k == "error_description")
@@ -366,18 +368,18 @@ pub fn authorize(
                                 .find(|(k, _)| k == "error")
                                 .map(|(_, v)| v.clone()),
                         };
-                        *received.borrow_mut() =
+                        *received.lock() =
                             Some(Err(detail.unwrap_or(error)));
                     }
                     Ok(())
                 }
                 Ok(oauth_exec::Pasted::Code(params, code)) => {
-                    if received.borrow().is_none() {
+                    if received.lock().is_none() {
                         let iss = params
                             .iter()
                             .find(|(k, _)| k == "iss")
                             .map(|(_, v)| v.clone());
-                        *received.borrow_mut() =
+                        *received.lock() =
                             Some(Ok((code, iss, None)));
                     }
                     Ok(())
@@ -389,7 +391,7 @@ pub fn authorize(
     let cancel = {
         let server = server.clone();
         move || {
-            if let Some(server) = server.borrow().as_ref() {
+            if let Some(server) = server.lock().as_ref() {
                 oauth_exec::close_loopback(server);
             }
         }

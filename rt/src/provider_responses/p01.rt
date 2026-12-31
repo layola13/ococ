@@ -17,7 +17,7 @@ pub type CustomTools = Vec<(String, crate::ai_freeform::Custom)>;
 // Hosted item vocabulary (runner_routing shape): plain type names.
 pub type HostedVocabulary = Vec<String>;
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Debug, Drop, PartialEq)]
 pub struct Options {
     pub store: Option<bool>,
     pub metadata: Option<Vec<(String, String)>>,
@@ -46,7 +46,7 @@ pub fn default_options() -> Options {
     }
 }
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Debug, Drop, PartialEq)]
 pub struct Request {
     pub provider: String,
     pub model: String,

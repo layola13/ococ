@@ -9,7 +9,11 @@ Rattle std has no `process::Command`, pty or termios surface
   exec failure reported as `-errno` over a cloexec error pipe),
   waitpid, kill, pipe, dup2, cloexec/nonblock, forkpty spawn,
   openpty, winsize get/set, termios raw save/restore, isatty,
-  signal ignore/default, crash-safe terminal restore
+  signal ignore/default, signal self-pipe delivery
+  (Sys.signal Handle route), socketpair, shutdown, single-fd
+  select-readable, flock, CSPRNG bytes (getrandom(2) +
+  /dev/urandom fallback, sq_stubs.c caml_sq_random_bytes shape),
+  crash-safe terminal restore
   (lib/term_stubs.c shape), strerror. Every function returns
   0 or `-errno`; nothing fakes success.
 - `rt/src/cshim.rt` — `unsafe extern "C"` declarations plus safe

@@ -556,6 +556,8 @@ pub fn overlay_reply_menu(color: Option<bool>, width: i64, _: i64, state: super:
 //   other session (or a subagent drive) runs, the 80ms spinner
 //   bucket rides the key, so its animation and streaming tail
 //   refresh at the split_refresh cadence, not per main frame.
+// No Clone derive: transient fingerprint key, never stored or
+// cloned, and sok_live (crate::tui_live::State) has no Clone yet.
 #[derive(Drop)] pub struct SplitOtherKey {
     pub sok_other_id: String,
     pub sok_w: i64,

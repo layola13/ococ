@@ -626,7 +626,7 @@ pub fn set_frame_stats(fps: f64, frame_ms: i64) {
 }
 
 pub fn toast_active(state: State) -> bool {
-    (state.toast_queue.current != None)
+    state.toast_queue.current.is_some()
 }
 
 pub fn width(state: State) -> i64 {

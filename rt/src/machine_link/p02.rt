@@ -1,7 +1,8 @@
 // Ported from lib/machine_link.ml (ococ 0.1.249).
 // Part p02: Noise XX, frames, link handshake, hello.
-// RT-TODO: OCaml exceptions Refused/Closed become panics with the
-// exception name; catch sites in later parts need a Result pass.
+// OCaml exceptions Refused/Closed are Result Err("Refused"/"Closed")
+// on the serve/dial path (round 6); worker-side callers that OCaml
+// let raise re-panic with the same name.
 use super::*;
 
 // --- Noise_XX_25519_AESGCM_SHA256 (noise.ts) ---
@@ -601,9 +602,13 @@ pub fn frame_continues(frame: &[u8]) -> bool {
     !frame.is_empty() && frame[0] == 1
 }
 
-pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: Vec<u8>) {
+pub fn write_frames(
+    carrier: Carrier,
+    ciphers: Ciphers,
+    message: Vec<u8>,
+) -> Result<(), String> {
     if message.len() as i64 > max_message {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let _guard = ciphers.send_mutex.lock();
     let mut offset = 0usize;
@@ -614,42 +619,46 @@ pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: Vec<u8>) {
         frame_bytes.extend_from_slice(&message[offset..offset + take]);
         match cipher_encrypt(ciphers.clone(), frame_bytes) {
             Ok(ciphertext) => (carrier.send)(ciphertext),
-            Err(_) => panic!("Refused"),
+            Err(_) => return Err("Refused".to_string()),
         }
         if final_ {
             break;
         }
         offset += piece_length as usize;
     }
+    Ok(())
 }
 
-pub fn read_frames(carrier: Carrier, ciphers: Ciphers) -> Vec<u8> {
+pub fn read_frames(
+    carrier: Carrier,
+    ciphers: Ciphers,
+) -> Result<Vec<u8>, String> {
     let _guard = ciphers.receive_mutex.lock();
     let mut pieces: Vec<Vec<u8>> = vec![];
     let mut size = 0i64;
     loop {
         let ciphertext = match (carrier.receive)(()) {
-            None => panic!("Closed"),
+            None => return Err("Closed".to_string()),
             Some(ciphertext) => ciphertext,
         };
         let frame = match cipher_decrypt(ciphers.clone(), ciphertext) {
-            Err(_) => panic!("Refused"),
+            Err(_) => return Err("Refused".to_string()),
             Ok(frame) => frame,
         };
         if frame.is_empty() {
-            panic!("Refused");
+            return Err("Refused".to_string());
         }
         let tag = frame[0] as i64;
         if tag != 0 && (tag != 1 || frame.len() as i64 != piece_length + 1) {
-            panic!("Refused");
+            return Err("Refused".to_string());
         }
         size += frame.len() as i64 - 1;
         if size > max_message {
-            panic!("Refused");
+            return Err("Refused".to_string());
         }
         pieces.push(frame[1..].to_vec());
         if tag == 0 {
-            return pieces.concat();
+            return Ok(pieces.concat());
         }
     }
 }
@@ -708,17 +717,32 @@ pub fn welcome_name(machine: String) -> String {
     }
 }
 
-pub fn receive_exact(carrier: Carrier, length: i64) -> Vec<u8> {
+pub fn receive_exact(
+    carrier: Carrier,
+    length: i64,
+) -> Result<Vec<u8>, String> {
     match (carrier.receive)(()) {
-        Some(message) if message.len() as i64 == length => message,
-        _ => panic!("Refused"),
+        Some(message) if message.len() as i64 == length => Ok(message),
+        _ => Err("Refused".to_string()),
     }
 }
 
-pub fn noise_result<T: Drop>(result: Result<T, noise::Failure>) -> T {
+pub fn noise_result<T: Drop>(
+    result: Result<T, noise::Failure>,
+) -> Result<T, String> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(_) => Err("Refused".to_string()),
+    }
+}
+
+// Worker/send-side boundary: OCaml lets Refused/Closed raise
+// there, so re-panic with the exception name. The serve path
+// propagates Err instead (see serve in p04).
+pub fn refused<T: Drop>(result: Result<T, String>) -> T {
     match result {
         Ok(value) => value,
-        Err(_) => panic!("Refused"),
+        Err(name) => panic!("{}", name),
     }
 }
 
@@ -736,12 +760,12 @@ pub fn accept_handshake(
     static_: Option<KeyPair>,
     ephemeral: Option<KeyPair>,
     rekey_interval_opt: Option<i64>,
-) -> (String, Vec<u8>, Ciphers) {
+) -> Result<(String, Vec<u8>, Ciphers), String> {
     let static_ = match static_ {
         Some(pair) => pair,
         None => match x25519_generate() {
             Some(pair) => pair,
-            None => panic!("Refused"),
+            None => return Err("Refused".to_string()),
         },
     };
     let mut noise = noise_result(noise::handshake_create(
@@ -749,67 +773,67 @@ pub fn accept_handshake(
         prologue.as_bytes(),
         static_.clone(),
         ephemeral,
-    ));
-    let first = receive_exact(carrier.clone(), 32);
-    noise_result(noise::read(&mut noise, first));
+    ))?;
+    let first = receive_exact(carrier.clone(), 32)?;
+    noise_result(noise::read(&mut noise, first))?;
     let hash = match noise::hash(&noise) {
         Some(h) => h,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
     let mut sign_message = home_label.as_bytes().to_vec();
     sign_message.extend_from_slice(&static_.public_key);
     sign_message.extend_from_slice(&hash);
     let signature = match identity_sign(identity.clone(), &sign_message) {
         Some(signature) if signature.len() == 64 => signature,
-        _ => panic!("Refused"),
+        _ => return Err("Refused".to_string()),
     };
     let mut second_payload = identity.public_key.clone();
     second_payload.extend_from_slice(&signature);
-    let second = noise_result(noise::write(&mut noise, second_payload));
+    let second = noise_result(noise::write(&mut noise, second_payload))?;
     (carrier.send)(second);
     let h2 = match noise::hash(&noise) {
         Some(h) => h,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
     let payload = {
-        let third = receive_exact(carrier.clone(), 193);
-        noise_result(noise::read(&mut noise, third))
+        let third = receive_exact(carrier.clone(), 193)?;
+        noise_result(noise::read(&mut noise, third))?
     };
     if payload.len() != 32 + 64 + 1 + 32 {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let key = payload[..32].to_vec();
     let remote_static = match noise::remote_static(&noise) {
         Some(s) => s,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
     let mut verify_message = machine_label.as_bytes().to_vec();
     verify_message.extend_from_slice(&remote_static);
     verify_message.extend_from_slice(&h2);
     if !identity_verify(&key, &verify_message, &payload[32..96]) {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let flag = payload[96] as i64;
     let secret = payload[97..129].to_vec();
     if flag > 1
         || (flag == 0 && secret != vec![0u8; 32])
     {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let machine = match authenticate(key.clone(), flag == 1, secret) {
         Some(machine) => machine,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
-    let transport = noise_result(noise::split(&mut noise));
+    let transport = noise_result(noise::split(&mut noise))?;
     let ciphers = make_ciphers(rekey_interval_opt, None, None, transport);
     match cipher_encrypt(
         ciphers.clone(),
         welcome_name(machine.clone()).into_bytes(),
     ) {
         Ok(welcome) => (carrier.send)(welcome),
-        Err(_) => panic!("Refused"),
+        Err(_) => return Err("Refused".to_string()),
     }
-    (machine, key, ciphers)
+    Ok((machine, key, ciphers))
 }
 
 // Worker side: verifies the home key before proving its own and
@@ -822,19 +846,19 @@ pub fn dial_handshake(
     static_: Option<KeyPair>,
     ephemeral: Option<KeyPair>,
     rekey_interval_opt: Option<i64>,
-) -> (String, Ciphers) {
+) -> Result<(String, Ciphers), String> {
     let secret_bytes = match &secret {
         Some(s) => s.clone(),
         None => vec![0u8; 32],
     };
     if home.len() != 32 || secret_bytes.len() != 32 {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let static_ = match static_ {
         Some(pair) => pair,
         None => match x25519_generate() {
             Some(pair) => pair,
-            None => panic!("Refused"),
+            None => return Err("Refused".to_string()),
         },
     };
     let mut noise = noise_result(noise::handshake_create(
@@ -842,23 +866,23 @@ pub fn dial_handshake(
         prologue.as_bytes(),
         static_.clone(),
         ephemeral,
-    ));
-    let first = noise_result(noise::write(&mut noise, Vec::new()));
+    ))?;
+    let first = noise_result(noise::write(&mut noise, Vec::new()))?;
     (carrier.send)(first);
     let h1 = match noise::hash(&noise) {
         Some(h) => h,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
     let payload = {
-        let second = receive_exact(carrier.clone(), 192);
-        noise_result(noise::read(&mut noise, second))
+        let second = receive_exact(carrier.clone(), 192)?;
+        noise_result(noise::read(&mut noise, second))?
     };
     if payload.len() != 32 + 64 {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let remote_static = match noise::remote_static(&noise) {
         Some(s) => s,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
     let mut verify_message = home_label.as_bytes().to_vec();
     verify_message.extend_from_slice(&remote_static);
@@ -866,39 +890,39 @@ pub fn dial_handshake(
     if !constant_time_equal(&payload[..32], &home)
         || !identity_verify(&home, &verify_message, &payload[32..96])
     {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     let hash = match noise::hash(&noise) {
         Some(h) => h,
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
     };
     let mut sign_message = machine_label.as_bytes().to_vec();
     sign_message.extend_from_slice(&static_.public_key);
     sign_message.extend_from_slice(&hash);
     let signature = match identity_sign(identity.clone(), &sign_message) {
         Some(signature) if signature.len() == 64 => signature,
-        _ => panic!("Refused"),
+        _ => return Err("Refused".to_string()),
     };
     let mut third_payload = identity.public_key.clone();
     third_payload.extend_from_slice(&signature);
     third_payload.push(if secret.is_none() { 0u8 } else { 1u8 });
     third_payload.extend_from_slice(&secret_bytes);
-    let third = noise_result(noise::write(&mut noise, third_payload));
+    let third = noise_result(noise::write(&mut noise, third_payload))?;
     (carrier.send)(third);
-    let transport = noise_result(noise::split(&mut noise));
+    let transport = noise_result(noise::split(&mut noise))?;
     let ciphers = make_ciphers(rekey_interval_opt, None, None, transport);
     let welcome = match (carrier.receive)(()) {
-        None => panic!("Refused"),
+        None => return Err("Refused".to_string()),
         Some(ciphertext) => match cipher_decrypt(ciphers.clone(), ciphertext) {
             Ok(welcome) => welcome,
-            Err(_) => panic!("Refused"),
+            Err(_) => return Err("Refused".to_string()),
         },
     };
     // Welcome is a machine name: text boundary.
     let welcome = String::from_utf8_lossy(&welcome).into_owned();
     if !valid_machine_name(welcome.clone()) {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
-    (welcome, ciphers)
+    Ok((welcome, ciphers))
 }
 

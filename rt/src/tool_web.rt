@@ -3,7 +3,7 @@
 // translation, samples inspected. RT-TODO marks unannotated param/return
 // types, labelled/optional-arg order, global-value accessors, local-rec
 // captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// compile/fix loop. Strings/comments preserved.
 pub mod p01;
 pub use p01::*;
 pub mod webfetch {

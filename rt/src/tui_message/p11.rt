@@ -581,7 +581,7 @@ pub fn detail_value_lines(color: bool, theme: &crate::tui_theme::Tui_theme, widt
 }
 
 pub fn shell_display_limit() -> i64 { 1024 * 1024 }
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub struct ShellLive {
     pub live_path: String,
     pub live_cursor: i64,

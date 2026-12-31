@@ -215,7 +215,10 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                        tens of seconds. */
                     (unix_gettimeofday() + 2.0); { let mut expired = | (): () | {
                             (unix_gettimeofday()> deadline)
-                        }; { let mut walk = |mut depth: String /* RT-TODO: param type */, mut relative: String /* RT-TODO: param type */| {
+                        }; { let walk_slot: RecursiveSlot<dyn Fn(String, String) -> () + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via walk_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let walk: RecursiveFn<dyn Fn(String, String) -> () + Send + Sync + Drop> = { let walk_slot = walk_slot.clone(); std::sync::Arc::new(move |mut depth: String /* RT-TODO: param type */, mut relative: String /* RT-TODO: param type */| {
                                 if ((((count).clone() /* deref */ <cap) && (depth <= 8)) && (!(expired(())))) {
                                     { { let mut absolute = if (relative == "") {
                                         directory
@@ -254,7 +257,7 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                             Some((string_cat(filename_concat(directory, rel), "/")))
                                             }  else { None
                                             })
-                                            }, (found).clone() /* deref */); walk(((depth + 1)), rel)
+                                            }, (found).clone() /* deref */); ({ let __recursive = walk_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(((depth + 1)), rel)
                                             }
                                             }
                                             }  else { { { incr_ref(count); found = cons(crate::tui_input::OptionKind {
@@ -283,8 +286,8 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                         }
                                     };
                                 }
-                            };
-                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
+                            }) }; *walk_slot.lock() = Some(walk.clone());
+                            /* walk filled into walk_slot above */;
                             { walk(0, ""); list_rev((found).clone() /* deref */)
                             }
                         }

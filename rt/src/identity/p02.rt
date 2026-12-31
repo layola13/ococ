@@ -6,7 +6,26 @@ use super::p01::*;
 use crate::credential::Value as CredentialValue;
 use crate::json::Json;
 use crate::mcp_remote;
-use crate::oauth_exec::{self, Env};
+use crate::oauth_exec;
+
+// Identity's own environment: only the transport and the clock
+// are used here, and both are Arc<dyn Fn + Send + Sync + Drop>
+// so the token service closures (Service get/token/headers,
+// which are Send + Sync) can capture the env. oauth_exec::Env
+// keeps Rc fields for its single-threaded flows; callers build
+// both from one shared Arc transport.
+#[derive(Clone, Drop)]
+pub struct Env {
+    pub transport: std::sync::Arc<
+        dyn Fn(
+                oauth_exec::HttpRequest,
+            ) -> Result<oauth_exec::HttpResponse, String>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    pub now_ms: std::sync::Arc<dyn Fn() -> i64 + Send + Sync + Drop>,
+}
 
 // --- discovery (McpOAuth.discoverMetadata over the issuer) ---
 

@@ -20,7 +20,7 @@ use super::*;
 #[macro_export]
 macro_rules! tui_wiring_run_p14 {
     (
-        $data:ident, $loop_:ident
+        $data:ident, $loop_:ident, $loop_slot:ident
     ) => {
 
                                             { { while
@@ -331,19 +331,22 @@ macro_rules! tui_wiring_run_p14 {
                                             }); match raw {
                                             Some(event) if (motion_kind(event) != None) => {
                                             { let mut kind = motion_kind(event); {
-                                            let mut drain = |mut latest: String /* RT-TODO: param type */| {
+                                            let drain_slot: RecursiveSlot<dyn Fn(String) -> String + Send + Sync + Drop> = recursive_slot();
+                                            /* recursive closure via drain_slot: self-calls go through the slot;
+                                               captured-state ownership is body-layer debt (move closure) */
+                                            let drain: RecursiveFn<dyn Fn(String) -> String + Send + Sync + Drop> = { let drain_slot = drain_slot.clone(); std::sync::Arc::new(move |mut latest: String /* RT-TODO: param type */| {
                                             match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                             Some(next) if (motion_kind(next) == kind) => {
-                                            drain(next)
+                                            ({ let __recursive = drain_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(next)
                                             }, Some(next) => {
                                             { pending_event = Some(next); latest
                                             }
                                             }, None => { latest
                                             }
                                             }
-                                            };
-                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; Some((drain(event)))
+                                            }) }; *drain_slot.lock() = Some(drain.clone());
+                                            /* drain filled into drain_slot above */; Some((drain(event)))
                                             }
                                             }
                                             }, other => { other
@@ -355,7 +358,7 @@ macro_rules! tui_wiring_run_p14 {
                                             crate::tui_notty::reader_pending((reader).clone() /* deref */)
                                             }
                                             /* RT-TODO: try/with direct-call arm: _ -> false */) => {
-                                            $loop_(())
+                                            ({ let __recursive = $loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }, None => { { let mut tick_started = unix_gettimeofday(); {
                                             let mut before_tick = (state).clone() /* deref */; {
                                             state = crate::tui_app::tick((state).clone() /* deref */); if ((state).clone() /* deref */ != before_tick) {
@@ -478,7 +481,7 @@ macro_rules! tui_wiring_run_p14 {
                                             last_activity = unix_gettimeofday()
                                             }  else { { crate::gc_policy::idle_tick(((unix_gettimeofday() -(last_activity).clone() /* deref */))); {
                                             let mut tick_ms = (((unix_gettimeofday() - tick_started)) *1000.0); if (tick_ms> 30.0) {
-                                            { crate::debug_log::log(&format!("slow input tick ms={:.0}", tick_ms)); $loop_(())
+                                            { crate::debug_log::log(&format!("slow input tick ms={:.0}", tick_ms)); ({ let __recursive = $loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             };
                                             }
                                             }
@@ -747,10 +750,10 @@ macro_rules! tui_wiring_run_p14 {
                                             }, _ => { ()
                                             }
                                             }
-                                            }); draw(true, ()); $loop_(())
+                                            }); draw(true, ()); ({ let __recursive = $loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(())
                                             }
                                             }, action => { if execute_action(true, action) {
-                                            $loop_(());
+                                            ({ let __recursive = $loop_slot.lock().as_ref().expect("recursive closure slot filled").clone(); __recursive })(());
                                             }
                                             }
                                             }

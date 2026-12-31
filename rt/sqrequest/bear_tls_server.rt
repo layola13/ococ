@@ -76,11 +76,10 @@ pub use p04::*;
 pub use p05::*;
 pub use p06::*;
 pub use p07::*;
-// p04 carries local copies of these helpers (its boundary
-// starts at peer_cert_chain_json_of_ders, and it defines
-// hash_of_code(code, msg) where p01's selector is
-// hash_fn_of_code); explicit re-exports pin the canonical
-// p01/p03b definitions at module level.
+// Canonical helper definitions: hex_upper/json_escape in p01,
+// peer_cert_chain_json_of_ders in p03b (p04's local copies were
+// deleted round 6; p04 re-exports the p03b one). Explicit
+// re-exports pin them at module level.
 pub use p01::hex_upper;
 pub use p01::json_escape;
 pub use p03b::peer_cert_chain_json_of_ders;

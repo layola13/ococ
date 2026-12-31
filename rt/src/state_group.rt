@@ -11,13 +11,11 @@
 // transforms, notify and on_failure return Result, and
 // Printexc.to_string exn is the Err message verbatim.
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 #[derive(Drop)]
 pub struct Registration {
-    pub dispose: Box<dyn FnMut() + Drop>,
+    pub dispose: Box<dyn FnMut() + Send + Sync + Drop>,
 }
 
 #[derive(Clone, Drop)]
@@ -26,37 +24,41 @@ pub struct Failure {
     pub message: String,
 }
 
-// OCaml type 'a domain. Shared (Rc<RefCell<..>>) because detach
-// thunks capture the domain. A transform mutates the fresh value
+// OCaml type 'a domain. Shared (Arc<Mutex<..>>) because detach
+// thunks capture the domain and notifications may cross threads. A transform mutates the fresh value
 // in place (OCaml: f value, where 'a is a mutable record).
 #[derive(Drop)]
 pub struct Domain<A> {
     pub name: String,
-    pub initial: Box<dyn Fn() -> A + Send + Drop>,
+    pub initial: Box<dyn Fn() -> A + Send + Sync + Drop>,
     pub notify: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
-    pub transforms: Vec<(i64, Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>)>,
+    pub transforms: Vec<(i64, Arc<dyn Fn(&mut A) -> Result<(), String> + Send + Sync + Drop>)>,
     pub value: A,
     pub next_id: i64,
 }
 
 #[derive(Drop)]
 pub struct Group {
-    pub on_failure: Box<
-        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String> + Drop,
+    pub on_failure: Arc<
+        dyn Fn(&Failure, &(dyn Fn() -> Result<(), String> + Send + Sync))
+            -> Result<(), String>
+            + Send
+            + Sync
+            + Drop,
     >,
     pub disabled: bool,
-    pub members: Vec<Box<dyn FnMut() + Drop>>, // detach thunks
+    pub members: Vec<Box<dyn FnMut() + Send + Sync + Drop>>, // detach thunks
     pub domains: Vec<String>,
     pub notifiers: Vec<(String, Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>)>,
 }
 
 pub fn create_domain<A>(
     name: String,
-    initial: Box<dyn Fn() -> A + Send + Drop>,
+    initial: Box<dyn Fn() -> A + Send + Sync + Drop>,
     notify: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
-) -> Rc<RefCell<Domain<A>>> {
+) -> Arc<Mutex<Domain<A>>> {
     let value = initial();
-    Rc::new(RefCell::new(Domain {
+    Arc::new(Mutex::new(Domain {
         name,
         initial,
         notify,
@@ -66,28 +68,32 @@ pub fn create_domain<A>(
     }))
 }
 
-pub fn get<A: Clone>(domain: &Rc<RefCell<Domain<A>>>) -> A {
-    domain.borrow().value.clone()
+pub fn get<A: Clone>(domain: &Arc<Mutex<Domain<A>>>) -> A {
+    domain.lock().value.clone()
 }
 
-pub fn rebuild<A: Drop>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
+pub fn rebuild<A: Drop>(domain: &Arc<Mutex<Domain<A>>>) -> Result<(), String> {
     let (mut value, transforms) = {
-        let domain = domain.borrow();
+        let domain = domain.lock();
         ((domain.initial)(), domain.transforms.clone())
     };
     for (_, f) in &transforms {
         f(&mut value)?;
     }
-    domain.borrow_mut().value = value;
+    domain.lock().value = value;
     Ok(())
 }
 
 pub fn group(
-    on_failure: Box<
-        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String> + Drop,
+    on_failure: Arc<
+        dyn Fn(&Failure, &(dyn Fn() -> Result<(), String> + Send + Sync))
+            -> Result<(), String>
+            + Send
+            + Sync
+            + Drop,
     >,
-) -> Rc<RefCell<Group>> {
-    Rc::new(RefCell::new(Group {
+) -> Arc<Mutex<Group>> {
+    Arc::new(Mutex::new(Group {
         on_failure,
         disabled: false,
         members: Vec::new(),
@@ -96,10 +102,12 @@ pub fn group(
     }))
 }
 
-pub fn refresh_of(g: &Rc<RefCell<Group>>) -> impl Fn() -> Result<(), String> + Drop {
+pub fn refresh_of(
+    g: &Arc<Mutex<Group>>,
+) -> impl Fn() -> Result<(), String> + Send + Sync + Drop {
     let g = g.clone();
     move || {
-        let notifiers = g.borrow().notifiers.clone();
+        let notifiers = g.lock().notifiers.clone();
         for (_, n) in &notifiers {
             n()?;
         }
@@ -107,65 +115,68 @@ pub fn refresh_of(g: &Rc<RefCell<Group>>) -> impl Fn() -> Result<(), String> + D
     }
 }
 
-pub fn disable(g: &Rc<RefCell<Group>>, failure: &Failure) -> Result<(), String> {
+pub fn disable(g: &Arc<Mutex<Group>>, failure: &Failure) -> Result<(), String> {
     let (members, on_failure) = {
-        let mut group = g.borrow_mut();
+        let mut group = g.lock();
         if group.disabled {
             return Ok(());
         }
         group.disabled = true;
         // OCaml: List.iter detach members; members <- [];
         // on_failure failure (refresh_of g). The on_failure
-        // callback stays in the group; call it after detaching.
-        (std::mem::take(&mut group.members), ())
+        // callback stays in the group; it is cloned out and
+        // called after detaching, unlocked, since refresh_of
+        // re-locks the group.
+        (
+            std::mem::take(&mut group.members),
+            group.on_failure.clone(),
+        )
     };
-    let _ = on_failure;
     for mut detach in members {
         detach();
     }
     let refresh = refresh_of(g);
-    let group = g.borrow();
-    (group.on_failure)(failure, &refresh)
+    on_failure(failure, &refresh)
 }
 
 // Register [f] on [domain]; when [g] is given the registration joins
 // the group. Returns a dispose thunk. Replay failure of a grouped
 // transform disables the whole group and rebuilds affected domains
 // without the grouped transforms.
-pub fn transform_grouped_opt<A: 'static + Drop>(
-    group: Option<&Rc<RefCell<Group>>>,
-    domain: &Rc<RefCell<Domain<A>>>,
-    f: Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>,
+pub fn transform_grouped_opt<A: 'static + Send + Drop>(
+    group: Option<&Arc<Mutex<Group>>>,
+    domain: &Arc<Mutex<Domain<A>>>,
+    f: Arc<dyn Fn(&mut A) -> Result<(), String> + Send + Sync + Drop>,
 ) -> Result<Registration, String> {
     if let Some(g) = group {
-        if g.borrow().disabled {
+        if g.lock().disabled {
             return Ok(Registration {
                 dispose: Box::new(|| {}),
             });
         }
     }
     let id = {
-        let mut domain = domain.borrow_mut();
+        let mut domain = domain.lock();
         let id = domain.next_id;
         domain.next_id = id + 1;
         domain.transforms.push((id, f));
         id
     };
-    let make_detach = |domain: &Rc<RefCell<Domain<A>>>| {
+    let make_detach = |domain: &Arc<Mutex<Domain<A>>>| {
         let domain = domain.clone();
         Box::new(move || {
             domain
-                .borrow_mut()
+                .lock()
                 .transforms
                 .retain(|(i, _)| *i != id);
             let _ = rebuild(&domain);
-        }) as Box<dyn FnMut() + Drop>
+        }) as Box<dyn FnMut() + Send + Sync + Drop>
     };
     if let Some(g) = group {
-        let mut group = g.borrow_mut();
+        let mut group = g.lock();
         group.members.insert(0, make_detach(domain));
         let (name, notify) = {
-            let domain = domain.borrow();
+            let domain = domain.lock();
             (domain.name.clone(), domain.notify.clone())
         };
         if !group.domains.contains(&name) {
@@ -178,7 +189,7 @@ pub fn transform_grouped_opt<A: 'static + Drop>(
         Err(message) => match group {
             Some(g) => {
                 let failure = Failure {
-                    state: domain.borrow().name.clone(),
+                    state: domain.lock().name.clone(),
                     message,
                 };
                 disable(g, &failure)?;
@@ -189,7 +200,7 @@ pub fn transform_grouped_opt<A: 'static + Drop>(
     }
     // Notification failure after successful replay propagates
     // without disabling the group.
-    let notify = domain.borrow().notify.clone();
+    let notify = domain.lock().notify.clone();
     notify()?;
     Ok(Registration {
         dispose: make_detach(domain),
@@ -197,8 +208,8 @@ pub fn transform_grouped_opt<A: 'static + Drop>(
 }
 
 pub fn reload<A: Drop>(
-    group: Option<&Rc<RefCell<Group>>>,
-    domain: &Rc<RefCell<Domain<A>>>,
+    group: Option<&Arc<Mutex<Group>>>,
+    domain: &Arc<Mutex<Domain<A>>>,
 ) -> Result<(), String> {
     let _ = group;
     // A grouped transform failing on reload disables its group;
@@ -208,14 +219,14 @@ pub fn reload<A: Drop>(
 
 // Reload where grouped failures disable [g] instead of raising.
 pub fn reload_grouped<A: Drop>(
-    g: &Rc<RefCell<Group>>,
-    domain: &Rc<RefCell<Domain<A>>>,
+    g: &Arc<Mutex<Group>>,
+    domain: &Arc<Mutex<Domain<A>>>,
 ) -> Result<(), String> {
     match rebuild(domain) {
         Ok(()) => Ok(()),
         Err(message) => {
             let failure = Failure {
-                state: domain.borrow().name.clone(),
+                state: domain.lock().name.clone(),
                 message,
             };
             disable(g, &failure)?;
@@ -225,17 +236,17 @@ pub fn reload_grouped<A: Drop>(
     }
 }
 
-pub fn transform_plain<A: 'static + Drop>(
-    domain: &Rc<RefCell<Domain<A>>>,
-    f: Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>,
+pub fn transform_plain<A: 'static + Send + Drop>(
+    domain: &Arc<Mutex<Domain<A>>>,
+    f: Arc<dyn Fn(&mut A) -> Result<(), String> + Send + Sync + Drop>,
 ) -> Result<Registration, String> {
     transform_grouped_opt(None, domain, f)
 }
 
-pub fn transform_grouped<A: 'static + Drop>(
-    g: &Rc<RefCell<Group>>,
-    domain: &Rc<RefCell<Domain<A>>>,
-    f: Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>,
+pub fn transform_grouped<A: 'static + Send + Drop>(
+    g: &Arc<Mutex<Group>>,
+    domain: &Arc<Mutex<Domain<A>>>,
+    f: Arc<dyn Fn(&mut A) -> Result<(), String> + Send + Sync + Drop>,
 ) -> Result<Registration, String> {
     transform_grouped_opt(Some(g), domain, f)
 }
@@ -272,15 +283,15 @@ pub fn batch<T: Drop, F: FnOnce() -> Result<T, String>>(f: F) -> Result<T, Strin
     Ok(result)
 }
 
-pub fn notify_batched<A>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
+pub fn notify_batched<A>(domain: &Arc<Mutex<Domain<A>>>) -> Result<(), String> {
     if *BATCH_DEPTH.lock() > 0 {
-        let notify = domain.borrow().notify.clone();
+        let notify = domain.lock().notify.clone();
         PENDING_NOTIFIES
             .lock()
             .push(notify);
         Ok(())
     } else {
-        let notify = domain.borrow().notify.clone();
+        let notify = domain.lock().notify.clone();
         notify()
     }
 }

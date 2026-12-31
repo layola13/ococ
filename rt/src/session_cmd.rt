@@ -1,7 +1,7 @@
 // Ported from lib/session_cmd.ml (ococ 0.1.249)
 // Labelled/optional OCaml args positionalised in OCaml order;
 // optionals with defaults are plain values (see p01 header).
-// RT-STUB: Unix.localtime (format_updated) is loud, not faked.
+// Unix.localtime (format_updated) goes through crate::cshim.
 pub mod p01;
 pub use p01::*;
 pub mod p02;

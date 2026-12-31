@@ -215,6 +215,7 @@ pub enum Connection {
     Remote_client(std::sync::Arc<crate::mcp_remote::Client>),
 }
 
+#[derive(Drop)]
 pub struct ServerFields {
     pub config: crate::mcp::ServerConfig,
     pub status: crate::mcp::Status,
@@ -299,6 +300,7 @@ pub type ElicitationAsk = std::sync::Arc<
         + Drop,
 >;
 
+#[derive(Drop)]
 pub struct RegistryInner {
     pub directory: String,
     pub version: String,

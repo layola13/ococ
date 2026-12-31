@@ -286,7 +286,7 @@ pub fn open_connection(
     send_settings: bool,
     persist: Option<Persist>,
     budgets: Option<mux::Budgets>,
-) -> Connection {
+) -> Result<Connection, String> {
     let is_mux = hello.protocol == 4;
     let sending = std::sync::Arc::new(std::sync::Mutex::new(false));
     let receiving = std::sync::Arc::new(std::sync::Mutex::new(false));
@@ -482,7 +482,7 @@ pub fn open_connection(
                 entry_inner.connection = Some(connection.clone());
                 entry_inner.refused = None;
             }
-            None => panic!("Refused"),
+            None => return Err("Refused".to_string()),
         }
     }
     if connection.inner.lock().mux.is_none() {
@@ -497,7 +497,7 @@ pub fn open_connection(
         driver_connect(driver, connection.clone());
     }
     save(());
-    connection
+    Ok(connection)
 }
 
 // The home's side of a connection to a worker. Runs the handshake,
@@ -513,7 +513,7 @@ pub fn serve(
     budgets: Option<mux::Budgets>,
     registry: Registry,
     carrier: Carrier,
-) -> Connection {
+) -> Result<Connection, String> {
     let identity = registry.inner.lock().identity.clone();
     let authenticate_registry = registry.clone();
     let (machine, key, ciphers) = accept_handshake(
@@ -532,8 +532,8 @@ pub fn serve(
         None,
         None,
         None,
-    );
-    let first = read_frames(carrier.clone(), ciphers.clone());
+    )?;
+    let first = read_frames(carrier.clone(), ciphers.clone())?;
     match parse_hello(&first) {
         Err(refusal) => {
             {
@@ -569,7 +569,7 @@ pub fn serve(
                         crate::json::Json::String(worker_version.to_string()),
                     ));
                 }
-                write_frames(
+                let _ = write_frames(
                     carrier,
                     ciphers,
                     crate::json::to_string(&crate::json::Json::Object(fields))
@@ -579,7 +579,7 @@ pub fn serve(
                     hook(());
                 }
             }
-            panic!("Refused");
+            return Err("Refused".to_string());
         }
         Ok(hello) => open_connection(
             registry,
@@ -609,13 +609,13 @@ pub fn resume(
     registry: Registry,
     carrier: Carrier,
     state: Resumable,
-) -> Connection {
+) -> Result<Connection, String> {
     let transport = match noise::restore_transport(state.res_transport.clone()) {
-        Err(_) => panic!("Refused"),
+        Err(_) => return Err("Refused".to_string()),
         Ok(transport) => transport,
     };
     if state.res_hello.protocol == 4 && state.mux_state.is_none() {
-        panic!("Refused");
+        return Err("Refused".to_string());
     }
     // Only the count since the last rekey matters, and it stays
     // exact however large the nonce.

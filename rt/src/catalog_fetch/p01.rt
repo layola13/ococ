@@ -1,8 +1,9 @@
 // Ported from lib/catalog_fetch.ml (ococ 0.1.249)
 // Round 4: real signatures from the OCaml source; bodies fixed.
-// Subprocess capture (gzip/curl spawn) is a loud RT-STUB until the
-// C shim lands (rt/C-SHIM.md); the OCaml Failure-catching callers
-// keep their shape but the stub panics instead of returning None.
+// Subprocess capture (gzip/curl spawn) goes through crate::cshim
+// (rt/C-SHIM.md) on temp files, as the OCaml did; a spawn failure
+// returns code 127 with the errno message in stderr, which the
+// Failure-catching callers map to None exactly as before.
 
 /* models.dev catalog fetch / KV cache / bundled snapshot.
 
@@ -114,16 +115,114 @@ pub fn utc_day() -> String {
 }
 
 // --- subprocess capture (temp files, no pipe deadlock) ---
-// RT-STUB: subprocess spawn/waitpid has no rattle std equivalent;
-// route is the C shim (rt/C-SHIM.md). Loud, never fake success.
+// Spawn/waitpid through crate::cshim (rt/C-SHIM.md), mirroring
+// the OCaml temp-file shape: stdin/stdout/stderr are files, so
+// an 11 MB gunzip neither deadlocks on a pipe nor needs a writer
+// thread (the write_input closure is Fn, not Send). A spawn
+// failure was Failure(error_message) in OCaml and every caller
+// catches it into None; with no catch_unwind the same outcome
+// is code 127 plus the real errno message in the stderr slot,
+// never a fake exit 0. Wait/read failures were uncaught
+// Unix_error/Sys_error and stay loud panics.
+fn capture_temp_path(tag: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{}/catalog-fetch-{}-{}-{}.tmp",
+        std::env::temp_dir().to_string_lossy(), tag,
+        std::process::id(), n)
+}
+
+fn capture_create(path: &str) -> std::fs::File {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true).mode(0o600);
+    options.open(path).unwrap_or_else(|e| {
+        panic!("run_capture: create {}: {}", path, e)
+    })
+}
+
 pub fn run_capture(prog: String, args: Vec<String>, input: Option<String>) -> (i64, String, String) {
-    let _ = (prog, args, input);
-    panic!("RT-STUB: run_capture subprocess capture, C shim not landed (rt/C-SHIM.md)")
+    run_capture_with(prog, args, input.map(|text| {
+        move |channel: &mut std::fs::File| {
+            use std::io::Write;
+            let _ = channel.write_all(text.as_bytes());
+        }
+    }))
 }
 
 pub fn run_capture_with<F: Fn(&mut std::fs::File) + Drop>(prog: String, args: Vec<String>, write_input: Option<F>) -> (i64, String, String) {
-    let _ = (prog, args, write_input);
-    panic!("RT-STUB: run_capture_with subprocess capture, C shim not landed (rt/C-SHIM.md)")
+    use std::os::unix::io::AsRawFd;
+    let in_path = capture_temp_path("in");
+    let out_path = capture_temp_path("out");
+    let err_path = capture_temp_path("err");
+    let cleanup = |in_path: &str, out_path: &str, err_path: &str| {
+        let _ = std::fs::remove_file(in_path);
+        let _ = std::fs::remove_file(out_path);
+        let _ = std::fs::remove_file(err_path);
+    };
+    {
+        let mut channel = capture_create(&in_path);
+        if let Some(write) = write_input {
+            write(&mut channel);
+        }
+        drop(channel);
+    }
+    // Reopen stdin read-only: the child must not share the
+    // writer's file offset (the OCaml openfile'd it separately).
+    let in_file = std::fs::File::open(&in_path).unwrap_or_else(|e| {
+        panic!("run_capture: open {}: {}", in_path, e)
+    });
+    let out_file = capture_create(&out_path);
+    let err_file = capture_create(&err_path);
+    let mut argv = vec![prog.clone()];
+    argv.extend(args);
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Fd(in_file.as_raw_fd()),
+        stdout: crate::cshim::Stdio::Fd(out_file.as_raw_fd()),
+        stderr: crate::cshim::Stdio::Fd(err_file.as_raw_fd()),
+    }) {
+        Ok(child) => child,
+        Err(error) => {
+            cleanup(&in_path, &out_path, &err_path);
+            return (127, String::new(), error.message());
+        }
+    };
+    drop(in_file);
+    drop(out_file);
+    drop(err_file);
+    let status = match child.wait() {
+        Ok(status) => status,
+        Err(error) => {
+            cleanup(&in_path, &out_path, &err_path);
+            panic!("run_capture {}: {}", prog, error.message());
+        }
+    };
+    let code = match status {
+        crate::cshim::ExitStatus::Exited(code) => code as i64,
+        crate::cshim::ExitStatus::Signaled(signal) => 128 + signal as i64,
+        crate::cshim::ExitStatus::Stopped(signal) => 128 + signal as i64,
+        // Blocking waitpid without WCONTINUED never reports this.
+        crate::cshim::ExitStatus::Continued => {
+            cleanup(&in_path, &out_path, &err_path);
+            panic!("run_capture {}: waitpid reported Continued", prog);
+        }
+    };
+    let out = std::fs::read(&out_path);
+    let err = std::fs::read(&err_path);
+    cleanup(&in_path, &out_path, &err_path);
+    let out = out.unwrap_or_else(|e| {
+        panic!("run_capture {}: read stdout capture: {}", prog, e)
+    });
+    let err = err.unwrap_or_else(|e| {
+        panic!("run_capture {}: read stderr capture: {}", prog, e)
+    });
+    (code,
+     String::from_utf8_lossy(&out).into_owned(),
+     String::from_utf8_lossy(&err).into_owned())
 }
 
 // --- base64 (pure) + gzip (system gzip, as sqlite3/curl engines) ---
@@ -270,11 +369,63 @@ pub fn gunzip_text(text: String) -> Option<String> {
    Models_catalog.stream_members): the gunzipped text, 11 MB for
    the bundled catalog, is never one string. [None] when gzip is
    missing, exits non-zero or [f] gives up.
-   RT-STUB: pipe + spawn + waitpid route is the C shim
-   (rt/C-SHIM.md); loud until it lands. */
+   Spawn/pipe/waitpid through crate::cshim (rt/C-SHIM.md);
+   spawn/temp failures are None, the OCaml Unix_error/Sys_error
+   catch. */
 pub fn gunzip_stream<A: Drop, F: Fn(&mut std::fs::File) -> Option<A> + Drop>(gz: String, f: F) -> Option<A> {
-    let _ = (gz, f);
-    panic!("RT-STUB: gunzip_stream subprocess pipe, C shim not landed (rt/C-SHIM.md)")
+    use std::io::{Read, Write};
+    use std::os::unix::io::FromRawFd;
+    let (gzip, mut args) = gunzip_program()?;
+    let tmp = capture_temp_path("gz");
+    let written = (|| -> std::io::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true).mode(0o600);
+        let mut channel = options.open(&tmp)?;
+        channel.write_all(gz.as_bytes())
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    args.push(tmp.clone());
+    let mut argv = vec![gzip];
+    argv.extend(args);
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Null,
+    }) {
+        Ok(child) => child,
+        Err(_) => {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
+    };
+    let stdout_fd = match child.stdout {
+        Some(fd) => fd,
+        None => {
+            let _ = child.kill(9);
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
+    };
+    let mut channel = unsafe { std::fs::File::from_raw_fd(stdout_fd) };
+    let result = f(&mut channel);
+    // Drain on early stop so gzip is not left blocked.
+    let mut sink: Vec<u8> = Vec::new();
+    let _ = channel.read_to_end(&mut sink);
+    drop(channel);
+    let status = child.wait();
+    let _ = std::fs::remove_file(&tmp);
+    match status {
+        Ok(crate::cshim::ExitStatus::Exited(0)) => result,
+        _ => None,
+    }
 }
 
 /* Cache base exactly as the original KV value: base64 gzipped JSON

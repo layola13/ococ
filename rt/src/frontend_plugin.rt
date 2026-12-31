@@ -16,6 +16,13 @@
 //   stay host-side. No plugin-specific logic lives here.
 use std::io::{BufRead, BufReader, Write};
 
+// Clone cannot be derived: PipeWriter/PipeReader/BufReader have
+// no Clone. The manual impl below dups the pipe ends
+// (try_clone); see its note on buffered bytes and on the mutable
+// scalar fields, which copy rather than share (OCaml's record
+// was shared) -- callers must treat a clone as the same renderer
+// only for identity/cache purposes and drive request() through
+// one handle at a time.
 #[derive(Drop)]
 pub struct FrontendPlugin {
     pub name: String,
@@ -37,6 +44,46 @@ pub struct FrontendPlugin {
     pub modal: bool, // OCaml mutable
     pub sent_settled: i64, // OCaml mutable
     pub sent_width: i64, // OCaml mutable
+}
+
+impl Clone for FrontendPlugin {
+    fn clone(&self) -> FrontendPlugin {
+        // Buffered-but-unread reply bytes would be lost by duping
+        // the read end; that is a loud failure, never silent loss.
+        if !self.ic.buffer().is_empty() {
+            panic!(
+                "RT-STUB frontend_plugin clone with buffered reply bytes"
+            );
+        }
+        let oc = match &self.oc {
+            None => None,
+            Some(oc) => Some(oc.try_clone().unwrap_or_else(|error| {
+                panic!("frontend_plugin clone: dup stdin pipe: {}", error)
+            })),
+        };
+        let ic = BufReader::new(
+            self.ic.get_ref().try_clone().unwrap_or_else(|error| {
+                panic!("frontend_plugin clone: dup stdout pipe: {}", error)
+            }),
+        );
+        FrontendPlugin {
+            name: self.name.clone(),
+            exit_slashes: self.exit_slashes.clone(),
+            keys: self.keys.clone(),
+            session_id: self.session_id.clone(),
+            global_session: self.global_session,
+            title: self.title.clone(),
+            blockers: self.blockers,
+            mutex: std::sync::Mutex::new(()),
+            oc,
+            ic,
+            pid: self.pid,
+            alive: self.alive,
+            modal: self.modal,
+            sent_settled: self.sent_settled,
+            sent_width: self.sent_width,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Drop)]

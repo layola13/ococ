@@ -1,7 +1,6 @@
 use super::*;
 use super::helpers::*;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::cell::RefCell;
 
 // Session deep handlers state and semantics, 1:1 semantic replica
@@ -118,7 +117,7 @@ pub fn snapshot_of(state: &State) -> Option<crate::snapshot::Snapshot> {
 // codemode repl.ts projector wiring: forget drops warm bindings
 // (host registry lives in cli, registered through this hook);
 // fork/releaseFrom operate on the persisted rows here.
-pub type StringHook = Rc<dyn Fn(String) + Drop>;
+pub type StringHook = std::sync::Arc<dyn Fn(String) + Drop + Send + Sync>;
 thread_local! {
     pub static REPL_FORGET_HOOK: RefCell<Option<StringHook>> =
         RefCell::new(None);

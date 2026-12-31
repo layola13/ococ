@@ -131,7 +131,7 @@ pub fn execute_prompt_command(
 
 // ---------- MCP Apps (app.ts) ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum AppAuthorizeResult {
     Allow,
     Declined,

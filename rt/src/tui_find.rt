@@ -14,8 +14,8 @@
 // simple case folding per code point (Unicode_norm.case_fold),
 // so ß matches ẞ but not "ss" and İ matches only itself.
 
-// RT-TODO: Message variant/field shapes assumed from lib/message.ml
-// (CompactionStatus, AssistantContent names follow contract PascalCase);
+// Message variant/field shapes follow lib/message.ml /
+// crate::message (T, CompactionStatus, AssistantContent);
 // shown callback is &dyn Fn(&Part) -> Option<i64> for OCaml ?shown.
 use crate::message::T as Message;
 

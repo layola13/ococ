@@ -204,7 +204,7 @@ pub fn timed_out_message(
     parts.join("\n\n")
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub struct ExecuteOptions {
     pub session_id: Option<String>,
     pub extra_env: Vec<(String, String)>,

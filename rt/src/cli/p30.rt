@@ -648,12 +648,55 @@ pub fn clack_lines(prefix: &str, message: &str) {
 pub fn open_url_detached(url: &str) -> Result<(), String> {
     match crate::platform::open::argv(url) {
         None => Err("Could not open the browser".to_string()),
-        Some(_argv) => {
-            // RT-STUB: detached subprocess spawn via C shim.
-            panic!("RT-STUB: open_url_detached spawn (C shim)")
+        Some(argv) => {
+            // Detached: own session, output discarded, no wait.
+            // Unix spawn failure still best-effort Ok (the OCaml
+            // child exited 127); the comment above is the contract.
+            let _ = crate::cshim::spawn_setsid(&crate::cshim::SpawnOptions {
+                argv,
+                env: None,
+                cwd: None,
+                stdin: crate::cshim::Stdio::Null,
+                stdout: crate::cshim::Stdio::Null,
+                stderr: crate::cshim::Stdio::Null,
+            });
+            Ok(())
         }
     }
 }
+
+/* POSIX echo-off secret line via cshim raw mode + manual line
+   editing (Enter submits, backspace deletes, Ctrl-C/EOF
+   cancels); off a tty the line is read plainly, as the
+   original's non-console path. Termios restored before the
+   newline, exactly as Platform.Terminal.restore ran. */
+pub fn auth_secret_read() -> Result<String, String> {
+    let saved = if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        match crate::cshim::term_raw(0) { Ok(saved) => Some(saved),
+            Err(error) => return Err(error.message()), } } else { None };
+    let result = if saved.is_some() {
+        use std::io::Read;
+        let mut bytes: Vec<u8> = Vec::new(); let mut cancelled = false;
+        loop { let mut buf = [0u8; 1];
+            match std::io::stdin().lock().read(&mut buf) {
+                Ok(0) => { cancelled = true; break; }
+                Ok(_) => match buf[0] { b'\r' | b'\n' => break,
+                    0x03 | 0x04 => { cancelled = true; break; }
+                    0x7f | 0x08 => { bytes.pop(); }
+                    byte => bytes.push(byte), },
+                Err(_) => { cancelled = true; break; } } }
+        if cancelled { Err("Cancelled".to_string()) }
+        else { Ok(String::from_utf8_lossy(&bytes).trim_end_matches('\r').to_string()) }
+    } else { let mut line = String::new();
+        match std::io::stdin().read_line(&mut line) {
+            Ok(0) => Err("Cancelled".to_string()),
+            Ok(_) => Ok(line.trim_end_matches('\n').trim_end_matches('\r').to_string()),
+            Err(_) => Err("Cancelled".to_string()), } };
+    if let Some(saved) = &saved { let _ = crate::cshim::term_restore(0, saved); }
+    println!();
+    result
+}
+
 
 pub fn auth_emit() -> fn(crate::auth_login::Event) {
     |event| match event {

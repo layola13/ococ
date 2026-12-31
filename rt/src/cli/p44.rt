@@ -437,12 +437,10 @@ pub fn wizard_write(text: &str) {
 }
 
 pub fn wizard_columns(_unit: ()) -> i64 {
-    /* Notty_unix.winsize: None off a terminal; on a terminal the
-       ioctl is a C-shim site. */
-    if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-        panic!("RT-STUB: wizard_columns winsize ioctl (C shim)")
-    } else {
-        0
+    // Notty_unix.winsize Unix.stdout: Some (width, _) or 0.
+    match crate::cshim::winsize_get(1) {
+        Ok((cols, _rows)) => cols as i64,
+        Err(_) => 0,
     }
 }
 
@@ -529,8 +527,59 @@ pub fn wizard_read_key() -> Result<WizardKey, WizardQuit> {
         0x01 => Ok(WizardKey::WCtrlA), 0x05 => Ok(WizardKey::WCtrlE), 0x15 => Ok(WizardKey::WCtrlU), 0x1b => {
             /* Esc alone quits; an escape sequence is an arrow etc.
                Sequences arrive in one read on a tty, so a short
-               select separates them: that select is a C-shim site. */
-            panic!("RT-STUB: wizard_read_key escape select (C shim)")
+               50ms nonblock poll separates them (the OCaml select). */
+            let _ = crate::cshim::set_nonblock(0, true);
+            let mut next: Option<u8> = None;
+            for _ in 0..5 {
+                use std::io::Read;
+                let mut buf = [0u8; 1];
+                match std::io::stdin().lock().read(&mut buf) {
+                    Ok(1) => {
+                        next = Some(buf[0]);
+                        break;
+                    }
+                    Ok(_) => break,
+                    Err(_) => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
+            }
+            let _ = crate::cshim::set_nonblock(0, false);
+            match next {
+                None => Err(WizardQuit),
+                Some(b'[') => {
+                    let mut params = String::new();
+                    loop {
+                        match wizard_read_char()? {
+                            b'A' => return Ok(WizardKey::WUp),
+                            b'B' => return Ok(WizardKey::WDown),
+                            b'C' => return Ok(WizardKey::WRight),
+                            b'D' => return Ok(WizardKey::WLeft),
+                            b'H' => return Ok(WizardKey::WHome),
+                            b'F' => return Ok(WizardKey::WEnd),
+                            b'~' => {
+                                return Ok(match params.as_str() {
+                                    "1" | "7" => WizardKey::WHome,
+                                    "4" | "8" => WizardKey::WEnd,
+                                    "3" => WizardKey::WDelete,
+                                    _ => WizardKey::WOther,
+                                })
+                            }
+                            c => params.push(c as char),
+                        }
+                    }
+                }
+                Some(b'O') => match wizard_read_char()? {
+                    b'A' => Ok(WizardKey::WUp),
+                    b'B' => Ok(WizardKey::WDown),
+                    b'C' => Ok(WizardKey::WRight),
+                    b'D' => Ok(WizardKey::WLeft),
+                    b'H' => Ok(WizardKey::WHome),
+                    b'F' => Ok(WizardKey::WEnd),
+                    _ => Ok(WizardKey::WOther),
+                },
+                Some(_) => Ok(WizardKey::WOther),
+            }
         }
         c if c < 0x20 => Ok(WizardKey::WOther), c => {
             let size = if c >= 0xf0 {
@@ -555,10 +604,21 @@ pub fn wizard_read_key() -> Result<WizardKey, WizardQuit> {
    Off a tty only the show-cursor finally runs; termios raw mode
    on a tty is a C-shim site. */
 pub fn wizard_with_raw<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> T {
-    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
-        panic!("RT-STUB: wizard_with_raw termios raw mode (C shim)")
-    }
+    // Raw mode on a tty via cshim; off a tty only the
+    // show-cursor finally runs.  A termios failure on a tty is
+    // loud, never a silent cooked-mode run.
+    let saved = if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        match crate::cshim::term_raw(0) {
+            Ok(saved) => Some(saved),
+            Err(error) => panic!("wizard_with_raw: {}", error.message()),
+        }
+    } else {
+        None
+    };
     let result = f();
+    if let Some(saved) = &saved {
+        let _ = crate::cshim::term_restore(0, saved);
+    }
     wizard_write("\x1b[?25h");
     result
 }

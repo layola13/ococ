@@ -33,11 +33,19 @@ pub type Request = crate::session_runner::Request;
 
 // Pooled Responses sockets retire with their session: delete and
 // move close the socket (and forget sticky HTTP fallback).
-// RT-TODO: OCaml runs this at module init; Rattle has no module
-// init hook here, so the crate root must call init() once.
+// OCaml runs this at module init; Rattle has no module init hook
+// here, so the crate root must call init() once at startup.
+// Idempotent: repeat calls do not stack duplicate hooks.
 pub fn init() {
-    crate::session_execution::on_deleted(crate::responses_ws::close);
-    crate::session_execution::on_moved(crate::responses_ws::close);
+    static INIT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    INIT.get_or_init(|| {
+        crate::session_execution::on_deleted(std::sync::Arc::new(
+            crate::responses_ws::close,
+        ));
+        crate::session_execution::on_moved(std::sync::Arc::new(
+            crate::responses_ws::close,
+        ));
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

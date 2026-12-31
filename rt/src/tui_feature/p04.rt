@@ -369,6 +369,7 @@ pub fn month_short() -> Vec<&'static str> {
 
 // Unix.localtime leaf: local-time conversion is a C-shim item
 // (rt/C-SHIM.md); loud stub, never a faked UTC date.
+#[derive(Drop)]
 pub struct UnixTm {
     pub tm_year: i64,
     pub tm_mon: i64,

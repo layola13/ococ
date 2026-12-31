@@ -318,9 +318,87 @@ pub enum ExportPicker {
     Selected(String),
 }
 
-pub fn export_picker(_sessions: Vec<(String, String, i64)>) -> ExportPicker {
-    // RT-STUB: raw termios picker via C shim, never fake a selection.
-    panic!("RT-STUB: export_picker termios (C shim)")
+pub fn export_picker(sessions: Vec<(String, String, i64)>) -> ExportPicker {
+    // Raw-mode picker on stderr, faithful to the OCaml loop:
+    // typing filters, arrows move, Enter exports, Escape/Ctrl-C
+    // cancels, EOF cancels.
+    use std::io::{Read, Write};
+    let render = |filter: &str, index: usize| -> (Vec<(String, String, i64)>, Vec<String>) {
+        let needle = filter.to_lowercase();
+        let filtered: Vec<(String, String, i64)> = sessions.iter()
+            .filter(|(id, title, _)| filter.is_empty()
+                || format!("{} {}", title, id).to_lowercase().contains(&needle))
+            .cloned().collect();
+        let mut lines = vec!["\u{250c}  Export session".to_string(), "\u{2502}".to_string(),
+            "\u{25c6}  Select session to export".to_string(), String::new(),
+            format!("\u{2502}  Search: {}", filter)];
+        for (i, (id, title, updated)) in filtered.iter().enumerate() {
+            if i == index {
+                let short = if id.len() > 8 { &id[id.len() - 8..] } else { id.as_str() };
+                lines.push(format!("\u{2502}  \u{25cf} {} ({} - {})", title,
+                    crate::session_cmd::format_updated(*updated), short));
+            } else { lines.push(format!("\u{2502}  \u{25cb} {}", title)); } }
+        lines.push("\u{2502}  \u{2191}/\u{2193} to select \u{2022} Enter: confirm \u{2022} Type: to search".to_string());
+        lines.push("\u{2514}".to_string());
+        (filtered, lines) };
+    if sessions.is_empty() {
+        eprint!("\u{250c}  Export session\n\u{2502}\n\u{25a0}  No sessions found\n\u{2502}\n\u{2514}  Done\n");
+        let _ = std::io::stderr().flush();
+        return ExportPicker::Empty; }
+    let saved = match crate::cshim::term_raw(0) {
+        Ok(saved) => Some(saved),
+        Err(_) => None, };
+    let mut drawn = 0usize;
+    let mut filter = String::new();
+    let mut index = 0usize;
+    let result = loop {
+        let (filtered, _) = render(&filter, index);
+        if filtered.is_empty() { index = 0; }
+        else if index >= filtered.len() { index = filtered.len() - 1; }
+        let (filtered, lines) = render(&filter, index);
+        if drawn > 0 { eprint!("\x1b[{}A", drawn); }
+        for line in &lines { eprint!("\r\x1b[2K{}\n", line); }
+        let _ = std::io::stderr().flush();
+        drawn = lines.len();
+        let finish = |drawn: usize, tail: &str| {
+            let lines = ["\u{250c}  Export session", "\u{2502}",
+                "\u{25a0}  Select session to export", "\u{2502}", tail];
+            if drawn > 0 { eprint!("\x1b[{}A", drawn); }
+            for line in lines { eprint!("\r\x1b[2K{}\n", line); }
+            for _ in lines.len()..drawn { eprint!("\r\x1b[2K\n"); }
+            let _ = std::io::stderr().flush(); };
+        let mut buf = [0u8; 1];
+        match std::io::stdin().lock().read(&mut buf) {
+            Ok(0) | Err(_) => { finish(drawn, "\u{2514}  Cancelled");
+                break ExportPicker::Cancelled; }
+            Ok(_) => match buf[0] {
+                0x1b => {
+                    let _ = crate::cshim::set_nonblock(0, true);
+                    let mut seq: Vec<u8> = Vec::new();
+                    for _ in 0..5 {
+                        let mut pair = [0u8; 2];
+                        match std::io::stdin().lock().read(&mut pair) {
+                            Ok(n) if n > 0 => { seq.extend_from_slice(&pair[..n]); break; }
+                            _ => std::thread::sleep(std::time::Duration::from_millis(10)), } }
+                    let _ = crate::cshim::set_nonblock(0, false);
+                    if seq.is_empty() { finish(drawn, "\u{2514}  Cancelled");
+                        break ExportPicker::Cancelled; }
+                    if seq.len() == 2 && seq[0] == b'[' && seq[1] == b'B' {
+                        index = (index + 1).min(filtered.len().saturating_sub(1)); }
+                    else if seq.len() == 2 && seq[0] == b'[' && seq[1] == b'A' {
+                        index = index.saturating_sub(1); } }
+                0x03 => { finish(drawn, "\u{2514}  Cancelled");
+                    break ExportPicker::Cancelled; }
+                b'\r' | b'\n' => match filtered.get(index) {
+                    Some((id, _, _)) => { let id = id.clone();
+                        finish(drawn, "\u{2514}  Exporting session...");
+                        break ExportPicker::Selected(id); }
+                    None => {} },
+                0x7f | 0x08 => { filter.pop(); index = 0; }
+                c if (0x20..=0x7e).contains(&c) => { filter.push(c as char); index = 0; }
+                _ => {} } } };
+    if let Some(saved) = &saved { let _ = crate::cshim::term_restore(0, saved); }
+    result
 }
 
 pub fn session_export_command(args: Vec<String>) -> i64 {

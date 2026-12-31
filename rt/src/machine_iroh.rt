@@ -469,15 +469,10 @@ pub fn serve_stream(
     let refused_flag = refused.clone();
     // OCaml: try Ok (Machine_link.serve ...) with exn -> Error
     // exn; on Error, flush if the hello was refused, then None
-    // (lib/machine_iroh.ml serve_stream). Rattle panic is abort,
-    // so the Refused path has to arrive as a Result Err, which
-    // is the shape propagated below -- but machine_link::serve
-    // (shard 5) still panics "Refused" instead of returning
-    // Err, so until it flips to Result<Connection, String> a
-    // refused hello aborts and the Err arm is unreachable.
-    // RT-TODO: drop the Ok(...) wrapper when serve returns
-    // Result; do not re-add a catch here.
-    let result: Result<crate::machine_link::Connection, String> = Ok(
+    // (lib/machine_iroh.ml serve_stream). machine_link::serve
+    // returns Result<Connection, String> (Refused/Closed are
+    // Err), so the Err arm below is the OCaml Error path.
+    let result: Result<crate::machine_link::Connection, String> =
         crate::machine_link::serve(
             persist,
             Some(Arc::new(move |()| {
@@ -486,8 +481,7 @@ pub fn serve_stream(
             budgets,
             registry,
             carrier,
-        ),
-    );
+        );
     {
         let mut count = HANDSHAKES_IN_PROGRESS.lock();
         *count -= 1;
@@ -650,13 +644,9 @@ pub fn serve_incoming(
         // OCaml: try Ok (Machine_link.serve ...) with exn ->
         // Error exn; on Error flush the refused stream, close,
         // and propagate Error, which the caller maps to None
-        // (lib/machine_iroh.ml serve_incoming). Same shape as
-        // serve_stream above: Result Err propagation, with the
-        // Err arm unreachable until machine_link::serve (shard
-        // 5) returns Result<Connection, String> instead of
-        // panicking "Refused" -- Rattle panic is abort.
-        // RT-TODO: drop the Ok(...) wrapper then.
-        let served: Result<crate::machine_link::Connection, String> = Ok(
+        // (lib/machine_iroh.ml serve_incoming). machine_link::serve
+        // returns Result, so Err is that Error path.
+        let served: Result<crate::machine_link::Connection, String> =
             crate::machine_link::serve(
                 persist,
                 Some(Arc::new(move |()| {
@@ -665,8 +655,7 @@ pub fn serve_incoming(
                 budgets,
                 registry,
                 carrier,
-            ),
-        );
+            );
         if served.is_err() {
             if let Some(refused) = refused_stream.lock().as_ref() {
                 flush_stream(refused);

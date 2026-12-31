@@ -5,9 +5,49 @@ use super::*;
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:4117)
 // --- vcs (handlers/vcs.ts + core/plugin/vcs/git.ts) ---
 
+// Original (lib/server_gap.ml run_capture): stdin is /dev/null
+// (never the caller's), stdout/stderr are captured on separate
+// pipes with stderr drained on a thread, a non-WEXITED status
+// reads as exit 1, and any Unix_error reads as (1, "", "").
 pub fn run_capture(argv: Vec<String>) -> (i64, String, String) {
-  let _ = argv;
-  panic!("RT-STUB: subprocess run_capture (git/hg) - crate::cshim not wired into main.rt yet")
+    if argv.is_empty() {
+        panic!("run_capture: empty argv");
+    }
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Null,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    }) {
+        Ok(child) => child,
+        Err(_) => return (1, String::new(), String::new()),
+    };
+    fn read_all(fd: Option<i32>) -> String {
+        use std::io::Read as _;
+        use std::os::unix::io::FromRawFd as _;
+        match fd {
+            Some(fd) => {
+                let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+                let mut bytes = Vec::new();
+                let _ = file.read_to_end(&mut bytes);
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
+            None => String::new(),
+        }
+    }
+    let stderr_fd = child.stderr;
+    let err_thread = std::thread::spawn(move || read_all(stderr_fd));
+    let stdout = read_all(child.stdout);
+    let stderr = err_thread.join().unwrap_or_default();
+    match crate::cshim::wait_pid(child.pid, 0) {
+        Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
+            (code as i64, stdout, stderr)
+        }
+        Ok(Some(_)) => (1, stdout, stderr),
+        _ => (1, String::new(), String::new()),
+    }
 }
 
 pub static git_cfg: std::sync::LazyLock<std::sync::Mutex<Vec<String>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(

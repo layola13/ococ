@@ -382,6 +382,26 @@ pub enum AutomationAction {
 
 pub type SettingsStored = std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send + Sync + Drop>;
 
+// RT-TODO: State Clone/Drop cascade blockers owned by other shards
+// (audit round 6: 186 transitive types, every tui_app-local type in
+// the closure derives Clone+Drop; the derive below only completes
+// once these land in their owning modules):
+// - crate::tui_live::State has Drop, no Clone (fields live,
+//   live_by_session; also SplitOtherKey.sok_live in p30). Behind it
+//   crate::turn::State (tui_live::State.turn) likewise has no Clone.
+// - crate::tui_dialogs::Panel has Drop, no Clone (field panel).
+// - crate::form_present::View has Clone, no Drop (field
+//   form_prompt); transitively crate::form_present::Field,
+//   crate::form_present::Effect and
+//   crate::form_present::WhenCondition also lack Drop.
+// - crate::tui_dialogs::Setting has Drop, no Clone: it is the
+//   SettingsStored argument, and tui_app clones it for the
+//   config_dialog stored closures (p09, p14), settings()[i].clone()
+//   and list_find over settings() (list_find requires Clone+Drop).
+// Arc-wrapping live/panel/form_prompt is not semantics-preserving:
+// all three are mutated in place throughout tui_app
+// (state.live.app..., panel fields, form view fields), so the fix
+// belongs in the owning shards' derives, not here.
 #[derive(Clone, Drop)]
 pub struct State {
     pub live: crate::tui_live::State,

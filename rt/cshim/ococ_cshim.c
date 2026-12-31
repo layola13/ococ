@@ -18,6 +18,10 @@
 #include <time.h>
 #include <math.h>
 #include <unistd.h>
+#include <sys/random.h>
+#include <sys/socket.h>
+#include <sys/file.h>
+#include <sys/select.h>
 
 extern char **environ;
 
@@ -502,4 +506,143 @@ int ocsh_putenv(const char *name, const char *value) {
   if (setenv(name, value, 1) != 0) return neg_errno();
   tzset(); /* a changed TZ must reach the next localtime */
   return 0;
+}
+
+/* CSPRNG bytes (sqrequest/sq_stubs.c caml_sq_random_bytes shape:
+ * BCryptGenRandom on Windows there, /dev/urandom on POSIX; this
+ * shim is Linux/POSIX, so getrandom(2) first and /dev/urandom
+ * when the syscall is unavailable). Never fake randomness: any
+ * failure is -errno and the caller must not use the buffer. */
+int ocsh_random_bytes(unsigned char *buf, size_t len) {
+  if (len == 0) return 0;
+  if (!buf) return -EINVAL;
+  size_t off = 0;
+  while (off < len) {
+    ssize_t got = getrandom(buf + off, len - off, 0);
+    if (got < 0 && errno == EINTR) continue;
+    if (got < 0 && (errno == ENOSYS || errno == EINVAL)) break;
+    if (got <= 0) return neg_errno();
+    off += (size_t)got;
+  }
+  if (off == len) return 0;
+  int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return neg_errno();
+  while (off < len) {
+    ssize_t got = read(fd, buf + off, len - off);
+    if (got < 0 && errno == EINTR) continue;
+    if (got <= 0) {
+      int e = errno ? errno : EIO;
+      close(fd);
+      return -e;
+    }
+    off += (size_t)got;
+  }
+  close(fd);
+  return 0;
+}
+
+/* Socketpair / shutdown / select / flock / signal self-pipe:
+ * the Unix.* and Platform.Process.select surfaces Rattle std
+ * does not have (round 6 shard 6). */
+
+int ocsh_socketpair(int *out_a, int *out_b) {
+  int fds[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) != 0)
+    return neg_errno();
+  *out_a = fds[0];
+  *out_b = fds[1];
+  return 0;
+}
+
+int ocsh_shutdown(int fd, int how) {
+  int native_how;
+  switch (how) {
+    case 0: native_how = SHUT_RD; break;
+    case 1: native_how = SHUT_WR; break;
+    case 2: native_how = SHUT_RDWR; break;
+    default: return -EINVAL;
+  }
+  return shutdown(fd, native_how) == 0 ? 0 : neg_errno();
+}
+
+int ocsh_select_readable(int fd, double timeout_secs, int *out_ready) {
+  if (fd < 0 || fd >= FD_SETSIZE) return -EINVAL;
+  struct timespec deadline;
+  int have_deadline = timeout_secs >= 0;
+  if (have_deadline) {
+    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0)
+      return neg_errno();
+    long long whole = (long long)timeout_secs;
+    deadline.tv_sec += (time_t)whole;
+    deadline.tv_nsec += (long)((timeout_secs - (double)whole) * 1e9);
+    if (deadline.tv_nsec >= 1000000000L) {
+      deadline.tv_nsec -= 1000000000L;
+      deadline.tv_sec += 1;
+    }
+  }
+  for (;;) {
+    fd_set readfds;
+    FD_ZERO(&readfds);
+    FD_SET(fd, &readfds);
+    struct timeval tv;
+    struct timeval *tvp = NULL;
+    if (have_deadline) {
+      struct timespec now;
+      if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return neg_errno();
+      long long usec = (long long)(deadline.tv_sec - now.tv_sec) * 1000000LL
+                     + (deadline.tv_nsec - now.tv_nsec) / 1000;
+      if (usec < 0) usec = 0;
+      tv.tv_sec = (time_t)(usec / 1000000);
+      tv.tv_usec = (suseconds_t)(usec % 1000000);
+      tvp = &tv;
+    }
+    int rc = select(fd + 1, &readfds, NULL, NULL, tvp);
+    if (rc > 0) { *out_ready = 1; return 0; }
+    if (rc == 0) { *out_ready = 0; return 0; }
+    if (errno != EINTR) return neg_errno();
+    /* EINTR: loop recomputes the remaining time from the
+     * deadline, so a signal neither extends nor shortens
+     * the wait the caller asked for. */
+  }
+}
+
+int ocsh_flock(int fd, int lock) {
+  return flock(fd, lock ? LOCK_EX : LOCK_UN) == 0 ? 0 : neg_errno();
+}
+
+static int signal_pipe_read = -1;
+static volatile sig_atomic_t signal_pipe_write = -1;
+
+static void signal_pipe_handler(int sig) {
+  int fd = (int)signal_pipe_write;
+  if (fd >= 0 && sig >= 0 && sig < 256) {
+    unsigned char byte = (unsigned char)sig;
+    ssize_t ignored = write(fd, &byte, 1);
+    (void)ignored; /* full pipe: pending bytes still wake reader */
+  }
+}
+
+int ocsh_signal_pipe(int *out_read_fd) {
+  if (signal_pipe_read >= 0) { *out_read_fd = signal_pipe_read; return 0; }
+  int fds[2];
+  if (pipe2(fds, O_CLOEXEC) != 0) return neg_errno();
+  int flags = fcntl(fds[1], F_GETFL);
+  if (flags < 0 || fcntl(fds[1], F_SETFL, flags | O_NONBLOCK) != 0) {
+    int e = errno ? errno : EIO;
+    close(fds[0]);
+    close(fds[1]);
+    return -e;
+  }
+  signal_pipe_write = fds[1];
+  signal_pipe_read = fds[0];
+  *out_read_fd = fds[0];
+  return 0;
+}
+
+int ocsh_signal_watch(int sig) {
+  int read_fd;
+  int rc = ocsh_signal_pipe(&read_fd);
+  if (rc != 0) return rc;
+  return install_disposition(sig, signal_pipe_handler);
 }

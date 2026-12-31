@@ -37,7 +37,7 @@ pub fn worker_connect(
     secret: Option<Vec<u8>>,
     hello: crate::json::Json,
 ) -> Worker {
-    let (machine, ciphers) = dial_handshake(
+    let (machine, ciphers) = refused(dial_handshake(
         carrier.clone(),
         home,
         identity,
@@ -45,12 +45,12 @@ pub fn worker_connect(
         None,
         None,
         None,
-    );
-    write_frames(
+    ));
+    refused(write_frames(
         carrier.clone(),
         ciphers.clone(),
         crate::json::to_string(&hello).into_bytes(),
-    );
+    ));
     make_worker(machine, carrier, ciphers)
 }
 
@@ -67,11 +67,11 @@ pub fn worker_send(worker: Worker, json: crate::json::Json) {
         Some(session) => {
             mux::send_control(session, crate::json::to_string(&json).into_bytes())
         }
-        None => write_frames(
+        None => refused(write_frames(
             carrier,
             ciphers,
             crate::json::to_string(&json).into_bytes(),
-        ),
+        )),
     }
 }
 
@@ -95,7 +95,7 @@ pub fn worker_receive(worker: Worker) -> crate::json::Json {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         } else {
-            read_frames(carrier, ciphers)
+            refused(read_frames(carrier, ciphers))
         }
     };
     // Control messages are JSON text.
@@ -380,10 +380,21 @@ pub fn worker_handle_process(worker: Worker, json: crate::json::Json) -> bool {
             let process = worker_processes().lock().get(&id).cloned();
             match process {
                 None => worker_failed(&worker, &id, "kill", "unknown process"),
-                Some(_process) => {
-                    // RT-STUB: Platform.Process.kill until the C
-                    // shim lands; loud panic, never fake success.
-                    panic!("RT-STUB worker kill (signal)");
+                Some(process) => {
+                    // OCaml: SIGKILL/SIGINT named, anything else
+                    // SIGTERM; Platform.Process.kill errors ignored.
+                    let signal = match string_field(
+                        json.clone(),
+                        "signal".to_string(),
+                    )
+                    .as_deref()
+                    {
+                        Some("SIGKILL") => 9,
+                        Some("SIGINT") => 2,
+                        _ => 15,
+                    };
+                    let pid = process.inner.lock().wp_pid;
+                    let _ = crate::cshim::kill_pid(pid as i32, signal);
                 }
             }
             true
@@ -743,7 +754,7 @@ pub fn worker_connect_mux(
     secret: Option<Vec<u8>>,
     hello: crate::json::Json,
 ) -> Worker {
-    let (machine, ciphers) = dial_handshake(
+    let (machine, ciphers) = refused(dial_handshake(
         carrier.clone(),
         home,
         identity,
@@ -751,12 +762,12 @@ pub fn worker_connect_mux(
         None,
         None,
         None,
-    );
-    write_frames(
+    ));
+    refused(write_frames(
         carrier.clone(),
         ciphers.clone(),
         crate::json::to_string(&hello).into_bytes(),
-    );
+    ));
     let first = match (carrier.receive)(()) {
         None => panic!("Refused"),
         Some(ciphertext) => match cipher_decrypt(ciphers.clone(), ciphertext) {

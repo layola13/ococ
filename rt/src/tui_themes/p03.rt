@@ -1,12 +1,11 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 use super::*;
 use super::{p01::*, p02::*, p04::*};
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
 fn scale_of(hue_fields: &[(String, crate::json::Json)], hue_name: &str,
-            seen: Vec<String>) -> crate::tui_theme::HueScale {
+            seen: Vec<String>) -> Result<crate::tui_theme::HueScale, String> {
     if seen.iter().any(|s| s == hue_name) {
-        invalid_word(());
+        return invalid_word(());
     }
     match hue_fields.iter().find(|(k, _)| k == hue_name).map(|(_, v)| v.clone()) {
         None => invalid_word(()),
@@ -16,14 +15,18 @@ fn scale_of(hue_fields: &[(String, crate::json::Json)], hue_name: &str,
             seen.insert(0, hue_name.to_string());
             scale_of(hue_fields, &target, seen)
         }
-        Some(crate::json::Json::Object(scale)) => steps().into_iter().map(|step| {
-            match scale.iter().find(|(k, _)| *k == step.to_string())
-                .map(|(_, v)| v.clone()) {
-                Some(crate::json::Json::String(hex)) =>
-                    (step, crate::tui_theme::of_hex(&hex)),
-                _ => invalid_word(()),
+        Some(crate::json::Json::Object(scale)) => {
+            let mut resolved: crate::tui_theme::HueScale = Vec::new();
+            for step in steps() {
+                match scale.iter().find(|(k, _)| *k == step.to_string())
+                    .map(|(_, v)| v.clone()) {
+                    Some(crate::json::Json::String(hex)) =>
+                        resolved.push((step, crate::tui_theme::of_hex(&hex))),
+                    _ => return invalid_word(()),
+                }
             }
-        }).collect(),
+            Ok(resolved)
+        }
         Some(_) => invalid_word(()),
     }
 }
@@ -81,15 +84,19 @@ enum Lookup {
 }
 
 fn lookup(hue_fields: &[(String, crate::json::Json)],
-          context: &crate::json::Json, path: &[String]) -> Lookup {
+          context: &crate::json::Json, path: &[String])
+    -> Result<Lookup, String> {
     if path.first().map(|s| s.as_str()) == Some("hue") {
         match path[1..].split_last() {
             Some((step, name_parts)) => {
                 let hue_name = name_parts.join(".");
-                let step: i64 = step.parse().unwrap_or_else(|_| invalid_word(()));
-                match scale_of(hue_fields, &hue_name, Vec::new()).into_iter()
+                let step: i64 = match step.parse() {
+                    Ok(step) => step,
+                    Err(_) => return invalid_word(()),
+                };
+                match scale_of(hue_fields, &hue_name, Vec::new())?.into_iter()
                     .find(|(k, _)| *k == step) {
-                    Some((_, color)) => Lookup::Color(color),
+                    Some((_, color)) => Ok(Lookup::Color(color)),
                     None => invalid_word(()),
                 }
             }
@@ -100,32 +107,33 @@ fn lookup(hue_fields: &[(String, crate::json::Json)],
         for key in path {
             match crate::json::find(key, &json) {
                 Some(next) => json = next,
-                None => invalid_word(()),
+                None => return invalid_word(()),
             }
         }
-        Lookup::Json(json)
+        Ok(Lookup::Json(json))
     }
 }
 
 fn resolve_color(hue_fields: &[(String, crate::json::Json)],
                  context: &crate::json::Json, value: &crate::json::Json,
-                 chain: Vec<String>) -> crate::tui_theme::Color {
+                 chain: Vec<String>)
+    -> Result<crate::tui_theme::Color, String> {
     match value {
         crate::json::Json::String(s) if s == "transparent" =>
-            crate::tui_theme::transparent(),
+            Ok(crate::tui_theme::transparent()),
         crate::json::Json::String(s) if is_hex_color(s) =>
-            crate::tui_theme::of_hex(s),
+            Ok(crate::tui_theme::of_hex(s)),
         crate::json::Json::String(s) if s.len() > 1 && s.starts_with('$') => {
             let target = s[1..].to_string();
             if chain.contains(&target) {
-                invalid_word(());
+                return invalid_word(());
             }
             let path: Vec<String> = target.split('.').map(|p| p.to_string()).collect();
             if !known_path(&path) {
-                invalid_word(());
+                return invalid_word(());
             }
-            match lookup(hue_fields, context, &path) {
-                Lookup::Color(color) => color,
+            match lookup(hue_fields, context, &path)? {
+                Lookup::Color(color) => Ok(color),
                 Lookup::Json(target_value) => {
                     let mut chain = chain;
                     chain.insert(0, target);
@@ -138,82 +146,90 @@ fn resolve_color(hue_fields: &[(String, crate::json::Json)],
 }
 
 fn color_at(hue_fields: &[(String, crate::json::Json)],
-            context: &crate::json::Json, path: &[&str]) -> crate::tui_theme::Color {
+            context: &crate::json::Json, path: &[&str])
+    -> Result<crate::tui_theme::Color, String> {
     let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
-    match lookup(hue_fields, context, &path) {
-        Lookup::Color(color) => color,
+    match lookup(hue_fields, context, &path)? {
+        Lookup::Color(color) => Ok(color),
         Lookup::Json(value) => resolve_color(hue_fields, context, &value, Vec::new()),
     }
 }
 
 fn color_opt(hue_fields: &[(String, crate::json::Json)],
              context: &crate::json::Json,
-             path: &[&str]) -> Option<crate::tui_theme::Color> {
+             path: &[&str]) -> Result<Option<crate::tui_theme::Color>, String> {
     let mut json = context.clone();
     for key in path {
         match crate::json::find(key, &json) {
             Some(next) => json = next,
-            None => return None,
+            None => return Ok(None),
         }
     }
-    Some(color_at(hue_fields, context, path))
+    Ok(Some(color_at(hue_fields, context, path)?))
 }
 
 fn stateful_at(hue_fields: &[(String, crate::json::Json)],
                context: &crate::json::Json,
-               path: &[&str]) -> crate::tui_theme::Stateful {
+               path: &[&str]) -> Result<crate::tui_theme::Stateful, String> {
     let mut base_path = path.to_vec();
     base_path.push("base");
-    let base = color_at(hue_fields, context, &base_path);
-    let state = |name: &str| {
+    let base = color_at(hue_fields, context, &base_path)?;
+    let state = |name: &str| -> Result<crate::tui_theme::Color, String> {
         let key = format!("${}", name);
         let mut state_path = path.to_vec();
         state_path.push(&key);
-        color_opt(hue_fields, context, &state_path).unwrap_or_else(|| base.clone())
+        Ok(color_opt(hue_fields, context, &state_path)?
+            .unwrap_or_else(|| base.clone()))
     };
-    crate::tui_theme::Stateful {
+    Ok(crate::tui_theme::Stateful {
         base: base.clone(),
-        hovered: state("hovered"),
-        focused: state("focused"),
-        pressed: state("pressed"),
-        selected: state("selected"),
-        disabled: state("disabled"),
-    }
+        hovered: state("hovered")?,
+        focused: state("focused")?,
+        pressed: state("pressed")?,
+        selected: state("selected")?,
+        disabled: state("disabled")?,
+    })
 }
 
 fn feedback_at(hue_fields: &[(String, crate::json::Json)],
                context: &crate::json::Json,
-               path: &[&str]) -> crate::tui_theme::Feedback {
+               path: &[&str]) -> Result<crate::tui_theme::Feedback, String> {
     let mut base_path = path.to_vec();
     base_path.push("base");
-    let base = color_at(hue_fields, context, &base_path);
+    let base = color_at(hue_fields, context, &base_path)?;
     let mut muted_path = path.to_vec();
     muted_path.push("muted");
-    let muted = color_opt(hue_fields, context, &muted_path)
+    let muted = color_opt(hue_fields, context, &muted_path)?
         .unwrap_or_else(|| base.clone());
-    crate::tui_theme::Feedback { base, muted }
+    Ok(crate::tui_theme::Feedback { base, muted })
 }
 
 pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Result<crate::tui_theme::TuiTheme, String> {
-    // RT-TODO: OCaml catches Invalid_theme here and returns
-    // Error "Invalid theme: <name> <value> is an invalid value";
-    // check_* currently panic (see invalid) until Result is
-    // threaded through. Valid documents resolve identically.
-    let _ = &name;
-    let document_fields = fields_of(&document);
+    // OCaml: try ... with Invalid_theme value ->
+    // Error "Invalid theme: <name> <value> is an invalid value".
+    match resolve_v2_inner(name.clone(), document, mode) {
+        Ok(theme) => Ok(theme),
+        Err(value) => Err(format!(
+            "Invalid theme: {} {} is an invalid value", name, value)),
+    }
+}
+
+fn resolve_v2_inner(name: String, document: crate::json::Json, mode: Mode)
+    -> Result<crate::tui_theme::TuiTheme, String> {
+    let document_fields = fields_of(&document)?;
     match field(&document_fields, "$schema") {
         Some(crate::json::Json::String(_)) | None => {}
-        Some(value) => invalid(&value),
+        Some(value) => return invalid(&value),
     }
     let base = match field(&document_fields, "base") {
         Some(base) => base,
-        None => invalid_word(()),
+        None => return invalid_word(()),
     };
-    let base_fields = fields_of(&base);
-    check_tokens(true, &base);
-    check_categorical(&require(&base_fields, "categorical"));
+    let base_fields = fields_of(&base)?;
+    check_tokens(true, &base)?;
+    check_categorical(&require(&base_fields, "categorical")?)?;
     if let Some(dialog) = field(&base_fields, "@dialog") {
-        check_dialog(&dialog);
+        check_dialog(&dialog)?;
     }
     let provided: Vec<(Mode, crate::json::Json)> = [Mode::Light, Mode::Dark]
         .into_iter().filter_map(|candidate| {
@@ -221,20 +237,20 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
                 .map(|mode_doc| (candidate.clone(), mode_doc))
         }).collect();
     if provided.is_empty() {
-        invalid_word(());
+        return invalid_word(());
     }
     for (_, mode_doc) in &provided {
-        let fields = fields_of(mode_doc);
+        let fields = fields_of(mode_doc)?;
         match field(&fields, "hue") {
-            Some(hue) => check_hues(&hue),
-            None => invalid_word(()),
+            Some(hue) => check_hues(&hue)?,
+            None => return invalid_word(()),
         }
         if let Some(categorical) = field(&fields, "categorical") {
-            check_categorical(&categorical);
+            check_categorical(&categorical)?;
         }
-        check_tokens(false, mode_doc);
+        check_tokens(false, mode_doc)?;
         if let Some(dialog) = field(&fields, "@dialog") {
-            check_dialog(&dialog);
+            check_dialog(&dialog)?;
         }
     }
     let selected_mode = if provided.iter().any(|(m, _)| *m == mode) {
@@ -246,29 +262,35 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
     // Resolve one provided mode; called for every provided mode so a
     // broken unused mode still fails parsing.
     let resolve_mode = |candidate: Mode, mode_doc: &crate::json::Json|
-        -> crate::tui_theme::TuiTheme {
+        -> Result<crate::tui_theme::TuiTheme, String> {
         let merged = deep_merge(base.clone(), mode_doc.clone());
-        let merged_fields = fields_of(&merged);
+        let merged_fields = fields_of(&merged)?;
         let hue_fields = match field(&merged_fields, "hue") {
-            Some(hue) => fields_of(&hue),
-            None => invalid_word(()),
+            Some(hue) => fields_of(&hue)?,
+            None => return invalid_word(()),
         };
         // Every hue resolves, categorical hues exist.
         for (hue_name, _) in &hue_fields {
-            let _ = scale_of(&hue_fields, hue_name, Vec::new());
+            scale_of(&hue_fields, hue_name, Vec::new())?;
         }
         let categorical_names: Vec<String> =
             match field(&merged_fields, "categorical") {
-                Some(crate::json::Json::Array(items)) => items.into_iter().map(|item| {
-                    match item {
-                        crate::json::Json::String(name) => name,
-                        item => invalid(&item),
+                Some(crate::json::Json::Array(items)) => {
+                    let mut names: Vec<String> = Vec::new();
+                    for item in items {
+                        match item {
+                            crate::json::Json::String(name) => names.push(name),
+                            item => return invalid(&item),
+                        }
                     }
-                }).collect(),
-                _ => invalid_word(()),
+                    names
+                }
+                _ => return invalid_word(()),
             };
-        let categorical = categorical_names.iter()
-            .map(|hue_name| scale_of(&hue_fields, hue_name, Vec::new())).collect();
+        let mut categorical: Vec<crate::tui_theme::HueScale> = Vec::new();
+        for hue_name in &categorical_names {
+            categorical.push(scale_of(&hue_fields, hue_name, Vec::new())?);
+        }
         let main = expand_tokens(merged.clone());
         /* Dialog/footer views: override expanded, then layered on the
            main (or dialog) tokens, contextualize() in resolve.ts. */
@@ -276,7 +298,7 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
         let dialog = match &dialog_override {
             None => main.clone(),
             Some(override_) => {
-                let override_fields = fields_of(override_);
+                let override_fields = fields_of(override_)?;
                 let override_ = crate::json::Json::Object(
                     override_fields.into_iter()
                         .filter(|(k, _)| k != "@footer").collect());
@@ -284,7 +306,7 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
             }
         };
         let footer = match &dialog_override {
-            Some(override_) => match field(&fields_of(override_), "@footer") {
+            Some(override_) => match field(&fields_of(override_)?, "@footer") {
                 Some(footer) => deep_merge(dialog.clone(), expand_tokens(footer)),
                 None => dialog.clone(),
             },
@@ -292,16 +314,16 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
         };
         let at = |context: &crate::json::Json, path: &[&str]|
             color_at(&hue_fields, context, path);
-        let text_base = at(&main, &["text", "base"]);
-        let text_muted = at(&main, &["text", "muted"]);
-        let background_base = at(&main, &["background", "base"]);
-        let raised_base = at(&main, &["background", "raised", "base"]);
-        let raised_high = at(&main, &["background", "raised", "high"]);
-        let raised_max = at(&main, &["background", "raised", "max"]);
+        let text_base = at(&main, &["text", "base"])?;
+        let text_muted = at(&main, &["text", "muted"])?;
+        let background_base = at(&main, &["background", "base"])?;
+        let raised_base = at(&main, &["background", "raised", "base"])?;
+        let raised_high = at(&main, &["background", "raised", "high"])?;
+        let raised_max = at(&main, &["background", "raised", "max"])?;
         let text_action_primary =
-            stateful_at(&hue_fields, &main, &["text", "action", "primary"]);
+            stateful_at(&hue_fields, &main, &["text", "action", "primary"])?;
         let background_action_primary =
-            stateful_at(&hue_fields, &main, &["background", "action", "primary"]);
+            stateful_at(&hue_fields, &main, &["background", "action", "primary"])?;
         let hue_or_neutral = |hue_name: &str| {
             if hue_fields.iter().any(|(k, _)| k == hue_name) {
                 scale_of(&hue_fields, hue_name, Vec::new())
@@ -321,123 +343,127 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
                 crate::json::find(key, primary)
                     .map(|value| resolve_color(&hue_fields, &dialog, &value, Vec::new()))
             });
-            from_surface("$hovered")
-                .or_else(|| from_surface("base"))
-                .unwrap_or_else(|| background_action_primary.hovered.clone())
+            match from_surface("$hovered") {
+                Some(resolved) => resolved?,
+                None => match from_surface("base") {
+                    Some(resolved) => resolved?,
+                    None => background_action_primary.hovered.clone(),
+                },
+            }
         };
         let theme = crate::tui_theme::TuiTheme {
             name: name.clone(),
             mode: candidate,
             hue: crate::tui_theme::Hue {
-                gray: hue_or_neutral("gray"),
-                blue: hue_or_neutral("blue"),
-                orange: hue_or_neutral("orange"),
-                purple: hue_or_neutral("purple"),
-                red: hue_or_neutral("red"),
-                green: hue_or_neutral("green"),
-                accent: scale_of(&hue_fields, "accent", Vec::new()),
-                interactive: scale_of(&hue_fields, "interactive", Vec::new()),
-                neutral: scale_of(&hue_fields, "neutral", Vec::new()),
+                gray: hue_or_neutral("gray")?,
+                blue: hue_or_neutral("blue")?,
+                orange: hue_or_neutral("orange")?,
+                purple: hue_or_neutral("purple")?,
+                red: hue_or_neutral("red")?,
+                green: hue_or_neutral("green")?,
+                accent: scale_of(&hue_fields, "accent", Vec::new())?,
+                interactive: scale_of(&hue_fields, "interactive", Vec::new())?,
+                neutral: scale_of(&hue_fields, "neutral", Vec::new())?,
             },
             categorical,
             text_base: text_base.clone(),
             text_muted,
-            text_faint: at(&main, &["text", "faint"]),
-            text_selection: at(&main, &["text", "selection"]),
+            text_faint: at(&main, &["text", "faint"])?,
+            text_selection: at(&main, &["text", "selection"])?,
             text_action_primary: text_action_primary.clone(),
             text_action_secondary:
-                stateful_at(&hue_fields, &main, &["text", "action", "secondary"]),
+                stateful_at(&hue_fields, &main, &["text", "action", "secondary"])?,
             text_action_destructive:
-                stateful_at(&hue_fields, &main, &["text", "action", "destructive"]),
+                stateful_at(&hue_fields, &main, &["text", "action", "destructive"])?,
             text_formfield:
-                stateful_at(&hue_fields, &main, &["text", "formfield"]),
+                stateful_at(&hue_fields, &main, &["text", "formfield"])?,
             text_feedback_error:
-                feedback_at(&hue_fields, &main, &["text", "feedback", "error"]),
+                feedback_at(&hue_fields, &main, &["text", "feedback", "error"])?,
             text_feedback_warning:
-                feedback_at(&hue_fields, &main, &["text", "feedback", "warning"]),
+                feedback_at(&hue_fields, &main, &["text", "feedback", "warning"])?,
             text_feedback_success:
-                feedback_at(&hue_fields, &main, &["text", "feedback", "success"]),
+                feedback_at(&hue_fields, &main, &["text", "feedback", "success"])?,
             text_feedback_info:
-                feedback_at(&hue_fields, &main, &["text", "feedback", "info"]),
+                feedback_at(&hue_fields, &main, &["text", "feedback", "info"])?,
             background_base,
-            background_selection: at(&main, &["background", "selection"]),
+            background_selection: at(&main, &["background", "selection"])?,
             background_raised_base: raised_base.clone(),
             background_raised_high: raised_high,
             background_raised_max: raised_max.clone(),
             background_action_primary: background_action_primary.clone(),
             background_action_secondary:
-                stateful_at(&hue_fields, &main, &["background", "action", "secondary"]),
+                stateful_at(&hue_fields, &main, &["background", "action", "secondary"])?,
             background_action_destructive:
-                stateful_at(&hue_fields, &main, &["background", "action", "destructive"]),
+                stateful_at(&hue_fields, &main, &["background", "action", "destructive"])?,
             background_formfield:
-                stateful_at(&hue_fields, &main, &["background", "formfield"]),
+                stateful_at(&hue_fields, &main, &["background", "formfield"])?,
             background_feedback_error:
-                at(&main, &["background", "feedback", "error", "base"]),
+                at(&main, &["background", "feedback", "error", "base"])?,
             background_feedback_warning:
-                at(&main, &["background", "feedback", "warning", "base"]),
+                at(&main, &["background", "feedback", "warning", "base"])?,
             background_feedback_success:
-                at(&main, &["background", "feedback", "success", "base"]),
+                at(&main, &["background", "feedback", "success", "base"])?,
             background_feedback_info:
-                at(&main, &["background", "feedback", "info", "base"]),
-            border_base: at(&main, &["border", "base"]),
-            scrollbar_base: at(&main, &["scrollbar", "base"]),
+                at(&main, &["background", "feedback", "info", "base"])?,
+            border_base: at(&main, &["border", "base"])?,
+            scrollbar_base: at(&main, &["scrollbar", "base"])?,
             diff: crate::tui_theme::Diff {
-                text_added: at(&main, &["diff", "text", "added"]),
-                text_removed: at(&main, &["diff", "text", "removed"]),
-                text_context: at(&main, &["diff", "text", "context"]),
-                text_hunk_header: at(&main, &["diff", "text", "hunkHeader"]),
-                background_added: at(&main, &["diff", "background", "added"]),
-                background_removed: at(&main, &["diff", "background", "removed"]),
-                background_context: at(&main, &["diff", "background", "context"]),
-                highlight_added: at(&main, &["diff", "highlight", "added"]),
-                highlight_removed: at(&main, &["diff", "highlight", "removed"]),
-                line_number_text: at(&main, &["diff", "lineNumber", "text"]),
+                text_added: at(&main, &["diff", "text", "added"])?,
+                text_removed: at(&main, &["diff", "text", "removed"])?,
+                text_context: at(&main, &["diff", "text", "context"])?,
+                text_hunk_header: at(&main, &["diff", "text", "hunkHeader"])?,
+                background_added: at(&main, &["diff", "background", "added"])?,
+                background_removed: at(&main, &["diff", "background", "removed"])?,
+                background_context: at(&main, &["diff", "background", "context"])?,
+                highlight_added: at(&main, &["diff", "highlight", "added"])?,
+                highlight_removed: at(&main, &["diff", "highlight", "removed"])?,
+                line_number_text: at(&main, &["diff", "lineNumber", "text"])?,
                 line_number_background_added:
-                    at(&main, &["diff", "lineNumber", "background", "added"]),
+                    at(&main, &["diff", "lineNumber", "background", "added"])?,
                 line_number_background_removed:
-                    at(&main, &["diff", "lineNumber", "background", "removed"]),
+                    at(&main, &["diff", "lineNumber", "background", "removed"])?,
             },
             find_text_current:
-                color_opt(&hue_fields, &main, &["find", "text", "current"])
+                color_opt(&hue_fields, &main, &["find", "text", "current"])?
                     .unwrap_or_else(|| text_action_primary.focused.clone()),
             find_background_match:
-                color_opt(&hue_fields, &main, &["find", "background", "match"])
+                color_opt(&hue_fields, &main, &["find", "background", "match"])?
                     .unwrap_or_else(|| raised_max.clone()),
             find_background_current:
-                color_opt(&hue_fields, &main, &["find", "background", "current"])
+                color_opt(&hue_fields, &main, &["find", "background", "current"])?
                     .unwrap_or_else(|| background_action_primary.focused.clone()),
             syntax: crate::tui_theme::Syntax {
-                comment: at(&main, &["syntax", "comment"]),
-                keyword: at(&main, &["syntax", "keyword"]),
-                function_: at(&main, &["syntax", "function"]),
-                variable: at(&main, &["syntax", "variable"]),
-                string_: at(&main, &["syntax", "string"]),
-                number: at(&main, &["syntax", "number"]),
-                type_: at(&main, &["syntax", "type"]),
-                operator: at(&main, &["syntax", "operator"]),
-                punctuation: at(&main, &["syntax", "punctuation"]),
+                comment: at(&main, &["syntax", "comment"])?,
+                keyword: at(&main, &["syntax", "keyword"])?,
+                function_: at(&main, &["syntax", "function"])?,
+                variable: at(&main, &["syntax", "variable"])?,
+                string_: at(&main, &["syntax", "string"])?,
+                number: at(&main, &["syntax", "number"])?,
+                type_: at(&main, &["syntax", "type"])?,
+                operator: at(&main, &["syntax", "operator"])?,
+                punctuation: at(&main, &["syntax", "punctuation"])?,
             },
             markdown: crate::tui_theme::Markdown {
-                text: at(&main, &["markdown", "text"]),
-                heading: at(&main, &["markdown", "heading"]),
-                link: at(&main, &["markdown", "link"]),
-                link_text: at(&main, &["markdown", "linkText"]),
-                code: at(&main, &["markdown", "code"]),
-                block_quote: at(&main, &["markdown", "blockQuote"]),
-                emphasis: at(&main, &["markdown", "emphasis"]),
-                strong: at(&main, &["markdown", "strong"]),
-                horizontal_rule: at(&main, &["markdown", "horizontalRule"]),
-                list_item: at(&main, &["markdown", "listItem"]),
-                list_enumeration: at(&main, &["markdown", "listEnumeration"]),
-                image: at(&main, &["markdown", "image"]),
-                image_text: at(&main, &["markdown", "imageText"]),
-                code_block: at(&main, &["markdown", "codeBlock"]),
+                text: at(&main, &["markdown", "text"])?,
+                heading: at(&main, &["markdown", "heading"])?,
+                link: at(&main, &["markdown", "link"])?,
+                link_text: at(&main, &["markdown", "linkText"])?,
+                code: at(&main, &["markdown", "code"])?,
+                block_quote: at(&main, &["markdown", "blockQuote"])?,
+                emphasis: at(&main, &["markdown", "emphasis"])?,
+                strong: at(&main, &["markdown", "strong"])?,
+                horizontal_rule: at(&main, &["markdown", "horizontalRule"])?,
+                list_item: at(&main, &["markdown", "listItem"])?,
+                list_enumeration: at(&main, &["markdown", "listEnumeration"])?,
+                image: at(&main, &["markdown", "image"])?,
+                image_text: at(&main, &["markdown", "imageText"])?,
+                code_block: at(&main, &["markdown", "codeBlock"])?,
             },
-            dialog_background_base: at(&dialog, &["background", "base"]),
+            dialog_background_base: at(&dialog, &["background", "base"])?,
             dialog_background_raised_high:
-                at(&dialog, &["background", "raised", "high"]),
+                at(&dialog, &["background", "raised", "high"])?,
             dialog_action_hovered,
-            dialog_footer_text_muted: at(&footer, &["text", "muted"]),
+            dialog_footer_text_muted: at(&footer, &["text", "muted"])?,
         };
         /* Resolve the dialog/footer surfaces fully, as resolveView
            does for every view while parsing. */
@@ -497,19 +523,21 @@ pub fn resolve_v2(name: String, document: crate::json::Json, mode: Mode) -> Resu
         for context in [&dialog, &footer] {
             for path in &all_paths {
                 let refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
-                let _ = color_at(&hue_fields, context, &refs);
+                color_at(&hue_fields, context, &refs)?;
             }
             for path in [&["find", "text", "current"][..],
                          &["find", "background", "match"][..],
                          &["find", "background", "current"][..]] {
-                let _ = color_opt(&hue_fields, context, path);
+                color_opt(&hue_fields, context, path)?;
             }
         }
-        theme
+        Ok(theme)
     };
-    let resolved: Vec<(Mode, crate::tui_theme::TuiTheme)> = provided.iter()
-        .map(|(candidate, doc)| (candidate.clone(), resolve_mode(candidate.clone(), doc)))
-        .collect();
+    let mut resolved: Vec<(Mode, crate::tui_theme::TuiTheme)> = Vec::new();
+    for (candidate, doc) in &provided {
+        resolved.push((candidate.clone(),
+            resolve_mode(candidate.clone(), doc)?));
+    }
     Ok(resolved.into_iter().find(|(m, _)| *m == selected_mode)
         .map(|(_, theme)| theme)
         .unwrap_or_else(|| panic!("Not_found")))

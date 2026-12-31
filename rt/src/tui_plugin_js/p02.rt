@@ -476,8 +476,8 @@ pub fn deactivate(loaded: &mut Loaded) {
     }
 }
 
-// Raw-fd helpers through crate::cshim; select/create_process_env
-// have no shim surface yet and stay loud RT-STUBs naming it.
+// Raw-fd helpers through crate::cshim, select and
+// create_process_env included.
 pub fn rt_unix_pipe() -> (i64, i64) {
     match crate::cshim::pipe() {
         Ok((read_fd, write_fd)) => (read_fd as i64, write_fd as i64),
@@ -503,11 +503,41 @@ pub fn rt_unix_close(fd: i64) {
         panic!("Unix.close: {}", error.message());
     }
 }
-pub fn rt_process_select() -> Vec<i64> {
-    panic!("RT-STUB: Platform.Process.select (no crate::cshim select yet)")
+// Platform.Process.select [fd] [] [] timeout through
+// crate::cshim: the ready read list (empty on timeout), the
+// shape the OCaml match arms consume.
+pub fn rt_process_select(fd: i64, timeout_secs: f64) -> Result<Vec<i64>, String> {
+    match crate::cshim::select_readable(fd as i32, timeout_secs) {
+        Ok(true) => Ok(vec![fd]),
+        Ok(false) => Ok(Vec::new()),
+        Err(error) => Err(format!("Platform.Process.select: {}", error.message())),
+    }
 }
-pub fn rt_create_process_env() -> i64 {
-    panic!("RT-STUB: Platform.Process.create_process_env (use crate::cshim::spawn)")
+// Platform.Process.create_process_env prog argv env stdin stdout
+// stderr through crate::cshim::spawn with fd stdio; returns pid.
+// argv includes argv[0] as in Unix.create_process_env.
+pub fn rt_create_process_env(
+    argv: Vec<String>,
+    env: Vec<String>,
+    stdin: i64,
+    stdout: i64,
+    stderr: i64,
+) -> Result<i64, String> {
+    let opts = crate::cshim::SpawnOptions {
+        argv,
+        env: Some(env),
+        cwd: None,
+        stdin: crate::cshim::Stdio::Fd(stdin as i32),
+        stdout: crate::cshim::Stdio::Fd(stdout as i32),
+        stderr: crate::cshim::Stdio::Fd(stderr as i32),
+    };
+    match crate::cshim::spawn(&opts) {
+        Ok(child) => Ok(child.pid as i64),
+        Err(error) => Err(format!(
+            "Platform.Process.create_process_env: {}",
+            error.message()
+        )),
+    }
 }
 // RT-STUB: Thread.create detached stderr drain (spawn site in load)
 pub fn rt_thread_create() { panic!("RT-STUB: Thread.create") }

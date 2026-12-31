@@ -72,7 +72,7 @@ let header_ok =
     ((crate::http_server::header(request, "x-opencode-ticket") == Some("1".to_string())) && crate::pty_socket::origin_allowed(request));
   if !(header_ok) { forbidden(message) } else {
        if !(exists) { pty_not_found(pty_id) } else {
-        let token = crate::pty::ticket::issue(&mut state.tickets, scope);
+        let token = crate::pty::ticket::issue(&mut *state.tickets.lock(), scope);
     location_data_for(state, request, (crate::pty::ticket::json(&token))) } }
 }
 
@@ -628,7 +628,7 @@ name_error("Expected string\n  at [\"ticket\"]") } else {
               let ticket_ok =
                   match ticket.clone() {
               Some(ticket) => {
-                crate::pty::ticket::consume(&mut state.tickets,
+                crate::pty::ticket::consume(&mut *state.tickets.lock(),
                   &crate::pty::ticket::Scope {
                                 pty_id: None, mcp_client:
                                 Some(name.clone()), directory:

@@ -300,7 +300,11 @@ pub type ProgressSink = Box<dyn Fn(Vec<(String, crate::message::Json)>) + Send +
 // Host services for the direct built-ins (question form,
 // subagent child sessions, websearch provider, skill resolution,
 // wait/cancel background work, request_secret store), built per
-// session+agent by the CLI wiring.
+// session+agent by the CLI wiring. Every handler is
+// + Send + Sync + Drop: ToolHooks is built on the wiring thread
+// and called from turn/tool threads, so a handler capturing
+// non-Send state (Rc/RefCell) must not typecheck here -- that
+// capture class is exactly the whole-build Sync error root.
 #[derive(Drop)]
 pub struct ToolHooks {
     pub question_ask: Option<
@@ -308,51 +312,51 @@ pub struct ToolHooks {
             dyn Fn(
                     &crate::tool_task::question::FormRequest,
                 ) -> crate::tool_task::question::FormState
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub subagent_handler: Option<
         Box<
             dyn Fn(
                     &crate::message::Json,
-                    &dyn Fn(Vec<(String, crate::message::Json)>),
+                    &dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync + Drop,
                 ) -> crate::tool_loop::HostedResult
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub websearch_handler: Option<
         Box<
             dyn Fn(
                     &crate::message::Json,
-                    &dyn Fn(Vec<(String, crate::message::Json)>),
+                    &dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync + Drop,
                 ) -> crate::tool_loop::HostedResult
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub todo_enabled: Option<bool>,
     pub full_codemode: bool,
     pub skill_resolve: Option<
-        Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop>,
+        Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Send + Sync + Drop>,
     >,
     pub instruction_discover:
-        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Drop>>,
-    pub wait_handler: Option<Box<dyn Fn() -> Result<String, String> + Drop>>,
+        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Send + Sync + Drop>>,
+    pub wait_handler: Option<Box<dyn Fn() -> Result<String, String> + Send + Sync + Drop>>,
     pub cancel_handler:
-        Option<Box<dyn Fn(Vec<String>) -> Result<String, String> + Drop>>,
+        Option<Box<dyn Fn(Vec<String>) -> Result<String, String> + Send + Sync + Drop>>,
     pub env_secret_handler: Option<
         Box<
             dyn Fn(
                     &crate::tool_hooks::env_secret::Input,
                 ) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String>
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
-    pub shell_env: Option<Box<dyn Fn() -> Vec<(String, String)> + Drop>>,
+    pub shell_env: Option<Box<dyn Fn() -> Vec<(String, String)> + Send + Sync + Drop>>,
     pub redactor: Option<
-        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Drop>,
+        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Send + Sync + Drop>,
     >,
     pub namespace_handler: Option<
-        Box<dyn Fn(&str, &crate::message::Json) -> HostResultString + Drop>,
+        Box<dyn Fn(&str, &crate::message::Json) -> HostResultString + Send + Sync + Drop>,
     >,
     pub media_handler: Option<
         Box<
@@ -362,7 +366,7 @@ pub struct ToolHooks {
                     &str,
                     &crate::message::Json,
                 ) -> HostResultString
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub cd_handler: Option<
@@ -371,11 +375,11 @@ pub struct ToolHooks {
                     &crate::tool_cd_classify::cd::Authorize,
                     Option<String>,
                 ) -> HostResultString
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub classify_handler:
-        Option<Box<dyn Fn(&crate::message::Json) -> HostResultString + Drop>>,
+        Option<Box<dyn Fn(&crate::message::Json) -> HostResultString + Send + Sync + Drop>>,
 }
 
 pub fn no_tool_hooks() -> ToolHooks {

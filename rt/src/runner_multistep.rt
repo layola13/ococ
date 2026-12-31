@@ -79,6 +79,7 @@ pub struct CompactionConfig {
 
 // OCaml type t. stats/on_event are shared with the emit closure
 // handed to Session_runner (Arc<Mutex<..>> / Arc<dyn Fn>).
+#[derive(Drop)]
 pub struct RunnerMultistep {
     pub runner: crate::session_runner::SessionRunner,
     pub store: crate::session_store::SessionStore,
@@ -92,13 +93,13 @@ pub struct RunnerMultistep {
 pub fn ask_of_mode(
     on_event: Arc<dyn Fn(&Event) + Send + Sync + Drop>,
     mode: PermissionMode,
-) -> Box<dyn Fn(&Request) -> (Reply, Option<String>) + Send + Sync> {
+) -> Arc<dyn Fn(&Request) -> (Reply, Option<String>) + Send + Sync + Drop> {
     match mode {
-        PermissionMode::Noninteractive { auto } => Box::new(move |request| {
+        PermissionMode::Noninteractive { auto } => Arc::new(move |request| {
             on_event(&Event::PermissionAsked(request.clone()));
             crate::permission::noninteractive_reply(auto, request)
         }),
-        PermissionMode::Autoaccept { ask } => Box::new(move |request| {
+        PermissionMode::Autoaccept { ask } => Arc::new(move |request| {
             match crate::permission::auto_reply(
                 crate::permission::Mode::Autoaccept,
                 request,
@@ -110,7 +111,7 @@ pub fn ask_of_mode(
                 }
             }
         }),
-        PermissionMode::Interactive(ask) => Box::new(move |request| {
+        PermissionMode::Interactive(ask) => Arc::new(move |request| {
             on_event(&Event::PermissionAsked(request.clone()));
             ask(request)
         }),
@@ -131,14 +132,14 @@ pub fn create(
     agents: crate::agent::Registry,
     cwd: String,
     provider: crate::session_runner::Provider,
-    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync + Drop>>,
     on_event: Option<Box<dyn Fn(&Event) + Send + Sync + Drop>>,
     compaction: Option<CompactionConfig>,
     formatter: Option<crate::formatter::Formatter>,
     tool_output: Option<crate::tool_output::ToolOutput>,
     tool_hooks: Option<
-        Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync>,
+        Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync + Drop>,
     >,
     permission_mode: PermissionMode,
 ) -> RunnerMultistep {
@@ -192,8 +193,8 @@ pub fn create(
                 emit_runner(&Event::Runner(event.clone()))
             })),
             Some(ask_of_mode(emit.clone(), permission_mode)),
-            formatter,
-            tool_output,
+            formatter.map(std::rc::Rc::new),
+            tool_output.map(std::rc::Rc::new),
             None, // shell_select: not threaded by this layer
             tool_hooks,
         )
@@ -450,7 +451,11 @@ pub fn acp_stop_reason(
         }
         Outcome::Failed(_) | Outcome::Busy => crate::acp::Terminal::Failed,
     };
-    crate::acp::stop_reason(terminal, finish, error)
+    crate::acp::stop_reason(
+        terminal,
+        finish.map(|s| s.to_string()),
+        error.map(|s| s.to_string()),
+    )
 }
 
 pub fn acp_prompt(

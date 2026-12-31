@@ -500,16 +500,112 @@ pub fn handle_inner_dispatch(password: Option<&str>, handler: &Handler,
 // (brotli has no compressor here; identity stays valid), never
 // for no-transform / already-encoded / tiny / empty responses.
 pub fn gzip_body(body: &str) -> Option<String> {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::io::FromRawFd as _;
     let bin = crate::platform::paths::current().bin;
-    let _gzip = crate::platform::which::which(None, Some(&bin), "gzip")?;
-    // RT-STUB: Unix.pipe + create_process subprocess route is
-    // C-shim territory (rt/C-SHIM.md); until it lands there is
-    // no gzip body and callers keep identity encoding, exactly
-    // the OCaml exception -> None shape. Never fake success.
-    let _ = body;
-    crate::debug_log::log(
-        "RT-STUB: gzip_body subprocess (pipe/create_process), C shim not landed");
-    None
+    let gzip = crate::platform::which::which(None, Some(&bin), "gzip")?;
+    // OCaml lib/http_server.ml gzip_body: pipe body through
+    // `gzip -cn`, stderr to /dev/null so gzip errors never leak
+    // into the TUI; exception -> None, WEXITED 0 -> Some, any
+    // other status -> None (callers keep identity encoding).
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: vec![gzip.clone(), "-cn".to_string()],
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Null,
+    }) {
+        Ok(child) => child,
+        Err(error) => {
+            crate::debug_log::log(&format!(
+                "gzip_body: spawn {} failed: {}", gzip, error.message()));
+            return None;
+        }
+    };
+    let (stdin_fd, stdout_fd) = match (child.stdin, child.stdout) {
+        (Some(stdin_fd), Some(stdout_fd)) => (stdin_fd, stdout_fd),
+        (stdin_fd, stdout_fd) => {
+            crate::debug_log::log(&format!(
+                "gzip_body: missing pipe fd (stdin={:?} stdout={:?}), killing pid {}",
+                stdin_fd, stdout_fd, child.pid));
+            let _ = crate::cshim::kill_pid(child.pid, 9);
+            if let Some(fd) = stdin_fd {
+                let _ = crate::cshim::close(fd);
+            }
+            if let Some(fd) = stdout_fd {
+                let _ = crate::cshim::close(fd);
+            }
+            let _ = crate::cshim::wait_pid(child.pid, 0);
+            return None;
+        }
+    };
+    // Writer thread: inline write-then-read deadlocks once the
+    // body outgrows the pipe buffers. Write errors are logged
+    // but swallowed, as in the OCaml writer; the exit status
+    // below decides (broken pipe means gzip died, and its
+    // status says so). Dropping the File closes stdin (EOF).
+    let input: Vec<u8> = body.as_bytes().to_vec();
+    let writer = std::thread::spawn(move || {
+        let mut file = unsafe { std::fs::File::from_raw_fd(stdin_fd) };
+        match file.write_all(&input) {
+            Ok(()) => None,
+            Err(error) => Some(error.to_string()),
+        }
+    });
+    let mut out_file = unsafe { std::fs::File::from_raw_fd(stdout_fd) };
+    let mut bytes: Vec<u8> = Vec::new();
+    let read_error = match out_file.read_to_end(&mut bytes) {
+        Ok(_) => None,
+        Err(error) => Some(error),
+    };
+    if let Some(error) = read_error {
+        // OCaml: the read exception reaches the outer handler
+        // -> None. Kill first so a writer blocked on a full
+        // stdin pipe unblocks, then join and reap: no zombie,
+        // no hang.
+        crate::debug_log::log(&format!(
+            "gzip_body: reading gzip stdout failed: {}; killing pid {}",
+            error, child.pid));
+        let _ = crate::cshim::kill_pid(child.pid, 9);
+        let _ = writer.join();
+        let _ = crate::cshim::wait_pid(child.pid, 0);
+        return None;
+    }
+    match writer.join() {
+        Ok(None) => {}
+        Ok(Some(message)) => crate::debug_log::log(&format!(
+            "gzip_body: writing body to gzip stdin failed: {}", message)),
+        Err(_) => crate::debug_log::log(
+            "gzip_body: writer thread panicked"),
+    }
+    match crate::cshim::wait_pid(child.pid, 0) {
+        Ok(Some(crate::cshim::ExitStatus::Exited(0))) => {
+            // Byte-per-char, the module convention (gzip_stream
+            // in p04); never from_utf8_lossy on compressed data.
+            let mut out = String::new();
+            for b in bytes {
+                out.push(b as char);
+            }
+            Some(out)
+        }
+        Ok(Some(status)) => {
+            crate::debug_log::log(&format!(
+                "gzip_body: {} -cn exited with status {:?}", gzip, status));
+            None
+        }
+        Ok(None) => {
+            crate::debug_log::log(&format!(
+                "gzip_body: waitpid {} returned no status", child.pid));
+            None
+        }
+        Err(error) => {
+            crate::debug_log::log(&format!(
+                "gzip_body: waitpid {} failed: {}",
+                child.pid, error.message()));
+            None
+        }
+    }
 }
 
 pub fn accepts_encoding(request: &Request, name: &str) -> bool {

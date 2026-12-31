@@ -300,8 +300,8 @@ pub fn embedded_bundled_catalog(options: &Options, encoded: &str) -> Option<crat
         Ok((catalog, date_costs)) => {
             let catalog = crate::models_catalog::apply_date_costs(catalog, date_costs);
             // Thread.create (delay 2.0; decoded_cache_write): the
-            // write is the RT-STUB no-op above, so no thread is
-            // spawned; restore the delayed thread with the cache.
+            // Marshal-cache write is a no-op (see p01), so no
+            // thread is spawned; restore it with the cache.
             let _ = options;
             if crate::models_catalog::snapshot_filter_active() {
                 Some(catalog.into_iter().filter(|s| crate::models_catalog::keep_snapshot(s)).collect())

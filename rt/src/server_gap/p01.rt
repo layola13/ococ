@@ -1,17 +1,9 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
-// Part p01: shared helpers for the server_gap port. The OCaml stdlib
-// surface used by server_gap.ml (String/List/Option/Hashtbl/Buffer/
-// Bytes/Filename/Sys/Unix/Thread/Condition) is mapped here per
-// rt/CONTRACT.md; declarations from the source follow in p02...
-//
-// RT-TODO: signature placeholder type RtValue is used where the OCaml
-// type could not be inferred by the copy script; the compile/fix
-// loop replaces each RtValue with the real type. Likewise RtRecord
-// marks record literals/patterns whose struct type needs inference,
-// and local recursive functions became inner fn items (captures need
-// fixing). Labeled/optional OCaml arguments became positional
-// parameters in declaration order, with defaults/None filled at
-// local call sites; external callers must pass them positionally.
+// Part p01: shared helpers; the OCaml stdlib surface used by
+// server_gap.ml is mapped here per rt/CONTRACT.md, declarations
+// follow in p02... RtValue/RtRecord are copy-script placeholders
+// the compile/fix loop replaces; labeled/optional OCaml arguments
+// became positional parameters (external callers pass them so).
 use super::*;
 pub type RtValue = crate::json::Json;
 #[derive(Clone, Debug, PartialEq, Drop)]
@@ -645,7 +637,7 @@ pub fn rt_getcwd() -> String {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| ".".to_string())
 }
-// Unix (std equivalents; fd-level calls are RT-STUB below)
+// Unix (std equivalents; fd-level calls via cshim below)
 pub fn rt_gettimeofday(_unit: ()) -> f64 {
     match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
@@ -768,15 +760,16 @@ pub fn rt_sleepf(seconds: f64) {
     std::thread::sleep(std::time::Duration::from_secs_f64(seconds.max(0.0)));
 }
 pub fn rt_putenv<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(name: A, value: B) {
-    let _ = (name.as_ref(), value.as_ref());
-    panic!("RT-STUB: Unix.putenv (no std::env::set_var)")
+    // cshim putenv = setenv + tzset (TZ reaches rt_localtime).
+    if let Err(e) = crate::cshim::putenv(name.as_ref(), value.as_ref()) {
+        panic!("Unix_error: {}", e.message());
+    }
 }
 pub fn rt_environment(_unit: ()) -> Vec<String> {
     std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect()
 }
-// Civil-date conversion for Unix.gmtime/localtime/mktime (UTC math;
-// localtime/mktime timezone handling is RT-TODO: the OCaml code sets
-// TZ via putenv, std has no tz database here).
+// Unix.gmtime is UTC civil math below; localtime/mktime go
+// through crate::cshim (real local zone, TZ via rt_putenv).
 pub fn rt_gmtime(time: f64) -> RtTm {
     let secs = time.floor() as i64;
     let days = secs.div_euclid(86400);
@@ -805,22 +798,18 @@ pub fn rt_gmtime(time: f64) -> RtTm {
     }
 }
 pub fn rt_localtime(time: f64) -> RtTm {
-    // RT-TODO: local timezone offset not applied (see above).
-    rt_gmtime(time)
+    match crate::cshim::localtime(time) {
+        Ok(tm) => RtTm { tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour, tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year, tm_wday: tm.tm_wday, tm_yday: tm.tm_yday, tm_isdst: tm.tm_isdst },
+        Err(e) => panic!("Unix_error: {}", e.message()),
+    }
 }
 pub fn rt_mktime(tm: RtTm) -> (f64, RtTm) {
-    // RT-TODO: interpreted as UTC (see above).
-    let y = tm.tm_year + 1900;
-    let m = tm.tm_mon + 1;
-    let yy = if m <= 2 { y - 1 } else { y };
-    let era = yy.div_euclid(400);
-    let yoe = yy.rem_euclid(400);
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + tm.tm_mday - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    let secs = days * 86400 + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
-    (secs as f64, rt_gmtime(secs as f64))
+    let c_tm = crate::cshim::Tm { tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour, tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year, tm_wday: tm.tm_wday, tm_yday: tm.tm_yday, tm_isdst: tm.tm_isdst };
+    match crate::cshim::mktime(&c_tm) {
+        // Normalized tm = localtime of the returned epoch.
+        Ok(t) => (t, rt_localtime(t)),
+        Err(e) => panic!("Unix_error: {}", e.message()),
+    }
 }
 // Thread / Condition / Fun / Random / channels / conversions
 pub fn rt_thread_create<F: FnOnce(T) + Send + 'static + Drop, T: Send + 'static + Drop>(
@@ -943,51 +932,65 @@ pub fn rt_gc_stat_field(stat: &RtGcStat, field: &str) -> i64 {
         _ => 0,
     }
 }
-// RT-STUB: Unix.openfile (raw fd open; no std equivalent without libc)
 pub fn rt_unix_openfile(_path: String, _flags: Vec<RtUnixConst>, _perm: i64) -> i64 {
-    panic!("RT-STUB: Unix.openfile")
+    panic!("RT-STUB: Unix.openfile (no crate::cshim open surface)")
 }
-// RT-STUB: Unix.pipe (raw fd pair)
-pub fn rt_unix_pipe(_cloexec: bool) -> (i64, i64) {
-    panic!("RT-STUB: Unix.pipe")
+pub fn rt_unix_pipe(cloexec: bool) -> (i64, i64) {
+    match crate::cshim::pipe() {
+        Ok((read_fd, write_fd)) => {
+            for fd in [read_fd, write_fd] {
+                if let Err(e) = crate::cshim::set_cloexec(fd, cloexec) { panic!("Unix_error: {}", e.message()); }
+            }
+            (read_fd as i64, write_fd as i64)
+        }
+        Err(e) => panic!("Unix_error: {}", e.message()),
+    }
 }
-// RT-STUB: Unix.read (raw fd read into bytes)
+// Unix.read: buf is by-value, a fill could not reach the caller.
 pub fn rt_unix_read(_fd: i64, _buf: Vec<u8>, _pos: i64, _len: i64) -> i64 {
-    panic!("RT-STUB: Unix.read")
+    panic!("RT-STUB: Unix.read (no crate::cshim read surface)")
 }
-// RT-STUB: Unix.write_substring (raw fd write)
 pub fn rt_unix_write_substring(_fd: i64, _s: String, _pos: i64, _len: i64) -> i64 {
-    panic!("RT-STUB: Unix.write_substring")
+    panic!("RT-STUB: Unix.write_substring (no crate::cshim write surface)")
 }
-// RT-STUB: Unix.close (raw fd close)
-pub fn rt_unix_close(_fd: i64) {
-    panic!("RT-STUB: Unix.close")
+pub fn rt_unix_close(fd: i64) {
+    if let Err(e) = crate::cshim::close(fd as i32) { panic!("Unix_error: {}", e.message()); }
 }
-// RT-STUB: Unix.fchmod (raw fd chmod)
 pub fn rt_unix_fchmod(_fd: i64, _perm: i64) {
-    panic!("RT-STUB: Unix.fchmod")
+    panic!("RT-STUB: Unix.fchmod (no crate::cshim fchmod surface)")
 }
-// RT-STUB: Unix.access (permission probe)
 pub fn rt_unix_access(_path: String, _flags: Vec<RtUnixConst>) {
-    panic!("RT-STUB: Unix.access")
+    panic!("RT-STUB: Unix.access (no crate::cshim access surface)")
 }
-// RT-STUB: Unix.shutdown (socket shutdown)
-pub fn rt_unix_shutdown(_fd: i64, _how: RtUnixConst) {
-    panic!("RT-STUB: Unix.shutdown")
+pub fn rt_unix_shutdown(fd: i64, how: RtUnixConst) {
+    let how = match how { RtUnixConst::ShutdownAll => crate::cshim::Shutdown::All,
+        other => panic!("Unix.shutdown: unsupported command {:?}", other) };
+    if let Err(e) = crate::cshim::shutdown(fd as i32, how) { panic!("Unix_error: {}", e.message()); }
 }
-// RT-STUB: Unix.waitpid (wait on raw pid)
-pub fn rt_unix_waitpid(_flags: Vec<RtUnixConst>, _pid: i64) -> (i64, RtProcessStatus) {
-    panic!("RT-STUB: Unix.waitpid")
+pub fn rt_unix_waitpid(flags: Vec<RtUnixConst>, pid: i64) -> (i64, RtProcessStatus) {
+    let mut options = 0i32;
+    for flag in &flags {
+        match flag {
+            RtUnixConst::Wnohang => options |= 1, // WNOHANG
+            other => panic!("Unix.waitpid: unsupported flag {:?}", other),
+        }
+    }
+    match crate::cshim::wait_pid(pid as i32, options) {
+        // WNOHANG with no state change: OCaml returns (0, WEXITED 0).
+        Ok(None) => (0, RtProcessStatus::WEXITED(0)),
+        Ok(Some(crate::cshim::ExitStatus::Exited(code))) => (pid, RtProcessStatus::WEXITED(code as i64)),
+        Ok(Some(crate::cshim::ExitStatus::Signaled(sig))) => (pid, RtProcessStatus::WSIGNALED(sig as i64)),
+        Ok(Some(crate::cshim::ExitStatus::Stopped(sig))) => (pid, RtProcessStatus::WSTOPPED(sig as i64)),
+        Ok(Some(crate::cshim::ExitStatus::Continued)) => panic!("Unix.waitpid: WCONTINUED has no RtProcessStatus shape"),
+        Err(e) => panic!("Unix_error: {}", e.message()),
+    }
 }
-// RT-STUB: Gc.quick_stat (OCaml GC statistics)
 pub fn rt_gc_quick_stat(_unit: ()) -> RtGcStat {
-    panic!("RT-STUB: Gc.quick_stat")
+    panic!("RT-STUB: Gc.quick_stat (no GC statistics surface)")
 }
-// RT-STUB: Gc.heap_words (OCaml GC statistics)
 pub fn rt_gc_heap_words(_unit: ()) -> i64 {
-    panic!("RT-STUB: Gc.heap_words")
+    panic!("RT-STUB: Gc.heap_words (no GC statistics surface)")
 }
-// RT-STUB: Gc.live_words (OCaml GC statistics)
 pub fn rt_gc_live_words(_unit: ()) -> i64 {
-    panic!("RT-STUB: Gc.live_words")
+    panic!("RT-STUB: Gc.live_words (no GC statistics surface)")
 }

@@ -582,7 +582,7 @@ pub fn error_tool_update(
     obj(fields)
 }
 
-#[derive(Clone, Drop)]
+#[derive(Clone, Drop, PartialEq)]
 pub struct DiffSource {
     pub tool_name: String,
     pub input: Option<crate::message::Json>,

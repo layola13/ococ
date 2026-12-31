@@ -59,6 +59,9 @@
 use super::p01::*;
 use super::p02::*;
 use super::p03::*;
+// hex_upper/json_escape come from p01, peer_cert_chain_json_of_ders
+// from p03b; the local copies that shadowed them are deleted.
+pub use super::p03b::peer_cert_chain_json_of_ders;
 
 pub const STATUS_OK: i64 = 0;
 pub const STATUS_UNSUPPORTED: i64 = -1;
@@ -94,35 +97,6 @@ pub fn rd_u24(s: &[u8], i: i64) -> i64 {
     (rd_u8(s, i) << 16) | (rd_u8(s, i + 1) << 8) | rd_u8(s, i + 2)
 }
 
-pub fn hex_upper(colon: bool, s: &[u8]) -> String {
-    let mut out = String::new();
-    for (i, b) in s.iter().enumerate() {
-        if colon && i > 0 {
-            out.push(':');
-        }
-        out.push_str(&format!("{:02X}", b));
-    }
-    out
-}
-
-pub fn json_escape(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32))
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
 pub fn oid_eq(oid: &[i64], want: &[i64]) -> bool {
     oid == want
 }
@@ -130,69 +104,6 @@ pub const OID_RSA_ENCRYPTION: &[i64] = &[1, 2, 840, 113549, 1, 1, 1];
 pub const OID_RSA_PSS: &[i64] = &[1, 2, 840, 113549, 1, 1, 10];
 pub const OID_EC_PUBLIC_KEY: &[i64] = &[1, 2, 840, 10045, 2, 1];
 pub const OID_ED25519: &[i64] = &[1, 3, 101, 112];
-
-pub fn peer_cert_chain_json_of_ders(ders: &[Vec<u8>]) -> String {
-    let mut buf = String::from("{\"certificates\":[");
-    for (i, der_bytes) in ders.iter().enumerate() {
-        if i > 0 {
-            buf.push(',');
-        }
-        match parse_cert(der_bytes) {
-            None => {
-                // sci skips entries OpenSSL cannot re-encode; a DER
-                // blob that reached us always re-encodes, so this
-                // is only a defensive shape
-                buf.push_str(&format!(
-                    "{{\"subject\":\"\",\"issuer\":\"\",\"sha256_fingerprint\":\"{}\",\"fields_parsed\":false}}",
-                    hex_upper(true, &sha256(der_bytes))
-                ));
-            }
-            Some(cert) => {
-                buf.push_str("{\"subject\":\"");
-                buf.push_str(&json_escape(&render_name(&cert.cert_subject)));
-                buf.push_str("\",\"issuer\":\"");
-                buf.push_str(&json_escape(&render_name(&cert.cert_issuer)));
-                buf.push_str("\",\"sha256_fingerprint\":\"");
-                buf.push_str(&hex_upper(true, &sha256(der_bytes)));
-                buf.push_str("\",\"common_name\":\"");
-                buf.push_str(&json_escape(&cert.cert_common_name));
-                buf.push_str("\",\"san_dns\":[");
-                for (j, name) in cert.cert_san_dns.iter().enumerate() {
-                    if j > 0 {
-                        buf.push(',');
-                    }
-                    buf.push('"');
-                    buf.push_str(&json_escape(name));
-                    buf.push('"');
-                }
-                buf.push_str("],\"san_ip\":[");
-                for (j, ip) in cert.cert_san_ip.iter().enumerate() {
-                    if j > 0 {
-                        buf.push(',');
-                    }
-                    buf.push('"');
-                    if ip.len() == 4 {
-                        buf.push_str(&format!(
-                            "{}.{}.{}.{}",
-                            ip[0], ip[1], ip[2], ip[3]
-                        ));
-                    } else {
-                        buf.push_str(&hex_upper(true, ip));
-                    }
-                    buf.push('"');
-                }
-                buf.push_str(&format!(
-                    "],\"not_before\":{},\"not_after\":{},\"serial_hex\":\"{}\"}}",
-                    cert.cert_not_before,
-                    cert.cert_not_after,
-                    hex_upper(false, &cert.cert_serial)
-                ));
-            }
-        }
-    }
-    buf.push_str("]}");
-    buf
-}
 
 // ---- private / public keys ----
 

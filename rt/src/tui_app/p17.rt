@@ -4,7 +4,7 @@
 // part 2 are in p18). Split at a match-arm boundary so each
 // part stays under 1000 lines.
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum PasteOutcome {
     Text(String),
     Handled,

@@ -142,9 +142,6 @@ pub fn prompt_choice(default: &str, options: &[(String, String)])
     }
 }
 
-pub static TERM_MODE_PARK: std::sync::Mutex<Option<crate::platform::terminal::Terminal>> =
-    std::sync::Mutex::new(None);
-
 pub fn prompt_node(skip_label: &str) -> Option<String> {
     prerr_string(&format!(
         "[proxy] 输入节点链接 (vless:// vmess:// trojan:// ss:// hysteria2://，或 sing-box outbound JSON)，直接回车{}\n[proxy] (输入不回显): ",
@@ -152,29 +149,30 @@ pub fn prompt_node(skip_label: &str) -> Option<String> {
     flush(stderr());
     // Windows: console echo off (line input kept); POSIX: the
     // exact echo-off termios, absent on a non-tty stdin.
-    // RT-TODO: OCaml caught terminal create's Unix_error as
-    // None (plain echoed input) and swallowed apply/restore
-    // failures. Rattle panic is abort and terminal
-    // create/apply/restore are loud RT-STUBs with no Result
-    // form (C shim, rt/C-SHIM.md), so prompt_node now aborts
-    // at create until the shim lands or create gains a Result
-    // form; the lost catches are the create -> None default
-    // and the apply/restore swallows.
-    let term_mode = Some(crate::platform::terminal::create(
+    // OCaml caught terminal create's Unix_error as None (plain
+    // echoed input) and swallowed apply/restore failures; the
+    // Result forms map the same way (create Err -> None, let _
+    // on apply/restore).  On Windows create is a loud RT-STUB
+    // Err (console mode not landed), so this takes the None
+    // plain-input path there, as OCaml did off a console.
+    // RT-TODO: the transform is still identity; clearing c_echo
+    // needs a termios field transform over the opaque bytes
+    // (OCaml: { term with Unix.c_echo = false }), so POSIX
+    // input still echoes until that lands.
+    let term_mode = crate::platform::terminal::create(
         crate::unix::stdin,
         crate::platform::terminal::WindowsMode::Echo_off,
-        |term: &[u8]| term.to_vec()));
+        |term: &[u8]| term.to_vec()).ok();
     if let Some(mode) = &term_mode {
-        crate::platform::terminal::apply(mode);
+        let _ = crate::platform::terminal::apply(mode);
     }
     let line = input_line_stdin();
     if let Some(mode) = &term_mode {
-        crate::platform::terminal::restore(mode);
+        let _ = crate::platform::terminal::restore(mode);
         prerr_endline("");
     }
-    // RT-TODO: platform::terminal::Terminal has no Drop derive
-    // yet; park it in a static until that lands.
-    unsafe { std::ptr::write(&mut *TERM_MODE_PARK.lock(), term_mode); }
+    // Terminal derives Drop now; term_mode drops at scope end,
+    // no static park needed.
     match line {
         None => None,
         Some(line) => {

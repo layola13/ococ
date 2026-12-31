@@ -42,14 +42,14 @@ pub type entry = Entry; // OCaml type name alias
 
 // GET returning (status, body); Error is the transport failure.
 pub struct Http {
-    pub get: Box<dyn Fn(String, Vec<(String, String)>) -> Result<(i64, String), String> + Drop>,
+    pub get: Box<dyn Fn(String, Vec<(String, String)>) -> Result<(i64, String), String> + Send + Sync + Drop>,
 }
 pub type http = Http; // OCaml type name alias
 
 pub struct Kv {
-    pub get: Box<dyn Fn(String) -> Option<Json> + Drop>,
-    pub set: Box<dyn Fn(String, Json) + Drop>,
-    pub remove: Box<dyn Fn(String) + Drop>,
+    pub get: Box<dyn Fn(String) -> Option<Json> + Send + Sync + Drop>,
+    pub set: Box<dyn Fn(String, Json) + Send + Sync + Drop>,
+    pub remove: Box<dyn Fn(String) + Send + Sync + Drop>,
 }
 pub type kv = Kv; // OCaml type name alias
 
@@ -373,13 +373,13 @@ pub fn resolve(
 pub struct Service {
     pub http: Http,
     pub kv: Kv,
-    pub publish: Box<dyn Fn() + Drop>,
+    pub publish: Box<dyn Fn() + Send + Sync + Drop>,
     pub cache: std::collections::HashMap<String, Entry>,
     pub lock: std::sync::Mutex<()>,
 }
 pub type service = Service; // OCaml type name alias
 
-pub fn make_service(http: Http, kv: Kv, publish: Box<dyn Fn() + Drop>) -> Service {
+pub fn make_service(http: Http, kv: Kv, publish: Box<dyn Fn() + Send + Sync + Drop>) -> Service {
     Service {
         http,
         kv,

@@ -38,6 +38,7 @@ pub fn target_to_json(target: &Target) -> Json {
     ])
 }
 
+#[derive(Drop)]
 pub struct TargetHandle {
     pub connection_id: String,
     pub tab: Option<Json>,

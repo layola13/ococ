@@ -27,8 +27,11 @@ pub const PF_INET: i64 = 2;
 pub const SOCK_STREAM: i64 = 1;
 pub const SO_REUSEADDR: i64 = 2;
 pub fn rt_i64_to_float(v: i64) -> f64 { v as f64 }
-pub fn rt_notty_winsize(_fd: i64) -> Option<(i64, i64)> {
-    panic!("RT-STUB: Notty_unix.winsize termios (C shim)")
+pub fn rt_notty_winsize(fd: i64) -> Option<(i64, i64)> {
+    // Notty_unix.winsize: (width, height), None off a terminal.
+    crate::cshim::winsize_get(fd as i32)
+        .ok()
+        .map(|(cols, rows)| (cols as i64, rows as i64))
 }
 
 // Typed command helpers (RT-TODO: sibling parse_spec/error_exit/

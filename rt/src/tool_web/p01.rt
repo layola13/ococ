@@ -3,7 +3,7 @@
 // translation, samples inspected. RT-TODO marks unannotated param/return
 // types, labelled/optional-arg order, global-value accessors, local-rec
 // captures, cons/record-update shapes and exception->Result sites for the
-// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// compile/fix loop. Strings/comments preserved.
 // ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
@@ -55,8 +55,6 @@ pub fn max_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a >= b { a } else
 pub fn min_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a <= b { a } else { b } }
 pub fn option_get<T: Drop>(opt: Option<T>) -> T { opt.expect("Option.get") }
 pub fn option_value<T: Drop>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
-// RT-STUB: output_bytes
-pub fn output_bytes_stub<A0: Drop, T>(_a0: A0) -> T { panic!("RT-STUB: output_bytes") }
 pub fn ref_new<T: Drop>(v: T) -> T { v }
 pub fn result_map_error<T: Drop, E: Drop, G: Drop, F: Fn(E) -> G + Drop>(f: F, r: Result<T, E>) -> Result<T, G> { r.map_err(f) }
 pub fn string_cat(a: impl AsRef<str> + Drop, b: impl AsRef<str> + Drop) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
@@ -81,9 +79,19 @@ pub fn string_starts_with(prefix: impl AsRef<str> + Drop, s: impl AsRef<str> + D
 pub fn string_sub(s: impl AsRef<str> + Drop, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
 pub fn string_trim(s: impl AsRef<str> + Drop) -> String { s.as_ref().trim().to_string() }
 pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
-// RT-STUB: Unix.localtime (no crate::cshim localtime/TZ yet; loud
-// rather than faking a UTC year)
-pub fn unix_localtime(_seconds: f64) -> UnixTm { panic!("RT-STUB: Unix.localtime via C shim (localtime/TZ not landed)") }
+// Unix.localtime via crate::cshim (rt/C-SHIM.md); loud on
+// failure rather than faking a UTC year.
+pub fn unix_localtime(seconds: f64) -> UnixTm {
+    match crate::cshim::localtime(seconds) {
+        Ok(tm) => UnixTm {
+            tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour,
+            tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year,
+            tm_wday: tm.tm_wday, tm_yday: tm.tm_yday,
+            tm_isdst: tm.tm_isdst,
+        },
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
+}
 pub fn unix_time() -> f64 { unix_gettimeofday() }
 use crate::json::Json;
 

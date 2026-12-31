@@ -6,11 +6,8 @@ use super::p01::*;
 use super::p02::*;
 use crate::credential::{self, Value as CredentialValue};
 use crate::json::Json;
-use crate::oauth_exec::Env;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Read;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 // --- command identity (identity.ts command) ---
@@ -228,9 +225,9 @@ pub fn run_command(
                 match stdout_pipe.read(&mut chunk) {
                     Ok(0) => break,
                     Ok(count) => {
-                        let mut buf = buf.lock().unwrap();
+                        let mut buf = buf.lock();
                         if buf.len() + count > 1024 * 1024 {
-                            *truncated.lock().unwrap() = true;
+                            *truncated.lock() = true;
                         } else {
                             buf.extend_from_slice(&chunk[..count]);
                         }
@@ -238,14 +235,14 @@ pub fn run_command(
                     Err(_) => break,
                 }
             }
-            *eof.lock().unwrap() = true;
+            *eof.lock() = true;
         })
     };
     let deadline = std::time::Instant::now()
         + std::time::Duration::from_millis(timeout_ms as u64);
     // OCaml checks eof before the deadline each 10ms tick.
     let timed_out = loop {
-        if *eof.lock().unwrap() {
+        if *eof.lock() {
             break false;
         } else if std::time::Instant::now() > deadline {
             break true;
@@ -282,39 +279,50 @@ pub fn run_command(
             }
         };
         let stdout =
-            String::from_utf8_lossy(&buf.lock().unwrap()).into_owned();
-        Ok((exit_code, stdout, *truncated.lock().unwrap()))
+            String::from_utf8_lossy(&buf.lock()).into_owned();
+        Ok((exit_code, stdout, *truncated.lock()))
     }
 }
 
 pub struct Service {
-    pub get: Box<dyn Fn(&str) -> Option<Info>>,
-    pub token: Box<dyn Fn(&str) -> Result<String, Error>>,
+    pub get: Box<dyn Fn(&str) -> Option<Info> + Send + Sync + Drop>,
+    pub token:
+        Box<dyn Fn(&str) -> Result<String, Error> + Send + Sync + Drop>,
     pub headers: Box<
         dyn Fn(
-            Option<Vec<(String, String)>>,
-        ) -> Result<Option<Vec<(String, String)>>, Error>,
+                Option<Vec<(String, String)>>,
+            ) -> Result<Option<Vec<(String, String)>>, Error>
+            + Send
+            + Sync
+            + Drop,
     >,
 }
 
 // credentials: latest saved credential for an integration id.
 // save: persist a renewed/invalidated credential value.
 //
-// RT-TODO: env/identities/credentials/save ownership: OCaml
-// captures them by reference in the service closures; here env
-// is Rc<Env>, identities an Rc<Vec<..>>, credentials/save
-// Rc<dyn Fn..> so get/token/headers can share them.
+// env/identities/credentials/save ownership: OCaml captures
+// them by reference in the service closures; here env is
+// Arc<Env>, identities an Arc<Vec<..>>, credentials/save
+// Arc<dyn Fn.. + Send + Sync + Drop> so get/token/headers can
+// share them across threads.
 pub fn create_service(
-    env: &Rc<Env>,
+    env: &Arc<Env>,
     identities: &[(String, Info)],
-    credentials: Rc<dyn Fn(&str) -> Option<CredentialValue>>,
-    save: Rc<dyn Fn(&str, &CredentialValue) -> Result<(), String>>,
+    credentials:
+        Arc<dyn Fn(&str) -> Option<CredentialValue> + Send + Sync + Drop>,
+    save: Arc<
+        dyn Fn(&str, &CredentialValue) -> Result<(), String>
+            + Send
+            + Sync
+            + Drop,
+    >,
 ) -> Service {
-    let cache: Rc<RefCell<HashMap<String, (String, String, i64)>>> =
-        Rc::new(RefCell::new(HashMap::new()));
-    let identities_rc = Rc::new(identities.to_vec());
+    let cache: Arc<Mutex<HashMap<String, (String, String, i64)>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let identities_arc = Arc::new(identities.to_vec());
     let get = {
-        let identities = identities_rc.clone();
+        let identities = identities_arc.clone();
         move |id: &str| -> Option<Info> {
             identities
                 .iter()
@@ -322,7 +330,8 @@ pub fn create_service(
                 .map(|(_, info)| info.clone())
         }
     };
-    let get_rc = Rc::new(get);
+    let get_arc: Arc<dyn Fn(&str) -> Option<Info> + Send + Sync + Drop> =
+        Arc::new(get);
 
     let oidc_token = {
         let env = env.clone();
@@ -459,7 +468,7 @@ pub fn create_service(
             let key = identity.argv.join("\u{0}");
             let now = (env.now_ms)();
             if let Some((cached_command, token, expires)) =
-                cache.borrow().get(id)
+                cache.lock().get(id)
             {
                 if *cached_command == key && *expires > now + refresh_ahead_ms
                 {
@@ -515,7 +524,7 @@ pub fn create_service(
                                                 .unwrap_or(
                                                     ran + command_ttl_ms,
                                                 );
-                                            cache.borrow_mut().insert(
+                                            cache.lock().insert(
                                                 id.to_string(),
                                                 (
                                                     key,
@@ -536,7 +545,7 @@ pub fn create_service(
     };
 
     let token = {
-        let get = get_rc.clone();
+        let get = get_arc.clone();
         move |id: &str| -> Result<String, Error> {
             match get(id) {
                 None => Err(Error::Not_found(id.to_string())),
@@ -545,10 +554,12 @@ pub fn create_service(
             }
         }
     };
-    let token_rc = Rc::new(token);
+    let token_arc:
+        Arc<dyn Fn(&str) -> Result<String, Error> + Send + Sync + Drop> =
+        Arc::new(token);
 
     let headers = {
-        let token = token_rc.clone();
+        let token = token_arc.clone();
         move |headers: Option<Vec<(String, String)>>|
               -> Result<Option<Vec<(String, String)>>, Error> {
             match headers {
@@ -585,8 +596,8 @@ pub fn create_service(
     };
 
     Service {
-        get: Box::new(move |id: &str| get_rc(id)),
-        token: Box::new(move |id: &str| token_rc(id)),
+        get: Box::new(move |id: &str| get_arc(id)),
+        token: Box::new(move |id: &str| token_arc(id)),
         headers: Box::new(headers),
     }
 }

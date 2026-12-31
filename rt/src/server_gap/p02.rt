@@ -15,7 +15,7 @@ use super::*;
 // connect handled in lib/pty_socket.ml. No route, name or wording
 // is invented here.
 
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct Machine {
     pub name: String,
     pub paired: bool,
@@ -98,7 +98,13 @@ pub struct BrowserBinding {
     pub expires_at: i64,
 }
 
-#[derive(Drop)]
+// Clone is the root shape callers need (tool_namespace_wire Env
+// derives Clone; cli clones default_state.lock() into it): every
+// table/registry field is Arc<Mutex<..>> so a clone shares the
+// same tables exactly like the OCaml record sharing its hashtbls,
+// while scalar fields (directory, flags, counters) copy. tickets
+// is Arc<Mutex<..>> because pty::ticket::T itself is not Clone.
+#[derive(Clone, Drop)]
 pub struct State {
     pub auth: crate::server_auth::Config,
     pub machines_enabled: bool,
@@ -112,9 +118,9 @@ pub struct State {
 // names it (location[directory] / x-opencode-directory); the
 // serve directory is open from the start.
     pub opened_locations: Vec<(String, f64, f64)>,
-    pub pair_codes: std::sync::Mutex<std::collections::HashMap<String, f64>>,
-    pub machines: std::sync::Mutex<std::collections::HashMap<String, Machine>>,
-    pub collections: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Vec<crate::json::Json>>>>>,
+    pub pair_codes: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, f64>>>,
+    pub machines: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Machine>>>,
+    pub collections: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Vec<crate::json::Json>>>>>>,
     pub counter: i64,
     pub policies: Vec<crate::json::Json>,
     pub flags: crate::json::Json,
@@ -123,13 +129,13 @@ pub struct State {
   // Real PTY / persistent-PTY / shell registries. Lifecycle events
 // queue here for the serve loop to publish on the event bus.
     pub events: std::sync::Arc<std::sync::Mutex<Vec<(String, crate::json::Json, Option<String>, Option<String>)>>>,
-    pub resolved_projects: std::sync::Mutex<std::collections::HashMap<String, ()>>,
-    pub activated_projects: std::sync::Mutex<std::collections::HashMap<String, ()>>,
-    pub activation_seen: std::sync::Mutex<std::collections::HashMap<String, ()>>,
-    pub pty: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<crate::pty::Registry>>>>,
+    pub resolved_projects: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, ()>>>,
+    pub activated_projects: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, ()>>>,
+    pub activation_seen: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, ()>>>,
+    pub pty: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<crate::pty::Registry>>>>>,
     pub persistent_pty: Option<std::sync::Arc<std::sync::Mutex<crate::pty::persistent::Registry>>>,
-    pub shell: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<crate::shell_registry::Registry>>>>,
-    pub tickets: crate::pty::ticket::T,
+    pub shell: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<crate::shell_registry::Registry>>>>>,
+    pub tickets: std::sync::Arc<std::sync::Mutex<crate::pty::ticket::T>>,
     pub migration_status: Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync + Drop>>,
     pub db: Option<crate::sqlite_store::SqliteStore>,
   // experimental.machine_relays from the base config (handlers/
@@ -143,13 +149,13 @@ pub struct State {
 // attached, process tables otherwise. Callback URL and keys are
 // stored, never echoed in device JSON.
     pub push_settings: crate::json::Json,
-    pub push_devices: std::sync::Mutex<std::collections::HashMap<String, PushDevice>>,
-    pub push_session_bells: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
+    pub push_devices: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, PushDevice>>>,
+    pub push_session_bells: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>>,
   // Real integration executor (oauth/command attempts), built
 // lazily over this state's credential store.
     pub oauth_executor: Option<RtShared<crate::oauth_exec::Executor>>,
   // push:sent records when no database is attached.
-    pub push_sent: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
+    pub push_sent: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>>,
     pub push_watcher: Option<std::sync::Arc<std::sync::Mutex<crate::push_sender::Watcher>>>,
     pub push_session_lookup: Option<std::sync::Arc<dyn Fn(String) -> Option<crate::push_sender::SessionInfo> + Send + Sync + Drop>>,
     pub push_hook: Option<std::sync::Arc<dyn Fn(crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Send + Sync + Drop>>,
@@ -157,14 +163,14 @@ pub struct State {
 // handlers that own the store: automation, run number, prompt,
 // target -> (outcome, output, last_message_id) or error.
     pub automation_prompt: Option<std::sync::Arc<dyn Fn(crate::json::Json, i64, String, crate::json::Json) -> Result<(String, Option<String>, Option<String>), String> + Send + Sync + Drop>>,
-    pub browser_tickets: std::sync::Mutex<std::collections::HashMap<String, BrowserBinding>>,
+    pub browser_tickets: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, BrowserBinding>>>,
   // Server-owned local ports page traffic must never reach
 // (gateway reservedLocalPorts; the serve bound port registers).
-    pub browser_reserved_ports: std::sync::Mutex<std::collections::HashMap<i64, ()>>,
+    pub browser_reserved_ports: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<i64, ()>>>,
   // Client-hosted MCP servers attached over mcp.client sockets,
 // stacked by name; the most recent live one serves the name
 // (core/mcp/index.ts attach).
-    pub mcp_attached: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Vec<crate::mcp::SocketAttach>>>>>,
+    pub mcp_attached: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Vec<crate::mcp::SocketAttach>>>>>>,
   // Automation scheduler (automation.ts): leader lease owner,
 // leadership, RUN_CONCURRENCY slots, in-flight counts (the
 // [running] info flag), Run-now exclusivity, watch delivery
@@ -174,11 +180,11 @@ pub struct State {
     pub automation_mutex: std::sync::Arc<std::sync::Mutex<()>>,
     pub automation_slot_cond: std::sync::Arc<std::sync::Condvar>,
     pub automation_slots_used: i64,
-    pub automation_inflight: std::sync::Mutex<std::collections::HashMap<String, i64>>,
-    pub automation_manual: std::sync::Mutex<std::collections::HashMap<String, ()>>,
-    pub automation_scheduled: std::sync::Mutex<std::collections::HashMap<String, ()>>,
-    pub automation_delivery: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>,
-    pub automation_seen: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+    pub automation_inflight: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
+    pub automation_manual: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, ()>>>,
+    pub automation_scheduled: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, ()>>>,
+    pub automation_delivery: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>>,
+    pub automation_seen: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>>,
   // checkWatch re-authorization, fed by the session layer: item ->
 // server -> Ok, or the InvalidError reason that pauses the watch.
 // Unfed, the placement checks that need no session store still
@@ -197,7 +203,7 @@ pub struct State {
   // Open watches (FiberMap watches): id -> generation; removing
 // an entry closes the watch (its delivery stops on the next
 // update, and a blocked follow is abandoned).
-    pub automation_watches: std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    pub automation_watches: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
     pub automation_watch_generation: i64,
   // Leader heartbeat fiber (beat): claims every LEADER_TTL/3
 // while this process leads; stopped on demote/release.
@@ -219,8 +225,8 @@ pub struct State {
   // Session asset follow (session/asset.ts): sessions a client
 // listed since this process started, kept current by durable
 // session events. Per-session mutex serializes its writer.
-    pub asset_follows: std::sync::Mutex<std::collections::HashMap<String, RtShared<crate::server9::Follow>>>,
-    pub asset_follow_locks: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>,
+    pub asset_follows: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, RtShared<crate::server9::Follow>>>>,
+    pub asset_follow_locks: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>>,
   // Asset diff publication, fed by the handlers that own the
 // asset Info shape: type -> session -> row (None = removed id
 // in the type payload is handled by the hook).
@@ -242,6 +248,24 @@ pub struct State {
     pub mcp_provider: Option<McpProvider>,
 }
 
+
+// Shared root for owners that must hand the state itself around
+// (instead of cloning it): Arc so handles clone cheaply, RtSend
+// because State transitively holds non-Send pty registries and
+// every access is serialized through this mutex (same reason
+// default_state below is RtSend<Mutex<State>>; a plain
+// Arc<Mutex<State>> would not be Send/Sync). Callers that only
+// need a snapshot handle should clone State itself (above) and
+// pass &mut State to the handlers, as server_seed does.
+pub type SharedState = std::sync::Arc<RtSend<std::sync::Mutex<State>>>;
+
+pub fn shared_state(state: State) -> SharedState {
+    std::sync::Arc::new(RtSend { inner: std::sync::Mutex::new(state) })
+}
+
+pub fn make_shared_state(password: Option<String>, machines_enabled: bool, pair_denied: Option<String>, directory: String, project_id: String, _rt_unit: ()) -> SharedState {
+    shared_state(make_state(password, machines_enabled, pair_denied, directory, project_id, ()))
+}
 
 #[derive(Clone, Drop)]
 pub struct McpProvider {
@@ -366,62 +390,62 @@ pub fn make_state(password: Option<String>, machines_enabled: bool, pair_denied:
                                 (
                  rt_gettimeofday(()) * 1000.0), 
                        opened_locations: vec![], pair_codes: 
-                 std::sync::Mutex::new(std::collections::HashMap::new()), machines: 
-               std::sync::Mutex::new(std::collections::HashMap::new()), collections: 
-                  std::sync::Mutex::new(std::collections::HashMap::new()), 
+                 std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), machines: 
+               std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), collections: 
+                  std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
               counter: 0, 
                policies: vec![], flags: 
             crate::json::Json::Object(vec![]), 
                registry: None, 
                  handshakes: 0, 
              events: std::sync::Arc::new(std::sync::Mutex::new(vec![])), resolved_projects: 
-                        std::sync::Mutex::new(std::collections::HashMap::new()), activated_projects: 
-                         std::sync::Mutex::new(std::collections::HashMap::new()), activation_seen: 
-                      std::sync::Mutex::new(std::collections::HashMap::new()), pty: 
-          std::sync::Mutex::new(std::collections::HashMap::new()), 
+                        std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), activated_projects: 
+                         std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), activation_seen: 
+                      std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), pty: 
+          std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
                      persistent_pty: None, shell: 
-            std::sync::Mutex::new(std::collections::HashMap::new()), tickets: 
-              crate::pty::ticket::make(None), 
+            std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), tickets: 
+              std::sync::Arc::new(std::sync::Mutex::new(crate::pty::ticket::make(None))), 
                        migration_status: None, 
          db: None, 
                      machine_relays: None, 
                   pty_handoff: None, push_settings: 
                     crate::json::Json::Object(vec![("paused".to_string(), crate::json::Json::Bool(false))]), push_devices: 
-                   std::sync::Mutex::new(std::collections::HashMap::new()), push_session_bells: 
-                         std::sync::Mutex::new(std::collections::HashMap::new()), 
+                   std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), push_session_bells: 
+                         std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
                      oauth_executor: None, push_sent: 
-                std::sync::Mutex::new(std::collections::HashMap::new()), 
+                std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
                    push_watcher: None, 
                           push_session_lookup: None, 
                 push_hook: None, 
                         automation_prompt: None, browser_tickets: 
-                      std::sync::Mutex::new(std::collections::HashMap::new()), browser_reserved_ports: 
-                             std::sync::Mutex::new(std::collections::HashMap::new()), mcp_attached: 
-                   std::sync::Mutex::new(std::collections::HashMap::new()), automation_owner: 
+                      std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), browser_reserved_ports: 
+                             std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), mcp_attached: 
+                   std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), automation_owner: 
                        random_uuid(()), 
                             automation_leadership: RtPoly::Unchecked, automation_mutex: 
                        std::sync::Arc::new(std::sync::Mutex::new(())), automation_slot_cond: 
                            std::sync::Arc::new(std::sync::Condvar::new()), 
                             automation_slots_used: 0, automation_inflight: 
-                          std::sync::Mutex::new(std::collections::HashMap::new()), automation_manual: 
-                        std::sync::Mutex::new(std::collections::HashMap::new()), automation_scheduled: 
-                           std::sync::Mutex::new(std::collections::HashMap::new()), automation_delivery: 
-                          std::sync::Mutex::new(std::collections::HashMap::new()), automation_seen: 
-                      std::sync::Mutex::new(std::collections::HashMap::new()), 
+                          std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), automation_manual: 
+                        std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), automation_scheduled: 
+                           std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), automation_delivery: 
+                          std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), automation_seen: 
+                      std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
                              automation_watch_check: None, 
                               automation_event_source: None, automation_doorbell_mutex: 
                                 std::sync::Arc::new(std::sync::Mutex::new(())), automation_doorbell_cond: 
                                std::sync::Arc::new(std::sync::Condvar::new()), 
                                automation_doorbell_open: false, automation_watches: 
-                         std::sync::Mutex::new(std::collections::HashMap::new()), 
+                         std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
                                 automation_watch_generation: 0, 
                                 automation_heartbeat_stop: None, 
                       automation_wake: None, 
                                automation_session_agent: None, 
                                 automation_directory_config: None, automation_guard: 
                        RtShared::new(crate::server9::make_guard()), asset_follows: 
-                    std::sync::Mutex::new(std::collections::HashMap::new()), asset_follow_locks: 
-                         std::sync::Mutex::new(std::collections::HashMap::new()), 
+                    std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), asset_follow_locks: 
+                         std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())), 
                     asset_publish: None, 
                     config_reload: None, 
                      skill_provider: None, 

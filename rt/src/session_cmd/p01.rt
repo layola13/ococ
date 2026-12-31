@@ -24,7 +24,8 @@ pub struct Entry {
 
 pub const eol: &str = "\n";
 
-// RT-STUB: Unix.localtime has no std equivalent; loud, not faked.
+// Unix.localtime via crate::cshim (rt/C-SHIM.md); failure is
+// loud (the OCaml raises Unix_error), never a fabricated UTC.
 #[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct Tm {
     pub tm_hour: i64,
@@ -35,8 +36,18 @@ pub struct Tm {
     pub tm_year: i64,
 }
 
-pub fn unix_localtime(_time: f64) -> Tm {
-    panic!("RT-STUB: Unix.localtime")
+pub fn unix_localtime(time: f64) -> Tm {
+    match crate::cshim::localtime(time) {
+        Ok(tm) => Tm {
+            tm_hour: tm.tm_hour,
+            tm_min: tm.tm_min,
+            tm_sec: tm.tm_sec,
+            tm_mday: tm.tm_mday,
+            tm_mon: tm.tm_mon,
+            tm_year: tm.tm_year,
+        },
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
 }
 
 // --- JSON conversion between Message.json and Json.t ---

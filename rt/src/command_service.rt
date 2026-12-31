@@ -16,7 +16,7 @@ pub struct Invocation {
 pub struct Definition {
     pub name: String,
     pub description: Option<String>,
-    pub execute: Box<dyn Fn(&Invocation) -> Result<(), String> + Send + Unconditional + Drop>,
+    pub execute: Box<dyn Fn(&Invocation) -> Result<(), String> + Send + Sync + Unconditional + Drop>,
 }
 
 #[derive(Clone, Drop)]

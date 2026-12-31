@@ -767,8 +767,13 @@ pub fn auth_credential_activate(ctx: &mut Context, id: &str) -> Result<(), Strin
 /* Interactive prompts (clack select/autocomplete/password/text
    shapes reduced to line input on the TTY; cancel = EOF). */
 pub fn auth_read_line(_unit: ()) -> Result<String, String> {
-    // RT-STUB: stdin line input via C shim; never fake a line.
-    panic!("RT-STUB: auth_read_line stdin (C shim)")
+    // OCaml: input_line stdin, trimmed; End_of_file = Cancelled.
+    let mut line = String::new();
+    match std::io::stdin().read_line(&mut line) {
+        Ok(0) => Err("Cancelled".to_string()),
+        Ok(_) => Ok(line.trim().to_string()),
+        Err(_) => Err("Cancelled".to_string()),
+    }
 }
 
 pub fn auth_prompt_select(
@@ -801,12 +806,7 @@ pub fn auth_prompt_select(
 pub fn auth_prompt_secret(message: &str) -> Result<String, String> {
     print!("\u{2502}\n\u{25c6}  {}\n\u{2502}  > ", message);
     { use std::io::Write; let _ = std::io::stdout().flush(); }
-    /* Windows: console echo off, line input kept (Enter submits
-       the line; strip the CR input_line leaves).  POSIX: the
-       exact echo-off termios.  A non-console stdin on Windows
-       captures nothing and the prompt still reads a line.
-       RT-STUB: termios echo-off via C shim, never fake success. */
-    panic!("RT-STUB: auth_prompt_secret termios (C shim)")
+    super::p30::auth_secret_read()
 }
 
 pub fn auth_prompt_text(message: &str) -> Result<String, String> {
@@ -946,9 +946,13 @@ pub fn auth_http_get_json(
    Oauth_exec (status/headers/body, no redirect following --
    LiteLLM posts must !replay codes). */
 pub fn oauth_transport(
-) -> std::rc::Rc<dyn Fn(crate::oauth_exec::HttpRequest) -> Result<crate::oauth_exec::HttpResponse, String>>
-{
-    std::rc::Rc::new(crate::oauth_exec::curl_transport)
+) -> std::sync::Arc<
+    dyn Fn(crate::oauth_exec::HttpRequest) -> Result<crate::oauth_exec::HttpResponse, String>
+        + Send
+        + Sync
+        + Drop,
+> {
+    std::sync::Arc::new(crate::oauth_exec::curl_transport)
 }
 
 pub fn oauth_storage_path(_unit: ()) -> String {

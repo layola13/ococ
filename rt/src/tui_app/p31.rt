@@ -642,10 +642,10 @@ pub fn rt_contains_from(hay: &str, needle: &str, from: i64) -> bool {
     rt_find_from(hay, needle, from).is_some()
 }
 
-pub fn option_map<T, U, F: FnOnce(T) -> U + Drop>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
+pub fn option_map<T: Drop, U: Drop, F: FnOnce(T) -> U + Drop>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
 pub fn str_starts_with(prefix: String, s: String) -> bool { s.starts_with(&prefix) }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Drop)]
 pub enum CopyIconAction { Reply, Copy }
 
 pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<(crate::message::Message, CopyIconAction)> {

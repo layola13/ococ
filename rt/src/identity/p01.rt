@@ -39,13 +39,13 @@ pub const command_timeout_ms: i64 = 60_000;
 pub const default_scope: &str = "openid";
 pub const unknown_lifetime_ms: i64 = 60 * 60 * 1000;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum TokenKind {
     Access,
     Id,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Oidc {
     pub name: String,
     pub issuer: String,
@@ -57,13 +57,13 @@ pub struct Oidc {
     pub redirect_uri: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Command {
     pub command_name: String,
     pub argv: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Info {
     Oidc(Oidc),
     Command(Command),
@@ -173,7 +173,7 @@ pub fn configured(documents: &[Json]) -> Vec<(String, Info)> {
 
 // --- errors (Identity.NotFound / SignInRequired / Token) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Error {
     Not_found(String),
     Sign_in_required {
@@ -397,7 +397,7 @@ pub fn rejected(credential: &CredentialValue) -> bool {
 
 // --- JWT claims (not verified) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Claims {
     pub exp: Option<f64>,
     pub email: Option<String>,
@@ -435,7 +435,7 @@ pub fn expiry(jwt: &str) -> Option<i64> {
 
 // --- the sign-in an integration offers (Identity.signIn) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct SignIn {
     pub sign_in_method_id: String,
     pub sign_in_label: String,

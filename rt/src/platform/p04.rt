@@ -419,14 +419,63 @@ pub mod deps {
 
     // Default install runner: inherit the terminal so sudo can ask
     // for a password and the package manager can show progress.
-    // RT-STUB: subprocess via C shim (rt/C-SHIM.md).
+    // OCaml: [] -> 1, WEXITED code -> code, signaled/stopped ->
+    // 1, Unix_error -> 1.  Via crate::cshim::spawn (execvp, so
+    // PATH search matches Unix.create_process; exec failure
+    // returns Err with the real errno, child already reaped)
+    // with stdin/stdout/stderr inherited, then wait_pid.
+    // Failures still return 1 as OCaml did, but the real error
+    // is logged through the platform log hook, not swallowed
+    // silently.
     pub fn run_install(argv: &[String]) -> i64 {
         match argv.first() {
             None => 1,
-            Some(prog) => panic!(
-                "RT-STUB: deps::run_install({}), C shim not landed (rt/C-SHIM.md)",
-                prog
-            ),
+            Some(prog) => {
+                let options = crate::cshim::SpawnOptions {
+                    argv: argv.to_vec(),
+                    env: None,
+                    cwd: None,
+                    stdin: crate::cshim::Stdio::Inherit,
+                    stdout: crate::cshim::Stdio::Inherit,
+                    stderr: crate::cshim::Stdio::Inherit,
+                };
+                match crate::cshim::spawn(&options) {
+                    Err(error) => {
+                        crate::platform::log_line(&format!(
+                            "deps::run_install({}) spawn failed: {}",
+                            prog,
+                            error.message()
+                        ));
+                        1
+                    }
+                    Ok(child) => {
+                        match crate::cshim::wait_pid(child.pid, 0) {
+                            Ok(Some(crate::cshim::ExitStatus::Exited(
+                                code,
+                            ))) => code as i64,
+                            Ok(Some(_)) => 1,
+                            Ok(None) => {
+                                // Blocking wait (options 0) must
+                                // reap; None would be a shim bug,
+                                // logged, still 1 like Unix_error.
+                                crate::platform::log_line(&format!(
+                                    "deps::run_install({}) wait_pid({}) returned no status",
+                                    prog, child.pid
+                                ));
+                                1
+                            }
+                            Err(error) => {
+                                crate::platform::log_line(&format!(
+                                    "deps::run_install({}) wait failed: {}",
+                                    prog,
+                                    error.message()
+                                ));
+                                1
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
