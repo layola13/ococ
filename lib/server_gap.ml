@@ -10458,10 +10458,15 @@ let automation_handler state request operation params =
       (fun item -> string_field item "id" = Some automation_id)
       !automations
   in
+  (* directory is a CreateInput field only; on update it is an
+     excess key the payload decode strips, so it must not steer
+     the gate either. *)
   let payload_directory =
-    match parse_body request with
-    | Ok payload -> string_field payload "directory"
-    | Error _ -> None
+    if operation <> "experimental.automation.create" then None
+    else
+      match parse_body request with
+      | Ok payload -> string_field payload "directory"
+      | Error _ -> None
   in
   let directory =
     match payload_directory with
@@ -10638,6 +10643,21 @@ let automation_handler state request operation params =
               match parse_body request with
               | Error response -> Some response
               | Ok payload -> (
+                  (* Update payload decode strips excess keys
+                     (sessionID/directory/id/status/...): only
+                     Automation.Update fields may merge in. *)
+                  let payload =
+                    match payload with
+                    | Json.Object fields ->
+                        Json.Object
+                          (List.filter
+                             (fun (key, _) ->
+                               List.mem key
+                                 [ "name"; "trigger"; "action";
+                                   "expires"; "timeout"; "state" ])
+                             fields)
+                    | other -> other
+                  in
                   let updated = merge payload item in
                   match Json.find "trigger" payload with
                   | Some trigger
@@ -13500,6 +13520,38 @@ let pv_validate operation (request : Http_server.request) params =
             pv_min_string ~required:creating p "name";
             pv_automation_trigger ~creating p;
             pv_automation_action ~creating p;
+            (* sessionID/directory are CreateInput-only; on
+               update they are excess keys, stripped by decode
+               whatever their type, never rejected. *)
+            (if not creating then None
+             else
+               match Json.find "sessionID" p with
+               | None -> None
+               | Some (Json.String id)
+                 when String.length id >= 3
+                      && String.sub id 0 3 = "ses" -> None
+               | Some _ ->
+                   pv_expected "Session.ID" [ pv_k "sessionID" ]);
+            (if creating then
+               pv_opt_string ~expected:"AbsolutePath" p "directory"
+             else None);
+            (if creating then pv_req_string p "name"
+             else pv_opt_string p "name");
+            (match Json.find "trigger" p with
+             | None ->
+                 if creating then pv_missing [ pv_k "trigger" ] else None
+             | Some (Json.Object _ as trigger) -> (
+                 match Json.find "type" trigger with
+                 | Some (Json.String _) -> None
+                 | _ ->
+                     pv_expected "Automation.Trigger" [ pv_k "trigger" ])
+             | Some _ ->
+                 pv_expected "Automation.Trigger" [ pv_k "trigger" ]);
+            (match Json.find "action" p with
+             | None ->
+                 if creating then pv_missing [ pv_k "action" ] else None
+             | Some (Json.Object _) -> None
+             | Some _ -> pv_expected "Automation.Action" [ pv_k "action" ]);
             (match Json.find "expires" p with
              | None | Some (Json.String _) -> None
              | Some (Json.Bool false) when not creating -> None
