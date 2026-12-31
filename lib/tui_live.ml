@@ -1747,9 +1747,15 @@ let is_meta_escape = function
 let interrupt_press_event state now event =
   let state, fired = interrupt_press state now in
   if fired || not (is_meta_escape event) then (state, fired)
-  else if Image_web_preview.is_web_container () then
+  else
+    (* ESC ESC in one read decodes as one Alt+Escape: that is
+       two physical presses coalesced by the terminal, not an
+       Alt chord the user meant (Alt+Escape is unbound). Count
+       both everywhere, not only web containers -- a fast
+       double-esc on a local terminal otherwise only armed
+       and looked like esc doing nothing (user 2026-12-31).
+       Deviation from the original parser, labeled. *)
     interrupt_press state now
-  else (state, fired)
 
 let step_term_event ?(now = Unix.gettimeofday ()) state
     (event : Tui_notty.term_event) =
@@ -2159,7 +2165,7 @@ let render_lines ?color ~width ~height state =
                      ~show_details:(not armed || width >= 80)
                      ~left:
                        ( Tui_message.interrupt_status_visible
-                           ~animations:(animations_of tui) ~armed,
+                           ~animations:(animations_of tui) ~armed (),
                          " "
                          ^ Tui_message.knight_rider_line ~color
                              ~theme:tui.theme

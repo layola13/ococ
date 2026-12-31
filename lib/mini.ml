@@ -3223,10 +3223,7 @@ let step state key =
          plain esc keeps its meanings there. *)
       if state.mode = Shell || state.phase <> Running then
         (state, Continue)
-      else if
-        state.interrupt_armed
-        || Image_web_preview.is_web_container ()
-      then
+      else if true then (* coalesced pair, see Tui_live *)
         ( { state with interrupt_armed = false; notice = "interrupting" },
           Interrupt )
       else ({ state with interrupt_armed = true }, Continue)

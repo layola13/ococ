@@ -1124,22 +1124,27 @@ let knight_rider_line ?(color = true) ?(theme = Tui_theme.default)
         else styled ~color (composite (0.6 *. fade) 1.) "\u{2b1d}")
     |> String.concat ""
 
-let interrupt_hint ?(color = true) ?(theme = Tui_theme.default) ~armed () =
-  let warning = theme.Tui_theme.text_feedback_warning.base in
-  if armed then
-    styled ~color warning "esc"
-    ^ " " ^ styled ~color warning "again to interrupt"
-  else
-    styled ~color theme.Tui_theme.text_base "esc"
-    ^ " " ^ styled ~color theme.Tui_theme.text_muted "interrupt"
+(* User-named stop button (2026-12-31): replaces the original
+   "esc interrupt" English hint with a clickable button; esc
+   itself keeps the original double-press semantics. Armed
+   (first esc) turns the button warning-colored. *)
+let interrupt_hint ?(color = true) ?(theme = Tui_theme.default)
+    ?(label = "\u{505c}\u{6b62}") ~armed () =
+  let fg =
+    if armed then theme.Tui_theme.text_feedback_warning.base
+    else theme.Tui_theme.text_base
+  in
+  styled ~color fg ("\u{25a0} " ^ label)
+  ^ " " ^ styled ~color theme.Tui_theme.text_muted "esc"
 
 (* The running footer's left status as plain text, for width
    accounting beside the styled form: marginLeft 1, the spinner
    (8 cells, or the 3-cell "[⋯]" fallback with animations off),
    gap 1, then the interrupt hint. *)
-let interrupt_status_visible ~animations ~armed =
+let interrupt_status_visible ?(label = "\u{505c}\u{6b62}") ~animations
+    ~armed:_ () =
   String.make (1 + (if animations then knight_rider_width else 3) + 1) ' '
-  ^ if armed then "esc again to interrupt" else "esc interrupt"
+  ^ "\u{25a0} " ^ label ^ " esc"
 
 (* --- markdown (markdown theme tokens, generateSyntax scopes) --- *)
 

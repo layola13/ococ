@@ -22152,7 +22152,12 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
            location label stays left. Shortcut labels read the
            resolved keymap; a side pane owning input dims them. *)
         let left =
-          if not (is_running state) then
+          if
+            not
+              (is_running state
+              || Session_claim.foreign_active
+                   (Session.id (tui state).Tui.session))
+          then
             (* prompt/footer.tsx status Switch: move progress,
                then the staged new worktree, then the location
                label; both staged rows sit at paddingLeft 3 in
@@ -22191,8 +22196,9 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
             let theme = (tui state).Tui.theme in
             let visible =
               Tui_message.interrupt_status_visible
+                ~label:(I18n.tr "Stop")
                 ~animations:(animations_enabled state)
-                ~armed:(state.live.interrupt_armed_at <> None)
+                ~armed:(state.live.interrupt_armed_at <> None) ()
             in
             Some
               ( visible,
@@ -22209,7 +22215,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                        else Tui.agent_color (tui state))
                     ()
                 ^ " "
-                ^ Tui_message.interrupt_hint
+                ^ Tui_message.interrupt_hint ~label:(I18n.tr "Stop")
                     ~color:
                       (Option.value color
                          ~default:(tui state).Tui.color_enabled)
@@ -24928,6 +24934,57 @@ let indicator_click_command (e : Tui_indicator.entry) =
     | "⌂" | "🔒" | "🔓" | "⚠" -> Some "/cxu-access"
     | "$" -> Some "/cxu-save"
     | _ -> None
+
+
+(* Stop button hit (user 2026-12-31): the running footer's
+   button label on the bottom rows. Transcript rows quoting
+   the label sit above the composer and must not trigger, so
+   only the last three rows count. *)
+let stop_button_at state ~x ~y =
+  let h = height state in
+  if y < h - 3 then false
+  else
+    let lines =
+      render_lines ~color:false ~width:(width state) ~height:h state
+    in
+    label_at lines ("\u{25a0} " ^ I18n.tr "Stop") ~x ~y
+    || label_at lines "\u{25a0}" ~x ~y
+
+(* One-click stop: same take-back bookkeeping as a fired
+   double-esc, but immediate (user: stop must stop at once,
+   any stage). Foreign-owned: toast the kill entry instead
+   of silently doing nothing. *)
+let stop_button_action state =
+  if is_running state then
+    let state =
+      if state.interrupt_revert <> None then state
+      else
+        {
+          state with
+          interrupt_revert =
+            Some
+              ( Session.id (tui state).Tui.session,
+                Option.value (interrupt_takeback_target state)
+                  ~default:"",
+                true );
+        }
+    in
+    (state, Interrupt)
+  else
+    ( show_toast state
+        (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+           ~duration_ms:5000
+           (match
+              Session_claim.owner_pid
+                (Session.id (tui state).Tui.session)
+            with
+            | Some pid ->
+                Printf.sprintf
+                  "Session is running in another terminal (pid %d).                    Use /kill-currentsession to stop it and continue                    here."
+                  pid
+            | None ->
+                "Session is running in another terminal. Use                  /kill-currentsession to stop it and continue here.")),
+      Continue )
 
 let indicator_at state ~x ~y =
   let h = height state in
@@ -27687,6 +27744,26 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           (* placed docked: float() toggles, persisting hide *)
           dispatch_command state "session.sidebar.toggle"
         else ({ state with sidebar_floating = true }, Continue)
+      else if
+        plain_click && state.dialog = None && state.panel = None
+        && state.connect_view = None && state.tab_menu = None
+        && (is_running state
+           || Session_claim.foreign_active
+                (Session.id (tui state).Tui.session))
+        && stop_button_at state ~x ~y
+        && not (split_other_hit state ~x ~y)
+      then stop_button_action state
+      else if
+        plain_click && state.dialog = None && state.panel = None
+        && state.connect_view = None && state.tab_menu = None
+        && split_other_hit state ~x ~y
+        && stop_button_at state ~x ~y
+      then
+        (* other pane's stop button: focus it, then stop its
+           turn -- one click, only that pane *)
+        let state, _ = split_focus_other state in
+        if is_running state then stop_button_action state
+        else (state, Continue)
       else if
         plain_click && state.dialog = None && state.panel = None
         && state.connect_view = None && state.tab_menu = None

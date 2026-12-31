@@ -77,14 +77,13 @@ let () =
   let _, action = press state 103. esc in
   check "second esc interrupts" (action = Tui_live.Interrupt);
 
-  (* --- non-web: meta-escape is one press --- *)
+  (* --- meta-escape is two coalesced presses everywhere
+     (user 2026-12-31: fast double-esc on a local terminal
+     only armed and looked dead) --- *)
   let state = running_live () in
   let state, action = press state 101. meta_esc in
-  check "meta-escape arms (one press)"
-    (action = Tui_live.Continue && armed state);
-  let _, action = press state 102. esc in
-  check "plain esc after meta arm interrupts"
-    (action = Tui_live.Interrupt);
+  check "meta-escape interrupts (coalesced pair)"
+    (action = Tui_live.Interrupt && not (armed state));
   let state = running_live () in
   let state, _ = press state 101. esc in
   let _, action = press state 102. meta_esc in
@@ -174,11 +173,9 @@ let () =
   in
   let state = app_running () in
   let state, action = Tui_app.step_term_event state meta_esc in
-  check "app meta-escape arms"
-    (action = Tui_app.Continue
-    && state.live.Tui_live.interrupt_armed_at <> None);
-  let _, action = Tui_app.step_term_event state meta_esc in
-  check "app second meta-escape interrupts" (action = Tui_app.Interrupt);
+  check "app meta-escape interrupts (coalesced pair)"
+    (action = Tui_app.Interrupt
+    && state.live.Tui_live.interrupt_armed_at = None);
   (* web: one coalesced pair interrupts through the app layer *)
   set_web_env ();
   let state = app_running () in
@@ -199,10 +196,8 @@ let () =
   in
   let state = mini_running () in
   let state, action = Mini.step state Mini.Alt_escape in
-  check "mini meta arms"
-    (action = Mini.Continue && state.Mini.interrupt_armed);
-  let _, action = Mini.step state Mini.Alt_escape in
-  check "mini second meta interrupts" (action = Mini.Interrupt);
+  check "mini meta interrupts (coalesced pair)"
+    (action = Mini.Interrupt && not state.Mini.interrupt_armed);
   let state = mini_running () in
   let state, _ = Mini.step state Mini.Escape in
   let _, action = Mini.step state Mini.Alt_escape in

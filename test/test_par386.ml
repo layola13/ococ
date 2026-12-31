@@ -54,20 +54,20 @@ let screen_of state =
 let () =
   (* --- running footer left width --- *)
   check "interrupt visible animations"
-    (Tui_message.interrupt_status_visible ~animations:true ~armed:false
-     = "          esc interrupt");
+    (Tui_message.interrupt_status_visible ~animations:true ~armed:false ()
+     = "          \u{25a0} \u{505c}\u{6b62} esc");
   check "interrupt visible armed"
-    (Tui_message.interrupt_status_visible ~animations:true ~armed:true
-     = "          esc again to interrupt");
+    (Tui_message.interrupt_status_visible ~animations:true ~armed:true ()
+     = "          \u{25a0} \u{505c}\u{6b62} esc");
   check "interrupt visible animations off"
-    (Tui_message.interrupt_status_visible ~animations:false ~armed:false
-     = "     esc interrupt");
+    (Tui_message.interrupt_status_visible ~animations:false ~armed:false ()
+     = "     \u{25a0} \u{505c}\u{6b62} esc");
   let session = Session.create_new () in
   let tui =
     Tui.create ~directory:"/tmp/proj" ~color_enabled:false session
   in
   let left animations =
-    ( Tui_message.interrupt_status_visible ~animations ~armed:false,
+    ( Tui_message.interrupt_status_visible ~animations ~armed:false (),
       " "
       ^ Tui_message.knight_rider_line ~color:false ~animations ()
       ^ " "
@@ -79,7 +79,7 @@ let () =
         Tui.footer_line ~color:false ~width:80 ~left:(left animations) tui
       in
       check "running footer exactly fits"
-        (Tui.text_width line = 80 && contains line "esc interrupt"
+        (Tui.text_width line = 80 && contains line "\u{25a0} \u{505c}\u{6b62} esc"
         && contains line "ctrl+p commands"))
     [ true; false ];
 

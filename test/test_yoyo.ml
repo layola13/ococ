@@ -23,7 +23,7 @@ let footer_line frame =
     ^ Tui_message.interrupt_hint ~armed:false ()
   in
   let hints = "shift+tab agents  ctrl+p commands" in
-  let gap = 80 - 23 - String.length hints in
+  let gap = 80 - 20 - String.length hints in
   left ^ String.make gap ' ' ^ hints
 
 let () =
