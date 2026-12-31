@@ -1711,26 +1711,9 @@ let persist_secret state item =
       with
       | Some id, Some name, Some scope, Some value ->
           let project_id = string_field item "projectID" in
-          let project_result =
-            match project_id with
-            | Some project_id when project_id <> "" ->
-                exec_db_result state
-                  ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
-                    time_created, time_updated) VALUES ("
-                  ^ String.concat ", "
-                      [
-                        Sqlite_store.sql_text project_id;
-                        Sqlite_store.sql_text state.directory;
-                        Sqlite_store.sql_text "[]";
-                        string_of_int (now_ms ());
-                        string_of_int (now_ms ());
-                      ]
-                  ^ ");")
-            | _ -> Ok ()
-          in
-          (match project_result with
-           | Error _ as error -> error
-           | Ok () ->
+          (* No project row is fabricated here: secret.set rejects
+             an unknown projectID before persisting, like the
+             original ProjectTable lookup in env-secret.ts. *)
           let now = now_ms () in
           exec_db_result state
             ("INSERT INTO env_secret (id, name, scope, scope_key, \
@@ -1754,7 +1737,7 @@ let persist_secret state item =
                excluded.id, scope = excluded.scope, project_id = \
                excluded.project_id, value = excluded.value, \
                time_created = excluded.time_created, time_updated = \
-               excluded.time_updated;"))
+               excluded.time_updated;")
       | _ -> Error "secret record is incomplete")
 
 let delete_secret state ~name ~scope ~project_id =
@@ -11927,6 +11910,41 @@ let secret_handler state request operation =
                         Some
                           (invalid ~kind:"env_secret_invalid" ~field:"value"
                              "Secret value is invalid")
+                      else if
+                        (* env-secret.ts set: a project-scoped
+                           secret requires an existing project row
+                           (raw ProjectTable existence, archived
+                           counts); unknown ids are rejected, never
+                           fabricated. Without a database the
+                           project collection is the mirror. *)
+                        scope = "project"
+                        &&
+                        match project_id with
+                        | None -> false
+                        | Some id when id <> "" && id = state.project_id ->
+                            (* The serve directory's own project:
+                               the original flag gate resolves the
+                               request location first, activating
+                               it and its project row. *)
+                            false
+                        | Some id -> (
+                            match state.db with
+                            | Some db -> (
+                                match Sqlite_store.exists db "project" id with
+                                | Ok known -> not known
+                                | Error _ -> false)
+                            | None ->
+                                not
+                                  (List.exists
+                                     (fun item ->
+                                       string_field item "id" = Some id)
+                                     !(collection state "project")))
+                      then
+                        Some
+                          (invalid ~kind:"env_secret_invalid"
+                             ~field:"projectID"
+                             ("Unknown project: "
+                             ^ Option.value project_id ~default:""))
                       else
                         let existing =
                           List.find_opt
