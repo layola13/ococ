@@ -988,13 +988,66 @@ let info_to_json info =
              (fun rules -> Json.Array (List.map permission_rule_to_json rules))
              agent.permissions))
   in
+  (* config.get wire shape (protocol/src/groups/config.ts
+     Array(Config.Entry), schema/src/config/provider.ts,
+     schema/src/model-compatibility.ts): compatibility is the
+     Compatibility Struct of thirteen optional leaves, and
+     ProviderCompatibility omits the model-only
+     supportsThinkingBlockBinding / supportsEffortUpdates /
+     supportsSystemUpdates. Normalize keeps unknown keys and the
+     stored config stays raw for internal readers
+     (supportsAsyncTools); only this encoding drops excess,
+     wrong-typed leaves, and emits schema order. A non-object
+     compatibility rides verbatim (par754). *)
+  let compatibility_to_json ~provider value =
+    match value with
+    | Json.Object _ ->
+        let leaf name kind =
+          match (kind, Json.find name value) with
+          | `String, Some (Json.String _ as leaf)
+          | `Bool, Some (Json.Bool _ as leaf) ->
+              [ (name, leaf) ]
+          | _ -> []
+        in
+        Json.Object
+          (leaf "reasoningField" `String
+          @ leaf "requireReasoning" `Bool
+          @ leaf "maxTokensField" `String
+          @ leaf "requireFinishReason" `Bool
+          @ leaf "requireAssistantAfterTool" `Bool
+          @ leaf "supportsPromptCacheKey" `Bool
+          @ leaf "streamUsage" `Bool
+          @ leaf "cacheFormat" `String
+          @ leaf "requireSignature" `Bool
+          @ (if provider then []
+             else
+               leaf "supportsThinkingBlockBinding" `Bool
+               @ leaf "supportsEffortUpdates" `Bool
+               @ leaf "supportsSystemUpdates" `Bool)
+          @ leaf "mediaInput" `String)
+    | other -> other
+  in
+  let model_entry_to_json entry =
+    match entry with
+    | Json.Object fields ->
+        Json.Object
+          (List.map
+             (fun (name, value) ->
+               if name = "compatibility" then
+                 (name, compatibility_to_json ~provider:false value)
+               else (name, value))
+             fields)
+    | other -> other
+  in
   let provider_to_json (provider : provider) =
     Json.Object
       (opt_string "canonical" provider.canonical
       @ opt_string "name" provider.name
       @ opt_strings "env" provider.env
       @ opt_string "package" provider.package
-      @ opt "compatibility" provider.compatibility
+      @ opt "compatibility"
+          (Option.map (compatibility_to_json ~provider:true)
+             provider.compatibility)
       @ opt "settings" provider.settings
       @ opt "headers"
           (Option.map
@@ -1006,7 +1059,13 @@ let info_to_json info =
       @ opt_string "identity" provider.identity
       @ opt "discovery" provider.discovery
       @ opt "models"
-          (Option.map (fun models -> Json.Object models) provider.models))
+          (Option.map
+             (fun models ->
+               Json.Object
+                 (List.map
+                    (fun (name, entry) -> (name, model_entry_to_json entry))
+                    models))
+             provider.models))
   in
   let formatter_to_json = function
     | Formatter_bool value -> Json.Bool value
