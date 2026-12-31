@@ -1011,7 +1011,7 @@ let usage_detail_of_history ?prices history =
            | Some t ->
                let key = model.Message.providerID ^ "/" ^ model.id in
                let currency, step_cost, priced =
-                 match Token_price.find prices key with
+                 match Token_price.find_for_model prices key with
                  | Some price ->
                      ( price.Token_price.currency,
                        Token_price.step_cost price ~input:t.Message.input
@@ -4895,6 +4895,14 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                by elapsed time so glyph speed is unchanged. *)
             let last_slot_poll_at = ref 0. in
             let last_usage_at = ref 0. in
+            (* OpenRouter price auto-refresh (user
+               2026-12-31): once, a couple of seconds after
+               the ticker (first frame) starts, background-
+               check cache age; stale (>24h/missing) fetches
+               on its own thread, failure silent + backoff.
+               Never blocks the first frame. *)
+            let price_refresh_checked = ref false in
+            let ticker_started_at = Unix.gettimeofday () in
             while !animating do
               (* Sleep to the next 40ms animation boundary (capped
                  at the 8ms stream-paint cadence): a flat 16ms
@@ -4931,6 +4939,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                         end;
                         state := Tui_app.tick !state;
                         draw_locked ~force:true ()));
+                if
+                  (not !price_refresh_checked)
+                  && Unix.gettimeofday () -. ticker_started_at >= 2.
+                then begin
+                  price_refresh_checked := true;
+                  ignore (Token_price.maybe_auto_refresh ())
+                end;
                 (try sync_tab_attention () with _ -> ());
                 (try sync_program_status () with _ -> ());
                 (try sync_status_overlays () with _ -> ());
@@ -6106,6 +6121,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        the panel is immediate, Esc-cancellable, and safe
        mid-turn exactly like plugin panels. *)
     let token_price_panel preselected =
+      (* opening the panel also triggers the daily
+         auto-refresh when the cache is stale *)
+      ignore (Token_price.maybe_auto_refresh ());
       let detail = (!state).Tui_app.sidebar.Tui_sidebar.usage_detail in
       let models =
         match detail with
@@ -6119,6 +6137,14 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       | [] -> ()
       | _ ->
           let store = ref (Token_price.load ()) in
+          (* OpenRouter top-100 list: cached copy only on
+             open (never fetch unasked); Fetch refreshes it *)
+          let or_entries =
+            ref
+              (match Token_price.load_openrouter_cache () with
+               | Some (fetched_at, entries) -> Some (fetched_at, entries)
+               | None -> None)
+          in
           let drafts = Hashtbl.create 4 in
           let edited = Hashtbl.create 4 in
           let draft_of model =
@@ -6300,23 +6326,76 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                   ((I18n.tr "Tier cache write") ^ per_m ^ ": "
                   ^ amount tier_rates.cache_write)
                   None;
+                option
+                  (I18n.tr "Fetch OpenRouter prices")
+                  (Some
+                     (let refresh_state =
+                        Token_price.load_refresh_state ()
+                      in
+                      match !or_entries with
+                      | Some (fetched_at, entries) ->
+                          Printf.sprintf
+                            "Top %d popular models, fetched %s; \
+                             auto-refreshes daily. Enter refetches \
+                             now. Manual prices are kept%s"
+                            (List.length entries)
+                            (Token_price.format_fetched_at fetched_at)
+                            (match refresh_state.last_error with
+                             | Some error ->
+                                 ". Last auto-refresh failed: " ^ error
+                             | None -> "")
+                      | None ->
+                          "Top 100 popular models (USD), \
+                           auto-refreshes daily; manual prices are \
+                           kept"
+                          ^ (match refresh_state.last_error with
+                             | Some error ->
+                                 ". Last auto-refresh failed: " ^ error
+                             | None -> "")));
+                option
+                  (I18n.tr "Apply OpenRouter price")
+                  (Some
+                     (match !or_entries with
+                      | Some (_, entries) ->
+                          Printf.sprintf
+                            "Search %d fetched models and copy one's \
+                             prices into this draft"
+                            (List.length entries)
+                      | None -> "Fetch OpenRouter prices first"));
                 option (I18n.tr "Save") (Some "Persist and recompute Cost");
               ]
               @ (if priced then
                    [
-                     option (I18n.tr "Clear hand-set price")
+                     option
+                       (I18n.tr
+                          (match price.source with
+                           | Token_price.Manual -> "Clear hand-set price"
+                           | Token_price.Openrouter ->
+                               "Clear fetched price"))
                        (Some "Restore the catalog cost for this model");
                    ]
                  else [])
             in
+            let source_note =
+              match (price.source, price.fetched_at) with
+              | Token_price.Openrouter, Some fetched_at ->
+                  Printf.sprintf " Source: OpenRouter, fetched %s."
+                    (Token_price.format_fetched_at fetched_at)
+              | Token_price.Openrouter, None -> " Source: OpenRouter."
+              | Token_price.Manual, _ ->
+                  if priced then " Source: hand-set." else ""
+            in
             let description =
               Printf.sprintf
                 "Prices per million tokens. Session cost for %s at \
-                 these prices: %s. Input is non-cached input; \
+                 these prices: %s.%s Input is non-cached input; \
                  reasoning bills at the output rate; the tier \
-                 judges each step's context (input + cache). Esc \
-                 discards edits."
-                model (preview model price)
+                 judges each step's context (input + cache). \
+                 OpenRouter top 100 = popularity approximation \
+                 over all models (vendor prominence, recency, \
+                 intelligence index; big vendors guaranteed), \
+                 not an official ranking. Esc discards edits."
+                model (preview model price) source_note
             in
             match
               select ~title:(I18n.tr "Token prices") ~description
@@ -6453,11 +6532,155 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                          });
                      loop index
                  | 11 ->
+                     (* fetch OpenRouter top-100 prices on a
+                        worker thread; the loading dialog polls
+                        completion and Esc cancels (the result is
+                        then discarded, nothing is written) *)
+                     let result = ref None in
+                     let _thread =
+                       Thread.create
+                         (fun () ->
+                           result :=
+                             Some
+                               (try Token_price.fetch_openrouter ()
+                                with exn ->
+                                  Error (Printexc.to_string exn)))
+                         ()
+                     in
+                     let _ =
+                       plugin_dialog_answer
+                         {
+                           (request "select"
+                              (I18n.tr "Fetch OpenRouter prices"))
+                           with
+                           Tui_plugin_js.description =
+                             Some
+                               "Fetching https://openrouter.ai/api/v1/models \
+                                ... Esc cancels.";
+                           options =
+                             [
+                               option
+                                 "[running] Fetching OpenRouter prices"
+                                 None;
+                             ];
+                           current_index = Some 0;
+                           clear_poll =
+                             (fun () ->
+                               if !result <> None then `Clear else `None);
+                         }
+                     in
+                     (match !result with
+                      | None ->
+                          state :=
+                            Tui_app.show_toast !state
+                              (Tui_screens.toast_make
+                                 ~variant:Tui_screens.Toast_info
+                                 "OpenRouter fetch cancelled")
+                      | Some (Error message) ->
+                          state :=
+                            Tui_app.show_toast !state
+                              (Tui_screens.toast_make
+                                 ~variant:Tui_screens.Toast_error
+                                 ("OpenRouter fetch failed: " ^ message
+                                 ^ (match !or_entries with
+                                    | Some (fetched_at, _) ->
+                                        "; using cached list from "
+                                        ^ Token_price.format_fetched_at
+                                            fetched_at
+                                    | None -> "")))
+                      | Some (Ok (total, fetched_at, entries)) -> (
+                          or_entries := Some (fetched_at, entries);
+                          let merged, added, skipped =
+                            Token_price.merge_openrouter !store entries
+                          in
+                          store := merged;
+                          (try
+                             Token_price.save !store;
+                             Token_price.save_openrouter_cache ~fetched_at
+                               entries;
+                             Token_price.invalidate_cache ();
+                             (* unedited drafts follow the fresh
+                                prices at once *)
+                             Hashtbl.iter
+                               (fun name _ ->
+                                 if not (Hashtbl.mem edited name) then
+                                   Hashtbl.remove drafts name)
+                               drafts;
+                             state := refresh_sidebar_usage !state data;
+                             state :=
+                               Tui_app.show_toast !state
+                                 (Tui_screens.toast_make
+                                    ~variant:Tui_screens.Toast_success
+                                    (Printf.sprintf
+                                       "OpenRouter prices fetched: %d of \
+                                        %d models set (%d manual kept)"
+                                       added total skipped))
+                           with exn ->
+                             state :=
+                               Tui_app.show_toast !state
+                                 (Tui_screens.toast_make
+                                    ~variant:Tui_screens.Toast_error
+                                    ("Failed to save OpenRouter prices: "
+                                    ^ Printexc.to_string exn)))));
+                     loop index
+                 | 12 ->
+                     (* apply one fetched model's prices to this
+                        draft; Save then makes it hand-set *)
+                     (match !or_entries with
+                      | None ->
+                          state :=
+                            Tui_app.show_toast !state
+                              (Tui_screens.toast_make
+                                 ~variant:Tui_screens.Toast_info
+                                 "Fetch OpenRouter prices first")
+                      | Some (_, entries) -> (
+                          match
+                            select
+                              ~title:(I18n.tr "Apply OpenRouter price")
+                              ~description:
+                                "Type to search. Copies USD prices \
+                                 (incl. tier) into the draft; edit \
+                                 freely, then Save."
+                              ~current_index:(Some 0)
+                              (List.map
+                                 (fun (entry : Token_price.openrouter_entry) ->
+                                   let p = entry.or_price in
+                                   option entry.or_id
+                                     (Some
+                                        (Printf.sprintf
+                                           "%s · $%s in / $%s out per M%s"
+                                           entry.or_name
+                                           (Token_price.amount_text
+                                              p.base.input)
+                                           (Token_price.amount_text
+                                              p.base.output)
+                                           (match p.tier with
+                                            | Some (threshold, _) ->
+                                                " · tier >"
+                                                ^ Token_price.amount_text
+                                                    threshold
+                                            | None -> ""))))
+                                 entries)
+                          with
+                          | Some picked -> (
+                              match List.nth_opt entries picked with
+                              | Some entry -> update entry.or_price
+                              | None -> ())
+                          | None -> ()));
+                     loop index
+                 | 13 ->
                      (* save every edited model, then recompute *)
                      Hashtbl.iter
                        (fun name () ->
+                         (* saving an edited/fetched price makes
+                            it hand-set: later fetches keep it *)
                          store :=
-                           Token_price.set !store name (draft_of name))
+                           Token_price.set !store name
+                             {
+                               (draft_of name) with
+                               Token_price.source = Token_price.Manual;
+                               fetched_at = None;
+                             })
                        edited;
                      (try
                         Token_price.save !store;
@@ -6477,7 +6700,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                                ~variant:Tui_screens.Toast_error
                                ("Failed to save token prices: "
                                ^ Printexc.to_string exn)))
-                 | 12 ->
+                 | 14 ->
                      store := Token_price.remove !store model;
                      (try
                         Token_price.save !store;

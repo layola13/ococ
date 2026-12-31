@@ -616,6 +616,8 @@ let () =
           ( 272000.,
             { input = 1.92; output = 7.2; cache_read = 0.096;
               cache_write = 2.4 } );
+      source = Token_price.Manual;
+      fetched_at = None;
     }
   in
   let close a b = abs_float (a -. b) < 1e-9 in
@@ -691,6 +693,168 @@ let () =
        "cxu-4-subq/group/model");
   assert (Token_price.load ~path:price_path () = []);
   Sys.remove price_path;
+  (* OpenRouter fetch (user 2026-12-31): filter variants /
+     aliases / sentinels / non-text, vendor quotas in
+     endpoint order, $/token -> $/M, overrides -> tier,
+     time-of-day overrides ignored, manual never
+     overwritten, normalized matching, cache round-trip *)
+  let or_model id prompt completion extra =
+    Printf.sprintf
+      {|{"id":%s,"name":%s,"architecture":{"output_modalities":["text"]},"pricing":{"prompt":%s,"completion":%s%s}}|}
+      (Json.to_string (Json.String id)) (Json.to_string (Json.String id))
+      (Json.to_string (Json.String prompt))
+      (Json.to_string (Json.String completion)) extra
+  in
+  let or_body =
+    "{\"data\":["
+    ^ String.concat ","
+        [
+          or_model "openai/gpt-test" "0.000002" "0.00001"
+            {|,"input_cache_read":"0.0000002","overrides":[{"min_prompt_tokens":272000,"prompt":"0.000004","completion":"0.00002","input_cache_read":"0.0000004"},{"utc_days":["saturday"],"prompt":"0.000001","completion":"0.000005"}]|};
+          or_model "openai/gpt-test:free" "0" "0" "";
+          or_model "~openai/gpt-latest" "0.000001" "0.000002" "";
+          or_model "openrouter/auto" "-1" "-1" "";
+          or_model "anthropic/claude-test-4.5" "0.000003" "0.000015" "";
+          or_model "unknown-vendor/model-x" "0.000001" "0.000002" "";
+          {|{"id":"google/gemini-image","architecture":{"output_modalities":["text","image"]},"pricing":{"prompt":"0.000001","completion":"0.000002"}}|};
+        ]
+    ^ "]}"
+  in
+  (match Token_price.openrouter_top100 ~fetched_at:1000. or_body with
+   | Error _ -> assert false
+   | Ok (total, entries) ->
+       assert (total = 7);
+       assert (List.length entries = 3);
+       (match entries with
+        | [ gpt; claude; _unknown ] ->
+            assert (gpt.or_id = "openai/gpt-test");
+            assert (close gpt.or_price.base.input 2.);
+            assert (close gpt.or_price.base.output 10.);
+            assert (close gpt.or_price.base.cache_read 0.2);
+            assert (close gpt.or_price.base.cache_write 0.);
+            assert (gpt.or_price.currency = Token_price.USD);
+            assert (gpt.or_price.source = Token_price.Openrouter);
+            (match gpt.or_price.tier with
+             | Some (threshold, rates) ->
+                 assert (close threshold 272000.);
+                 assert (close rates.input 4.);
+                 assert (close rates.output 20.)
+             | None -> assert false);
+            assert (claude.or_id = "anthropic/claude-test-4.5");
+            (* merge keeps manual, replaces fetched *)
+            let manual_store =
+              Token_price.set [] "openai/gpt-test"
+                { price with currency = Token_price.CNY }
+            in
+            let merged, added, skipped =
+              Token_price.merge_openrouter manual_store entries
+            in
+            assert (added = 2 && skipped = 1);
+            (match Token_price.find merged "openai/gpt-test" with
+             | Some kept ->
+                 assert (kept.source = Token_price.Manual);
+                 assert (kept.currency = Token_price.CNY)
+             | None -> assert false);
+            (* normalized match: relay wrapper + dated suffix *)
+            (match
+               Token_price.find_for_model merged
+                 "cxu-relay/claude-test-4-5-20250929"
+             with
+             | Some matched -> assert (close matched.base.input 3.)
+             | None -> assert false);
+            assert (
+              Token_price.find_for_model merged "cxu-relay/nope-1" = None);
+            (* cache round-trip *)
+            let cache_path =
+              Filename.temp_file "ococ-openrouter-prices" ".json"
+            in
+            Sys.remove cache_path;
+            Token_price.save_openrouter_cache ~path:cache_path
+              ~fetched_at:1000. entries;
+            (match Token_price.load_openrouter_cache ~path:cache_path () with
+             | Some (fetched_at, cached) ->
+                 assert (close fetched_at 1000.);
+                 assert (List.length cached = 3)
+             | None -> assert false);
+            Sys.remove cache_path
+        | _ -> assert false));
+  assert (
+    match Token_price.openrouter_top100 ~fetched_at:0. "not json" with
+    | Error _ -> true
+    | Ok _ -> false);
+  (* auto-refresh (user 2026-12-31): stale triggers, fresh
+     does not fetch, failure keeps old prices + backoff,
+     manual never overwritten *)
+  assert (Token_price.cache_stale ~now:100000. None);
+  assert (not (Token_price.cache_stale ~now:100000. (Some 99999.)));
+  assert (
+    Token_price.cache_stale ~now:(100000. +. 90000.) (Some 100000.));
+  let dir = Filename.temp_file "ococ-or-auto" "" in
+  Sys.remove dir;
+  Unix.mkdir dir 0o755;
+  let cache_path = Filename.concat dir "openrouter-prices.json" in
+  let state_path = Filename.concat dir "openrouter-prices-state.json" in
+  let store_path = Filename.concat dir "token-prices.json" in
+  let fetched_entries =
+    match Token_price.openrouter_top100 ~fetched_at:200000. or_body with
+    | Ok (_, entries) -> entries
+    | Error _ -> assert false
+  in
+  (* manual price in store must survive the refresh *)
+  Token_price.save ~path:store_path
+    (Token_price.set [] "openai/gpt-test"
+       { price with currency = Token_price.CNY });
+  let fetch_calls = ref 0 in
+  let mock_fetch () =
+    incr fetch_calls;
+    Ok (7, 200000., fetched_entries)
+  in
+  (* missing cache: spawns, merges, manual kept *)
+  assert (
+    Token_price.maybe_auto_refresh ~cache_path ~state_path ~store_path
+      ~now:200000. ~fetch:mock_fetch ());
+  let rec wait_done tries =
+    if !fetch_calls = 0 && tries > 0 then (
+      Thread.delay 0.05;
+      wait_done (tries - 1))
+  in
+  wait_done 40;
+  Thread.delay 0.2;
+  assert (!fetch_calls = 1);
+  (match
+     Token_price.find (Token_price.load ~path:store_path ())
+       "openai/gpt-test"
+   with
+   | Some kept -> assert (kept.source = Token_price.Manual)
+   | None -> assert false);
+  assert (Token_price.load_openrouter_cache ~path:cache_path () <> None);
+  (* fresh cache: no fetch *)
+  assert (
+    not
+      (Token_price.maybe_auto_refresh ~cache_path ~state_path ~store_path
+         ~now:200100. ~fetch:mock_fetch ()));
+  assert (!fetch_calls = 1);
+  (* failure: old prices kept, error recorded, backoff *)
+  let failing_fetch () =
+    incr fetch_calls;
+    Error "network down"
+  in
+  (match
+     Token_price.run_auto_refresh ~cache_path ~state_path ~store_path
+       ~now:300000. ~fetch:failing_fetch ()
+   with
+   | Error message -> assert (message = "network down")
+   | Ok _ -> assert false);
+  assert (Token_price.load_openrouter_cache ~path:cache_path () <> None);
+  (match Token_price.load_refresh_state ~path:state_path () with
+   | state -> assert (state.last_error = Some "network down"));
+  (* within 6h backoff + stale cache: still no spawn *)
+  assert (
+    not
+      (Token_price.maybe_auto_refresh ~cache_path ~state_path ~store_path
+         ~now:300100. ~fetch:mock_fetch ()));
+  List.iter Sys.remove [ cache_path; state_path; store_path ];
+  Unix.rmdir dir;
   (* sidebar renders hand-set currency totals + per-model *)
   let priced_detail =
     {

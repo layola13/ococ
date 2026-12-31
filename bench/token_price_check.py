@@ -117,8 +117,8 @@ try:
     tui.key(b"\r", 1.2)
     check("output prompt", tui.wait_for("Output price", 10), tui.plain()[-1500:])
     tui.key(b"20\r", 1.5)
-    # Output row (3) down to Save (11)
-    for _ in range(8):
+    # Output row (3) down to Save (13; Fetch/Apply rows added)
+    for _ in range(10):
         tui.key(DOWN, 0.35)
     tui.key(b"\r", 2)
     check("saved toast", tui.wait_for("Token prices saved", 10), tui.plain()[-2000:])
