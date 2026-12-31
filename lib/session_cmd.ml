@@ -716,6 +716,31 @@ let valid_info info =
   string_field "projectID" info <> None && num "cost" && tokens_ok
   && time_ok && location_ok
 
+(* Payload decode strips excess keys at the message level
+   (ImportedMessages decodes to PublicSessionMessage Structs, no
+   onExcessProperty:"error"), and transfer.ts stores the decoded
+   message, so excess never reaches the row. Message_json.of_json
+   instead carries unknown top-level fields in base.extra for
+   stored-row/fork preservation; that preservation is not the
+   import boundary, so imported messages drop extra here. *)
+let imported_message message =
+  let strip (base : Message.base) = { base with extra = [] } in
+  match message with
+  | Message.User m -> Message.User { m with base = strip m.base }
+  | Message.Assistant m -> Message.Assistant { m with base = strip m.base }
+  | Message.System m -> Message.System { m with base = strip m.base }
+  | Message.Synthetic m -> Message.Synthetic { m with base = strip m.base }
+  | Message.AgentSelected m ->
+      Message.AgentSelected { m with base = strip m.base }
+  | Message.ModelSelected m ->
+      Message.ModelSelected { m with base = strip m.base }
+  | Message.Idle m -> Message.Idle { m with base = strip m.base }
+  | Message.Compaction m -> Message.Compaction { m with base = strip m.base }
+  | Message.LocationSwitched m ->
+      Message.LocationSwitched { m with base = strip m.base }
+  | Message.Skill m -> Message.Skill { m with base = strip m.base }
+  | Message.Shell m -> Message.Shell { m with base = strip m.base }
+
 let import_parse text =
   match Json.parse text with
   | Error _ -> Error "SchemaError: Expected a valid JSON string"
@@ -733,7 +758,8 @@ let import_parse text =
                     match
                       Message_json.of_json (message_json_of_json raw)
                     with
-                    | Ok message -> decode (message :: acc) rest
+                    | Ok message ->
+                        decode (imported_message message :: acc) rest
                     | Error _ -> Error bad_request)
               in
               Result.map
