@@ -2,54 +2,56 @@
 // part 04 of tool_loop
 
 pub fn bound_outcome<T0>(context: T0, settled: settled) {
-  match context.tool_output /*RT-TODO with*/
-  None => settled
-  Some output => (
-      match settled.outcome /*RT-TODO with*/
-      Declined => settled
-      Completed { content; metadata; output:  structured } =>
+  match context.tool_output {
+  None => settled,
+  Some(output) => (
+      match settled.outcome {
+      Declined => settled,
+      Completed { content, metadata, output:  structured } =>
           let bounded =
-            crate::tool_output::truncate output
+            crate::tool_output::truncate(output)
               {
                 crate::tool_output::content =
                   crate::list::map
-                    (match /*RT-TODO function*/
-                      crate::message::tool_text { text } => crate::tool_output::text text
-                      crate::message::tool_file { uri; mime; name } =>
+                    (match arg0 {
+                      crate::message::tool_text { text } => crate::tool_output::text(text),
+                      crate::message::tool_file { uri, mime, name } =>
                           crate::tool_output::file
                             (crate::json::object
                                ([
-                                  ("uri", crate::json::string uri);
-                                  ("mime", crate::json::string mime);
+                                  ("uri", crate::json::string(uri)),
+                                  ("mime", crate::json::string(mime)),
                                 ]
-                               /*RT-TODO append*/ +                                match name /*RT-TODO with*/
-                               Some name => [ ("name", crate::json::string name) ]
-                               None => Vec::new())))
+                               /*RT-TODO append*/ +                                match name {
+                               Some(name) => [ ("name", crate::json::string(name)) ],
+                               None => Vec::new()))),
+}}
                     content;
                 metadata: 
                   crate::list::map
-                    (|key,, value| (key, json_of_message_json value))
-                    (crate::option::value metadata /*RT-TODO label*/ default: Vec::new());
+                    (|(key, value)| (key, json_of_message_json value))
+                    (crate::option::value(metadata) , Vec::new());
               }
           ;
           let content =
             crate::list::map
-              (match /*RT-TODO function*/
-                crate::tool_output::text text => crate::message::tool_text { text }
-                crate::tool_output::file json =>
+              (match arg0 {
+                crate::tool_output::text(text) => crate::message::tool_text { text },
+                crate::tool_output::file(json) =>
                     crate::message::tool_file
                       {
                         uri: 
                           crate::option::value
-                            (crate::option::bind (crate::json::find "uri" json) crate::json::as_string)
-                            /*RT-TODO label*/ default: "";
+                            (crate::option::bind((crate::json::find("uri", json)), crate)::json::as_string)
+                            , "";
                         mime: 
                           crate::option::value
-                            (crate::option::bind (crate::json::find "mime" json) crate::json::as_string)
-                            /*RT-TODO label*/ default: "";
+                            (crate::option::bind((crate::json::find("mime", json)), crate)::json::as_string)
+                            , "";
                         name: 
-                          crate::option::bind (crate::json::find "name" json) crate::json::as_string;
-                      })
+                          crate::option::bind((crate::json::find("name", json)), crate)::json::as_string;
+                      }),
+              }
               bounded.content
           ;
           settle settled.call
@@ -59,25 +61,26 @@ pub fn bound_outcome<T0>(context: T0, settled: settled) {
                  metadata: 
                    Some
                      (crate::list::map
-                        (|key,, value|
+                        (|(key, value)|
                           (key, message_json_of_json value))
                         bounded.metadata);
                  output:  structured;
-               })
+               }),
       Failed error =>
           let bounded =
-            crate::tool_output::truncate output
+            crate::tool_output::truncate(output)
               {
-                crate::tool_output::content = [ crate::tool_output::text error.message ];
+                crate::tool_output::content = [ crate::tool_output::text(error.message) ];
                 metadata:  Vec::new();
               }
           ;
           let message =
             bounded.content
-            |> crate::list::filter_map (match /*RT-TODO function*/
-                 crate::tool_output::text text => Some text
-                 crate::tool_output::file _ => None)
-            |> crate::string::concat "\n"
+            |> crate::list::filter_map((match arg0 {)
+                 crate::tool_output::text(text) => Some(text),
+                 crate::tool_output::file(_) => None),
+            }
+            |> crate::string::concat("\n")
           ;
           with_error_metadata
             (settle settled.call (Failed { error /*RT-TODO with*/ message }))
@@ -87,39 +90,41 @@ pub fn bound_outcome<T0>(context: T0, settled: settled) {
 // its execute_calls so plugin tools dispatch and tool
 // execute.before/after hooks wrap every direct call (tool.ts
 // snapshot.execute), sharing the same decline/bounding semantics.
-}
+      },
+}}
 
 
 pub fn settle_turn_with<T0, T1, T2>(execute: T0, context: T1, turn: T2) {
   let local_calls, hosted_calls =
     crate::list::partition
-      (|call| !call.provider_executed)
+      (|call| not call.provider_executed)
       (calls_of_turn turn)
   ;
   let settled_local = execute context local_calls ;
   let settled_hosted =
-    crate::list::map (|call| settle call (Failed result_missing)) hosted_calls
+    crate::list::map((|call| settle call (Failed result_missing)), hosted_calls)
   ;
   let settled_invalid =
-    crate::list::map malformed_settled turn.invalid /*RT-TODO append*/ + incomplete_settled turn
+    crate::list::map(malformed_settled, turn.invalid) /*RT-TODO append*/ + incomplete_settled turn
   ;
   let settled =
-    crate::list::map (bound_outcome context)
+    crate::list::map((bound_outcome context))
       (settled_local /*RT-TODO append*/ + settled_hosted /*RT-TODO append*/ + settled_invalid)
   ;
   let declined =
-    crate::list::exists (|settled| settled.outcome = Declined) settled
+    crate::list::exists((|settled| settled.outcome = Declined), settled)
   ;
   let ends_turn =
-    match context.ends_turn_tool /*RT-TODO with*/
-    None => false
-    Some name =>
+    match context.ends_turn_tool {
+    None => false,
+    Some(name) =>
         crate::list::exists
           (|settled|
             settled.call.name = name
             &&
-            match settled.outcome /*RT-TODO with*/ Completed _ -> true | _ -> false)
-          settled
+            match settled.outcome { Completed _ => true, _ => false })
+          settled,
+    }
   ;
   // needsContinuation: a local tool was called or settled, unless
 // the step ends the turn, is the last step, or was declined.
@@ -127,20 +132,20 @@ pub fn settle_turn_with<T0, T1, T2>(execute: T0, context: T1, turn: T2) {
     (!declined) && (!ends_turn) && (!context.last_step)
     && (local_calls != Vec::new() || settled_invalid != Vec::new())
   ;
-  { turn; settled; needs_continuation; declined; ends_turn }
+  { turn, settled, needs_continuation, declined, ends_turn }
 }
 
 
 pub fn settle_turn<T0, T1>(context: T0, turn: T1) {
  settle_turn_with execute_calls context turn
 
-// ---------- multi-step loop (runner/llm.ts) ----------
+// ---------- multi-step loop_ (runner/llm.ts) ----------
 }
 
 
 pub struct HistoryEntry {
     pub step: i64,
-    pub result: step_result,
+    pub result: StepResult,
 }
 
 
@@ -152,8 +157,8 @@ pub enum LoopOutcome {
 
 
 pub struct LoopResult {
-    pub steps: Vec<step_result>,
-    pub loop_outcome: loop_outcome,
+    pub steps: Vec<StepResult>,
+    pub loop_outcome: LoopOutcome,
 }
 
 
@@ -162,29 +167,30 @@ pub fn run_loop<T0, T1, T2>(context: T0, max_steps: T1, next: T2) {
     let last_step =
       context.last_step
       ||
-      match max_steps /*RT-TODO with*/ Some max -> step >= max | None -> false
+      match max_steps { Some(max) => step >= max, None => false }
     ;
-    match next step last_step (crate::list::rev history) /*RT-TODO with*/
-    Err message =>
+    match next step last_step (crate::list::rev(history)) {
+    Err(message) =>
         {
-          steps:  crate::list::rev (crate::list::map (|entry| entry.result) history);
-          loop_outcome:  Errored message;
-        }
-    Ok turn =>
+          steps:  crate::list::rev((crate::list::map((|entry| entry.result), history))),
+          loop_outcome:  Errored message,
+        },
+    Ok(turn) =>
         let context = { context /*RT-TODO with*/ last_step } ;
         let result = settle_turn context turn ;
-        let history = { step; result } /*RT-TODO cons*/ :: history ;
-        if result.declined { /*RT-TODO if-then*/
+        let history = { step, result } /*RT-TODO cons*/ :: history ;
+        if result.declined {
           {
-            steps:  crate::list::rev (crate::list::map (|entry| entry.result) history);
-            loop_outcome:  Declined_stop;
+            steps:  crate::list::rev((crate::list::map((|entry| entry.result), history))),
+            loop_outcome:  Declined_stop,
           }
-        } else { /*RT-TODO else*/ if result.needs_continuation { /*RT-TODO if-then*/ go (step + 1) history
-        } else { /*RT-TODO else*/
+        } else { if result.needs_continuation { go (step + 1) history
+        } else {
           {
-            steps:  crate::list::rev (crate::list::map (|entry| entry.result) history);
-            loop_outcome:  Done;
-          }
+            steps:  crate::list::rev((crate::list::map((|entry| entry.result), history))),
+            loop_outcome:  Done,
+          },
+    }
   ;
   go 1 Vec::new()
-}
+}}}

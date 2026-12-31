@@ -1,16 +1,16 @@
 // Ported from lib/browser_connection.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn build_command(action_json: _, generation: _, files: _, inspect: _, target: _) /* RT-TODO: labelled/optional params */ {
+pub fn build_command<T0, T1, T2, T3, T4>(action_json: T0, generation: T1, files: T2, inspect: T3, target: T4) /* RT-TODO: labelled/optional params */ {
 let fields = [ ("action", action_json) ];
   let fields =
     match generation { /* RT-TODO: match arms/close */
-    Some generation =>         fields + [ ("generation", crate::json::Number (string_of_int generation)) ]
+    Some(generation) =>         fields + [ ("generation", crate::json::Number (string_of_int generation)) ],
     None => fields;
   let fields = fields + [ ("files", files) ];
   let fields =
-    if inspect { fields + [ ("inspect", crate::json::Bool true) ] } else { fields;
+    if inspect { fields + [ ("inspect", crate::json::bool true) ] } else { fields;
   let fields =
-    match target { /* RT-TODO: match arms/close */ Some target => fields + [ ("target", target) ] | None => fields;
+    match target { /* RT-TODO: match arms/close */ Some(target) => fields + [ ("target", target) ] | None => fields;
   crate::json::Object fields
 
 /** Dispatch one action to the session's attached desktop and block for
@@ -21,24 +21,24 @@ let fields = [ ("action", action_json) ];
     used; no attachment is [not_attached], a still-attaching one is the
     still-connecting error. On timeout (default 60 s) a [cancel] control
     is published and the timeout error returns. */
-}
-pub fn request(t: _, session_id: _, connection_id: _, action_json: _, generation: _, files: _, son: _, rray: _, inspect: _, false: _, target: _, timeout_ms: _, request_timeout_ms: _) /* RT-TODO: labelled/optional params */ {
-if not (t.validate_action action_json) {
+}}}}
+pub fn request<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(t: T0, session_id: T1, connection_id: T2, action_json: T3, generation: T4, files: T5, son: T6, rray: T7, inspect: T8, false_arg9: T9, target: T10, timeout_ms: T11, request_timeout_ms: T12) /* RT-TODO: labelled/optional params */ {
+if !(t.validate_action action_json) {
     Err (unavailable "Invalid browser action.")
   } else {
     let action_type =
-      option_value (json_string_field "type" action_json) ~default:"";
+      option_value (json_string_field "type" action_json) "";
     /* connection.ts request: an upload/drop action's paths become the
        uploaded file names, except on an inspect pass (no files move,
        the desktop only reports the target). */
     let action_json =
       if
         (action_type = "files.upload" || action_type = "files.drop")
-        && not inspect
-      then
+        && !inspect
+      {
         let names =
           match files { /* RT-TODO: match arms/close */
-          crate::json::Array items =>               list_filter_map (|file| json_string_field "name" file) items
+          crate::json::Array items =>               list_filter_map (|file| json_string_field "name" file) items,
           _ => Vec::new();
         match action_json { /* RT-TODO: match arms/close */
         crate::json::Object fields =>             crate::json::Object
@@ -47,18 +47,18 @@ if not (t.validate_action action_json) {
                      ( name,
                        crate::json::Array
                          (list_map (|name| crate::json::String name) names) )
-                   } else { (name, value))
+                   } else { (name, value) }
                  fields)
         other => other
       } else { action_json;
     let started =
       with_lock t.mutex (|()|           match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-          Some att when att.status = Attached =>               if
+          Some(att) if att.status = Attached =>               if
                 match connection_id { /* RT-TODO: match arms/close */
-                Some pinned => pinned != att.connection_id
+                Some(pinned) => pinned != att.connection_id,
                 None => false
-              then Err disconnected_before_dispatch_error
-              } else { {
+              { Err(disconnected_before_dispatch_error) }
+              else { {
                 let request_id = uuid ();
                 let wake_r, wake_w = unix_pipe ();
                 unix_set_close_on_exec wake_r;
@@ -68,8 +68,8 @@ if not (t.validate_action action_json) {
                   {
                     request_id;
                     command =
-                      build_command ~action_json ~generation ~files ~inspect
-                        ~target;
+                      build_command action_json generation files inspect
+                        target;
                     action_type;
                     settlement = None;
                     cancelled = false;
@@ -79,25 +79,25 @@ if not (t.validate_action action_json) {
                   };
                 hashtbl_replace att.pending request_id pending;
                 Ok (att, pending)
-              }
-          Some att when att.status = Attaching => Err still_connecting_error
-          _ => Err not_attached_error);
+}
+          Some(att) if att.status = Attaching => Err(still_connecting_error),
+          _ => Err(not_attached_error));
     match started { /* RT-TODO: match arms/close */
-    Err _ as error => error
-    Ok (att, pending) =>         let finish settlement =
+    Err _ as error => error,
+    Ok (att, pending) =>         let finish = |settlement|
           with_lock t.mutex (|()| pending.waiter_done = true);
           (/* RT-TODO: try/exception => Result match */ { unix_close pending.wake_r { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
           (/* RT-TODO: try/exception => Result match */ { unix_close pending.wake_w { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
           settlement;
         (match
-           publish_control t ~session_id
+           publish_control t session_id
              (control_command att.connection_id pending.request_id)
          with
-        Err _ =>             /* request.dispatch-failed, unless a result raced in first. */
+        Err(_) =>             /* request.dispatch-failed, unless a result raced in first. */
             let settlement =
               with_lock t.mutex (|()|                   hashtbl_remove att.pending pending.request_id;
                   match pending.settlement { /* RT-TODO: match arms/close */
-                  Some settlement => settlement
+                  Some(settlement) => settlement,
                   None => Err (dispatch_failed_error action_type));
             finish settlement
         Ok () =>             let deadline =
@@ -106,7 +106,7 @@ if not (t.validate_action action_json) {
               let settled =
                 with_lock t.mutex (|()| pending.settlement);
               match settled { /* RT-TODO: match arms/close */
-              Some settlement => finish settlement
+              Some(settlement) => finish settlement,
               None =>                   let remaining = deadline - unix_gettimeofday ();
                   if remaining <= 0. { {
                     /* request.timed-out: settle first, then cancel. A
@@ -115,16 +115,16 @@ if not (t.validate_action action_json) {
                        waiter still ends here, at the deadline. */
                     let settlement, publish_cancel =
                       with_lock t.mutex (|()|                           match pending.settlement { /* RT-TODO: match arms/close */
-                          Some settlement => (settlement, false)
+                          Some(settlement) => (settlement, false),
                           None =>                               hashtbl_remove att.pending pending.request_id;
                               ( Err (timed_out_error action_type timeout_ms),
-                                not pending.cancelled ));
+                                !pending.cancelled ));
                     if publish_cancel {
-                      publish_control_ignore t ~session_id
+                      publish_control_ignore t session_id
                         (control_cancel att.connection_id pending.request_id);
                     finish settlement
-                  }
-                  } else { {
+}
+                  else { {
                     (/* RT-TODO: try/exception => Result match */ {
                        let _ = (crate::platform::Process.select [ pending.wake_r ] Vec::new() Vec::new() remaining)
                      with unix_Unix_error (unix_EINTR, _, _) => ());
@@ -138,127 +138,124 @@ if not (t.validate_action action_json) {
     the blocked [request] waiter is not settled: it ends at its own
     deadline with the timeout error and no second cancel. Returns
     whether a pending request was cancelled. */
-}
-pub fn cancel_request(t: _, session_id: _, request_id: _) /* RT-TODO: labelled/optional params */ {
+}}}}}}}}}}}}}}}}}}
+}}
+pub fn cancel_request<T0, T1, T2>(t: T0, session_id: T1, request_id: T2) /* RT-TODO: labelled/optional params */ {
 let cancelled =
     with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-        Some att => (
+        Some(att) => (
             match hashtbl_find_opt att.pending request_id { /* RT-TODO: match arms/close */
-            Some pending =>                 hashtbl_remove att.pending request_id;
+            Some(pending) =>                 hashtbl_remove att.pending request_id;
                 pending.cancelled = true;
-                Some att.connection_id
-            None => None)
+                Some(att).connection_id
+            None => None),
         None => None);
   match cancelled { /* RT-TODO: match arms/close */
-  None => false
-  Some connection_id =>       publish_control_ignore t ~session_id
+  None => false,
+  Some(connection_id) =>       publish_control_ignore t session_id
         (control_cancel connection_id request_id);
       true
 
 /** connection.ts command RPC: the desktop pulls the dispatched command
     ({action, generation?, files, inspect?, target?}). [None] is the
     original's unavailable "Browser request is no longer available.". */
-}
-pub fn pull_command(t: _, session_id: _, connection_id: _, request_id: _) /* RT-TODO: labelled/optional params */ {
+}}}}
+pub fn pull_command<T0, T1, T2, T3>(t: T0, session_id: T1, connection_id: T2, request_id: T3) /* RT-TODO: labelled/optional params */ {
 with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some att when att.status = Attached && att.connection_id = connection_id
+      Some(att) when att.status = Attached && att.connection_id = connection_id
         => (
           match hashtbl_find_opt att.pending request_id { /* RT-TODO: match arms/close */
-          Some pending => Some pending.command
-          None => None)
+          Some(pending) => Some(pending).command,
+          None => None),
       _ => None)
 
 /** connection.ts result RPC: settle a pending request from the desktop's
     outcome ({type:"success",result} | {type:"failure",code,message}).
     Unknown, expired or malformed outcomes are ignored ([false]). */
-}
-pub fn submit_result(t: _, session_id: _, connection_id: _, request_id: _, outcome_json: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn submit_result<T0, T1, T2, T3, T4>(t: T0, session_id: T1, connection_id: T2, request_id: T3, outcome_json: T4) /* RT-TODO: labelled/optional params */ {
 let settlement =
     match json_string_field "type" outcome_json { /* RT-TODO: match arms/close */
-    Some "success" => (
+    Some("success") => (
         match crate::json::find "result" outcome_json { /* RT-TODO: match arms/close */
-        Some result => Some (Ok result)
-        None => None)
-    Some "failure" => (
+        Some(result) => Some (Ok(result)),
+        None => None),
+    Some("failure") => (
         match
           ( json_string_field "code" outcome_json,
             json_string_field "message" outcome_json )
         with
-        Some code, Some message =>             Some
+        Some(code), Some(message) =>             Some
               (Err
                  {
                    code;
                    message = printf_sprintf "[browser.%s] %s" code message;
                  })
-        _ => None)
+        _ => None),
     _ => None;
   match settlement { /* RT-TODO: match arms/close */
-  None => false
-  Some settlement =>       with_lock t.mutex (|()|           match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-          Some att
-            when att.status = Attached && att.connection_id = connection_id => (
+  None => false,
+  Some(settlement) =>       with_lock t.mutex (|()|           match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+          Some(att)
+            if att.status = Attached && att.connection_id = connection_id => (
               match hashtbl_find_opt att.pending request_id { /* RT-TODO: match arms/close */
-              Some pending =>                   hashtbl_remove att.pending request_id;
+              Some(pending) =>                   hashtbl_remove att.pending request_id;
                   settle_locked pending settlement;
                   true
-              None => false)
+              None => false),
           _ => false)
 
 /* --- target handle (connection.ts target: inspect / request) --- */
 
 /** rpc.ts Target: metadata only, never page content. */
-}
+}}}}}}
 pub struct Target {
     pub resources: Vec<String>,
     pub key: String,
 }
-pub fn target_of_json(json: _) {
+pub fn target_of_json<T0>(json: T0) {
 match (crate::json::find "resources" json, crate::json::find "key" json) { /* RT-TODO: match arms/close */
   Some (crate::json::Array items), Some (crate::json::String key) =>       let resources =
         list_fold_right
           (|item acc|             match (item, acc) { /* RT-TODO: match arms/close */
-            crate::json::String resource, Some resources => Some (resource  /* RT-TODO: cons */ +  resources)
+            crate::json::String resource, Some(resources) => Some (resource  /* RT-TODO: cons */ +  resources),
             _ => None)
-          items (Some Vec::new());
+          items (Some(Vec)::new());
       option_map (|resources| { resources; key }) resources
   _ => None
-}
-pub fn target_to_json(target: _) {
+}}}
+pub fn target_to_json<T0>(target: T0) {
 crate::json::Object
     [
       ( "resources",
         crate::json::Array (list_map (|resource| crate::json::String resource) target.resources)
-      );
-      ("key", crate::json::String target.key);
+      ),
+      ("key", crate::json::String target.key),
     ]
 }
-pub type TargetHandle = {
-  connection_id : String;
-  tab : crate::json::Option<t>;
-  /* Two-phase permission: [inspect] asks the desktop what the action
+pub struct TargetHandle {
+    pub connection_id: String,
+    pub tab: Option<crate::json::Json>,
+    // RT-TODO: record field /* Two-phase permission: [inspect] asks the desktop what the action
      would touch ({resources, key}) without running it; the caller
      authorizes those resources, then [request] runs the action
      pinned to that target. connection.ts exposes this on
-     target(); tools.ts execute does not call it in v2.6.6 (its
+     target(); tools.ts execute does !call it in v2.6.6 (its
      authorize names the operation only), so execute keeps the
-     single-phase path and this handle is the ported API surface. */
-  inspect : () -> Result<target, error,String>;
-  request :
-    files:crate::json::Json -> ?target:target -> () -> Result<crate::json::Json, error,String>;
-}
-
-/** connection.ts target: select the attachment/tab once; requests go
+     single-phase path and this handle is the ported API surface. */   inspect : () -> Result<target, error,String>
+    pub request: Box<dyn Fn(crate::json::Json, target, ()) -> Result<crate::json::Json, error,String>>,
+}/** connection.ts target: select the attachment/tab once; requests go
     to that attachment even if file IO waits — one that closes first
-    runs nothing. */;
-pub fn target(t: _, session_id: _, action_json: _) /* RT-TODO: labelled/optional params */ {
-match select_target t ~session_id ~action_json { /* RT-TODO: match arms/close */
-  Err _ as error => error
+    runs nothing. */
+pub fn target<T0, T1, T2>(t: T0, session_id: T1, action_json: T2) /* RT-TODO: labelled/optional params */ {
+match select_target t session_id action_json { /* RT-TODO: match arms/close */
+  Err _ as error => error,
   Ok (connection_id, tab) =>       let generation =
         match tab { /* RT-TODO: match arms/close */
-        Some tab => (
+        Some(tab) => (
             match crate::json::find "generation" tab { /* RT-TODO: match arms/close */
-            Some value => crate::json::as_int value
-            None => None)
+            Some(value) => crate::json::as_int value,
+            None => None),
         None => None;
       Ok
         {
@@ -266,45 +263,45 @@ match select_target t ~session_id ~action_json { /* RT-TODO: match arms/close */
           tab;
           inspect =
             (|()|               match
-                request t ~session_id ~connection_id ~action_json ?generation
-                  ~inspect:true ()
+                request t session_id connection_id action_json generation
+                  true ()
               with
-              Err _ as error => error
-              Ok result => (
+              Err _ as error => error,
+              Ok(result) => (
                   let value =
                     match crate::json::find "value" result { /* RT-TODO: match arms/close */
-                    Some value => value
+                    Some(value) => value,
                     None => crate::json::Null;
                   match target_of_json value { /* RT-TODO: match arms/close */
-                  Some target => Ok target
+                  Some(target) => Ok(target),
                   None =>                       Err
                         (unavailable
                            "Browser returned invalid target metadata. Check \
                             desktop/plugin versions; no action was \
                             authorized.")));
           request =
-            (|~files ?target ()|               request t ~session_id ~connection_id ~action_json ?generation
-                ~files
-                ?target:(option_map target_to_json target)
+            (|files target ()|               request t session_id connection_id action_json generation
+                files
+                (option_map target_to_json target)
                 ());
-        }
+}
 
 /* --- legacy tunnels (tunnel.ts / tunnel-machine.ts) --- */
 
 /** connection.ts liveAttachment: tunnels belong to the current
     attachment, attaching or attached. */
-}
-pub fn live_attachment(t: _, session_id: _, connection_id: _) /* RT-TODO: labelled/optional params */ {
+}}}}}}
+pub fn live_attachment<T0, T1, T2>(t: T0, session_id: T1, connection_id: T2) /* RT-TODO: labelled/optional params */ {
 with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some att
+      Some(att)
         when att.connection_id = connection_id && att.status != Revoking
-             && not att.tunnels_disposed =>           Ok att
+             && !att.tunnels_disposed =>           Ok(att),
       _ =>           Err
             (unavailable
                "Browser attachment is unavailable; its network connections \
                 were closed."))
-}
-pub fn valid_tunnel_host(host: _) {
+}}
+pub fn valid_tunnel_host<T0>(host: T0) {
 let length = string_length host;
   length >= 1 && length <= 253
   && string_for_all
@@ -314,11 +311,11 @@ let length = string_length host;
          || c = '.' || c = '_' || c = ':' || c = '%' || c = '-')
        host
 }
-pub fn connect_with_timeout(sockaddr: _, deadline: _) {
+pub fn connect_with_timeout<T0, T1>(sockaddr: T0, deadline: T1) {
 let fd =
     unix_socket (unix_domain_of_sockaddr sockaddr) unix_SOCK_STREAM 0;
   unix_set_close_on_exec fd;
-  let fail exn =
+  let fail = |exn|
     (/* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
     return Err(/* RT-TODO: raise */ exn;
   /* RT-TODO: try/exception => Result match */ {
@@ -327,10 +324,10 @@ let fd =
        if remaining <= 0. {
          return Err(/* RT-TODO: raise */ (unix_Unix_error (unix_ETIMEDOUT, "connect", ""));
        let _, writable, _ = crate::platform::Process.select Vec::new() [ fd ] Vec::new() remaining;
-       if writable = Vec::new() {
+       if writable == Vec::new() {
          return Err(/* RT-TODO: raise */ (unix_Unix_error (unix_ETIMEDOUT, "connect", ""));
        match unix_getsockopt_error fd { /* RT-TODO: match arms/close */
-       Some error => return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "connect", ""))
+       Some(error) => return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "connect", "")),
        None => ());
     unix_clear_nonblock fd;
     (/* RT-TODO: try/exception => Result match */ { unix_setsockopt fd unix_TCP_NODELAY true { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
@@ -340,14 +337,14 @@ let fd =
 /** tunnel.ts open: claim one of the attachment's 64 slots before any
     await, then connect (10 s budget, TCP_NODELAY, half-open: a read EOF
     never shuts down the write side). Returns the tunnel id. */
-}
-pub fn tunnel_open(t: _, session_id: _, connection_id: _, host: _, port: _) /* RT-TODO: labelled/optional params */ {
-if (not (valid_tunnel_host host)) || port < 1 || port > 65_535 {
+}}}}}}}}}}}
+pub fn tunnel_open<T0, T1, T2, T3, T4>(t: T0, session_id: T1, connection_id: T2, host: T3, port: T4) /* RT-TODO: labelled/optional params */ {
+if (!(valid_tunnel_host host)) || port < 1 || port > 65_535 {
     Err (unavailable "Invalid browser tunnel target.")
   } else {
-    match live_attachment t ~session_id ~connection_id { /* RT-TODO: match arms/close */
-    Err _ as error => error
-    Ok att =>         let tunnel_id = uuid ();
+    match live_attachment t session_id connection_id { /* RT-TODO: match arms/close */
+    Err _ as error => error,
+    Ok(att) =>         let tunnel_id = uuid ();
         let tunnel =
           {
             tunnel_id;
@@ -365,7 +362,7 @@ if (not (valid_tunnel_host host)) || port < 1 || port > 65_535 {
         let claimed =
           with_lock t.mutex (|()|               if att.tunnels_disposed {
                 Err (unavailable "Browser attachment is closed.")
-              } } else { if hashtbl_length att.tunnels >= max_tunnels {
+              } else { if hashtbl_length att.tunnels >= max_tunnels {
                 Err
                   (unavailable
                      (printf_sprintf
@@ -377,22 +374,22 @@ if (not (valid_tunnel_host host)) || port < 1 || port > 65_535 {
                 Ok ()
               });
         (match claimed { /* RT-TODO: match arms/close */
-        Err _ as error => error
+        Err _ as error => error,
         Ok () =>             let deadline = unix_gettimeofday () + tunnel_connect_timeout_s;
             let connected =
               match att.policy { /* RT-TODO: match arms/close */
-              Some policy =>                   /* tunnel.ts with a policy: resolve once, enforce
+              Some(policy) =>                   /* tunnel.ts with a policy: resolve once, enforce
                      egress on every final IP, connect to the checked
                      IP. Disposal/close aborts the connect. */
                   (match
-                     crate::browser_egress::resolve_and_connect policy ~host ~port
-                       ~cancelled:(|()|                          with_lock t.mutex (|()|                              att.tunnels_disposed || tunnel.evicted))
-                       ~timeout_ms:
+                     crate::browser_egress::resolve_and_connect policy host port
+                       (|()|                          with_lock t.mutex (|()|                              att.tunnels_disposed || tunnel.evicted))
+                       
                          (int_of_float (tunnel_connect_timeout_s * 1000.))
                        ()
                    with
-                  Ok fd => Ok fd
-                  Err error => Err (unavailable error.message))
+                  Ok(fd) => Ok(fd),
+                  Err(error) => Err (unavailable error.message)),
               None =>               /* RT-TODO: try/exception => Result match */ {
                 let addresses =
                   unix_getaddrinfo host (string_of_int port)
@@ -406,7 +403,7 @@ if (not (valid_tunnel_host host)) || port < 1 || port > 65_535 {
                           Err
                             (unavailable
                                "Browser tunnel target connection timed out.")
-                        } } else { if rest = Vec::new() {
+                        } else { if rest = Vec::new() {
                           Err
                             (unavailable
                                (printf_sprintf "connect %s %s:%d"
@@ -423,83 +420,84 @@ if (not (valid_tunnel_host host)) || port < 1 || port > 65_535 {
             (match connected { /* RT-TODO: match arms/close */
             Err _ as error =>                 with_lock t.mutex (|()|                     hashtbl_remove att.tunnels tunnel_id);
                 error
-            Ok fd =>                 /* Disposal or close can win the race with the connect. */
+            Ok(fd) =>                 /* Disposal or close can win the race with the connect. */
                 let accepted =
                   with_lock t.mutex (|()|                       if
-                        (not att.tunnels_disposed) && (not tunnel.evicted)
+                        (!att.tunnels_disposed) && (!tunnel.evicted)
                         && hashtbl_mem att.tunnels tunnel_id
-                      then {
+                      { { }
                         tunnel.tunnel_status = Tunnel_open;
-                        tunnel.fd = Some fd;
+                        tunnel.fd = Some(fd);
                         true
-                      }
-                      } else { {
+}
+                      else { {
                         hashtbl_remove att.tunnels tunnel_id;
                         false
                       });
-                if accepted { Ok tunnel_id
+                if accepted { Ok(tunnel_id)
                 } else { {
                   (/* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
                   Err (unavailable "Browser attachment is closed.")
                 }))
+}}}}}}}}}}}}}}}}}
 }
-pub fn find_tunnel(t: _, session_id: _, connection_id: _, tunnel_id: _) /* RT-TODO: labelled/optional params */ {
-match live_attachment t ~session_id ~connection_id { /* RT-TODO: match arms/close */
-  Err _ as error => error
-  Ok att =>       with_lock t.mutex (|()|           match hashtbl_find_opt att.tunnels tunnel_id { /* RT-TODO: match arms/close */
-          Some tunnel => Ok (att, tunnel)
+pub fn find_tunnel<T0, T1, T2, T3>(t: T0, session_id: T1, connection_id: T2, tunnel_id: T3) /* RT-TODO: labelled/optional params */ {
+match live_attachment t session_id connection_id { /* RT-TODO: match arms/close */
+  Err _ as error => error,
+  Ok(att) =>       with_lock t.mutex (|()|           match hashtbl_find_opt att.tunnels tunnel_id { /* RT-TODO: match arms/close */,
+          Some(tunnel) => Ok (att, tunnel),
           None => Err (unavailable "Browser tunnel is closed or unknown."))
 
 /** tunnel.ts read: one pending read per tunnel, chunks capped at
     64 KiB; returns the TunnelRead wire shape {data: base64, eof}. A
     recorded socket error is reported (and evicts the tunnel) before
     buffered data, as in the original. */
-}
-pub fn tunnel_read(t: _, session_id: _, connection_id: _, tunnel_id: _) /* RT-TODO: labelled/optional params */ {
-match find_tunnel t ~session_id ~connection_id ~tunnel_id { /* RT-TODO: match arms/close */
-  Err _ as error => error
+}}}
+pub fn tunnel_read<T0, T1, T2, T3>(t: T0, session_id: T1, connection_id: T2, tunnel_id: T3) /* RT-TODO: labelled/optional params */ {
+match find_tunnel t session_id connection_id tunnel_id { /* RT-TODO: match arms/close */
+  Err _ as error => error,
   Ok (att, tunnel) =>       let started =
         with_lock t.mutex (|()|             if tunnel.tunnel_status != Tunnel_open || tunnel.evicted {
               Err (`Plain (unavailable "Browser tunnel is closed or unknown."))
-            } } else { if tunnel.reading {
+            } else { if tunnel.reading {
               Err
                 (`Plain
                    (unavailable
                       "Only one read may be pending per browser tunnel."))
             } else {
               match tunnel.socket_error { /* RT-TODO: match arms/close */
-              Some message =>                   let fd_effects = evict_tunnel_locked att tunnel;
+              Some(message) =>                   let fd_effects = evict_tunnel_locked att tunnel;
                   Err (`Recorded (message, fd_effects))
               None => (
                   match tunnel.fd { /* RT-TODO: match arms/close */
                   None =>                       Err
                         (`Plain
                            (unavailable "Browser tunnel is closed or unknown."))
-                  Some fd =>                       tunnel.reading = true;
+                  Some(fd) =>                       tunnel.reading = true;
                       tunnel.active_ops = tunnel.active_ops + 1;
-                      Ok fd));
+                      Ok(fd)));
       (match started { /* RT-TODO: match arms/close */
       Err (`Recorded (message, fd_effects)) =>           run_fd_effects fd_effects;
           Err (unavailable message)
-      Err (`Plain error) => Err error
-      Ok fd =>           let outcome =
+      Err (`Plain error) => Err(error),
+      Ok(fd) =>           let outcome =
             /* RT-TODO: try/exception => Result match */ {
               let count =
                 unix_read fd tunnel.read_buffer 0 tunnel_chunk_bytes;
-              if count = 0 { `Eof
-              } else { `Chunk (bytes_sub_string tunnel.read_buffer 0 count)
+              if count == 0 { `Eof
+              } else { `Chunk (bytes_sub_string tunnel.read_buffer 0 count }
             with unix_Unix_error (error, _, _) =>               `Failed (unix_error_message error);
           let fd_effects =
             with_lock t.mutex (|()|                 tunnel.reading = false;
-                let mut effects = (Vec::new(), Vec::new());
+                let mut = |effects| (Vec::new(), Vec::new());
                 (match outcome { /* RT-TODO: match arms/close */
-                `Chunk _ => ()
+                `Chunk _ => (),
                 `Eof =>                     tunnel.read_ended = true;
-                    if tunnel.write_ended && not tunnel.evicted {
+                    if tunnel.write_ended && !tunnel.evicted {
                       effects = evict_tunnel_locked att tunnel
-                `Failed message =>                     if tunnel.socket_error = None {
-                      tunnel.socket_error = Some message;
-                    if not tunnel.evicted {
+                `Failed(message) =>                     if tunnel.socket_error = None {
+                      tunnel.socket_error = Some(message);
+                    if !tunnel.evicted {
                       effects = evict_tunnel_locked att tunnel);
                 let s1, c1 = effects;
                 let s2, c2 = tunnel_op_done_locked tunnel;
@@ -509,33 +507,33 @@ match find_tunnel t ~session_id ~connection_id ~tunnel_id { /* RT-TODO: match ar
           `Chunk data =>               Ok
                 (crate::json::Object
                    [
-                     ("data", crate::json::String (base64_encode data));
-                     ("eof", crate::json::Bool false);
+                     ("data", crate::json::String (base64_encode data)),
+                     ("eof", crate::json::bool false),
                    ])
           `Eof =>               Ok
                 (crate::json::Object
-                   [ ("data", crate::json::String ""); ("eof", crate::json::Bool true) ])
-          `Failed message => Err (unavailable message)))
+                   [ ("data", crate::json::String ""), ("eof", crate::json::bool true) ])
+          `Failed(message) => Err (unavailable message)))
 
 /** tunnel.ts write: one pending write per tunnel; [data] is base64 on
     the wire (rpc.ts bytes, at most 64 KiB decoded); [end_] half-closes
     the write side after flushing. */
-}
-pub fn tunnel_write(t: _, session_id: _, connection_id: _, tunnel_id: _, data: _, end_: _) /* RT-TODO: labelled/optional params */ {
+}}}}}}}}}}}}}
+pub fn tunnel_write<T0, T1, T2, T3, T4, T5>(t: T0, session_id: T1, connection_id: T2, tunnel_id: T3, data: T4, end_: T5) /* RT-TODO: labelled/optional params */ {
 match base64_decode data { /* RT-TODO: match arms/close */
-  None => Err (unavailable "Invalid browser tunnel data.")
-  Some data when string_length data > tunnel_chunk_bytes =>       Err (unavailable "Invalid browser tunnel data.")
-  Some data => (
-      match find_tunnel t ~session_id ~connection_id ~tunnel_id { /* RT-TODO: match arms/close */
-      Err _ as error => error
+  None => Err (unavailable "Invalid browser tunnel data."),
+  Some(data) if string_length data > tunnel_chunk_bytes =>       Err (unavailable "Invalid browser tunnel data."),
+  Some(data) => (
+      match find_tunnel t session_id connection_id tunnel_id { /* RT-TODO: match arms/close */
+      Err _ as error => error,
       Ok (att, tunnel) =>           let started =
             with_lock t.mutex (|()|                 if
                   tunnel.tunnel_status != Tunnel_open || tunnel.evicted
                   || tunnel.write_ended
-                then Err (unavailable "Browser tunnel is not writable.")
-                } else {
+                { Err (unavailable "Browser tunnel is not writable.") }
+                else {
                   match tunnel.socket_error { /* RT-TODO: match arms/close */
-                  Some message => Err (unavailable message)
+                  Some(message) => Err (unavailable message),
                   None =>                       if tunnel.writing {
                         Err
                           (unavailable
@@ -543,20 +541,20 @@ match base64_decode data { /* RT-TODO: match arms/close */
                               tunnel.")
                       } else {
                         match tunnel.fd { /* RT-TODO: match arms/close */
-                        None =>                             Err (unavailable "Browser tunnel is not writable.")
-                        Some fd =>                             tunnel.writing = true;
+                        None =>                             Err (unavailable "Browser tunnel is not writable."),
+                        Some(fd) =>                             tunnel.writing = true;
                             tunnel.active_ops = tunnel.active_ops + 1;
-                            Ok fd);
+                            Ok(fd));
           (match started { /* RT-TODO: match arms/close */
-          Err _ as error => error
-          Ok fd =>               let outcome =
+          Err _ as error => error,
+          Ok(fd) =>               let outcome =
                 /* RT-TODO: try/exception => Result match */ {
                   let bytes = bytes_of_string data;
                   let /* RT-TODO: local rec fn */ write_all offset =
                     if offset < bytes_length bytes {
                       let written =
                         unix_write fd bytes offset (bytes_length bytes - offset);
-                      if written = 0 {
+                      if written == 0 {
                         return Err(/* RT-TODO: raise */
                           (unix_Unix_error (unix_EPIPE, "write", ""))
                       } else { write_all (offset + written);
@@ -567,78 +565,79 @@ match base64_decode data { /* RT-TODO: match arms/close */
                 with unix_Unix_error (error, _, _) =>                   `Failed (unix_error_message error);
               let fd_effects =
                 with_lock t.mutex (|()|                     tunnel.writing = false;
-                    let mut effects = (Vec::new(), Vec::new());
+                    let mut = |effects| (Vec::new(), Vec::new());
                     (match outcome { /* RT-TODO: match arms/close */
                     `Ok =>                         if end_ { tunnel.write_ended = true;
                         if
                           tunnel.read_ended
                           && (tunnel.write_ended || tunnel.evicted)
-                          && not tunnel.evicted
-                        then effects = evict_tunnel_locked att tunnel
-                    `Failed message =>                         if tunnel.socket_error = None {
-                          tunnel.socket_error = Some message;
-                        if tunnel.read_ended && not tunnel.evicted {
+                          && !tunnel.evicted
+                        { effects = evict_tunnel_locked att tunnel }
+                    `Failed(message) =>                         if tunnel.socket_error = None {
+                          tunnel.socket_error = Some(message);
+                        if tunnel.read_ended && !tunnel.evicted {
                           effects = evict_tunnel_locked att tunnel);
                     let s1, c1 = effects;
                     let s2, c2 = tunnel_op_done_locked tunnel;
                     (s1 + s2, c1 + c2));
               run_fd_effects fd_effects;
               (match outcome { /* RT-TODO: match arms/close */
-              `Ok => Ok ()
-              `Failed message => Err (unavailable message))))
+              `Ok => Ok (),
+              `Failed(message) => Err (unavailable message))))
 
 /** tunnel.ts close: destroying an unknown tunnel is a no-op, as long as
     the attachment itself is live. */
+}}}}}}}}}}}}}}}}}}
 }
-pub fn tunnel_close(t: _, session_id: _, connection_id: _, tunnel_id: _) /* RT-TODO: labelled/optional params */ {
-match live_attachment t ~session_id ~connection_id { /* RT-TODO: match arms/close */
-  Err _ as error => error
-  Ok att =>       let fd_effects =
+pub fn tunnel_close<T0, T1, T2, T3>(t: T0, session_id: T1, connection_id: T2, tunnel_id: T3) /* RT-TODO: labelled/optional params */ {
+match live_attachment t session_id connection_id { /* RT-TODO: match arms/close */
+  Err _ as error => error,
+  Ok(att) =>       let fd_effects =
         with_lock t.mutex (|()|             match hashtbl_find_opt att.tunnels tunnel_id { /* RT-TODO: match arms/close */
-            Some tunnel => evict_tunnel_locked att tunnel
+            Some(tunnel) => evict_tunnel_locked att tunnel,
             None => (Vec::new(), Vec::new()));
       run_fd_effects fd_effects;
       Ok ()
 
 /* --- stream tunnel (connection.ts tunnel.ticket / tunnel.grant /
    onUpgrade) --- */
-}
+}}}
 pub fn stream_disabled_error() {
 unavailable "Browser stream tunnel is disabled."
 
 /** tunnel.grant: grant the attachment's policy one preview
     host/port (+ optional HMR ports). */
 }
-pub fn tunnel_grant(t: _, session_id: _, connection_id: _, host: _, port: _, ports: _) /* RT-TODO: labelled/optional params */ {
-match live_attachment t ~session_id ~connection_id { /* RT-TODO: match arms/close */
-  Err _ as error => error
-  Ok att => (
+pub fn tunnel_grant<T0, T1, T2, T3, T4, T5>(t: T0, session_id: T1, connection_id: T2, host: T3, port: T4, ports: T5) /* RT-TODO: labelled/optional params */ {
+match live_attachment t session_id connection_id { /* RT-TODO: match arms/close */
+  Err _ as error => error,
+  Ok(att) => (
       match (att.stream_enabled, att.policy) { /* RT-TODO: match arms/close */
-      true, Some policy => (
-          match crate::browser_egress::grant policy ~host ~port ~extra_ports:ports () { /* RT-TODO: match arms/close */
-          Ok () => Ok ()
-          Err error => Err (unavailable error.message))
-      _ => Err stream_disabled_error)
+      true, Some(policy) => (
+          match crate::browser_egress::grant policy host port ports () { /* RT-TODO: match arms/close */
+          Ok () => Ok (),
+          Err(error) => Err (unavailable error.message)),
+      _ => Err(stream_disabled_error))
 
 /** tunnel.ticket pre-check: the live attachment's attempt
     (generation) when streaming is enabled for it. The caller issues
     the gateway ticket bound to this attempt; [attach_stream] is the
     ticket's onUpgrade. */
-}
-pub fn stream_ticket_attempt(t: _, session_id: _, connection_id: _) /* RT-TODO: labelled/optional params */ {
-match live_attachment t ~session_id ~connection_id { /* RT-TODO: match arms/close */
-  Err _ as error => error
-  Ok att =>       if att.stream_enabled && att.policy != None { Ok att.attempt
-      } else { Err stream_disabled_error
+}}}}
+pub fn stream_ticket_attempt<T0, T1, T2>(t: T0, session_id: T1, connection_id: T2) /* RT-TODO: labelled/optional params */ {
+match live_attachment t session_id connection_id { /* RT-TODO: match arms/close */
+  Err _ as error => error,
+  Ok(att) =>       if att.stream_enabled && att.policy != None { Ok(att).attempt
+      } else { Err(stream_disabled_error) }
 
 /** Whether an upgraded stream owns this attachment's liveness: the
     HTTP attach request ending must not tear it down (connection.ts
     attach release). */
-}
-pub fn stream_attached(t: _, session_id: _, connection_id: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn stream_attached<T0, T1, T2>(t: T0, session_id: T1, connection_id: T2) /* RT-TODO: labelled/optional params */ {
 with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some att
-        when att.connection_id = connection_id && att.status != Revoking =>           att.stream_attached && att.stream != None
+      Some(att)
+        if att.connection_id = connection_id && att.status != Revoking =>           att.stream_attached && att.stream != None,
       _ => false)
 
 /** onUpgrade: bind the upgraded binary socket to the attachment as
@@ -647,50 +646,50 @@ with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* 
     gone (the caller closes the socket 4001 "attachment closed").
     When the mux later closes on its own and no replacement took
     over, the attachment detaches and revokes (attach.closed). */
-}
-pub fn attach_stream(t: _, session_id: _, connection_id: _, attempt: _, socket: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn attach_stream<T0, T1, T2, T3, T4>(t: T0, session_id: T1, connection_id: T2, attempt: T3, socket: T4) /* RT-TODO: labelled/optional params */ {
 let att =
     with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-        Some att
+        Some(att)
           when att.connection_id = connection_id && att.attempt = attempt
-               && att.status != Revoking && att.stream_enabled =>             Some att
+               && att.status != Revoking && att.stream_enabled =>             Some(att),
         _ => None);
   match att { /* RT-TODO: match arms/close */
-  None => None
-  Some att => (
+  None => None,
+  Some(att) => (
       match att.policy { /* RT-TODO: match arms/close */
-      None => None
-      Some policy =>           let mut mux_ref = None;
+      None => None,
+      Some(policy) =>           let mut = |mux_ref| None;
           let mux =
-            crate::browser_stream_mux::create_server_mux ~socket ~policy
-              ~on_closed:(|_info|                 let should_detach =
+            crate::browser_stream_mux::create_server_mux socket policy
+              (|_info|                 let should_detach =
                   with_lock t.mutex (|()|                       match (mux_ref, att.stream) { /* RT-TODO: match arms/close */
-                      Some mux, Some current when current == mux =>                           att.stream = None;
+                      Some(mux), Some(current) if current == mux =>                           att.stream = None;
                           att.status != Revoking
                       _ => false);
                 if should_detach {
-                  let _ = (detach t ~session_id ~connection_id))
+                  let _ = (detach t session_id connection_id))
               ();
-          mux_ref = Some mux;
+          mux_ref = Some(mux);
           let previous =
             with_lock t.mutex (|()|                 if att.status = Revoking { None
                 } else { {
                   let previous = att.stream;
-                  att.stream = Some mux;
+                  att.stream = Some(mux);
                   att.stream_attached = true;
-                  Some previous
+                  Some(previous)
                 });
           (match previous { /* RT-TODO: match arms/close */
           None =>               crate::browser_stream_mux::close
-                ~code:crate::browser_stream_mux::close_attachment_closed
-                ~reason:"attachment closed" mux;
+                crate::browser_stream_mux::close_attachment_closed
+                "attachment closed" mux;
               None
-          Some previous =>               (match previous { /* RT-TODO: match arms/close */
-              Some previous =>                   crate::browser_stream_mux::close
-                    ~code:crate::browser_stream_mux::close_attachment_closed
-                    ~reason:"superseded" previous
+          Some(previous) =>               (match previous { /* RT-TODO: match arms/close */,
+              Some(previous) =>                   crate::browser_stream_mux::close
+                    crate::browser_stream_mux::close_attachment_closed
+                    "superseded" previous
               None => ());
-              Some mux))
+              Some(mux)))
 
 /* --- permission rules (machine.ts ACCESS / isGrant /
    reconcileBrowserPermissions / selectBrowserRule, connection.ts
@@ -700,24 +699,24 @@ let att =
     together. Every agent carries these as deny (appended after its
     configured rules) so the tools and skill hide until an
     attachment's session grant allows them. */
-}
+}}}}}}}}}
 pub fn access() {
-[ ("browser", "*"); ("skill", "browser") ]
+[ ("browser", "*"), ("skill", "browser") ]
 }
 pub fn access_deny_rules() {
 list_map
-    (|(action, resource)|       { crate::permission::action; resource; effect: crate::permission::Deny })
+    (|(action, resource)|       { crate::permission::action, resource, effect: crate::permission::Deny })
     access
 }
 pub fn access_allow_rules() {
 list_map
-    (|(action, resource)|       { crate::permission::action; resource; effect: crate::permission::Allow })
+    (|(action, resource)|       { crate::permission::action, resource, effect: crate::permission::Allow })
     access
 
 /** One of the allows an attachment grants. A grant holding only the
     browser allow, as some versions wrote it, is recognised too. */
 }
-pub fn is_grant_rule(rule: _) {
+pub fn is_grant_rule<T0>(rule: T0) {
 rule.effect = crate::permission::Allow
   && list_exists
        (|(action, resource)|          action = rule.action && resource = rule.resource)
@@ -727,9 +726,9 @@ rule.effect = crate::permission::Allow
     ([allow]) or none, every other rule kept in order. [None] when
     they already are, so a replace writes nothing. */
 }
-pub fn reconcile_browser_permissions(current: _, allow: _) {
-let rules = option_value current ~default:Vec::new();
-  let kept = list_filter (|rule| not (is_grant_rule rule)) rules;
+pub fn reconcile_browser_permissions<T0, T1>(current: T0, allow: T1) {
+let rules = option_value current Vec::new();
+  let kept = list_filter (|rule| !(is_grant_rule rule)) rules;
   let next = if allow { kept + access_allow_rules } else { kept;
   let unchanged =
     list_length next = list_length rules
@@ -737,35 +736,35 @@ let rules = option_value current ~default:Vec::new();
          (|(a : crate::permission::rule) (b : crate::permission::rule)|            a.action = b.action && a.resource = b.resource
            && a.effect = b.effect)
          next rules;
-  if unchanged { None } else { Some next
+  if unchanged { None } else { Some(next) }
 
 /** The rule that decides [browser] on [operation]: the last rule
     whose action and resource patterns both match, as core's
     Permission.evaluate picks it. */
-}
-pub fn select_browser_rule(rules: _) {
+}}
+pub fn select_browser_rule<T0>(rules: T0) {
 let ignore_case = crate::platform::is_windows;
   list_fold_left
     (|found (rule : crate::permission::rule)|       if
-        crate::permission::wildcard_match ~ignore_case "browser" rule.action
-        && crate::permission::wildcard_match ~ignore_case operation rule.resource
-      then Some rule
-      } else { found)
+        crate::permission::wildcard_match ignore_case "browser" rule.action
+        && crate::permission::wildcard_match ignore_case operation rule.resource
+      { Some(rule) }
+      else { found }
     None rules
 
 /** The refusal for the first operation the rules deny, or [None]
     when they deny none. */
 }
-pub fn denial(rules: _, operations: _) {
+pub fn denial<T0, T1>(rules: T0, operations: T1) {
 let denied =
     list_find_map
       (|operation|         match select_browser_rule rules operation { /* RT-TODO: match arms/close */
-        Some rule when rule.crate::permission::effect = crate::permission::Deny =>             Some (operation, rule)
+        Some(rule) if rule.crate::permission::effect = crate::permission::Deny =>             Some (operation, rule),
         _ => None)
       operations;
   match denied { /* RT-TODO: match arms/close */
-  None => None
-  Some (_operation, rule) when rule.crate::permission::resource = "*" =>       Some
+  None => None,
+  Some (_operation, rule) if rule.crate::permission::resource = "*" =>       Some
         "[browser.denied] Browser tools are denied for this agent by \
          configuration; no action ran. Do not retry browser tools."
   Some ("preview", _) =>       Some
@@ -778,3 +777,5 @@ let denied =
             configuration; no action ran. Do not retry it."
            operation)
 }
+
+}}

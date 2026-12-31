@@ -162,7 +162,7 @@ pub enum Event {
 // that produce them) ---
 pub fn normalize_path(mut path: String) {
     let mut absolute = ((string_length(path) > 0) && (string_get(path, 0) == '/'));
-    let mut parts = list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut part: String| {
+    let mut parts = list_fold_left(|mut acc: String /* RT-TODO: param type */, mut part: String| {
         match part {
             "" | "." => { acc },
             ".." => {
@@ -173,7 +173,7 @@ pub fn normalize_path(mut path: String) {
             },
             part => { cons(part, acc) }
         }
-    })), Vec::new(), (string_split_on_char('/', path)));
+    }, Vec::new(), (string_split_on_char('/', path)));
     let mut joined = string_concat("/", (list_rev(parts)));
     if absolute { string_cat("/", joined) }
     else { if (joined == "") { "." } else { joined } }
@@ -221,11 +221,11 @@ pub fn lock_connection(mut directory: String, mut port: i64, mut mtime: i64, mut
             Some(Json::Array(items)) => { list_filter_map(crate::json::as_string, items) },
             _ => { Vec::new() }
         };
-        let mut score = list_fold_left(((|mut best: String /* RT-TODO: param type */, mut folder: String| {
+        let mut score = list_fold_left(|mut best: String /* RT-TODO: param type */, mut folder: String| {
             let mut resolved = normalize_path(folder);
             if path_contains(resolved, directory) { max_generic(best, (string_length(resolved))) }
             else { best }
-        })), 0, folders);
+        }, 0, folders);
         if (score == 0) { None }
         else {
             Some((score, mtime, Connection {
@@ -243,7 +243,7 @@ pub fn discover_lock_connection(mut home: String, mut directory: String) {
     })) { Ok(__v) => __v, Err(_) => { vec![] }
     }
     /* RT-TODO: try/with arms: _ -> vec![] */;
-    let mut candidates = list_filter_map(((|mut entry: String| {
+    let mut candidates = list_filter_map(|mut entry: String| {
         if (!(filename_check_suffix(entry, ".lock"))) { None }
         else {
             let mut stem = filename_chop_suffix(entry, ".lock");
@@ -255,21 +255,21 @@ pub fn discover_lock_connection(mut home: String, mut directory: String) {
                     })) { Ok(__v) => __v, Err(_) => { 0.0 }
                     }
                     /* RT-TODO: try/with arms: _ -> 0.0 */;
-                    option_bind((read_file_opt(file)), ((|mut text: String| {
+                    option_bind((read_file_opt(file)), (|mut text: String| {
                         match crate::json::parse(text) {
                             Ok(json) => { lock_connection(directory, port, mtime, json) },
                             Error(_) => { None }
                         }
-                    })))
+                    }))
                 },
                 _ => { None }
             }
         }
-    })), array_to_list(entries));
-    match list_sort(((|(score_a, mtime_a, _): String /* RT-TODO: param type */, (score_b, mtime_b, _): String /* RT-TODO: param type */| {
+    }, array_to_list(entries));
+    match list_sort(|(score_a, mtime_a, _): String /* RT-TODO: param type */, (score_b, mtime_b, _): String /* RT-TODO: param type */| {
         if (score_a != score_b) { compare_generic(score_b, score_a) }
         else { compare_generic(mtime_b, mtime_a) }
-    })), candidates) { /* RT-TODO: cons pattern */ [(_, _, connection), _ @ ..] => { Some(connection) },
+    }, candidates) { /* RT-TODO: cons pattern */ [(_, _, connection), _ @ ..] => { Some(connection) },
         [] => { None }
     }
 }
@@ -452,9 +452,9 @@ pub fn handle_message(mut client: Client, mut text: String) {
                                                     (match list_assoc_opt(id, client.pending) {
                                                         None => { (Vec::new(), None) },
                                                         Some(pending_method) => {
-                                                            client.pending = list_filter(((|(key, _): String /* RT-TODO: param type */| {
+                                                            client.pending = list_filter(|(key, _): String /* RT-TODO: param type */| {
                                                                 (key != id)
-                                                            })), client.pending);
+                                                            }, client.pending);
                                                             if (crate::json::find("error", json) != None) { (Vec::new(), None) }
                                                             else {
                                                                 if (pending_method == "initialize") {
@@ -493,14 +493,14 @@ pub enum ZedResult { Zed_selection(crate::editor_context::Selection), Zed_empty,
 // resolveZedDbPath: OPENCODE_ZED_DB, macOS, Linux candidates,
 // first existing file
 pub fn zed_db_candidates(mut getenv: String /* RT-TODO: param type */, mut home: String) {
-    list_filter_map(((|mut item: String /* RT-TODO: param type */| {
+    list_filter_map(|mut item: String /* RT-TODO: param type */| {
         item
-        })), vec![getenv("OPENCODE_ZED_DB"), Some((string_cat(home, "/Library/Application Support/Zed/db/0-stable/db.sqlite"))),
+        }, vec![getenv("OPENCODE_ZED_DB"), Some((string_cat(home, "/Library/Application Support/Zed/db/0-stable/db.sqlite"))),
         Some((string_cat(home, "/.local/share/zed/db/0-stable/db.sqlite")))])
 }
 
 pub fn resolve_zed_db_path(mut getenv: String /* RT-TODO: param type */, mut home: String, mut is_file: String) {
-    list_find_opt(((|mut candidate: String| { ((candidate != "") && is_file(candidate)) })), (zed_db_candidates(getenv, home)))
+    list_find_opt(|mut candidate: String| { ((candidate != "") && is_file(candidate)) }, (zed_db_candidates(getenv, home)))
 }
 
 pub fn is_regular_file(mut path: String) {
@@ -519,14 +519,14 @@ pub fn zed_workspace_paths(mut value: String /* RT-TODO: param type */) {
             (match crate::json::parse(text) {
                 Ok(Json::Array(items)) => { list_filter_map(crate::json::as_string, items) },
                 _ => {
-                    list_filter(((|mut line: String| {
+                    list_filter(|mut line: String| {
                         (line != "")
-                    })), list_map(((|mut line: String| {
+                    }, list_map(|mut line: String| {
                         if ((string_length(line) > 0) && (string_get(line, (string_length(line) - 1)) == '\r')) {
                             string_sub(line, 0, ((string_length(line) - 1)))
                         }
                         else { line }
-                    })), string_split_on_char('\n', text)))
+                    }, string_split_on_char('\n', text)))
                 }
             })
         }
@@ -535,11 +535,11 @@ pub fn zed_workspace_paths(mut value: String /* RT-TODO: param type */) {
 
 // scoreZedWorkspace: longest containing workspace path, else 0
 pub fn score_zed_workspace(mut workspace_paths: String /* RT-TODO: param type */, mut cwd: String) {
-    list_fold_left(((|mut score: i64, mut item: String /* RT-TODO: param type */| {
+    list_fold_left(|mut score: i64, mut item: String /* RT-TODO: param type */| {
         let mut resolved = resolve_path(cwd, item);
         if path_contains(resolved, (normalize_path(cwd))) { max_generic(score, (string_length(resolved))) }
         else { score }
-    })), 0, (zed_workspace_paths(workspace_paths)))
+    }, 0, (zed_workspace_paths(workspace_paths)))
 }
 
 #[derive(Clone, Debug)]
@@ -559,15 +559,15 @@ pub struct ZedEditorRow {
 pub fn zed_active_row(mut raw_count: i64, mut rows: String /* RT-TODO: param type */, mut cwd: String) {
     if ((raw_count > 0) && (rows == Vec::new())) { Unavailable }
     else {
-        let mut scored = list_filter_map(((|mut row: i64| {
+        let mut scored = list_filter_map(|mut row: i64| {
             let mut score = score_zed_workspace(row.workspace_paths, cwd);
             if (score > 0) { Some((score, row)) }
             else { None }
-        })), rows);
-        match list_sort(((|(score_a, row_a): String /* RT-TODO: param type */, (score_b, row_b): String /* RT-TODO: param type */| {
+        }, rows);
+        match list_sort(|(score_a, row_a): String /* RT-TODO: param type */, (score_b, row_b): String /* RT-TODO: param type */| {
             if (score_a != score_b) { compare_generic(score_b, score_a) }
             else { compare_generic(row_b.timestamp, row_a.timestamp) }
-        })), scored) { [] => { Empty },
+        }, scored) { [] => { Empty },
             /* RT-TODO: cons pattern */ [(_, row), _ @ ..] => {
                 if (row.item_kind != "Editor") { Unavailable }
                 else { if (row.editor_id == None) { Empty } else { Row(row) } }
@@ -641,18 +641,18 @@ pub fn offsets_to_selection(mut text: String, mut start_offset: i64, mut end_off
 // resolveZedSelection range building: normalize + sort byte
 // ranges, slice the buffer text, convert offsets
 pub fn zed_selection_of(mut file_path: String, mut contents: String /* RT-TODO: param type */, mut byte_ranges: String /* RT-TODO: param type */) {
-    let mut ranges = list_map(((|(start, end_): String /* RT-TODO: param type */| {
+    let mut ranges = list_map(|(start, end_): String /* RT-TODO: param type */| {
         let mut start_offset = utf8_byte_offset_to_index(contents, start);
         let mut end_offset = utf8_byte_offset_to_index(contents, end_);
         let mut (start_pos, end_pos) = offsets_to_selection(contents, start_offset, end_offset);
         /* RT-TODO: record type */ RtRecord {
             text: string_sub(contents, start_offset, ((end_offset - start_offset))), start: start_pos, end_: end_pos
         }
-    })), list_sort(((|(a_start, a_end): String /* RT-TODO: param type */, (b_start, b_end): String /* RT-TODO: param type */| {
+    }, list_sort(|(a_start, a_end): String /* RT-TODO: param type */, (b_start, b_end): String /* RT-TODO: param type */| {
         if (a_start != b_start) { compare_generic(a_start, b_start) }
         else { compare_generic(a_end, b_end) }
-    })), list_map(((|(start, end_): String /* RT-TODO: param type */| { (min_generic(start, end_), max_generic(start, end_))
-    })), byte_ranges)));
+    }, list_map(|(start, end_): String /* RT-TODO: param type */| { (min_generic(start, end_), max_generic(start, end_))
+    }, byte_ranges)));
     /* RT-TODO: record type */ RtRecord { file_path: file_path, source: Some("zed"), ranges: ranges }
 }
 
@@ -710,7 +710,7 @@ pub fn json_string_opt(mut json: String /* RT-TODO: param type */, mut key: Stri
 pub fn json_int_opt(mut json: String /* RT-TODO: param type */, mut key: String) {
     match crate::json::find(key, json) {
         Some(Json::Null) => { Some(None) },
-        Some(value) => { option_map(((|mut n: i64| { Some(n) })), (crate::json::as_int(value))) },
+        Some(value) => { option_map(|mut n: i64| { Some(n) }, (crate::json::as_int(value))) },
         None => { None }
     }
 }
@@ -756,18 +756,18 @@ pub fn resolve_zed_selection(mut db_path: String, mut cwd: String) {
                                         match query_sqlite_json(db_path, selections_sql) {
                                             None => { Zed_unavailable },
                                             Some(raw_selections) => {
-                                                let mut decoded = list_filter_map(((|mut json: String /* RT-TODO: param type */| {
+                                                let mut decoded = list_filter_map(|mut json: String /* RT-TODO: param type */| {
                                                     match (json_int_opt(json, "selection_start"), json_int_opt(json, "selection_end")) {
                                                         (Some(start), Some(end_)) => { Some((start, end_)) },
                                                         _ => { None }
                                                     }
-                                                })), raw_selections);
+                                                }, raw_selections);
                                                 if ((raw_selections != Vec::new()) && (decoded == Vec::new())) { Zed_unavailable }
                                                 else {
-                                                    let mut byte_ranges = list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                    let mut byte_ranges = list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                                         (Some(start), Some(end_)) => { Some((start, end_)) },
                                                         _ => { None }
-                                                    })), decoded);
+                                                    }, decoded);
                                                     if (byte_ranges == Vec::new()) { Zed_unavailable }
                                                     else {
                                                                                                                 let mut contents_sql = format!("select contents from editors where item_id = {} and workspace_id = {}",

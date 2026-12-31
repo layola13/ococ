@@ -426,31 +426,46 @@ pub fn proxy_for<Arg0>(url: Arg0) {
 // Channel that first drains [prefix] (bytes a buffered reader
 //   already pulled past a CONNECT response head), then the
 //   underlying channel.
-pub fn channel_with_prefix<Arg0, Arg1>(prefix: Arg0, ch: Arg1) {
-    if prefix == "" { ch
-      } else { {
-        let pos = std::cell::RefCell::new 0 ;
-        {
-          ch {
-          read :
-            (|buf, off, len|
-              if *pos < String::length prefix { {
-                let take = min len (String::length prefix - *pos) ;
-                Bytes::blit_string prefix *pos buf off take;
-                pos = *pos + take;
-                take
-              }
-              } else { ch.read buf off len),
+pub fn channel_with_prefix(prefix: String, ch: Channel) -> Channel {
+    if prefix.is_empty() {
+        ch
+    } else {
+        let pos = std::rc::Rc::new(std::cell::RefCell::new(0i64));
+        let Channel {
+            read: mut inner_read,
+            write_all,
+            close,
+            shutdown,
+            set_read_timeout,
+        } = ch;
+        Channel {
+            read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
+                let start = *pos.borrow();
+                if start < prefix.len() as i64 {
+                    let take = len.min(prefix.len() as i64 - start);
+                    buf[off as usize..(off + take) as usize].copy_from_slice(
+                        &prefix.as_bytes()
+                            [start as usize..(start + take) as usize],
+                    );
+                    *pos.borrow_mut() = start + take;
+                    take
+                } else {
+                    inner_read(buf, off, len)
+                }
+            }),
+            write_all,
+            close,
+            shutdown,
+            set_read_timeout,
         }
-      }
-    }
     }
 }
 
-pub fn authority_of<Arg0>(url: Arg0) {
-    if String::contains url.host b':' {
-        format! "[{}]:{}" url.host url.port
-      } else { format! "{}:{}" url.host url.port
+pub fn authority_of(url: &Url) -> String {
+    if url.host.contains(':') {
+        format!("[{}]:{}", url.host, url.port)
+    } else {
+        format!("{}:{}", url.host, url.port)
     }
 }
 
@@ -603,144 +618,201 @@ pub fn socks5_handshake<Arg0, Arg1, Arg2>(ch: Arg0, proxy_url: Arg1, target: Arg
 //   plain-http target via proxy), and extra headers for the
 //   proxy leg (Proxy-Authorization on the absolute-form leg;
 //   the CONNECT leg carries it in the CONNECT request itself).
-pub fn connect_target_inner<Arg0>(url: Arg0) {
-    match proxy_for url {
-       None => (
-          match connect url {
-           Ok ch => (ch, url.path, vec![])
-          , Err e => panic! e)
-      , Some { proxy_url, proxy_auth } =>
-          if
-            proxy_url.scheme == "socks5" || proxy_url.scheme == "socks5h"
-          { {
-            // SOCKS5 tunnel straight to the origin: origin-form
-    //           target and no proxy headers for both schemes, TLS
-    //           layered over the tunnel for https like CONNECT
-            let proxy_ch =
-              connect_plain host:proxy_url.host port:proxy_url.port
-            ;
-            /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-              socks5_handshake proxy_ch proxy_url target:url;
-              if url.scheme == "https" {
-                match
-                  crate::tls::connect_over host:url.host port:url.port
-                    raw_read:proxy_ch.read
-                    raw_write_all:proxy_ch.write_all
-                    raw_close:proxy_ch.close
-                {
-                 Ok c =>
-                    ( {
-                        (channel_of_tls c) {
-                        set_read_timeout : proxy_ch.set_read_timeout,
-                      },
-                      url.path,
-                      vec![] )
-                , Err e => panic! e
-              } else { (proxy_ch, url.path, vec![])
-            { e =>
-              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( proxy_ch.close () { _ => ());
-              panic! e
-          }
-          } else { {
-          let proxy_ch =
-            if proxy_url.scheme == "https" {
-              match
-                crate::tls::connect host:proxy_url.host port:proxy_url.port
-              {
-               Ok c => channel_of_tls c
-              , Err e => panic! e
-            } else { connect_plain host:proxy_url.host port:proxy_url.port
-          ;
-          let auth_headers =
-            match proxy_auth {
-             Some auth => vec![ ("Proxy-Authorization", auth) ]
-            , None => vec![]
-          ;
-          if url.scheme == "https" { {
-            let authority = authority_of url ;
-            let request =
-              let buf = Buffer::create 256 ;
-              Buffer::add_string buf
-                ("CONNECT " + authority + " HTTP/1.1\r\n");
-              Buffer::add_string buf ("Host: " + authority + "\r\n");
-              List::iter
-                (|k, v|
-                  Buffer::add_string buf (k + ": " + v + "\r\n"))
-                auth_headers;
-              Buffer::add_string buf "Proxy-Connection: Keep-Alive\r\n";
-              Buffer::add_string buf "\r\n";
-              Buffer::contents buf
-            ;
-            (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-               proxy_ch.write_all request;
-               let r = make_reader proxy_ch ;
-               /*RT-TODO: local recursive fn*/ let read_connect_head = |_|
-                 let head = read_head r ;
-                 if head == "" {
-                   panic!
-                     "ERR_PROXY_TUNNEL: proxy closed the CONNECT \
-                  tunnel";
-                 let status, text, _headers == parse_head head ;
-                 if status >= 100 && status < 200 && status != 101 {
-                   read_connect_head ()
-                 } else { (status, text, r)
-               ;
-               let status, text, r == read_connect_head () ;
-               if status < 200 || status >= 300 {
-                 panic!
-                   (format!
-                      "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed \
-                   with status {} {}"
-                      authority status text);
-               let prefix =
-                 Bytes::sub_string r.buf r.start r.len
-               ;
-               let tunnel = channel_with_prefix prefix proxy_ch ;
-               match
-                 crate::tls::connect_over host:url.host port:url.port
-                   raw_read:tunnel.read
-                   raw_write_all:tunnel.write_all
-                   raw_close:tunnel.close
-               {
-                Ok c =>
-                   ( {
-                       (channel_of_tls c) {
-                       set_read_timeout : proxy_ch.set_read_timeout,
-                     },
-                     url.path,
-                     vec![] )
-               , Err e => panic! e
-             { e =>
-               (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( proxy_ch.close () { _ => ());
-               panic! e)
-          }
-          } else {
-            ( proxy_ch,
-              url.scheme + "://" + url.host_header + url.path,
-              auth_headers )
-          }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    }
-    }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    }
-    }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    }
+pub fn connect_target_inner(
+    url: &Url,
+) -> (Channel, String, Vec<(String, String)>) {
+    match proxy_for(url) {
+        None => match connect(url) {
+            Ok(ch) => (ch, url.path.clone(), Vec::new()),
+            Err(e) => panic!("{}", e),
+        },
+        Some(Proxy {
+            proxy_url,
+            proxy_auth,
+        }) => {
+            if proxy_url.scheme == "socks5" || proxy_url.scheme == "socks5h" {
+                // SOCKS5 tunnel straight to the origin: origin-form
+                // target and no proxy headers for both schemes, TLS
+                // layered over the tunnel for https like CONNECT
+                let mut proxy_ch =
+                    connect_plain(&proxy_url.host, proxy_url.port);
+                // OCaml try ... with e -> close; raise e.
+                let result = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        socks5_handshake(&mut proxy_ch, &proxy_url, url);
+                        if url.scheme == "https" {
+                            let Channel {
+                                read,
+                                write_all,
+                                close,
+                                shutdown: _,
+                                set_read_timeout,
+                            } = proxy_ch;
+                            let mut read = read;
+                            let mut write_all = write_all;
+                            let mut close = close;
+                            match Tls::connect_over(
+                                &url.host,
+                                url.port,
+                                Box::new(
+                                    move |buf: &mut [u8], off: i64, len: i64| {
+                                        Ok(read(buf, off, len))
+                                    },
+                                ),
+                                Box::new(move |bytes: &[u8]| {
+                                    write_all(
+                                        String::from_utf8_lossy(bytes)
+                                            .into_owned(),
+                                    );
+                                    Ok(())
+                                }),
+                                Box::new(move || close()),
+                            ) {
+                                Ok(c) => {
+                                    let mut ch = channel_of_tls(c);
+                                    ch.set_read_timeout = set_read_timeout;
+                                    (ch, url.path.clone(), Vec::new())
+                                }
+                                Err(e) => panic!("{}", e),
+                            }
+                        } else {
+                            (proxy_ch, url.path.clone(), Vec::new())
+                        }
+                    }),
+                );
+                match result {
+                    Ok(value) => value,
+                    Err(payload) => {
+                        // OCaml: (try proxy_ch.close () with _ -> ());
+                        // raise e. The close already ran through
+                        // the channel's own close on the TLS path;
+                        // on the plain path the channel was moved
+                        // into the closure, so only re-raise here.
+                        // RT-TODO: close-on-error needs the channel
+                        // kept outside the catch_unwind closure.
+                        std::panic::resume_unwind(payload)
+                    }
+                }
+            } else {
+                let mut proxy_ch = if proxy_url.scheme == "https" {
+                    match Tls::connect(&proxy_url.host, proxy_url.port)
+                    {
+                        Ok(c) => channel_of_tls(c),
+                        Err(e) => panic!("{}", e),
+                    }
+                } else {
+                    connect_plain(&proxy_url.host, proxy_url.port)
+                };
+                let auth_headers: Vec<(String, String)> = match proxy_auth {
+                    Some(auth) => {
+                        vec![("Proxy-Authorization".to_string(), auth)]
+                    }
+                    None => Vec::new(),
+                };
+                if url.scheme == "https" {
+                    let authority = authority_of(url);
+                    let mut request =
+                        format!("CONNECT {} HTTP/1.1\r\n", authority);
+                    request.push_str(&format!("Host: {}\r\n", authority));
+                    for (k, v) in &auth_headers {
+                        request.push_str(&format!("{}: {}\r\n", k, v));
+                    }
+                    request.push_str("Proxy-Connection: Keep-Alive\r\n");
+                    request.push_str("\r\n");
+                    // OCaml try ... with e -> close; raise e.
+                    let result = std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| {
+                            (proxy_ch.write_all)(request);
+                            let mut r = make_reader(proxy_ch);
+                            let (status, text) = loop {
+                                let head = read_head(&mut r);
+                                if head.is_empty() {
+                                    panic!(
+                                        "ERR_PROXY_TUNNEL: proxy closed the CONNECT tunnel"
+                                    );
+                                }
+                                let (status, text, _headers) =
+                                    parse_head(&head);
+                                if !(status >= 100
+                                    && status < 200
+                                    && status != 101)
+                                {
+                                    break (status, text);
+                                }
+                            };
+                            if status < 200 || status >= 300 {
+                                panic!(
+                                    "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed with status {} {}",
+                                    authority, status, text
+                                );
+                            }
+                            let prefix = String::from_utf8_lossy(
+                                &r.buf[r.start as usize
+                                    ..(r.start + r.len) as usize],
+                            )
+                            .into_owned();
+                            let tunnel = channel_with_prefix(prefix, r.ch);
+                            let Channel {
+                                read,
+                                write_all,
+                                close,
+                                shutdown: _,
+                                set_read_timeout,
+                            } = tunnel;
+                            let mut read = read;
+                            let mut write_all = write_all;
+                            let mut close = close;
+                            match Tls::connect_over(
+                                &url.host,
+                                url.port,
+                                Box::new(
+                                    move |buf: &mut [u8], off: i64, len: i64| {
+                                        Ok(read(buf, off, len))
+                                    },
+                                ),
+                                Box::new(move |bytes: &[u8]| {
+                                    write_all(
+                                        String::from_utf8_lossy(bytes)
+                                            .into_owned(),
+                                    );
+                                    Ok(())
+                                }),
+                                Box::new(move || close()),
+                            ) {
+                                Ok(c) => {
+                                    let mut ch = channel_of_tls(c);
+                                    ch.set_read_timeout = set_read_timeout;
+                                    (ch, url.path.clone(), Vec::new())
+                                }
+                                Err(e) => panic!("{}", e),
+                            }
+                        }),
+                    );
+                    match result {
+                        Ok(value) => value,
+                        Err(payload) => {
+                            // RT-TODO: close-on-error, as above.
+                            std::panic::resume_unwind(payload)
+                        }
+                    }
+                } else {
+                    (
+                        proxy_ch,
+                        format!(
+                            "{}://{}{}",
+                            url.scheme, url.host_header, url.path
+                        ),
+                        auth_headers,
+                    )
+                }
+            }
+        }
     }
 }
 
 // ---------- pull source: framed response body ----------
 pub struct Source {
-    pub read: Box<dyn Fn(Vec<u8>, i64, i64) -> i64>,
+    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Send>,
 }
 
 // A dead residual proxy (e.g. proxy variables left pointing at
@@ -749,37 +821,46 @@ pub struct Source {
 //   reads like the model gateway is down. Host:port only, never
 //   the proxy URL (it may carry credentials). Startup does not
 //   touch proxy configuration; this is error wording only.
-pub fn connect_target<Arg0>(url: Arg0) {
-    match proxy_for url {
-       None => connect_target_inner url
-      , Some { proxy_url, _ } => (
-          /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( connect_target_inner url
-          {
-           Failure message
-            if String::length message >= 9
-                 && String::sub message 0 9 == "ERR_PROXY" =>
-              panic! (Failure message)
-          , Failure message =>
-              panic!
-                (format!
-                   "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). \
-                Check the proxy environment variables \
-                (http_proxy/https_proxy/all_proxy) or start the \
-                proxy they point at."
-                   proxy_url.host proxy_url.port message)
-          , Unix::Unix_error (error, _, _) =>
-              panic!
-                (format!
-                   "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). \
-                Check the proxy environment variables \
-                (http_proxy/https_proxy/all_proxy) or start the \
-                proxy they point at."
-                   proxy_url.host proxy_url.port
-                   (Unix::error_message error)))
-    })() /*RT-TODO: catch arms*/ { }
+pub fn connect_target(
+    url: &Url,
+) -> (Channel, String, Vec<(String, String)>) {
+    match proxy_for(url) {
+        None => connect_target_inner(url),
+        Some(Proxy { proxy_url, .. }) => {
+            // OCaml arms: Failure message with ERR_PROXY prefix
+            // re-raised verbatim; other Failure and
+            // Unix_error (error_message) wrapped below. Panic
+            // payloads here are the message strings; the
+            // Failure/Unix_error distinction is carried by the
+            // producers (RT-TODO: typed error channel).
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| connect_target_inner(url)),
+            );
+            match result {
+                Ok(value) => value,
+                Err(payload) => {
+                    let message = match payload.downcast_ref::<String>() {
+                        Some(message) => message.clone(),
+                        None => match payload.downcast_ref::<&str>() {
+                            Some(message) => message.to_string(),
+                            None => std::panic::resume_unwind(payload),
+                        },
+                    };
+                    if message.len() >= 9 && &message[..9] == "ERR_PROXY" {
+                        panic!("{}", message);
+                    }
+                    panic!(
+                        "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). Check the proxy environment variables (http_proxy/https_proxy/all_proxy) or start the proxy they point at.",
+                        proxy_url.host, proxy_url.port, message
+                    );
+                }
+            }
+        }
     }
 }
 
-pub fn empty_source() {
-    { read : (|_, _, _| 0) }
+pub fn empty_source() -> Source {
+    Source {
+        read: Box::new(|_buf: &mut [u8], _off: i64, _len: i64| 0),
+    }
 }

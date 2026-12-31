@@ -311,7 +311,7 @@ match super::qualified_path(definition) { "opencode.session.move" => { (match su
         _ => { Vec::new() } }
 }
 
-/* ---------- input decode (tool/plugin/*.ts Input schemas) ----------
+/* ---------- input decode (tool/plugin/ *.ts Input schemas) ----------
 
    Schema decode failures settle as invalid-arguments with one
    issue per field, never a defaulted empty string or a clamped

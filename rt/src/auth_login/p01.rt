@@ -103,40 +103,40 @@ pub struct Integration {
 
 pub fn method_id(__arg) {
   match __arg {
-  Key_method(_) => { "key"
-  } OAuth_method External_method { id, .. } => { id
-  } Command_method External_method { id, .. } => { id
-  } External_method External_method { id, .. } => { id
-  } Env_method(_) => { "env" } }
+  Key_method { .. } => { "key"
+  } OAuth_method { id, .. } => { id
+  } Command_method { id, .. } => { id
+  } External_method { id, .. } => { id
+  } Env_method { .. } => { "env" } }
 }
 
 pub fn method_label(integration, __arg) {
   match __arg {
-  Key_method Key_method { label, .. } => {
+  Key_method { label, .. } => {
     option::value(label,
                (printf::sprintf("Enter your %s API key", integration.name)))
-  } OAuth_method Key_method { label, .. } => { label
-  } Command_method Key_method { label, .. } => { label
-  } External_method Key_method { label, .. } => { label
-  } Env_method(_) => { "env" } }
+  } OAuth_method { label, .. } => { label
+  } Command_method { label, .. } => { label
+  } External_method { label, .. } => { label
+  } Env_method { .. } => { "env" } }
 }
 
 pub fn method_form(__arg) {
   match __arg {
-  Key_method Key_method { form, .. } => { form
-  } OAuth_method Key_method { form, .. } => { form
-  } External_method Key_method { form, .. } => { form
-  } Command_method(_) | Env_method(_) => { None } }
+  Key_method { form, .. } => { form
+  } OAuth_method { form, .. } => { form
+  } External_method { form, .. } => { form
+  } Command_method { .. } | Env_method { .. } => { None } }
 }
 
 // shared.ts connectMethods: drop env, key methods sort last (stable).
 pub fn connect_methods(integration) {
   integration.methods
-  |> list::filter((|__arg| match __arg { Env_method(_) => { false } _ => { true } }))
+  |> list::filter((|__arg| match __arg { Env_method { .. } => { false } _ => { true } }))
   |> list::stable_sort((|a, b|
          compare(
-           (match a { Key_method(_) => { 1 } _ => { 0 } }),
-           (match b { Key_method(_) => { 1 } _ => { 0 } }))))
+           (match a { Key_method { .. } => { 1 } _ => { 0 } }),
+           (match b { Key_method { .. } => { 1 } _ => { 0 } }))))
 }
 
 // shared.ts loadIntegrations order: opencode-go first, stable.
@@ -187,16 +187,16 @@ pub fn resolve_method(methods, target) {
   let matches =
     list::filter(
       (|__arg| match __arg {
-          Key_method Key_method { label, .. } => {
+          Key_method { label, .. } => {
             normalized == "key"
             || (match label {
                   Some(label) => { crate::fuzzy::lowercase_string(label) == normalized
                 } None => { false } })
-        } OAuth_method External_method { id, label, .. } => {
-        | Command_method External_method { id, label, .. }
-        | External_method External_method { id, label, .. }
+        } OAuth_method { id, label, .. }
+        | Command_method { id, label, .. }
+        | External_method { id, label, .. } => {
             id == target || crate::fuzzy::lowercase_string(label) == normalized
-        } Env_method(_) => { false } }),
+        } Env_method { .. } => { false } }),
       methods)
   ;
   match matches {
@@ -233,8 +233,8 @@ pub struct Choice {
 
 pub fn login_choices(integrations) {
   fn priority(id) {
-    option::value((list::assoc_opt(id, integration_priority)),
-               (list::length(integration_priority)))
+    option::value((list::assoc_opt(id, integration_priority())),
+               (list::length(integration_priority())))
   }
   integrations
   |> list::filter((|integration| connect_methods(integration) != vec![]))
@@ -245,7 +245,7 @@ pub fn login_choices(integrations) {
                   crate::auth_models::Credential_connection(_) => { true
                 } crate::auth_models::Env_connection(_) => { false } }),
               integration.connections)))
-  |> list::stable_sort((|a, b|
+  |> list::stable_sort((|a, b| {
          fn mcp(item) { if item.metadata_source == Some("mcp") { 0 } else { 1 } }
          match compare((mcp(a)), (mcp(b))) {
            0 => { (
@@ -258,14 +258,14 @@ pub fn login_choices(integrations) {
                    0 => { crate::fuzzy::locale_compare(a.id, b.id)
                  } other => { other } })
              } other => { other } })
-         } other => { other } }))
+         } other => { other } } }))
   |> list::map((|integration|
          Choice {
            value: integration.id,
            label: integration.name,
            category:
              (if integration.metadata_source == Some("mcp") { "MCP"
-              } else if list::mem_assoc(integration.id, integration_priority) {
+              } else if list::mem_assoc(integration.id, integration_priority()) {
                 "Popular"
               } else { "Services" }),
            connected: integration.connections != vec![]
@@ -315,8 +315,9 @@ pub fn field_active(field, answer) {
                 crate::json::equal(value, expected)
             } _ => { false  // auth.rs: other shapes never match
           } };
-          if op == "eq" { matches } else { !( matches } } })),
-    field.when_ })
+          if op == "eq" { matches } else { !matches } } }),
+    field.when_)
+  }
 }
 
 pub fn is_url(text) {
@@ -336,53 +337,71 @@ pub fn valid_email(text) {
   match string::split_on_char('@', text) {
     [local, domain] => {
       local != ""
-      && (let len = string::length(domain);
+      && {
+          let len = string::length(domain);
           fn dot(i) {
-            i < len(- 1) && ((domain[i] == '.' && i > 0) || dot((i + 1)))
+            i < len - 1 && ((domain[i] == '.' && i > 0) || dot(i + 1))
           }
-          dot(0))
-      && !(
-           (list::exists(
+          dot(0)
+        }
+      && !list::exists(
               (|(cp, _)| crate::fuzzy::is_rust_whitespace(cp)),
-              (crate::tui_util::codepoints(text)))) } })
-  | _ -> false
+              crate::tui_util::codepoints(text))
+    }
+    _ => { false }
+  }
 }
-
 pub fn valid_date(text) {
   fn digit(index) { text[index] >= '0' && text[index] <= '9' }
-  string::length(text) == 10
-  && text[4] == '-' && text[7] == '-'
-  && list::for_all(digit, vec![0, 1, 2, 3, 5, 6, 8, 9])
-  &&
-  let year = int_of_string((string::sub(text, 0, 4)));
-  let month = int_of_string((string::sub(text, 5, 2)));
-  let day = int_of_string((string::sub(text, 8, 2)));
-  let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-  let days =
-    match month {
-      1 | 3 | 5 | 7 | 8 | 10 | 12 => { 31
-    } 4 | 6 | 9 | 11 => { 30
-    } 2 => { if leap { 29 } else { 28
-    } } _ => { 0
-  } };
-  month >= 1 && month <= 12 && day >= 1 && day <= days
+  if !(string::length(text) == 10
+       && text[4] == '-' && text[7] == '-'
+       && list::for_all(digit, vec![0, 1, 2, 3, 5, 6, 8, 9])) { false }
+  else {
+    let year = int_of_string(string::sub(text, 0, 4));
+    let month = int_of_string(string::sub(text, 5, 2));
+    let day = int_of_string(string::sub(text, 8, 2));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days =
+      match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => { 31 }
+        4 | 6 | 9 | 11 => { 30 }
+        2 => { if leap { 29 } else { 28 } }
+        _ => { 0 }
+      };
+    month >= 1 && month <= 12 && day >= 1 && day <= days
+  }
 }
-
 pub fn form_pattern_match(pattern, value) {
+  // util/form.ts formValidateValue pattern arm: new RegExp(pattern)
+  // with no flags, .test(value) (unanchored). The matcher works
+  // over codepoints, not bytes. Returns None for a pattern outside
+  // the subset or malformed in both clients (lookahead/backreference
+  // per cli-rs V18, a quantifier with nothing to repeat or doubled,
+  // {n,m} with n > m, a class range out of order, an unterminated
+  // group/class/escape): the caller reports Invalid pattern.
+  enum Escape {
+    Set(Box<dyn Fn(i64) -> bool>),
+    Cp(i64),
+  }
+  enum Atom {
+    Anchor_start,
+    Anchor_end,
+    Boundary(bool),
+    Char(Box<dyn Fn(i64) -> bool>),
+    Group(Vec<Vec<(Atom, i64, i64)>>),
+  }
   let pat =
-    crate::tui_util::codepoints(pattern) |> list::map(fst) |> array::of_list
-  ;
+    crate::tui_util::codepoints(pattern) |> list::map(fst) |> array::of_list;
   let vals =
-    crate::tui_util::codepoints(value) |> list::map(fst) |> array::of_list
-  ;
+    crate::tui_util::codepoints(value) |> list::map(fst) |> array::of_list;
   let plen = array::length(pat);
   let vlen = array::length(vals);
   let pos = Box::new(0);
   let fail = Box::new(false);
   fn peek() { if *pos < plen { Some(pat[*pos]) } else { None } }
   fn peek2() {
-    if *pos + 1 < plen { Some(pat[*pos + 1]) } else { None
-  } }
+    if *pos + 1 < plen { Some(pat[*pos + 1]) } else { None }
+  }
   fn is_digit(cp) { cp >= 0x30 && cp <= 0x39 }
   fn is_word(cp) {
     is_digit(cp)
@@ -391,271 +410,312 @@ pub fn form_pattern_match(pattern, value) {
     || cp == 0x5F
   }
   fn hex_value(cp) {
-    if is_digit(cp) { Some((cp(- 0x30)))
-    } else if cp >= 0x61 && cp <= 0x66 { Some((cp(- 0x61) + 10))
-    } else if cp >= 0x41 && cp <= 0x46 { Some((cp(- 0x41) + 10))
-    } else { None
-  } }
-// \xHH / \uHHHH when the full hex run is present; otherwise the
-// letter stands for itself (JS Annex B: /\xZZ/ matches "xZZ",
-// /\u{41}/ is u repeated 41 times).
+    if is_digit(cp) { Some(cp - 0x30) }
+    else if cp >= 0x61 && cp <= 0x66 { Some(cp - 0x61 + 10) }
+    else if cp >= 0x41 && cp <= 0x46 { Some(cp - 0x41 + 10) }
+    else { None }
+  }
+  // \xHH / \uHHHH when the full hex run is present; otherwise the
+  // letter stands for itself (JS Annex B: /\xZZ/ matches "xZZ",
+  // /\u{41}/ is u repeated 41 times).
   fn hex_escape(letter, count) {
     fn read(index, acc) {
-      if index == count { Some(acc)
-      } else if *pos + index < plen {
+      if index == count { Some(acc) }
+      else if *pos + index < plen {
         match hex_value(pat[*pos + index]) {
-          Some(digit) => { read((index + 1), ((acc * 16) + digit))
-        } None => { None
-      } } } else { None
-    } }
+          Some(digit) => { read(index + 1, (acc * 16) + digit) }
+          None => { None }
+        }
+      } else { None }
+    }
     match read(0, 0) {
       Some(cp) => {
         *pos = *pos + count;
         cp
-    } None => { letter
-  } } }
-// One escape after the backslash, as a set predicate or a
-// single codepoint. [in_class] turns \b into backspace.
+      }
+      None => { letter }
+    }
+  }
+  // One escape after the backslash, as a set predicate or a
+  // single codepoint. [in_class] turns \b into backspace.
   fn escape(in_class) {
-    match peek(()) {
+    match peek() {
       None => {
         *fail = true;
-        Cp 0
-    } Some(cp) => {
+        Escape::Cp(0)
+      }
+      Some(cp) => {
         *pos += 1;
-        (match cp {
-           0x64 => { Set is_digit  // \d
-         } 0x44 => { Set(|c| !( (is_digit(c))) } })
-         } 0x77 => { Set is_word  // \w
-         } 0x57 => { Set(|c| !( (is_word(c))) } } })
-         | 0x73 -> Set crate::tui_util::is_js_whitespace  // \s
-         | 0x53 -> Set(|c| !( (crate::tui_util::is_js_whitespace(c))))
-         | 0x62 if in_class -> Cp 0x08  // [\b] backspace
-         | 0x6E -> Cp 0x0A
-         | 0x72 -> Cp 0x0D
-         | 0x74 -> Cp 0x09
-         | 0x66 -> Cp 0x0C
-         | 0x76 -> Cp 0x0B
-         | 0x30 -> Cp 0x00
-         | 0x78 -> Cp(hex_escape(cp, 2))
-         | 0x75 -> Cp(hex_escape(cp, 4))
-         | _ if (!( in_class)) && cp >= 0x31 && cp <= 0x39 ->
-// \1..\9: a backreference in JS, uncompilable in the
-// Rust client (V18); report Invalid pattern
-             *fail = true;
-             Cp cp
-         | _ -> Cp cp)
-  in
+        match cp {
+          0x64 => { Escape::Set(Box::new(is_digit)) } // \d
+          0x44 => { Escape::Set(Box::new(|c| !is_digit(c))) }
+          0x77 => { Escape::Set(Box::new(is_word)) } // \w
+          0x57 => { Escape::Set(Box::new(|c| !is_word(c))) }
+          0x73 => { Escape::Set(Box::new(crate::tui_util::is_js_whitespace)) } // \s
+          0x53 => { Escape::Set(Box::new(|c| !crate::tui_util::is_js_whitespace(c))) }
+          0x62 if in_class => { Escape::Cp(0x08) } // [\b] backspace
+          0x6E => { Escape::Cp(0x0A) }
+          0x72 => { Escape::Cp(0x0D) }
+          0x74 => { Escape::Cp(0x09) }
+          0x66 => { Escape::Cp(0x0C) }
+          0x76 => { Escape::Cp(0x0B) }
+          0x30 => { Escape::Cp(0x00) }
+          0x78 => { Escape::Cp(hex_escape(cp, 2)) }
+          0x75 => { Escape::Cp(hex_escape(cp, 4)) }
+          _ if !in_class && cp >= 0x31 && cp <= 0x39 => {
+            // \1..\9: a backreference in JS, uncompilable in the
+            // Rust client (V18); report Invalid pattern
+            *fail = true;
+            Escape::Cp(cp)
+          }
+          _ => { Escape::Cp(cp) }
+        }
+      }
+    }
+  }
   fn parse_alt() {
-    let first = parse_seq(());
-    if peek(()) == Some(0x7C) { (
+    let first = parse_seq();
+    if peek() == Some(0x7C) {
       *pos += 1;
-      first::parse_alt(()))
-    } else { vec![first]
-  } } fn parse_seq() {
-    match peek(()) {
-      None | Some(0x7C) | Some(0x29) => { vec![]
-    } Some((0x2A | 0x2B | 0x3F)) => {
-// a quantifier with nothing to repeat
+      vec![first] + parse_alt()
+    } else { vec![first] }
+  }
+  fn parse_seq() {
+    match peek() {
+      None | Some(0x7C) | Some(0x29) => { vec![] }
+      Some(0x2A | 0x2B | 0x3F) => {
+        // a quantifier with nothing to repeat
         *fail = true;
         *pos += 1;
-        parse_seq(())
-    } Some(_) => {
-        let atom = parse_atom(());
-        let (lo, hi) = parse_quantifier(());
-        (atom, lo, hi)::parse_seq(())
-  } } } fn parse_quantifier() {
+        parse_seq()
+      }
+      Some(_) => {
+        let atom = parse_atom();
+        let (lo, hi) = parse_quantifier();
+        vec![(atom, lo, hi)] + parse_seq()
+      }
+    }
+  }
+  fn parse_quantifier() {
     fn lazy_suffix() {
-      if peek(()) == Some(0x3F) { *pos += 1
-    } }
+      if peek() == Some(0x3F) { *pos += 1; }
+    }
     let bounds =
-      match peek(()) {
+      match peek() {
         Some(0x2A) => {
           *pos += 1;
-          lazy_suffix(());
+          lazy_suffix();
           Some((0, max_int))
-      } Some(0x2B) => {
+        }
+        Some(0x2B) => {
           *pos += 1;
-          lazy_suffix(());
+          lazy_suffix();
           Some((1, max_int))
-      } Some(0x3F) => {
+        }
+        Some(0x3F) => {
           *pos += 1;
-          lazy_suffix(());
+          lazy_suffix();
           Some((0, 1))
-      } Some(0x7B) => { (
+        }
+        Some(0x7B) => {
           let start = *pos;
           *pos += 1;
           fn read_int() {
             let n = Box::new(None);
-            while
-              match peek(()) { Some(cp) => { is_digit(cp) } None => { false
-
-              } } let digit = pat[*pos] - 0x30;
+            while match peek() { Some(cp) => { is_digit(cp) } None => { false } } {
+              let digit = pat[*pos] - 0x30;
               *n =
-                Some(
-                  (min(1_000_000_000,
-                     ((option::value(*n, 0) * 10) + digit))));
-              *pos += 1
-            };
+                Some(min(1_000_000_000,
+                     (option::value(*n, 0) * 10) + digit));
+              *pos += 1;
+            }
             *n
           }
-          match read_int(()) {
-            Some(lo) if peek(()) == Some(0x7D) => {
+          match read_int() {
+            Some(lo) if peek() == Some(0x7D) => {
               *pos += 1;
-              lazy_suffix(());
+              lazy_suffix();
               Some((lo, lo))
-          } Some(lo) if peek(()) == Some(0x2C) => { (
+            }
+            Some(lo) if peek() == Some(0x2C) => {
               *pos += 1;
-              match read_int(()) {
-                hi if peek(()) == Some(0x7D) => {
+              match read_int() {
+                hi if peek() == Some(0x7D) => {
                   *pos += 1;
-                  lazy_suffix(());
+                  lazy_suffix();
                   let hi = option::value(hi, max_int);
-                  if lo > hi { *fail = true;
+                  if lo > hi { *fail = true; }
                   Some((lo, hi))
-              } } _ => {
+                }
+                _ => {
                   *pos = start;
-                  None } })
-          } _ => {
+                  None
+                }
+              }
+            }
+            _ => {
               *pos = start;
-              None } })
-      } _ => { None
-    } };
+              None
+            }
+          }
+        }
+        _ => { None }
+      };
     match bounds {
-      None => { (1, 1)
-    } Some(bounds) => {
-// a second quantifier right after the first (a**, a*+)
-// is malformed in both clients
-        (match peek(()) {
-           Some((0x2A | 0x2B | 0x3F)) => { *fail = true
-         } _ => { () } });
+      None => { (1, 1) }
+      Some(bounds) => {
+        // a second quantifier right after the first (a**, a*+)
+        // is malformed in both clients
+        match peek() {
+          Some(0x2A | 0x2B | 0x3F) => { *fail = true; }
+          _ => { () }
+        }
         bounds
-  } } } fn parse_atom() {
-    match peek(()) {
+      }
+    }
+  }
+  fn parse_atom() {
+    match peek() {
       None => {
         *fail = true;
-        Char(|_arg1| false)
-    } Some(0x5E) => {
+        Atom::Char(Box::new(|_arg1| false))
+      }
+      Some(0x5E) => {
         *pos += 1;
-        Anchor_start
-    } Some(0x24) => {
+        Atom::Anchor_start
+      }
+      Some(0x24) => {
         *pos += 1;
-        Anchor_end
-    } Some(0x2E) => {
+        Atom::Anchor_end
+      }
+      Some(0x2E) => {
         *pos += 1;
-        Char
-          (|cp|
-            cp != 0x0A && cp != 0x0D && cp != 0x2028 && cp != 0x2029)
-    } Some(0x28) => {
+        Atom::Char(Box::new(|cp|
+            cp != 0x0A && cp != 0x0D && cp != 0x2028 && cp != 0x2029))
+      }
+      Some(0x28) => {
         *pos += 1;
-        (match (peek(()), peek2(())) {
-           Some(0x3F), Some(0x3A) => { *pos = *pos + 2
-         } Some(0x3F), Some(0x3C) => {
-// (?<name>...) captures; (?<= / (?<! lookbehind does
-// not compile in the Rust client (V18)
-             let name_start = *pos + 2;
-             fn scan(index) {
-               if index < plen && pat[index] != 0x3E { scan((index + 1))
-               } else { index
-             } }
-             let name_end = scan(name_start);
-             let valid_name =
-               name_end < plen && name_end > name_start
-               && (let first = pat[name_start];
-                   is_word(first) && !( (is_digit(first))))
-               && list::for_all(is_word,
-                    (list::init((name_end(- name_start)), (|i|
-                         pat[name_start + i]))))
-             ;
-             if valid_name { *pos = name_end + 1 } else { *fail = true
-         } } Some(0x3F), _ => { *fail = true
-         } _ => { ( } }) } } });
-        let alternatives = parse_alt(());
-        if peek(()) == Some(0x29) { *pos += 1 } else { *fail = true;
-        Group alternatives
-    | } Some(0x5B) ->
+        match (peek(), peek2()) {
+          (Some(0x3F), Some(0x3A)) => { *pos = *pos + 2; }
+          (Some(0x3F), Some(0x3C)) => {
+            // (?<name>...) captures; (?<= / (?<! lookbehind does
+            // not compile in the Rust client (V18)
+            let name_start = *pos + 2;
+            fn scan(index) {
+              if index < plen && pat[index] != 0x3E { scan(index + 1) }
+              else { index }
+            }
+            let name_end = scan(name_start);
+            let valid_name =
+              name_end < plen && name_end > name_start
+              && {
+                   let first = pat[name_start];
+                   is_word(first) && !is_digit(first)
+                 }
+              && list::for_all(is_word,
+                    list::init(name_end - name_start, (|i|
+                         pat[name_start + i])));
+            if valid_name { *pos = name_end + 1; } else { *fail = true; }
+          }
+          (Some(0x3F), _) => { *fail = true; }
+          _ => { () }
+        }
+        let alternatives = parse_alt();
+        if peek() == Some(0x29) { *pos += 1; } else { *fail = true; }
+        Atom::Group(alternatives)
+      }
+      Some(0x5B) => {
         *pos += 1;
         let negated =
-          if peek(()) == Some(0x5E) { (
+          if peek() == Some(0x5E) {
             *pos += 1;
-            true)
-          } else { false
-        };
+            true
+          } else { false };
         let items = Box::new(vec![]);
         let first = Box::new(true);
-        while
-          *pos < plen && (pat[*pos] != 0x5D || *first)
-        {
+        while *pos < plen && (pat[*pos] != 0x5D || *first) {
           *first = false;
           let item =
-            if pat[*pos] == 0x5C { (
+            if pat[*pos] == 0x5C {
               *pos += 1;
-              escape(true))
+              escape(true)
             } else {
-              } let cp = pat[*pos];
+              let cp = pat[*pos];
               *pos += 1;
-              Cp cp
-          ;
+              Escape::Cp(cp)
+            };
           match item {
-            `Set predicate => { *items = predicate::*items
-          } `Cp lo => {
-              if
-                peek(()) == Some(0x2D)
-                && peek2(()) != Some(0x5D)
-                && peek2(()) != None
-              { (
+            Escape::Set(predicate) => { (*items).insert(0, predicate); }
+            Escape::Cp(lo) => {
+              if peek() == Some(0x2D)
+                && peek2() != Some(0x5D)
+                && peek2() != None
+              {
                 *pos += 1;
                 let hi_item =
-                  if pat[*pos] == 0x5C { (
+                  if pat[*pos] == 0x5C {
                     *pos += 1;
-                    escape(true))
+                    escape(true)
                   } else {
-                    } let cp = pat[*pos];
+                    let cp = pat[*pos];
                     *pos += 1;
-                    Cp cp
-                ;
+                    Escape::Cp(cp)
+                  };
                 match hi_item {
-                  `Set predicate => {
-// [\d-z] / [a-\d]: the dash is a literal
-                    *items =
-                      predicate
-                      ::(|cp| cp == 0x2D)
-                      ::(|cp| cp == lo)
-                      ::*items
-                } `Cp hi => {
-                    if hi < lo { *fail = true;
-                    *items =
-                      (|cp| cp >= lo && cp <= hi)::*items } } })
-              } else { *items = (|cp| cp == lo)::*items
-        } } } };
-        if peek(()) == Some(0x5D) { *pos += 1 } else { *fail = true;
+                  Escape::Set(predicate) => {
+                    // [\d-z] / [a-\d]: the dash is a literal
+                    (*items).insert(0, Box::new(move |cp| cp == lo));
+                    (*items).insert(0, Box::new(|cp| cp == 0x2D));
+                    (*items).insert(0, predicate);
+                  }
+                  Escape::Cp(hi) => {
+                    if hi < lo { *fail = true; }
+                    (*items).insert(0, Box::new(move |cp| cp >= lo && cp <= hi));
+                  }
+                }
+              } else {
+                (*items).insert(0, Box::new(move |cp| cp == lo));
+              }
+            }
+          }
+        }
+        if peek() == Some(0x5D) { *pos += 1; } else { *fail = true; }
         let items = *items;
-        Char
-          (|cp|
+        Atom::Char(Box::new(move |cp| {
             let inside = list::exists((|item| item(cp)), items);
-            if negated { !( inside }) } else { inside })
-    | Some(0x5C) ->
+            if negated { !inside } else { inside }
+          }))
+      }
+      Some(0x5C) => {
         *pos += 1;
-        (match peek(()) {
-           Some(0x62) => {
-             *pos += 1;
-             Boundary true
-         } Some(0x42) => {
-             *pos += 1;
-             Boundary false
-         } _ => { (
-             match escape(false) {
-               `Set predicate => { Char predicate
-             } `Cp cp => { Char(|c| c == cp) } }) } })
-    | Some(cp) ->
+        match peek() {
+          Some(0x62) => {
+            *pos += 1;
+            Atom::Boundary(true)
+          }
+          Some(0x42) => {
+            *pos += 1;
+            Atom::Boundary(false)
+          }
+          _ => {
+            match escape(false) {
+              Escape::Set(predicate) => { Atom::Char(predicate) }
+              Escape::Cp(cp) => { Atom::Char(Box::new(move |c| c == cp)) }
+            }
+          }
+        }
+      }
+      Some(cp) => {
         *pos += 1;
-        Char(|c| c == cp)
-  in
-  let alternatives = parse_alt(());
-  if *fail || *pos != plen { None
-  } else {
-// Backtracking match of one alternative sequence against the
-// value starting at [start]; JS RegExp.test is unanchored.
+        Atom::Char(Box::new(move |c| c == cp))
+      }
+    }
+  }
+  let alternatives = parse_alt();
+  if *fail || *pos != plen { None }
+  else {
+    // Backtracking match of one alternative sequence against the
+    // value starting at [start]; JS RegExp.test is unanchored.
     fn boundary_at(index) {
       let before = index > 0 && is_word(vals[index - 1]);
       let after = index < vlen && is_word(vals[index]);
@@ -663,57 +723,65 @@ pub fn form_pattern_match(pattern, value) {
     }
     fn match_seq(seq, index, k) {
       match seq {
-        [] => { k(index)
-      } (atom, lo, hi)::rest => {
+        [] => { k(index) }
+        _ => {
+          let (atom, lo, hi) = list::hd(seq);
+          let rest = list::tl(seq);
           fn repeat(count, index) {
             let zero_width_holds =
               match atom {
-                `Anchor_start => { index == 0
-              } `Anchor_end => { index == vlen
-              } `Boundary want => { boundary_at(index) == want
-              } `Char _ | `Group _ => { false
-            } };
+                Atom::Anchor_start => { index == 0 }
+                Atom::Anchor_end => { index == vlen }
+                Atom::Boundary(want) => { boundary_at(index) == want }
+                Atom::Char(_) | Atom::Group(_) => { false }
+              };
             let can_more =
               count < hi
-              &&
-              match atom {
-                `Anchor_start | `Anchor_end | `Boundary _ => {
+              && match atom {
+                Atom::Anchor_start | Atom::Anchor_end | Atom::Boundary(_) => {
                   zero_width_holds && count == 0
-              } `Char test => { index < vlen && test(vals[index])
-              } `Group _ => { true
-            } };
+                }
+                Atom::Char(test) => { index < vlen && test(vals[index]) }
+                Atom::Group(_) => { true }
+              };
             fn step() {
               match atom {
-                `Anchor_start | `Anchor_end | `Boundary _ => {
-// a zero-width atom repeats in place: ^\{2\}
-// still matches at the start
-                  repeat((max((count + 1), lo)), index)
-              } `Char _ => { repeat((count + 1), (index + 1))
-              } `Group alternatives => {
+                Atom::Anchor_start | Atom::Anchor_end | Atom::Boundary(_) => {
+                  // a zero-width atom repeats in place: ^\{2\}
+                  // still matches at the start
+                  repeat(max(count + 1, lo), index)
+                }
+                Atom::Char(_) => { repeat(count + 1, index + 1) }
+                Atom::Group(alternatives) => {
                   list::exists(
                     (|alt|
                       match_seq(alt, index, (|next|
-                          if next > index { repeat((count + 1), next)
-                          } else {
-// an empty group match can repeat in
-// place, so it satisfies any lower
-// bound: (a|) and (?:)\{5\} match ""
-                            match_seq(rest, index, k) }))),
+                          if next > index { repeat(count + 1, next) }
+                          else {
+                            // an empty group match can repeat in
+                            // place, so it satisfies any lower
+                            // bound: (a|) and (?:)\{5\} match ""
+                            match_seq(rest, index, k)
+                          }))),
                     alternatives)
-            } } }
+                }
+              }
+            }
             (count >= lo && match_seq(rest, index, k))
-            || (can_more && step(()))
+            || (can_more && step())
           }
           repeat(0, index)
-    } } }
+        }
+      }
+    }
     fn search(start) {
-      if start > vlen { false
-      } else if
-        list::exists(
+      if start > vlen { false }
+      else if list::exists(
           (|alt| match_seq(alt, start, (|_arg1| true))),
           alternatives)
-      { true
-      } else { search((start + 1))
-    } }
-    Some((search(0))) }
+      { true }
+      else { search(start + 1) }
+    }
+    Some(search(0))
+  }
 }

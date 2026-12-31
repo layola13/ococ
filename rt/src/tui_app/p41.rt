@@ -7,6 +7,14 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p41_fragment() {
+match () {
+{
+{
+{
+{
+{
                  _ if bound(state, "diff.page.up".to_string(), event) => {
                  (scroll_by(-(shown)), Continue)
                  }
@@ -960,3 +968,15 @@ clears when the last queued prompt goes */
                   restored file chips shift by the
                   separator, existing chips stay */
                  let draft = state.input.text;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}

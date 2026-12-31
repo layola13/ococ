@@ -10,13 +10,13 @@ pub fn session_read(mut env: Env, mut input: String /* RT-TODO: param type */) {
         None => { fail((session_not_found(session_id))) },
         Some(session) => {
             let mut full = option_value((bool_field(input, "full")), false);
-            let mut visible = list_filter(((|mut message: String| {
+            let mut visible = list_filter(|mut message: String| {
                 match crate::message::type_name(message) {
                     "user" | "assistant" | "compaction" | "shell" | "synthetic" | "skill" => { true },
                     "system" => { full },
                     _ => { false }
                 }
-            })), crate::session::history(session));
+            }, crate::session::history(session));
             let mut limit = {
                 let mut limit = option_value((int_field(input, "limit")), 7);
                 max_generic(1, (min_generic(50, limit)))
@@ -58,9 +58,9 @@ pub fn session_read(mut env: Env, mut input: String /* RT-TODO: param type */) {
                             (start, min_generic(limit, ((total - start))))
                         }
                     };
-                    let mut page = list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| {
+                    let mut page = list_filteri(|mut i: i64, _: String /* RT-TODO: param type */| {
                         ((i >= start) && (i < (start + count)))
-                    })), visible);
+                    }, visible);
                     let mut older = if (start > 0) { Some((message_id((list_nth(visible, ((start - 1))))))) }
                     else { None };
                     let mut newer = if ((start + count) < total) { Some((message_id((list_nth(visible, ((start + count))))))) }
@@ -112,9 +112,9 @@ pub fn session_interrupt(mut env: Env, mut input: String /* RT-TODO: param type 
             else {
                 fn stop(mut id: String) {
                     env.interrupt_session(id);
-                    list_iter(((|mut child: crate::session::Session| {
+                    list_iter(|mut child: crate::session::Session| {
                         stop(child.id)
-                    })), crate::session_store::children(env.store, id))
+                    }, crate::session_store::children(env.store, id))
                 }
                 /* RT-TODO: local rec captures */;
                 stop(session_id);
@@ -263,28 +263,28 @@ pub fn read_folder(mut env: Env, mut directory: String) {
                                             };
                                             let mut migrations = match list_assoc_opt("bindings", fields) {
                                                 Some(Json::Array(bindings)) => {
-                                                    list_concat_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                    list_concat_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                                         Json::Object(binding) => {
                                                             (match list_assoc_opt("migrations", binding) {
                                                                 Some(Json::Array(paths)) => {
-                                                                    list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                                    list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                                                         Json::String(path) => { Some(path) },
                                                                         _ => { None }
-                                                                    })), paths)
+                                                                    }, paths)
                                                                 },
                                                                 _ => { Vec::new() }
                                                             })
                                                         },
                                                         _ => { Vec::new() }
-                                                    })), bindings)
+                                                    }, bindings)
                                                 },
                                                 _ => { Vec::new() }
                                             };
                                             let mut normalize_declared = |mut raw: String| {
-                                                let mut trimmed = string_map(((|mut c: String /* RT-TODO: param type */| {
+                                                let mut trimmed = string_map(|mut c: String /* RT-TODO: param type */| {
                                                     if (c == '\\') { '/' }
                                                     else { c }
-                                                })), raw);
+                                                }, raw);
                                                 fn strip(mut value: String /* RT-TODO: param type */) {
                                                     if string_starts_with("./", value) {
                                                         strip((string_sub(value, 2, ((string_length(value) - 2)))))
@@ -304,9 +304,9 @@ pub fn read_folder(mut env: Env, mut directory: String) {
                                                 };
                                                 {
                                                     let mut segments = string_split_on_char('/', trimmed);
-                                                    if list_exists(((|mut part: String| {
+                                                    if list_exists(|mut part: String| {
                                                         (((part == "") || (part == ".")) || (part == ".."))
-                                                    })), segments) {
+                                                    }, segments) {
                                                                                                                 panic!("{}",
                                                             (format!("Artifact file path must stay relative: {}",
                                                             raw)))) /* RT-TODO: exception->Result */;
@@ -336,14 +336,14 @@ pub fn read_folder(mut env: Env, mut directory: String) {
                                             stat => {
                                                 (match stat.st_kind {
                                                     "S_DIR" => {
-                                                        list_iter(((|mut name: String| {
+                                                        list_iter(|mut name: String| {
                                                             if (((!(string_starts_with(".", name)))) && (name != "node_modules")) {
                                                                 pending = list_append((pending).clone() /* deref */, vec![(if (relative == "") {
                                                                     name
                                                                 }
                                                                 else { string_cat(relative, string_cat("/", name)) })]);
                                                             }
-                                                        })), list_sort(string_compare, array_to_list(sys_readdir(absolute))))
+                                                        }, list_sort(string_compare, array_to_list(sys_readdir(absolute))))
                                                     },
                                                     "S_REG" => {
                                                         if (stat.st_size > ((25 * 1024) * 1024)) {
@@ -365,22 +365,22 @@ pub fn read_folder(mut env: Env, mut directory: String) {
                                 Some(message) => { Error(message) },
                                 None => {
                                     let mut found = list_rev((found).clone() /* deref */);
-                                    let mut total = list_fold_left(((|mut sum: String /* RT-TODO: param type */, (_, size): String /* RT-TODO: param type */| {
+                                    let mut total = list_fold_left(|mut sum: String /* RT-TODO: param type */, (_, size): String /* RT-TODO: param type */| {
                                         (sum + size)
-                                    })), 0, found);
+                                    }, 0, found);
                                     if (total > ((100 * 1024) * 1024)) { Error("The folder is over the 100 MiB limit") }
                                     else {
                                         (if (found != Vec::new()) {
-                                            match authorize_read((list_map(((|(relative, _): String /* RT-TODO: param type */| {
+                                            match authorize_read((list_map(|(relative, _): String /* RT-TODO: param type */| {
                                                 filename_concat(root, relative)
-                                            })), found))) { Ok(()) => { () },
+                                            }, found))) { Ok(()) => { () },
                                                 Error(message) => { panic!("{}", message)) /* RT-TODO: exception->Result */ }
                                             };
                                         });
                                         {
-                                            let mut files = list_map(((|(relative, _): String /* RT-TODO: param type */| {
+                                            let mut files = list_map(|(relative, _): String /* RT-TODO: param type */| {
                                                 (relative, read_bytes((filename_concat(root, relative))))
-                                            })), found);
+                                            }, found);
                                             Ok((match manifest_raw {
                                                 Some(raw) => { cons(("artifact.json", raw), files) },
                                                 None => { files }
@@ -418,10 +418,10 @@ pub fn artifact_source(mut env: Env, mut input: String /* RT-TODO: param type */
         Ok(Files) => {
             let mut files = match list_assoc_opt("files", (fields(input))) {
                 Some(crate::message::Message::Object(fields)) => {
-                    list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                    list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                         (path, crate::message::Message::String(content)) => { Some((path, content)) },
                         _ => { None }
-                    })), fields)
+                    }, fields)
                 },
                 _ => { Vec::new() }
             };
@@ -429,7 +429,7 @@ pub fn artifact_source(mut env: Env, mut input: String /* RT-TODO: param type */
         },
         Ok(Directory(directory)) => {
             (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                result_map(((|mut files: Vec<String>| { (files, true) })), (read_folder(env, directory)))
+                result_map(|mut files: Vec<String>| { (files, true) }, (read_folder(env, directory)))
             })) { Ok(__v) => __v, Err(_) => { Error(message) }
             }
             /* RT-TODO: try/with arms: Failure(message) -> Error(message) */)
@@ -439,9 +439,9 @@ pub fn artifact_source(mut env: Env, mut input: String /* RT-TODO: param type */
 
 pub fn artifact_body(mut complete: Option<String> /* RT-TODO: param type */, mut env: Env, mut input: String /* RT-TODO: param type */, mut files: Vec<String>) {
     let mut complete = complete.unwrap_or(false);
-    Json::Object((list_append(vec![("files", Json::Object((list_map(((|(path, content): String /* RT-TODO: param type */| {
+    Json::Object((list_append(vec![("files", Json::Object((list_map(|(path, content): String /* RT-TODO: param type */| {
         (path, Json::String(content))
-    })), files)))), ("sessionID", Json::String(env.session_id))], list_append((match string_field(input, "title") {
+    }, files)))), ("sessionID", Json::String(env.session_id))], list_append((match string_field(input, "title") {
         Some(title) => { vec![("title", Json::String(title))] },
         None => { Vec::new() }
     }),
@@ -514,9 +514,9 @@ pub fn artifact_records() -> std::collections::HashMap<String, ArtifactRecord> {
 pub fn artifact_record_key(mut id: String) { string_cat("artifact-record:", id) }
 
 pub fn artifact_record_json(mut record: String /* RT-TODO: param type */) {
-    Json::Object((list_append(vec![("provider", Json::String(record.provider)), ("title", Json::String(record.title)), ("url", Json::String(record.url)), ("entry", Json::String(record.entry)), ("visibility", Json::String(record.visibility)), ("destination", Json::String(record.destination)), ("timeCreated", Json::Number((int64_to_string(record.time_created)))), ("timeUpdated", Json::Number((int64_to_string(record.time_updated)))), ("files", Json::Object((list_map(((|(path, content): String /* RT-TODO: param type */| {
+    Json::Object((list_append(vec![("provider", Json::String(record.provider)), ("title", Json::String(record.title)), ("url", Json::String(record.url)), ("entry", Json::String(record.entry)), ("visibility", Json::String(record.visibility)), ("destination", Json::String(record.destination)), ("timeCreated", Json::Number((int64_to_string(record.time_created)))), ("timeUpdated", Json::Number((int64_to_string(record.time_updated)))), ("files", Json::Object((list_map(|(path, content): String /* RT-TODO: param type */| {
         (path, Json::String(content))
-    })), record.files)))), ("manifest", record.manifest)], list_append((match record.session_id {
+    }, record.files)))), ("manifest", record.manifest)], list_append((match record.session_id {
         Some(session_id) => { vec![("sessionID", Json::String(session_id))] },
         None => { Vec::new() }
     }),
@@ -542,10 +542,10 @@ pub fn artifact_record_of_json(mut json: String /* RT-TODO: param type */) {
             }),
             time_created: time("timeCreated"), time_updated: time("timeUpdated"), files: (match crate::json::find("files", json) {
                 Some(Json::Object(fields)) => {
-                    list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                    list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                         (path, Json::String(content)) => { Some((path, content)) },
                         _ => { None }
-                    })), fields)
+                    }, fields)
                 },
                 _ => { Vec::new() }
             }),
@@ -700,27 +700,27 @@ pub fn require_support(mut provider: crate::artifact_provider::Provider, mut nee
         ((match audience {
             None => { true },
             Some(audience) => { list_mem(audience, item.audiences) }
-        }) && list_for_all(((|mut need: String /* RT-TODO: param type */| { list_mem(need, item.capabilities)
-        })), needs))
+        }) && list_for_all(|mut need: String /* RT-TODO: param type */| { list_mem(need, item.capabilities)
+        }, needs))
     };
     if fits(provider, (Some(visibility))) { Ok(()) }
     else {
-        let mut lacks = list_append(list_filter(((|mut need: String /* RT-TODO: param type */| {
+        let mut lacks = list_append(list_filter(|mut need: String /* RT-TODO: param type */| {
             (!(list_mem(need, provider.capabilities)))
-        })), needs), if list_mem(visibility, provider.audiences) { Vec::new()
+        }, needs), if list_mem(visibility, provider.audiences) { Vec::new()
         }
         else { vec![string_cat(visibility, " artifacts")] });
-        let mut capable = list_filter(((|mut item: String /* RT-TODO: param type */| {
+        let mut capable = list_filter(|mut item: String /* RT-TODO: param type */| {
             fits(item, chosen)
-        })), (artifact_providers.providers).clone() /* deref */);
+        }, (artifact_providers.providers).clone() /* deref */);
                 Error((format!("Provider {} can't publish this artifact: it doesn't support {}. {}", provider.id,
             (string_concat(", ", lacks)), (if (capable == Vec::new()) {
             "No active provider can."
         }
         else {
-            string_cat("Active providers that can: ", string_cat(string_concat(", ", (list_map(((|mut item: crate::artifact_provider::Provider| {
+            string_cat("Active providers that can: ", string_cat(string_concat(", ", (list_map(|mut item: crate::artifact_provider::Provider| {
                 item.id
-            })), capable))), "."))
+            }, capable))), "."))
         }))))
     }
 }

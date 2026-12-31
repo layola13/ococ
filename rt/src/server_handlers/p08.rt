@@ -1,11 +1,12 @@
-          (match q_scalar "after" "string" with
-           | Some _ as error -> error
-           | None -> q_int_range "after" ~min:0 ~max:max_int);
-          (match q_scalar "follow" "\"true\" | \"false\"" with
-           | Some _ as error -> error
-           | None -> q_bool "follow");
+/* RT-TODO: continuation of previous part (split mid-declaration)
+          (match q_scalar "after" "string" {
+           Some(_) as error => error
+           None => q_int_range "after" ~min:0 ~max:MaxInt);
+          (match q_scalar "follow" "\"true\" | \"false\"" {
+           Some(_) as error => error
+           None => q_bool "follow");
         ]
-  | "session.diff" ->
+  "session.diff" =>
       /* Diff query decode (protocol/groups/session.ts
          session.diff) in schema field order -- from/to optional
          SessionMessage.ID (msg_ prefix), context optional
@@ -20,17 +21,17 @@
       in
       pv_first
         [
-          (match q_scalar "from" with
-           | Some _ as error -> error
-           | None -> q_prefix "from" "msg_");
-          (match q_scalar "to" with
-           | Some _ as error -> error
-           | None -> q_prefix "to" "msg_");
-          (match q_scalar "context" with
-           | Some _ as error -> error
-           | None -> q_int_range "context" ~min:0 ~max:max_int);
+          (match q_scalar "from" {
+           Some(_) as error => error
+           None => q_prefix "from" "msg_");
+          (match q_scalar "to" {
+           Some(_) as error => error
+           None => q_prefix "to" "msg_");
+          (match q_scalar "context" {
+           Some(_) as error => error
+           None => q_int_range "context" ~min:0 ~max:MaxInt);
         ]
-  | "experimental.session.stats" ->
+  "experimental.session.stats" =>
       /* Stats query (protocol/groups/session.ts) in schema field
          order: from/to optional NumberFromString, project
          optional Project.ID, timezone optional String, tools
@@ -53,15 +54,13 @@
           q_scalar "to" "string";
           q_scalar "project" "Project.ID";
           q_scalar "timezone" "string";
-          (match
-             q_scalar "tools" "\"none\" | \"summary\" | \"detail\""
-           with
-           | Some _ as error -> error
-           | None ->
+          (match q_scalar "tools" "\"none\" | \"summary\" | \"detail\"" {
+           Some(_) as error => error
+           None =>
                q_enum "tools" "\"none\" | \"summary\" | \"detail\""
                  [ "none"; "summary"; "detail" ]);
         ]
-  | "plugin.gui" ->
+  "plugin.gui" =>
       /* id is a Plugin.ID scalar (required): repeated or
          bracket keys decode as an array/object and fail
          Expected Plugin.ID before the handler, same wording
@@ -69,7 +68,7 @@
       if query_dup request "id" || query_bracket request "id" then
         q_error "Expected Plugin.ID\n  at [\"id\"]"
       else None
-  | "worktree.list" | "permission.saved.list" ->
+  "worktree.list" | "permission.saved.list" =>
       /* projectID is a Project.ID scalar (required on
          worktree.list, optional on permission.saved.list):
          repeated or bracket keys decode as an array/object
@@ -77,12 +76,12 @@
          same wording as the duplicate-key case. */
       if
         List.length
-          (List.filter (fun (n, _) -> n = "projectID") request.query)
+          (List.filter (|n, _| n = "projectID") request.query)
         > 1
         || query_bracket request "projectID"
       then q_error "Expected Project.ID\n  at [\"projectID\"]"
       else None
-  | "session.form.cancel" ->
+  "session.form.cancel" =>
       /* Cancel query (protocol/groups/session.ts): message
          optional String, the only field. A repeated or bracket
          key (message[]=, message[0]=, message[foo]=,
@@ -95,7 +94,7 @@
       if query_dup request "message" || query_bracket request "message"
       then q_error "Expected string\n  at [\"message\"]"
       else None
-  | "session.interrupt" ->
+  "session.interrupt" =>
       /* Interrupt query (protocol/groups/session.ts): resume
          optional BooleanFromString, the only query field (no
          location). Resume is a scalar on the wire, so a
@@ -109,7 +108,7 @@
       if query_dup request "resume" || query_bracket request "resume"
       then q_error "Expected \"true\" | \"false\"\n  at [\"resume\"]"
       else q_bool "resume"
-  | "experimental.session.export" ->
+  "experimental.session.export" =>
       /* Export query (protocol/groups/session.ts): sanitize
          optional BooleanFromString, the only query field (no
          location). Sanitize is a scalar on the wire, so a
@@ -123,7 +122,7 @@
       if query_dup request "sanitize" || query_bracket request "sanitize"
       then q_error "Expected \"true\" | \"false\"\n  at [\"sanitize\"]"
       else q_bool "sanitize"
-  | "model.list" ->
+  "model.list" =>
       /* ListQuery field order: location (generic scalar-location
          layer in handler, ahead of this) then types. Every scalar
          types value decodes (Model.Type includes String) and a
@@ -131,11 +130,11 @@
          the object bracket form (types[foo]=bar) fails decode. */
       if
         List.exists
-          (fun (name, _) -> model_types_key name = `Object)
+          (|name, _| model_types_key name = `Object)
           request.query
       then q_error "Expected Model.Type\n  at [\"types\"]"
       else None
-  | "fs.list" ->
+  "fs.list" =>
       /* ListQuery (protocol/groups/fs.ts) in schema field order:
          location (LocationQuery, generic scalar-location layer
          in the handler ahead of this, repeated
@@ -152,7 +151,7 @@
      schema field order) lives in Server_gap.pv_validate; a
      duplicate limit pre-check here would beat earlier
      query/type errors. */
-  | "experimental.fs.write" ->
+  "experimental.fs.write" =>
       /* WriteQuery (protocol/groups/fs.ts) in schema field order:
          location (LocationQuery, generic scalar-location layer
          in the handler ahead of this, repeated
@@ -166,7 +165,7 @@
       if query_dup request "path" || query_bracket request "path" then
         q_error "Expected string\n  at [\"path\"]"
       else None
-  | "vcs.diff" ->
+  "vcs.diff" =>
       /* DiffQuery (protocol/groups/vcs.ts): mode is a scalar
          Vcs.Mode, so a repeated or bracket key (mode[]=,
          plain+bracket mixes) decodes as an array/object and
@@ -177,7 +176,7 @@
       if query_dup request "mode" || query_bracket request "mode" then
         q_error "Expected Vcs.Mode\n  at [\"mode\"]"
       else None
-  | "debug.heapDump" ->
+  "debug.heapDump" =>
       /* HeapDump query (protocol/groups/debug.ts): the only field
          is optional directory String. It is a scalar on the wire,
          so a repeated or bracket key (directory[]=, directory[0]=,
@@ -188,7 +187,7 @@
       if query_dup request "directory" || query_bracket request "directory"
       then q_error "Expected string\n  at [\"directory\"]"
       else None
-  | "vcs.init" ->
+  "vcs.init" =>
       /* InitQuery (protocol/groups/vcs.ts) in schema field
          order: location (LocationQuery, generic
          scalar-location layer in the handler ahead of this),
@@ -202,7 +201,7 @@
       if query_dup request "provider" || query_bracket request "provider"
       then q_error "Expected string\n  at [\"provider\"]"
       else None
-  | _ -> None
+  _ => None
 
 /* Session-location middleware routes decode the payload only after
    the session resolves; the rest decode first. */
@@ -210,17 +209,17 @@ let pv_middleware_operation = function
   | "session.prompt" | "session.command" | "experimental.session.skill"
   | "session.shell" | "session.revert.stage" | "session.generate"
   | "session.form.create" | "session.form.reply"
-  | "session.permission.create" | "session.permission.reply" -> true
-  | _ -> false
+  "session.permission.create" | "session.permission.reply" => true
+  _ => false
 
-let handler ctx (request : Http_server.request) (route : Protocol.route)
+let handler ctx (request : crate::http_server::Request) (route : crate::protocol::Route)
     params =
   if bad_path_segment request then
-    Some { Http_server.status = 404; headers = []; body = "" }
+    Some { crate::http_server::Status = 404; headers = []; body = "" }
   else
-  match ctx.config_defect with
-  | Some _ when route.operation <> "server.info" -> Some (defect_error ())
-  | _ ->
+  match ctx.config_defect {
+  Some(_) when route.operation <> "server.info" => Some (defect_error ())
+  _ =>
   register_gap_hooks ctx;
   /* Session permission/form routes run under the session-location
      middleware: they activate the session's directory and ignore
@@ -246,27 +245,26 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
            "permission.saved.remove" ]
   in
   if session_location_operation then
-    (match param params "sessionID" with
-     | Some session_id -> (
-         match Session_store.get ctx.store session_id with
-         | Some session ->
-             Server_gap.record_location Server_gap.default_state
-               session.Session.location.directory
-         | None -> ())
-     | None -> ());
-  (match
-     match Http_server.query_param request "location[directory]" with
-     | Some directory when directory <> "" -> Some directory
-     | _ -> (
-         match Http_server.header request "x-opencode-directory" with
-         | Some directory when directory <> "" ->
-             Some (Http_server.percent_decode directory)
-         | _ -> None)
+    (match param params "sessionID" {
+     Some(session_id) => (
+         match crate::session_store::Get ctx.store session_id {
+         Some(session) =>
+             crate::server_gap::RecordLocation crate::server_gap::DefaultState
+               session.crate::session::Location.directory
+         None => ())
+     None => ());
+  (match match crate::http_server::QueryParam request "location[directory]" {
+     Some(directory) when directory <> "" => Some(directory)
+     _ => (
+         match crate::http_server::Header request "x-opencode-directory" {
+         Some(directory) when directory <> "" =>
+             Some (crate::http_server::PercentDecode directory)
+         _ => None)
    with
-   | Some directory
+   | Some(directory)
      when (try Sys.is_directory directory with Sys_error _ -> false) && route.operation <> "location.reload"
      && not no_location_operation
-     && List.mem route.Protocol.group
+     && List.mem route.crate::protocol::Group
               [ "server.agent"; "server.command"; "server.config";
                 "server.flag"; "server.form"; "server.fs";
                 "server.integration"; "server.location"; "server.mcp";
@@ -276,17 +274,17 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
                 "server.websearch" ] ->
        /* Only location-scoped groups activate a named directory
           (info/debug/project/session/reload do not, par146). */
-       Server_gap.record_location
+       crate::server_gap::RecordLocation
          ~events:true
-         Server_gap.default_state directory
-   | Some _ -> ()
-   | None ->
+         crate::server_gap::DefaultState directory
+   Some(_) => ()
+   None =>
        /* Location-scoped groups activate the serve directory;
           server.info/debug.location do not (par127). */
        if
          route.operation <> "location.reload"
          && not no_location_operation
-         && List.mem route.Protocol.group
+         && List.mem route.crate::protocol::Group
            [ "server.agent"; "server.command"; "server.config";
              "server.flag"; "server.form"; "server.fs";
              "server.integration"; "server.location"; "server.mcp";
@@ -295,7 +293,7 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
              "server.shell"; "server.skill"; "server.vcs";
              "server.websearch" ]
        then
-         Server_gap.record_location Server_gap.default_state ctx.directory);
+         crate::server_gap::RecordLocation crate::server_gap::DefaultState ctx.directory);
   /* Params decode (Effect HttpApi): branded ID schemas reject
      before the handler runs, kind "Params". Patterns probed
      against the v2.5.1 binary. */
@@ -312,12 +310,12 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
       || (c >= 'A' && c <= 'Z')
     in
     let check name expected valid =
-      match param params name with
-      | Some value when not (valid value) ->
+      match param params name {
+      Some(value) when not (valid value) =>
           Some
             (kind_error "Params"
                (Printf.sprintf "Expected %s\n  at [%S]" expected name))
-      | _ -> None
+      _ => None
     in
     let prefix_check name prefix =
       check name
@@ -329,7 +327,7 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
         Printf.sprintf "^%s_[0-9a-f]{12}[0-9A-Za-z]{14}$" prefix
       in
       ( Printf.sprintf "a string matching the RegExp %s" pattern,
-        fun value ->
+        |value|
           String.length value = String.length prefix + 27
           && starts (prefix ^ "_") value
           && String.for_all hex
@@ -340,7 +338,7 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
     let blob_expected, blob_valid = id_regex "blob" in
     let video_expected, video_valid = id_regex "video" in
     List.find_map
-      (fun check -> check)
+      (|check| check)
       [ prefix_check "requestID" "per";
         prefix_check "formID" "frm_";
         prefix_check "inboxID" "msg_";
@@ -358,18 +356,18 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
          else None);
         check "hash"
           "a string matching the RegExp ^[0-9a-f]{64}$"
-          (fun value ->
+          (|value|
             String.length value = 64 && String.for_all hex value);
         check "deviceID"
           "a string matching the RegExp \
            ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          (fun value ->
+          (|value|
             String.length value = 36
             && List.for_all
-                 (fun i -> value.[i] = '-')
+                 (|i| value.[i] = '-')
                  [ 8; 13; 18; 23 ]
             && String.for_all
-                 (fun c -> c = '-' || hex c)
+                 (|c| c = '-' || hex c)
                  value);
         /* InstructionEntry.Key (schema/instruction-entry.ts):
            the only pattern-checked param the table above did
@@ -384,12 +382,12 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
          then
            check "key"
              "a string matching the RegExp ^[a-z0-9][a-z0-9._-]*$"
-             (fun value ->
+             (|value|
                String.length value >= 1
                && (let c = value.[0] in
                    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
                && String.for_all
-                    (fun c ->
+                    (|c|
                       (c >= 'a' && c <= 'z')
                       || (c >= '0' && c <= '9')
                       || c = '.' || c = '_' || c = '-')
@@ -399,15 +397,15 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
   /* Query decode for required query keys / enums. */
   let query_pattern_error =
     let missing name =
-      match Http_server.query_param request name with
-      | None ->
+      match crate::http_server::QueryParam request name {
+      None =>
           Some
             (kind_error "Query"
                (Printf.sprintf "Missing key\n  at [%S]" name))
-      | Some _ -> None
+      Some(_) => None
     in
-    match route.operation with
-    | "fs.find" ->
+    match route.operation {
+    "fs.find" =>
         /* A bracket query (query[]=zzz) is present but decodes
            as an array/object: Expected string, not Missing key
            (FindQuery query is a scalar String; type/limit
@@ -417,18 +415,18 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
           Some
             (kind_error "Query" "Expected string\n  at [\"query\"]")
         else missing "query"
-    | "plugin.gui" ->
+    "plugin.gui" =>
         /* A bracket id key is present but the wrong shape:
            pv_validate reports Expected Plugin.ID, not Missing
            key. A wholly absent id still fails Missing key. */
         if query_bracket request "id" then None else missing "id"
-    | "worktree.list" ->
+    "worktree.list" =>
         /* Bracket-only projectID is present but wrong-shaped:
            pv_validate reports Expected Project.ID, not
            Missing key. */
         if query_bracket request "projectID" then None
         else missing "projectID"
-    | "vcs.diff" -> (
+    "vcs.diff" => (
         /* A bracket mode (mode[]=working) is present but
            decodes as an array/object: Expected Vcs.Mode, not
            Missing key. Scalar location still wins (checked
@@ -436,12 +434,12 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
         if query_bracket request "mode" then
           Some (kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]")
         else
-        match Http_server.query_param request "mode" with
-        | None -> missing "mode"
-        | Some ("working" | "branch" | "committed") -> None
-        | Some _ ->
+        match crate::http_server::QueryParam request "mode" {
+        None => missing "mode"
+        Some ("working" | "branch" | "committed") => None
+        Some(_) =>
             Some (kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]"))
-    | _ -> None
+    _ => None
   in
   /* Query schema (LocationQuery, protocol/groups/location.ts):
      location is an optional object whose only field is
@@ -475,9 +473,9 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
         String.length key > 9
         && String.sub key 0 9 = "location["
       then
-        match String.index_from_opt key 9 ']' with
-        | None -> `Ignore
-        | Some close ->
+        match String.index_from_opt key 9 ']' {
+        None => `Ignore
+        Some(close) =>
             let inner = String.sub key 9 (close - 9) in
             let rest =
               String.sub key (close + 1) (String.length key - close - 1)
@@ -485,7 +483,7 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
             if
               rest = ""
               && (inner = ""
-                 || String.for_all (fun c -> c >= '0' && c <= '9') inner)
+                 || String.for_all (|c| c >= '0' && c <= '9') inner)
             then `Object
             else if
               inner = "directory" && String.length rest >= 2
@@ -536,14 +534,14 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
     then
       if
         List.exists
-          (fun (key, _) -> location_shape key = `Object)
+          (|key, _| location_shape key = `Object)
           request.query
       then
         Some
           (kind_error "Query" "Expected object\n  at [\"location\"]")
       else if
         List.exists
-          (fun (key, _) -> location_shape key = `Directory)
+          (|key, _| location_shape key = `Directory)
           request.query
       then
         Some
@@ -554,24 +552,24 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
   in
   let pv_error =
     let inbox_param_error =
-      match (route.operation, param params "inboxID") with
-      | ("session.inbox.update" | "session.inbox.cancel"), Some inbox_id
+      match (route.operation, param params "inboxID") {
+      | ("session.inbox.update" | "session.inbox.cancel"), Some(inbox_id)
         when not
                (String.length inbox_id >= 4
                && String.sub inbox_id 0 4 = "msg_") ->
           Some
-            (Http_server.json_response ~status:400
+            (crate::http_server::JsonResponse ~status:400
                (Json.Object
                   [ ("_tag", Json.String "InvalidRequestError");
                     ( "message",
                       Json.String
                         "Expected a string starting with \"msg_\"\n  at [\"inboxID\"]" );
                     ("kind", Json.String "Params") ]))
-      | _ -> None
+      _ => None
     in
     let session_param_error =
-      match param params "sessionID" with
-      | Some session_id
+      match param params "sessionID" {
+      | Some(session_id)
         when not
                (String.length session_id >= 3
                && String.sub session_id 0 3 = "ses") ->
@@ -598,14 +596,14 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
              then
                invalid_request ~field:"sessionID" "Invalid session ID"
              else
-               Http_server.json_response ~status:400
+               crate::http_server::JsonResponse ~status:400
                  (Json.Object
                     [ ("_tag", Json.String "InvalidRequestError");
                       ( "message",
                         Json.String
                           "Expected a string starting with \"ses\"\n  at [\"sessionID\"]" );
                       ("kind", Json.String "Params") ]))
-      | _ -> None
+      _ => None
     in
     /* Session permission/form routes resolve the session in the
        session-location middleware before the requestID/formID
@@ -614,11 +612,11 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
        not Params 400; a bad-prefix sessionID still 400s first). */
     let session_missing_error =
       if session_location_operation then
-        match param params "sessionID" with
-        | Some session_id
-          when Session_store.get ctx.store session_id = None ->
+        match param params "sessionID" {
+        | Some(session_id)
+          when crate::session_store::Get ctx.store session_id = None ->
             Some (session_not_found session_id)
-        | _ -> None
+        _ => None
       else None
     in
     /* Params decode follows schema field order
@@ -794,3 +792,10 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
   | Some (Ok response) -> Some response
   | Some (Error response) -> Some response
 
+
+}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}
+*/
+*/

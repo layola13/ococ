@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 /* Core provider plugins, mirroring
-   packages/core/src/plugin/provider/*.ts (read as plain text only).
+   packages/core/src/plugin/provider/* .ts (read as plain text only).
    Each plugin registers integration auth methods (env/key/oauth/
    external), derives provider settings/headers, and some discover
    models from a remote/local endpoint. This module ports the pure
@@ -41,7 +41,7 @@ pub struct Plugin {
     pub integration_id: String,
     pub methods: Vec<auth_method>,
     // RT-TODO field: /* Model discovery endpoint path relative to the provider base, if
-     the plug
+    // RT-TODO field cont: the plug
     pub default_base_url: Option<String>,
     pub key_header: Option<String>,
 }
@@ -159,7 +159,7 @@ pub fn gateway_url(input: RtAny, suffix: RtAny) -> RtAny {
 }
 
 /* gateway.ts catalogAliases / makers, for resolving a gateway model
-   ID's catalog entry. */
+   IDRtAny catalog entry. */
 pub fn catalog_aliases() -> RtAny {
       [
         ("bedrock", "amazon-bedrock");
@@ -178,7 +178,7 @@ pub fn catalog_makers() -> RtAny {
    gateway's own provider) is never searched, and a Portkey-style
    [@slug/] prefix names no catalog. Returns (catalogs, candidates). */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
-pub fn catalog_search(self: RtAny, id: RtAny) -> RtAny {
+pub fn catalog_search( self_: RtAny, id: RtAny) -> RtAny {
       let slash = try rt_string_index id '/' with Not_found -> -1 ;
       let prefix =
         if slash > 0 && not (starts_with prefix: "@" id) then
@@ -210,7 +210,7 @@ pub fn user_agent(channel: RtAny, version: RtAny, name: RtAny) -> RtAny {
 /* ---------- github-copilot.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Copilot = struct
+pub mod copilot { // RT-TODO module
   let client_id = "Ov23li8tweQw6odWQebz"
   let api_version = "2026-08-01"
   let user_api_version = "2025-04-01"
@@ -294,7 +294,7 @@ module Copilot = struct
 /* ---------- azure.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Azure = struct
+pub mod azure { // RT-TODO module
   let cognitive_scope = "https://cognitiveservices.azure.com/.default"
   let foundry_scope = "https://ai.azure.com/.default"
   let management_scope = "https://management.azure.com/.default"
@@ -305,7 +305,7 @@ module Azure = struct
   /* /^[a-zA-Z0-9][a-zA-Z0-9-]*$/ */
   let valid_resource_name name =
     let alnum c =
-      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+      (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
     in
     rt_string_length name > 0
     && alnum name[0]
@@ -319,7 +319,7 @@ module Azure = struct
 /* ---------- cloudflare-*.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Cloudflare = struct
+pub mod cloudflare { // RT-TODO module
   let account_field =
     field "accountId" "Enter your Cloudflare Account ID"
       "e.g. 1234567890abcdef1234567890abcdef"
@@ -349,7 +349,7 @@ module Cloudflare = struct
 /* ---------- openrouter.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Openrouter = struct
+pub mod openrouter { // RT-TODO module
   let package = "@opencode/ai/providers/openrouter"
   let default_base_url = "https://openrouter.ai/api/v1"
 
@@ -363,14 +363,14 @@ module Openrouter = struct
 
   let user_models_url base_url = base_url + "/models/user?output_modalities=all"
 
-  /* Tolerant decode: one malformed entry cannot discard the list. */
+  /* Tolerant decode: one malformed entry cannot discard Vec<the>. */
   let decode_user_models (json : crate::json::t) =
     match crate::json::find "data" json with
-    | Some (Json.Array items) ->
+    | Some (crate::json::Array items) ->
         rt_list_filter_map
           (fun item ->
             match crate::json::find "id" item with
-            | Some (Json.String id) when id != "" -> Some id
+            | Some (crate::json::String id) when id != "" -> Some id
             | _ -> None)
           items
     | _ -> []
@@ -384,7 +384,7 @@ module Openrouter = struct
 /* ---------- xai.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Xai = struct
+pub mod xai { // RT-TODO module
   let client_id = "b1a00492-073a-47ea-816f-4c329264a828"
   let issuer = "https://auth.x.ai/oauth2"
   let device_grant = "urn:ietf:params:oauth:grant-type:device_code"
@@ -399,7 +399,7 @@ module Xai = struct
 /* ---------- chatgpt.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Chatgpt = struct
+pub mod chatgpt { // RT-TODO module
   let registration_client_id = "dynamic_agent_client"
   let agent_name = "OpenCode"
   let issuer = "https://auth.openai.com"
@@ -415,7 +415,7 @@ module Chatgpt = struct
 /* ---------- gitlab.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Gitlab = struct
+pub mod gitlab { // RT-TODO module
   let bundled_client_id =
     "fd180700a8f9c5d5557aca231632dd0611a1135a3bb510a741d5a988a3394fa7"
 
@@ -439,7 +439,7 @@ module Gitlab = struct
 /* ---------- snowflake-cortex.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Snowflake = struct
+pub mod snowflake { // RT-TODO module
   let client_id = "LOCAL_APPLICATION"
 
   let normalize_account = function
@@ -458,7 +458,7 @@ module Snowflake = struct
 /* ---------- poe.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Poe = struct
+pub mod poe { // RT-TODO module
   let client_id = "client_728290227fc048cc9262091a1ea197ea"
   let issuer = "https://poe.com"
   let token_url = "https://api.poe.com/token"
@@ -513,7 +513,7 @@ module Poe = struct
 /* ---------- databricks.ts / neon.ts / sap-ai-core.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Databricks = struct
+pub mod databricks { // RT-TODO module
   /* The template adds its own scheme; tooling documents the host
      with one, so strip scheme and trailing slashes. */
   let normalize_host host =
@@ -557,7 +557,7 @@ module Databricks = struct
 
 
 // RT-TODO: nested module/functor
-module Sap = struct
+pub mod sap { // RT-TODO module
   let env_names =
     [ "AICORE_SERVICE_KEY"; "AICORE_DEPLOYMENT_ID"; "AICORE_RESOURCE_GROUP" ]
 
@@ -579,7 +579,7 @@ pub struct LocalModel {
 }
 
 // RT-TODO: nested module/functor
-module Local = struct
+pub mod local { // RT-TODO module
   let request_timeout_s = 15
   let discovery_interval_s = 30
   let package = "@opencode/ai/providers/openai-compatible"
@@ -599,7 +599,7 @@ module Local = struct
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_string(json: RtAny, key: RtAny) -> RtAny {
-      match crate::json::find key json with Some (Json.String s) -> Some s | _ -> None
+      match crate::json::find key json with Some (crate::json::String s) -> Some s | _ -> None
 }
 
 // RT-TODO: compile-loop fix: match arms/application
@@ -611,7 +611,7 @@ pub fn json_int(json: RtAny, key: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_bool(json: RtAny, key: RtAny) -> RtAny {
-      match crate::json::find key json with Some (Json.Bool b) -> Some b | _ -> None
+      match crate::json::find key json with Some (crate::json::Bool b) -> Some b | _ -> None
 }
 
 // RT-TODO: compile-loop fix: closure
@@ -620,7 +620,7 @@ pub fn sort_models(models: RtAny) -> RtAny {
 }
 
 // RT-TODO: nested module/functor
-module Ollama = struct
+pub mod ollama { // RT-TODO module
   let origin = "http://127.0.0.1:11434"
   let strip_suffixes = [ "/v1"; "/api" ]
 
@@ -628,7 +628,7 @@ module Ollama = struct
      decides inclusion, tools/vision/context come from show. */
   let decode ~tags ~show =
     match crate::json::find "models" tags with
-    | Some (Json.Array items) ->
+    | Some (crate::json::Array items) ->
         items
         |> rt_list_filter_map (fun item ->
                match json_string item "model" with
@@ -641,7 +641,7 @@ module Ollama = struct
                | Some info ->
                    let capabilities =
                      match crate::json::find "capabilities" info with
-                     | Some (Json.Array caps) ->
+                     | Some (crate::json::Array caps) ->
                          rt_list_filter_map crate::json::as_string caps
                      | _ -> []
                    in
@@ -657,7 +657,7 @@ module Ollama = struct
                      in
                      let context =
                        match crate::json::find "model_info" info with
-                       | Some (Json.Object fields) ->
+                       | Some (crate::json::Object fields) ->
                            rt_list_find_map
                              (fun (key, value) ->
                                if ends_with suffix: ".context_length" key then
@@ -684,13 +684,13 @@ module Ollama = struct
 
 
 // RT-TODO: nested module/functor
-module Lmstudio = struct
+pub mod lmstudio { // RT-TODO module
   let origin = "http://127.0.0.1:1234"
   let strip_suffixes = [ "/api/v1"; "/v1" ]
 
   let decode (json : crate::json::t) =
     match crate::json::find "models" json with
-    | Some (Json.Array items) ->
+    | Some (crate::json::Array items) ->
         items
         |> rt_list_filter_map (fun item ->
                match (json_string item "type", json_string item "key") with
@@ -704,7 +704,7 @@ module Lmstudio = struct
                    in
                    let loaded_contexts =
                      match crate::json::find "loaded_instances" item with
-                     | Some (Json.Array instances) ->
+                     | Some (crate::json::Array instances) ->
                          rt_list_filter_map
                            (fun instance ->
                              match crate::json::find "config" instance with
@@ -743,12 +743,12 @@ module Lmstudio = struct
 
 
 // RT-TODO: nested module/functor
-module Vllm = struct
+pub mod vllm { // RT-TODO module
   let origin = "http://127.0.0.1:8000"
 
   let decode (json : crate::json::t) =
     match crate::json::find "data" json with
-    | Some (Json.Array items) ->
+    | Some (crate::json::Array items) ->
         items
         |> rt_list_filter_map (fun item ->
                match (json_string item "id", json_string item "owned_by") with
@@ -772,15 +772,15 @@ module Vllm = struct
 /* ---------- gateways: litellm/portkey/kong/bifrost/modal ---------- */
 
 // RT-TODO: nested module/functor
-module Gateway_plugin = struct
+pub mod gateway_plugin { // RT-TODO module
   type spec = {
-    provider_id : string;
-    key_env : string list;
-    base_url_env : string list;
-    key_header : string option;
-    default_root : string option;
-    non_chat_markers : string list;
-    max_pages : int option;
+    provider_id : String;
+    key_env : Vec<String>;
+    base_url_env : Vec<String>;
+    key_header : Option<String>;
+    default_root : Option<String>;
+    non_chat_markers : Vec<String>;
+    max_pages : Option<i64>;
   }
 
   let litellm =
@@ -837,9 +837,9 @@ module Gateway_plugin = struct
   /* LiteLLM chat modes kept from deployment discovery. */
   let litellm_chat_mode mode = mode = "chat" || mode = "responses"
 
-  /* discovery.ts gateway list cache key: one SharedCache entry
+  /* discovery.ts Vec<gateway> cache key: one SharedCache entry
      per provider connection, so a credential, key, header,
-     format, or list-URL change refetches at once while an
+     format, Vec<or>-URL change refetches at once while an
      unchanged gateway refreshes on the cache interval. Secrets
      enter only as fingerprints. */
   let discovery_cache_key ~provider_id ~credential_id ~api_key ~headers
@@ -863,7 +863,7 @@ module Gateway_plugin = struct
 
 
 // RT-TODO: nested module/functor
-module Modal = struct
+pub mod modal { // RT-TODO module
   let env_name = "MODAL_PROXY_TOKEN"
 
   let models_cache_key ~connection_key ~fingerprint ~base_url =

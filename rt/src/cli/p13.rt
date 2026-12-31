@@ -19,12 +19,12 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
       ;
       let field input name =
         match input with
-        | Message.Object fields -> rt_list_assoc_opt name fields
+        | crate::message::Object fields -> rt_list_assoc_opt name fields
         | _ -> None
       ;
       let string_field input name =
         match field input name with
-        | Some (Message.String value) -> Some value
+        | Some (crate::message::String value) -> Some value
         | _ -> None
       ;
       let resource_of absolute =
@@ -44,7 +44,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
       let authorize_external paths =
         let outside =
           rt_list_filter
-            (fun path -> not (crate::tool_read::contains root: cwd path))
+            (fun path -> not ( crate_::tool_read::contains root: cwd path))
             paths
         ;
         match outside with
@@ -73,7 +73,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
       let assert_generate action input model_ref =
         let metadata =
           match input with
-          | Message.Object fields ->
+          | crate::message::Object fields ->
               List.filter
                 (fun (name, _) ->
                   List.mem name
@@ -90,8 +90,8 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                       "path";
                     ])
                 fields
-              @ [ ("model", Message.String model_ref) ]
-          | _ -> [ ("model", Message.String model_ref) ]
+              @ [ ("model", crate::message::String model_ref) ]
+          | _ -> [ ("model", crate::message::String model_ref) ]
         ;
         assert_leaf action [ model_ref ] (Some [ "*" ]) metadata
       ;
@@ -99,7 +99,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
         match
           assert_leaf "webfetch" [ source ]
             (Some (Permission.site source))
-            [ ("url", Message.String source) ]
+            [ ("url", crate::message::String source) ]
         with
         | Error message -> Error message
         | Ok () ->
@@ -140,17 +140,17 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
         let prompt = Option.value (string_field input "prompt") ~default:"" ;
         let images =
           match field input "images" with
-          | Some (Message.Array items) ->
+          | Some (crate::message::Array items) ->
               List.filter_map
-                (function Message.String value -> Some value | _ -> None)
+                (function crate::message::String value -> Some value | _ -> None)
                 items
           | _ -> []
         ;
         let aspect = string_field input "aspect" ;
         let configured =
           match media_setting ctx "image" with
-          | Tool_media.Enabled configured -> configured
-          | Tool_media.Disabled -> None
+          | crate::tool_media::Enabled configured -> configured
+          | crate::tool_media::Disabled -> None
         ;
         let available = List.map media_model_of (media_models ctx "image") ;
         match
@@ -176,12 +176,12 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                   | Some path ->
                       media_strip_extension (media_resolve_path ~cwd path)
                   | None ->
-                      let paths = Platform.Paths.current () ;
+                      let paths = crate::platform::Paths.current () ;
                       Filename.concat
                         (Filename.concat
                            (Filename.concat paths.tmp "images")
                            session.Session.id)
-                        ("image_" ^ Message.Identifier.ascending ())
+                        ("image_" ^ crate::message::Identifier.ascending ())
                 ;
                 match assert_generate "generate_image" input model_ref with
                 | Error message -> Error message
@@ -227,48 +227,48 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                               let job =
                                 crate::background_jobs::register
                                   session_id: session.crate::session::id
-                                  kind: Background_jobs.Image ~id path: stem
+                                  kind: crate::background_jobs::Image ~id path: stem
                                   model: model_ref ()
                               ;
                               let payload =
-                                Json.Object
+                                crate::json::Object
                                   ([
                                      ( "model",
-                                       Json.Object
+                                       crate::json::Object
                                          ([
                                             ( "providerID",
-                                              Json.String
+                                              crate::json::String
                                                 resolved.model.provider_id );
-                                            ("id", Json.String resolved.model.id);
+                                            ("id", crate::json::String resolved.model.id);
                                           ]
                                          @
                                          match resolved.variant with
                                          | Some variant ->
-                                             [ ("variant", Json.String variant) ]
+                                             [ ("variant", crate::json::String variant) ]
                                          | None -> []) );
-                                     ("prompt", Json.String prompt);
+                                     ("prompt", crate::json::String prompt);
                                      ( "images",
-                                       Json.Array
+                                       crate::json::Array
                                          (rt_list_map
                                             (fun (bytes, mime) ->
-                                              Json.Object
+                                              crate::json::Object
                                                 [
                                                   ( "data",
-                                                    Json.String
+                                                    crate::json::String
                                                       (Generate_ops
                                                        .base64_encode bytes) );
-                                                  ("mime", Json.String mime);
+                                                  ("mime", crate::json::String mime);
                                                 ])
                                             loaded) );
                                    ]
                                   @ (match aspect with
                                      | Some aspect ->
-                                         [ ("aspect", Json.String aspect) ]
+                                         [ ("aspect", crate::json::String aspect) ]
                                      | None -> [])
                                   @
                                   match string_field input "resolution" with
                                   | Some resolution ->
-                                      [ ("resolution", Json.String resolution) ]
+                                      [ ("resolution", crate::json::String resolution) ]
                                   | None -> [])
                               ;
                               let env = media_env ctx ;
@@ -278,8 +278,8 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                      let settle state body =
                                        crate::background_jobs::settle job
                                          (if state = "error" then
-                                            Background_jobs.Error_status
-                                          else Background_jobs.Completed)
+                                            crate::background_jobs::Error_status
+                                          else crate::background_jobs::Completed)
                                          body;
                                        ignore
                                          (deliver_media_notice ctx
@@ -299,7 +299,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                      | Ok result -> (
                                          let outputs =
                                            match crate::json::find "images" result with
-                                           | Some (Json.Array items) -> items
+                                           | Some (crate::json::Array items) -> items
                                            | _ -> []
                                          ;
                                          if outputs = [] then
@@ -311,10 +311,10 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                          else
                                            let warnings =
                                              match Json.find "warnings" result with
-                                             | Some (Json.Array items) ->
+                                             | Some (crate::json::Array items) ->
                                                  List.filter_map
                                                    (function
-                                                     | Json.String w -> Some w
+                                                     | crate::json::String w -> Some w
                                                      | _ -> None)
                                                    items
                                              | _ -> []
@@ -352,7 +352,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                                    Option.value
                                                      (Option.bind mime (fun mime ->
                                                           List.assoc_opt mime
-                                                            Tool_media.Image
+                                                            crate::tool_media::Image
                                                             .extensions))
                                                      ~default:".png"
                                                  in
@@ -392,24 +392,24 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                                    | None -> "no image"))
                                            else
                                              settle "completed"
-                                               (Tool_media.Image.finished_output
+                                               (crate::tool_media::Image.finished_output
                                                   ~written:!written
                                                   ~total:(List.length outputs)
                                                   ~ref:model_ref ~warnings
                                                   ~failed:!failed)))
                                    ());
                               let started =
-                                Tool_media.Image.started_output ~id
+                                crate::tool_media::Image.started_output ~id
                                   ~ref:model_ref ~stem ~note:resolved.note ~wait
                               in
                               Ok
                                 ( started,
-                                  Some (Message.String started),
+                                  Some (crate::message::String started),
                                   Some
                                     [
-                                      ("path", Message.String stem);
-                                      ("model", Message.String model_ref);
-                                      ("jobID", Message.String id);
+                                      ("path", crate::message::String stem);
+                                      ("model", crate::message::String model_ref);
+                                      ("jobID", crate::message::String id);
                                     ] )))))
       in
       let generate_video input =
@@ -417,8 +417,8 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
         let aspect = string_field input "aspect" in
         let configured =
           match media_setting ctx "video" with
-          | Tool_media.Enabled configured -> configured
-          | Tool_media.Disabled -> None
+          | crate::tool_media::Enabled configured -> configured
+          | crate::tool_media::Disabled -> None
         in
         let available = List.map media_model_of (media_models ctx "video") in
         match
@@ -470,20 +470,20 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                       if media_is_url value then
                         match
                           assert_leaf "webfetch" [ value ]
-                            (Some (crate::permission::site value))
-                            [ ("url", Message.String value) ]
+                            (Some ( crate_::permission::site value))
+                            [ ("url", crate::message::String value) ]
                         with
                         | Error message -> Error message
                         | Ok () ->
                           Ok
-                            (Json.Object
+                            (crate::json::Object
                                ([
-                                  ("type", Json.String "url");
-                                  ("url", Json.String value);
+                                  ("type", crate::json::String "url");
+                                  ("url", crate::json::String value);
                                 ]
                                @
                                match crate::tool_media::video::url_type value with
-                               | Some mime -> [ ("mime", Json.String mime) ]
+                               | Some mime -> [ ("mime", crate::json::String mime) ]
                                | None -> []))
                       else
                         match
@@ -511,22 +511,22 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                        (String.concat ", " expect))
                                 else
                                   Ok
-                                    (Json.Object
+                                    (crate::json::Object
                                        [
-                                         ("type", Json.String kind);
+                                         ("type", crate::json::String kind);
                                          ( "data",
-                                           Json.String
+                                           crate::json::String
                                              (Generate_ops.base64_encode bytes) );
-                                         ("mime", Json.String mime);
+                                         ("mime", crate::json::String mime);
                                        ]))
                     in
                     let start = string_field input "start" in
                     let finish = string_field input "}" in
                     let references =
                       match field input "references" with
-                      | Some (Message.Array items) ->
+                      | Some (crate::message::Array items) ->
                           List.filter_map
-                            (function Message.String v -> Some v | _ -> None)
+                            (function crate::message::String v -> Some v | _ -> None)
                             items
                       | _ -> []
                     in
@@ -553,8 +553,8 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                      | Ok loaded ->
                          let duration =
                            match field input "duration" with
-                           | Some (Message.Int value) -> Some value
-                           | Some (Message.Float value) ->
+                           | Some (crate::message::Int value) -> Some value
+                           | Some (crate::message::Float value) ->
                                Some (int_of_float value)
                            | _ ->
                                Tool_media.configured_duration configured
@@ -562,22 +562,22 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                          in
                          (
                               let payload =
-                                Json.Object
+                                crate::json::Object
                                   ([
                                      ( "model",
-                                       Json.Object
+                                       crate::json::Object
                                          ([
                                             ( "providerID",
-                                              Json.String
+                                              crate::json::String
                                                 resolved.model.provider_id );
-                                            ("id", Json.String resolved.model.id);
+                                            ("id", crate::json::String resolved.model.id);
                                           ]
                                          @
                                          match resolved.variant with
                                          | Some variant ->
-                                             [ ("variant", Json.String variant) ]
+                                             [ ("variant", crate::json::String variant) ]
                                          | None -> []) );
-                                     ("prompt", Json.String prompt);
+                                     ("prompt", crate::json::String prompt);
                                    ]
                                   @ (let start_media, rest =
                                        match (start, loaded) with
@@ -597,34 +597,34 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                      else
                                        [
                                          ( "references",
-                                           Json.Array references_media );
+                                           crate::json::Array references_media );
                                        ])
                                   @ (match duration with
                                      | Some duration ->
                                          [
                                            ( "duration",
-                                             Json.Number
+                                             crate::json::Number
                                                (string_of_int duration) );
                                          ]
                                      | None -> [])
                                   @ (match aspect with
                                      | Some aspect ->
-                                         [ ("aspect", Json.String aspect) ]
+                                         [ ("aspect", crate::json::String aspect) ]
                                      | None -> [])
                                   @ (match string_field input "resolution" with
                                      | Some resolution ->
-                                         [ ("resolution", Json.String resolution) ]
+                                         [ ("resolution", crate::json::String resolution) ]
                                      | None -> [])
                                   @ (match field input "sound" with
-                                     | Some (Message.Bool sound) ->
-                                         [ ("sound", Json.Bool sound) ]
+                                     | Some (crate::message::Bool sound) ->
+                                         [ ("sound", crate::json::Bool sound) ]
                                      | _ -> [])
                                   @ [
-                                      ("sessionID", Json.String session.Session.id);
-                                      ("name", Json.String file);
-                                      ("path", Json.String file);
+                                      ("sessionID", crate::json::String session.Session.id);
+                                      ("name", crate::json::String file);
+                                      ("path", crate::json::String file);
                                       ( "directory",
-                                        Json.String (session_directory session) );
+                                        crate::json::String (session_directory session) );
                                     ])
                               in
                               let env = media_env ctx in
@@ -636,7 +636,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                | Ok created ->
                                    let provider_id =
                                      rt_option_value
-                                       (rt_option_bind (crate::json::find "id" created)
+                                       (rt_option_bind ( crate_::json::find "id" created)
                                           crate::json::as_string)
                                        default: ""
                                    in
@@ -670,8 +670,7 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                         target: (Some target) agent: None resume: true);
                                    Ok
                                      (let started =
-                                        crate::tool_media::video::started_output ~id
-                                          ref: model_ref
+                                        crate::tool_media::video::started_output ~RtRef<id>: model_ref
                                           model_given: 
                                             (match string_field input "model" with
                                              | Some model -> model != ""
@@ -679,12 +678,12 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
                                           ~file ~wait
                                       in
                                       ( started,
-                                        Some (Message.String started),
+                                        Some (crate::message::String started),
                                        Some
                                          [
-                                           ("path", Message.String file);
-                                           ("model", Message.String model_ref);
-                                           ("jobID", Message.String id);
+                                           ("path", crate::message::String file);
+                                           ("model", crate::message::String model_ref);
+                                           ("jobID", crate::message::String id);
                                          ] )))))))
       in
       fun ~message_id ~call_id name input ->
@@ -706,23 +705,23 @@ pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
    the next step via the stored session cwd, location untouched. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application, nested module/functor
 pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) -> RtAny {
-      let module Cd = Tool_cd_classify.Cd ;
+      let module Cd = crate::tool_cd_classify::Cd ;
       match path with
       | None ->
           crate::session::set_cwd session None;
           persist_session ctx session;
           Ok
-            ( crate::cd::reset_content,
+            ( crate_::cd::reset_content,
               Some
-                (Message.Object
-                   [ ("cwd", Message.Null); ("environment", Message.Null) ]),
+                (crate::message::Object
+                   [ ("cwd", crate::message::Null); ("environment", crate::message::Null) ]),
               None )
       | Some trimmed -> (
           match crate::cd::classify trimmed with
-          | Cd.Machine _ -> Error (crate::cd::unable (Some trimmed))
-          | Cd.Refused message ->
-              Error (crate::cd::unable (Some trimmed) + ": " + message)
-          | Cd.Local raw ->
+          | crate::cd::Machine _ -> Error ( crate_::cd::unable (Some trimmed))
+          | crate::cd::Refused message ->
+              Error ( crate_::cd::unable (Some trimmed) + ": " + message)
+          | crate::cd::Local raw ->
               let cwd = session_cwd_directory session ;
               let location = session_directory session ;
               let expanded =
@@ -741,21 +740,21 @@ pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) 
                     (fun path ->
                       try
                         match (rt_unix_stat path).rt_unix_st_kind with
-                        | Unix.S_DIR -> Some File_access.Directory
-                        | _ -> Some File_access.File
+                        | crate::unix::S_DIR -> Some crate::file_access::Directory
+                        | _ -> Some crate::file_access::File
                       with _ -> None);
                   exists = rt_sys_file_exists;
                   ready = true;
                 }
               ;
               let target =
-                crate::file_access::resolve access kind: File_access.Directory expanded
+                crate::file_access::resolve access kind: crate::file_access::Directory expanded
               ;
               let worktrees =
                 match ctx.wired with
                 | Some wired -> (
                     match
-                      crate::sqlite_store::worktree_list (crate::store_wiring::db wired)
+                      crate::sqlite_store::worktree_list ( crate_::store_wiring::db wired)
                         project_id: session.crate::session::projectID
                     with
                     | Ok entries ->
@@ -781,25 +780,25 @@ pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) 
                       save: 
                         (rt_option_map (fun save -> [ save ])
                            external_.crate::file_access::save)
-                      metadata: [ ("cd", Message.Bool true) ]
+                      metadata: [ ("cd", crate::message::Bool true) ]
               ;
               (match authorized with
                | Error _ as error -> error
                | Ok () ->
                    if not (rt_sys_file_exists expanded) then
-                     Error (crate::cd::not_exist trimmed)
+                     Error ( crate_::cd::not_exist trimmed)
                    else if not (rt_sys_is_directory expanded) then
-                     Error (crate::cd::not_directory trimmed)
+                     Error ( crate_::cd::not_directory trimmed)
                    else {
                      crate::session::set_cwd session (Some (expanded, "local"));
                      persist_session ctx session;
                      Ok
-                       ( crate::cd::set_content expanded,
+                       ( crate_::cd::set_content expanded,
                          Some
-                           (Message.Object
+                           (crate::message::Object
                               [
-                                ("cwd", Message.String expanded);
-                                ("environment", Message.String "local");
+                                ("cwd", crate::message::String expanded);
+                                ("environment", crate::message::String "local");
                               ]),
                          None )
                    }))
@@ -810,17 +809,17 @@ pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) 
    generate through Generate_ops, key answers by name. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application, nested module/functor
 pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny {
-      let module Classify = Tool_cd_classify.Classify ;
+      let module Classify = crate::tool_cd_classify::Classify ;
       let models = media_models ctx "decision" ;
       let field name =
         match payload with
-        | Message.Object fields -> rt_list_assoc_opt name fields
+        | crate::message::Object fields -> rt_list_assoc_opt name fields
         | _ -> None
       ;
       let resolve =
         match field "model" with
-        | Some (Message.String input) when input != "" -> (
-            /* Model.Ref: provider/id with an optional #variant suffix
+        | Some (crate::message::String input) when input != "" -> (
+            /* crate::model::Ref: provider/id with an optional #variant suffix
                that lookup ignores; the id may contain slashes. */
             let input =
               match rt_string_index_opt input '#' with
@@ -828,14 +827,14 @@ pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny 
               | None -> input
             ;
             match rt_string_index_opt input '/' with
-            | None -> Error (crate::classify::invalid_model input)
+            | None -> Error ( crate_::classify::invalid_model input)
             | Some i ->
                 let provider = rt_string_sub input 0 i ;
                 let id =
                   rt_string_sub input (i + 1) (rt_string_length input - i - 1)
                 ;
                 if provider = "" || id = "" then
-                  Error (crate::classify::invalid_model input)
+                  Error ( crate_::classify::invalid_model input)
                 else
                   match
                     rt_list_find_opt
@@ -844,7 +843,7 @@ pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny 
                       models
                   with
                   | Some model -> Ok model
-                  | None -> Error (crate::classify::unavailable_model provider id))
+                  | None -> Error ( crate_::classify::unavailable_model provider id))
         | _ -> (
             let provider =
               rt_option_map
@@ -866,42 +865,42 @@ pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny 
       match resolve with
       | Error _ as e -> e
       | Ok model ->
-          let ref = model.provider_id + "/" + model.model_id ;
+          let ref_ = model.provider_id + "/" + model.model_id ;
           let to_json = function
-            | Message.Null -> Json.Null
-            | Message.Bool b -> Json.Bool b
-            | Message.Int n -> Json.Number (string_of_int n)
-            | Message.Float f -> Json.Number (format! "%g" f)
-            | Message.String s -> Json.String s
-            | Message.Array items -> Json.Array (rt_list_map to_json items)
-            | Message.Object fields ->
-                Json.Object (rt_list_map (fun (k, v) -> (k, to_json v)) fields)
+            | crate::message::Null -> crate::json::Null
+            | crate::message::Bool b -> crate::json::Bool b
+            | crate::message::Int n -> crate::json::Number (string_of_int n)
+            | crate::message::Float f -> crate::json::Number (format! "%g" f)
+            | crate::message::String s -> crate::json::String s
+            | crate::message::Array items -> crate::json::Array (rt_list_map to_json items)
+            | crate::message::Object fields ->
+                crate::json::Object (rt_list_map (fun (k, v) -> (k, to_json v)) fields)
           ;
           let of_json = function
-            | Json.Null -> Message.Null
-            | Json.Bool b -> Message.Bool b
-            | Json.Number n -> (
+            | crate::json::Null -> crate::message::Null
+            | crate::json::Bool b -> crate::message::Bool b
+            | crate::json::Number n -> (
                 match int_of_string_opt n with
-                | Some i -> Message.Int i
+                | Some i -> crate::message::Int i
                 | None ->
-                    Message.Float (rt_option_value (float_of_string_opt n) default: 0.))
-            | Json.String s -> Message.String s
-            | Json.Array items -> Message.Array (rt_list_map of_json items)
-            | Json.Object fields ->
-                Message.Object (rt_list_map (fun (k, v) -> (k, of_json v)) fields)
+                    crate::message::Float (rt_option_value (float_of_string_opt n) default: 0.))
+            | crate::json::String s -> crate::message::String s
+            | crate::json::Array items -> crate::message::Array (rt_list_map of_json items)
+            | crate::json::Object fields ->
+                crate::message::Object (rt_list_map (fun (k, v) -> (k, of_json v)) fields)
           ;
           let body =
-            Json.Object
+            crate::json::Object
               [
                 ( "model",
-                  Json.Object
+                  crate::json::Object
                     [
-                      ("providerID", Json.String model.provider_id);
-                      ("modelID", Json.String model.model_id);
+                      ("providerID", crate::json::String model.provider_id);
+                      ("modelID", crate::json::String model.model_id);
                     ] );
-                ("input", to_json (rt_option_value (field "input") default: Message.Null));
+                ("input", to_json (rt_option_value (field "input") default: crate::message::Null));
                 ( "questions",
-                  to_json (rt_option_value (field "questions") default: Message.Null) );
+                  to_json (rt_option_value (field "questions") default: crate::message::Null) );
               ]
           ;
           (match crate::generate_ops::generate_decisions (media_env ctx) body with
@@ -909,11 +908,11 @@ pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny 
           | Ok result ->
               let answers =
                 match crate::json::find "answers" result with
-                | Some (Json.Array items) -> rt_list_map of_json items
+                | Some (crate::json::Array items) -> rt_list_map of_json items
                 | _ -> []
               ;
               let metadata =
-                [ ("model", Message.String ref) ]
+                [ ("model", crate::message::RtRef<String>) ]
                 @ (match crate::json::find "cost" result with
                   | Some cost -> [ ("cost", of_json cost) ]
                   | None -> [])
@@ -924,6 +923,6 @@ pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny 
               ;
               Ok
                 ( rt_string_concat "\n" (rt_list_map crate::classify::line answers),
-                  Some (crate::classify::output_of_answers answers),
+                  Some ( crate_::classify::output_of_answers answers),
                   Some metadata ))
 }

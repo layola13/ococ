@@ -1,807 +1,700 @@
 // Ported from lib/mcp.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn header_token(text: _) {
-  text != ""
-  && string_for_all
-       (|c ->
-         (c >= 'a' && c <= 'z')
-         || (c >= 'A' && c <= 'Z')
-         || (c >= '0' && c <= '9')
-         || string_contains "!#$%&'*+-.^_`|~" c)
-       text
-}
-pub fn unreachable_keys() {
-  [
-    "items"; "prefixItems"; "contains"; "additionalProperties";
-    "unevaluatedProperties"; "unevaluatedItems"; "propertyNames";
-    "patternProperties"; "dependentSchemas"; "oneOf"; "anyOf"; "allOf";
-    "not"; "if"; "then"; "else"; "$defs"; "definitions";
-  ]
 
-/* The annotated arguments of an input schema, or why its
-   annotations are invalid (client.ts headerParams). */
+pub fn header_token<T0, R>(text: T0) -> R /* RT-TODO: signature types */ {
+  ((text != "") &&string_for_all((|c|{
+    ((((((c >= 'a') &&(c <= 'z'))) ||(((c >= 'A') &&(c <= 'Z')))) ||(((c >= '0') &&(c <= '9')))) ||string_contains("!#$%&'*+-.^_`|~",
+    c))
+  }), text))
 }
-pub fn header_params(schema: _) {
-  let params = ref [] ;
-  let seen = std::collections::HashMap::with_capacity(8) ;
-  let rec visit node path reachable =
-    match node { /* RT-TODO: match arms close */
-    | crate::json::Array items ->
-        list_find_map (|child -> visit child path false) items
-    | crate::json::Object fields -> (
-        let fault =
-          match list_assoc_opt "x-mcp-header" fields { /* RT-TODO: match arms close */
-          | None -> None
-          | Some header ->
-              let at =
-                match path { /* RT-TODO: match arms close */ [] -> "<root>" | _ -> string_concat "." path
-              ;
-              if (not reachable) || path = [] {
-                Some
-                  (at
-                 + ": x-mcp-header is only allowed on a property reached \
-                    through properties")
-              } else {
-                match header { /* RT-TODO: match arms close */
-                | crate::json::String header when header_token header -> (
-                    match list_assoc_opt "type" fields { /* RT-TODO: match arms close */
-                    | Some (crate::json::String ("string" | "integer" | "boolean")) ->
-                        if hashtbl_mem seen (string_lowercase_ascii header)
-                        {
-                          Some
-                            (format! "%s: x-mcp-header %s is declared twice"
-                               at header)
-                        } else { {
-                          hashtbl_replace seen
-                            (string_lowercase_ascii header) ();
-                          params: { path; header } :: *params;
-                          None
-                        }
-                    | _ ->
-                        Some
-                          (at
-                         + ": x-mcp-header needs a string, integer or boolean \
-                            type"))
-                | _ -> Some (at + ": x-mcp-header is not a valid header name")
-        ;
-        match fault { /* RT-TODO: match arms close */
-        | Some _ as fault -> fault
-        | None -> (
-            let from_properties =
-              match list_assoc_opt "properties" fields { /* RT-TODO: match arms close */
-              | Some (crate::json::Object properties) ->
-                  list_find_map
-                    (|(key, child) -> visit child (path + [ key ]) reachable)
-                    properties
-              | _ -> None
-            ;
-            match from_properties { /* RT-TODO: match arms close */
-            | Some _ as fault -> fault
-            | None ->
-                list_find_map
-                  (|(key, child) ->
-                    if not (list_mem key unreachable_keys) { None
-                    } else {
-                      let child =
-                        match child { /* RT-TODO: match arms close */
-                        | crate::json::Object entries
-                          when list_mem key
-                                 [
-                                   "patternProperties"; "dependentSchemas";
-                                   "$defs"; "definitions";
-                                 ] ->
-                            crate::json::Array (list_map snd entries)
-                        | other -> other
-                      ;
-                      visit child path false)
-                  fields))
-    | _ -> None
-  ;
-  match visit schema [] true { /* RT-TODO: match arms close */
-  | Some fault -> Error fault
-  | None -> Ok (list_rev *params)
 
-/* Mcp-Param-* headers for the annotated arguments that hold a
-   primitive value (client.ts paramHeaders). */
+pub fn unreachable_keys<R>() -> R /* RT-TODO: signature types */ {
+  vec!["items", "prefixItems", "contains", "additionalProperties", "unevaluatedProperties", "unevaluatedItems",
+  "propertyNames", "patternProperties", "dependentSchemas", "oneOf", "anyOf", "allOf", "not", "if", "then",
+  "else", "$defs", "definitions"]
+  /* The annotated arguments of an input schema, or why its
+     annotations are invalid (client.ts headerParams). */
 }
-pub fn param_headers(params: _, arguments: _) {
-  list_filter_map
-    (|param ->
-      let value =
-        list_fold_left
-          (|node key ->
-            match node { /* RT-TODO: match arms close */
-            | Some (crate::json::Object fields) -> list_assoc_opt key fields
-            | _ -> None)
-          (Some arguments) param.path
-      ;
-      let text =
-        match value { /* RT-TODO: match arms close */
-        | Some (crate::json::String text) -> Some text
-        | Some (crate::json::Bool flag) -> Some (string_of_bool flag)
-        | Some (crate::json::Number raw) -> (
-            match float_of_string_opt raw { /* RT-TODO: match arms close */
-            | Some number
-              when float_is_finite number
-                   && (not (float_is_integer number)
-                      || float_abs number <= 9007199254740991.0) ->
-                Some
-                  (if float_is_integer number {
-                     format! "%.0f" number
-                   } else { raw)
-            | _ -> None)
-        | _ -> None
-      ;
-      match text { /* RT-TODO: match arms close */
-      | None -> None
-      | Some text ->
-          let plain =
-            text != "" && text = string_trim text
-            && string_for_all
-                 (|c -> c = '\t' || (c >= ' ' && c <= '~'))
-                 text
-            && not
-                 (string_length text >= 11
-                 && string_sub text 0 9 = "=?base64?"
-                 && string_sub text (string_length text - 2) 2 = "?=")
-          ;
-          Some
-            ( "Mcp-Param-" + param.header,
-              if plain { text
-              } else { "=?base64?" + base64_encode text + "?=" ))
-    params
 
-/* Fails closed: a schema that can't be checked gives None.
-   Never coerces or strips fields; excess properties are an
-   error (client.ts matcher over codecFor). */
-}
-pub fn matcher(schema: _) {
-  let uncheckable =
-    let rec scan = function
-      | crate::json::Object fields ->
-          list_mem_assoc "$ref" fields
-          || list_exists (|(_, value) -> scan value) fields
-      | crate::json::Array items -> list_exists scan items
-      | _ -> false
-    ;
-    scan schema
-  ;
-  if uncheckable { None
-  } else {
-    let rec check schema value =
-      match schema { /* RT-TODO: match arms close */
-      | crate::json::Bool flag -> flag
-      | crate::json::Object fields -> (
-          let type_ok =
-            match list_assoc_opt "type" fields { /* RT-TODO: match arms close */
-            | None -> true
-            | Some (crate::json::String "object") -> (
-                match value { /* RT-TODO: match arms close */ crate::json::Object _ -> true | _ -> false)
-            | Some (crate::json::String "array") -> (
-                match value { /* RT-TODO: match arms close */ crate::json::Array _ -> true | _ -> false)
-            | Some (crate::json::String "string") -> (
-                match value { /* RT-TODO: match arms close */ crate::json::String _ -> true | _ -> false)
-            | Some (crate::json::String "boolean") -> (
-                match value { /* RT-TODO: match arms close */ crate::json::Bool _ -> true | _ -> false)
-            | Some (crate::json::String "null") -> value = crate::json::Null
-            | Some (crate::json::String "integer") -> (
-                match value { /* RT-TODO: match arms close */
-                | crate::json::Number raw -> (
-                    match float_of_string_opt raw { /* RT-TODO: match arms close */
-                    | Some number -> float_is_integer number
-                    | None -> false)
-                | _ -> false)
-            | Some (crate::json::String "number") -> (
-                match value { /* RT-TODO: match arms close */ crate::json::Number _ -> true | _ -> false)
-            | Some (crate::json::Array types) ->
-                list_exists
-                  (|ty ->
-                    check (crate::json::Object [ ("type", ty) ]) value)
-                  types
-            | Some _ -> false
-          ;
-          if not type_ok { false
-          } else {
-            let enum_ok =
-              match list_assoc_opt "enum" fields { /* RT-TODO: match arms close */
-              | Some (crate::json::Array options) -> list_mem value options
-              | _ -> true
-            ;
-            let const_ok =
-              match list_assoc_opt "const" fields { /* RT-TODO: match arms close */
-              | Some expected -> value = expected
-              | None -> true
-            ;
-            let combinators_ok =
-              (match list_assoc_opt "allOf" fields { /* RT-TODO: match arms close */
-               | Some (crate::json::Array schemas) ->
-                   list_for_all (|schema -> check schema value) schemas
-               | _ -> true)
-              && (match list_assoc_opt "anyOf" fields { /* RT-TODO: match arms close */
-                  | Some (crate::json::Array schemas) ->
-                      list_exists (|schema -> check schema value) schemas
-                  | _ -> true)
-              && (match list_assoc_opt "oneOf" fields { /* RT-TODO: match arms close */
-                  | Some (crate::json::Array schemas) ->
-                      list_length
-                        (list_filter (|schema -> check schema value) schemas)
-                      = 1
-                  | _ -> true)
-              && (match list_assoc_opt "not" fields { /* RT-TODO: match arms close */
-                  | Some schema -> not (check schema value)
-                  | None -> true)
-            ;
-            let object_ok =
-              match value { /* RT-TODO: match arms close */
-              | crate::json::Object entries ->
-                  let properties =
-                    match list_assoc_opt "properties" fields { /* RT-TODO: match arms close */
-                    | Some (crate::json::Object properties) -> properties
-                    | _ -> []
-                  ;
-                  let required =
-                    match list_assoc_opt "required" fields { /* RT-TODO: match arms close */
-                    | Some (crate::json::Array items) ->
-                        list_filter_map
-                          (function crate::json::String key -> Some key | _ -> None)
-                          items
-                    | _ -> []
-                  ;
-                  list_for_all (|key -> list_mem_assoc key entries) required
-                  && list_for_all
-                       (|(key, entry) ->
-                         match list_assoc_opt key properties { /* RT-TODO: match arms close */
-                         | Some property_schema -> check property_schema entry
-                         | None ->
-                             /* Excess properties are an error when the
-                                schema names its properties. */
-                             properties = []
-                             ||
-                             match list_assoc_opt "additionalProperties" fields { /* RT-TODO: match arms close */
-                             | Some (crate::json::Bool true) -> true
-                             | Some (crate::json::Object _ as extra) -> check extra entry
-                             | _ -> false)
-                       entries
-              | _ -> true
-            ;
-            let array_ok =
-              match (value, list_assoc_opt "items" fields) { /* RT-TODO: match arms close */
-              | crate::json::Array items, Some item_schema ->
-                  list_for_all (check item_schema) items
-              | _ -> true
-            ;
-            enum_ok && const_ok && combinators_ok && object_ok && array_ok)
-      | _ -> true
-    ;
-    Some (check schema)
-
-/* ---------- MCP Events decoding (client.ts) ---------- */
-}
-pub fn decode_event_type(value: _) {
-  match value { /* RT-TODO: match arms close */
-  | crate::json::Object fields -> (
-      match
-        ( string_field fields "name",
-          list_assoc_opt "delivery" fields,
-          list_assoc_opt "inputSchema" fields,
-          list_assoc_opt "payloadSchema" fields )
-      { /* RT-TODO: match arms close */
-      | Some name, Some (crate::json::Array delivery), Some (crate::json::Object _ as input),
-        Some (crate::json::Object _ as payload)
-        when delivery != []
-             && list_for_all
-                  (function crate::json::String _ -> true | _ -> false)
-                  delivery ->
-          Some
-            {
-              name;
-              description: string_field fields "description";
-              delivery:
-                list_filter_map
-                  (function crate::json::String text -> Some text | _ -> None)
-                  delivery;
-              input_schema: input;
-              payload_schema: payload;
-            }
-      | _ -> None)
-  | _ -> None
-}
-pub fn known_event_of(event_type: _) {
-  match header_params event_type.input_schema { /* RT-TODO: match arms close */
-  | Error _ -> None
-  | Ok headers -> (
-      match
-        (matcher event_type.input_schema, matcher event_type.payload_schema)
-      { /* RT-TODO: match arms close */
-      | Some arguments_match, Some data_match ->
-          Some { event_type; headers; arguments_match; data_match }
-      | _ -> None)
-}
-pub fn cursor_of(fields: _) {
-  match list_assoc_opt "cursor" fields { /* RT-TODO: match arms close */
-  | Some (crate::json::String cursor) -> Some (Some cursor)
-  | Some crate::json::Null | None -> Some None
-  | Some _ -> None
-}
-pub fn subscription_of(fields: _) {
-  match list_assoc_opt "_meta" fields { /* RT-TODO: match arms close */
-  | Some (crate::json::Object meta) -> (
-      match list_assoc_opt subscription_id_key meta { /* RT-TODO: match arms close */
-      | Some (crate::json::String id) -> Some id
-      | Some (crate::json::Number raw) -> (
-          match crate::json::as_int (crate::json::Number raw) { /* RT-TODO: match arms close */
-          | Some id -> Some (string_of_int id)
-          | None -> None)
-      | _ -> None)
-  | _ -> None
-}
-pub fn iso8601(text: _) {
-  let length = string_length text ;
-  length >= 20
-  && text[4] = '-' && text[7] = '-' && text[10] = 'T' && text[13] = ':'
-  &&
-  let digits from count =
-    let rec loop i =
-      i >= from + count
-      || (text[i] >= '0' && text[i] <= '9' && loop (i + 1))
-    ;
-    from + count <= length && loop from
-  ;
-  digits 0 4 && digits 5 2 && digits 8 2 && digits 11 2 && digits 14 2
-  &&
-  let month = int_of_string (string_sub text 5 2) ;
-  let day = int_of_string (string_sub text 8 2) ;
-  let hour = int_of_string (string_sub text 11 2) ;
-  month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour <= 23
-
-/* One notifications/events/* message: its subscription id and the
-   decoded message, or a termination. Malformed notifications
-   decode to None and are dropped, as the SDK schema check does. */
-}
-pub fn decode_event_notification(method_name: _, params: _) {
-  match params { /* RT-TODO: match arms close */
-  | crate::json::Object fields -> (
-      match subscription_of fields { /* RT-TODO: match arms close */
-      | None -> None
-      | Some subscription -> (
-          let error_of () =
-            match list_assoc_opt "error" fields { /* RT-TODO: match arms close */
-            | Some (crate::json::Object error) -> (
-                match
-                  ( option_bind (list_assoc_opt "code" error) crate::json::as_int,
-                    string_field error "message" )
-                { /* RT-TODO: match arms close */
-                | Some code, Some message ->
-                    Some
-                      {
-                        code;
-                        message;
-                        data: list_assoc_opt "data" error;
-                      }
-                | _ -> None)
-            | _ -> None
-          ;
-          match method_name { /* RT-TODO: match arms close */
-          | "notifications/events/active" -> (
-              match
-                ( cursor_of fields,
-                  option_bind (list_assoc_opt "heartbeatMs" fields) crate::json::as_int
-                )
-              { /* RT-TODO: match arms close */
-              | Some cursor, Some heartbeat when heartbeat > 0 ->
-                  Some
-                    ( subscription,
-                      `Message
-                        ( Event_active
-                            {
-                              cursor;
-                              truncated:
-                                bool_field fields "truncated"
-                                |> option_value ~default:false;
-                            },
-                          Some heartbeat ) )
-              | _ -> None)
-          | "notifications/events/event" -> (
-              match
-                ( string_field fields "eventId",
-                  string_field fields "name",
-                  string_field fields "timestamp",
-                  list_assoc_opt "data" fields,
-                  cursor_of fields )
-              { /* RT-TODO: match arms close */
-              | Some event_id, Some name, Some timestamp,
-                Some (crate::json::Object _ as data), Some cursor
-                when iso8601 timestamp ->
-                  Some
-                    ( subscription,
-                      `Message
-                        ( Event_event
-                            { event_id; name; timestamp; data; cursor },
-                          None ) )
-              | _ -> None)
-          | "notifications/events/heartbeat" -> (
-              match cursor_of fields { /* RT-TODO: match arms close */
-              | Some cursor ->
-                  Some
-                    ( subscription,
-                      `Message (Event_heartbeat { cursor }, None) )
-              | None -> None)
-          | "notifications/events/error" -> (
-              match error_of () { /* RT-TODO: match arms close */
-              | Some error ->
-                  Some
-                    (subscription, `Message (Event_error_message error, None))
-              | None -> None)
-          | "notifications/events/terminated" -> (
-              match error_of () { /* RT-TODO: match arms close */
-              | Some error -> Some (subscription, `Terminated error)
-              | None -> None)
-          | _ -> None))
-  | _ -> None
-
-/* ---------- MCP Apps view (tool/mcp.ts appView) ---------- */
-}
-pub struct AppView {
-    pub resource_uri: Option<String>,
-    pub visibility: Vec<String>,
-}
-pub fn app_view(_arg /* RT-TODO: param pattern tool : tool */: _) {
-  let meta =
-    match tool.meta { /* RT-TODO: match arms close */ Some (crate::json::Object fields) -> fields | _ -> []
-  ;
-  let ui =
-    match list_assoc_opt "ui" meta { /* RT-TODO: match arms close */
-    | Some (crate::json::Object fields) -> fields
-    | _ -> []
-  ;
-  let uri =
-    match string_field ui "resourceUri" { /* RT-TODO: match arms close */
-    | Some _ as uri -> uri
-    | None -> string_field meta "ui/resourceUri"
-  ;
+pub fn header_params<T0, R>(schema: T0) -> R /* RT-TODO: signature types */ {
   {
-    resource_uri:
-      (match uri { /* RT-TODO: match arms close */
-       | Some uri
-         when string_length uri >= 5 && string_sub uri 0 5 = "ui://" ->
-           Some uri
-       | _ -> None);
-    visibility:
-      (match list_assoc_opt "visibility" ui { /* RT-TODO: match arms close */
-       | Some (crate::json::Array items) ->
-           list_filter_map
-             (function crate::json::String text -> Some text | _ -> None)
-             items
-       | _ -> [ "model"; "app" ]);
-  }
-
-/* ---------- MCP Skills (SEP-2640, client.ts Skills) ---------- */
-}
-pub struct SkillFileEntry {
-    pub uri: String,
-    pub digest: String,
-    pub size: i64,
-}
-pub struct Skill {
-    pub uri: String,
-    pub frontmatter: crate::json::Json,
-    pub resources: [ `Dynamic | `Files of skill_file_entry list ],
-    pub raw: crate::json::Json,
-}
-pub struct SkillFile {
-    pub uri: String,
-    pub text: Option<String>,
-    pub blob: Option<String>,
-}
-pub struct SkillMismatch {
-    pub uri: String,
-    pub check: [ `Unlisted | `Size | `Digest | `Frontmatter ],
-    pub message: String,
-}
-pub fn decode_skill(value: _) {
-  match value { /* RT-TODO: match arms close */
-  | crate::json::Object fields -> (
-      match
-        ( string_field fields "uri",
-          list_assoc_opt "frontmatter" fields,
-          list_assoc_opt "resources" fields )
-      { /* RT-TODO: match arms close */
-      | Some uri, Some (crate::json::Object frontmatter as frontmatter_json), resources
-        when string_field frontmatter "name" != None
-             && string_field frontmatter "description" != None -> (
-          match resources { /* RT-TODO: match arms close */
-          | Some (crate::json::String "dynamic") ->
-              Some
-                {
-                  uri;
-                  frontmatter: frontmatter_json;
-                  resources: `Dynamic;
-                  raw: value;
-                }
-          | Some (crate::json::Array items) ->
-              let files =
-                list_filter_map
-                  (function
-                    | crate::json::Object file -> (
-                        match
-                          ( string_field file "uri",
-                            string_field file "digest",
-                            option_bind (list_assoc_opt "size" file) crate::json::as_int
-                          )
-                        { /* RT-TODO: match arms close */
-                        | Some uri, Some digest, Some size ->
-                            Some { uri; digest; size }
-                        | _ -> None)
-                    | _ -> None)
-                  items
-              ;
-              if list_length files = list_length items {
-                Some
-                  {
-                    uri;
-                    frontmatter: frontmatter_json;
-                    resources: `Files files;
-                    raw: value;
+    let params = rt_ref(vec![]) /* RT-TODO: ref */;
+    {
+      let seen = std::collections::HashMap::with_capacity(8);
+      {
+        fn visit(node, path, reachable) -> crate::mcp::RtTodo {
+          match node {
+            crate::json::Array(items) => list_find_map((|child|{
+              visit(child, path, false)
+            }), items), crate::json::Object(fields) => ({
+              let fault = match list_assoc_opt("x-mcp-header", fields) {
+                None => None, Some(header) => {
+                  let at = match path {
+                    [] => "<root>", _ => string_concat(".", path)
+                  };
+                  if (((!reachable)) ||(path == vec![])) {
+                    Some(((at + ": x-mcp-header is only allowed on a property reached \
+                    through properties")))
+                  } else {
+                    match header {
+                      crate::json::String(header) if header_token(header) => (match list_assoc_opt("type",
+                      fields) {
+                        Some((crate::json::String(("string"|"integer"|"boolean")))) => if hashtbl_mem(seen,
+                        (string_lowercase_ascii(header))) {
+                          Some((format!("%s: x-mcp-header %s is declared twice", at, header)))
+                        } else {
+                          {
+                            {
+                              hashtbl_replace(seen, (string_lowercase_ascii(header)), ());
+                              *params = rt_cons(RtRecord {
+                                path, header
+                              }, (*params)) /* RT-TODO: cons */ /* RT-TODO: ref assign */;
+                              None
+                            }
+                          }
+                        }, _ => Some(((at + ": x-mcp-header needs a string, integer or boolean \
+                            type")))
+                      }), _ => Some(((at + ": x-mcp-header is not a valid header name")))
+                    }
                   }
-              } else { None
-          | _ -> None)
-      | _ -> None)
-  | _ -> None
-
-/* Saved entries that still match the skill entry schema. */
-}
-pub fn decode_skills(entries: _) {
- list_filter_map decode_skill entries
-}
-pub fn skill_name(_arg /* RT-TODO: param pattern skill : skill */: _) {
-  match skill.frontmatter { /* RT-TODO: match arms close */
-  | crate::json::Object fields -> string_field fields "name"
-  | _ -> None
-
-/* The file a read asks for: SKILL.md by default, else the listed
-   file whose path below the skill folder is [ref]. */
-}
-pub fn skill_file_uri(_arg /* RT-TODO: param pattern skill : skill */: _, ref: _) {
-  match ref { /* RT-TODO: match arms close */
-  | None -> skill.uri
-  | Some ref ->
-      let folder =
-        match string_rindex_opt skill.uri '/' { /* RT-TODO: match arms close */
-        | Some index -> string_sub skill.uri 0 (index + 1)
-        | None -> skill.uri + "/"
-      ;
-      folder + ref
-
-/* Verify a read file against its entry: listed, size, digest,
-   and for SKILL.md the frontmatter name/description. */
-}
-pub fn verify_skill_file(_arg /* RT-TODO: param pattern skill : skill */: _, uri: _, content: _) /* RT-TODO: labelled/optional params */ {
-  let bytes =
-    match content { /* RT-TODO: match arms close */
-    | { text: Some text; _ } -> text
-    | { blob: Some blob; _ } -> (
-        match base64_decode blob { /* RT-TODO: match arms close */ Some bytes -> bytes | None -> blob)
-    | _ -> ""
-  ;
-  match skill.resources { /* RT-TODO: match arms close */
-  | `Dynamic -> Ok content
-  | `Files files -> (
-      match list_find_opt (|(file : skill_file_entry) -> file.uri = uri) files { /* RT-TODO: match arms close */
-      | None ->
-          Error
-            {
-              uri;
-              check: `Unlisted;
-              message:
-                format! "MCP skill file %s is not listed in %s" uri
-                  skill.uri;
-            }
-      | Some entry ->
-          if string_length bytes != entry.size {
-            Error
-              {
-                uri;
-                check: `Size;
-                message:
-                  format!
-                    "MCP skill file %s is %d bytes, listed as %d" uri
-                    (string_length bytes) entry.size;
+                }
+              };
+              match fault {
+                fault @ Some(_) => fault, None => ({
+                  let from_properties = match list_assoc_opt("properties", fields) {
+                    Some((crate::json::Object(properties))) => list_find_map((|(key, child)|{
+                      visit(child, ((path + vec![key])), reachable)
+                    }), properties), _ => None
+                  };
+                  match from_properties {
+                    fault @ Some(_) => fault, None => list_find_map((|(key, child)|{
+                      if (!(list_mem(key, unreachable_keys))) {
+                        None
+                      } else {
+                        {
+                          let child = match child {
+                            crate::json::Object(entries) if list_mem(key, vec!["patternProperties", "dependentSchemas",
+                            "$defs", "definitions"]) => crate::json::Array((list_map(snd, entries))), other => other
+                          };
+                          visit(child, path, false)
+                        }
+                      }
+                    }), fields)
+                  }
+                })
               }
-          } else {
-            let digest =
-              "sha256:" + crate::provider_bedrock::sha256_hex bytes
-            ;
-            if digest != entry.digest {
-              Error
-                {
-                  uri;
-                  check: `Digest;
-                  message:
-                    format!
-                      "MCP skill file %s digest %s does not match listed %s"
-                      uri digest entry.digest;
-                }
-            } else { if uri = skill.uri {
-              /* Frontmatter of SKILL.md must match the entry. */
-              let field key =
-                let prefix = key + ":" ;
-                bytes |> string_split_on_char '\n'
-                |> list_find_map (|line ->
-                       let line = string_trim line ;
-                       if
-                         string_length line > string_length prefix
-                         && string_sub line 0 (string_length prefix) = prefix
-                       {
-                         Some
-                           (string_trim
-                              (string_sub line (string_length prefix)
-                                 (string_length line - string_length prefix)))
-                       } else { None)
-              ;
-              let listed key =
-                match skill.frontmatter { /* RT-TODO: match arms close */
-                | crate::json::Object fields -> string_field fields key
-                | _ -> None
-              ;
-              if field "name" = listed "name"
-                 && field "description" = listed "description"
-              { Ok content
+            }), _ => None
+          }
+        }
+        match visit(schema, vec![], true) {
+          Some(fault) => Error(fault), None => Ok((list_rev((*params))))
+        }
+      }
+    }
+  }
+  /* Mcp-Param-* headers for the annotated arguments that hold a
+     primitive value (client.ts paramHeaders). */
+}
+
+pub fn param_headers<T0, T1, R>(params: T0, arguments: T1) -> R /* RT-TODO: signature types */ {
+  list_filter_map((|param|{
+    {
+      let value = list_fold_left((|node, key|{
+        match node {
+          Some((crate::json::Object(fields))) => list_assoc_opt(key, fields), _ => None
+        }
+      }), (Some(arguments)), param.path);
+      {
+        let text = match value {
+          Some((crate::json::String(text))) => Some(text), Some((crate::json::Bool(flag))) => Some((string_of_bool(flag))),
+          Some((crate::json::Number(raw))) => (match float_of_string_opt(raw) {
+            Some(number) if (float_is_finite(number) &&(((!(float_is_integer(number))) ||(float_abs(number) <= 9007199254740991.0)))) =>
+            Some((if float_is_integer(number) {
+              format!("%.0f", number)
+            } else {
+              raw
+            })), _ => None
+          }), _ => None
+        };
+        match text {
+          None => None, Some(text) => {
+            let plain = ((((text != "") &&(text == string_trim(text))) &&string_for_all((|c|{
+              ((c == '\t') ||(((c >= ' ') &&(c <= '~'))))
+            }), text)) &&(!((((string_length(text) >= 11) &&(string_sub(text, 0, 9) == "=?base64?")) &&(string_sub(text,
+            ((string_length(text) - 2)), 2) == "?=")))));
+            Some((("Mcp-Param-" + param.header), if plain {
+              text
+            } else {
+              (("=?base64?" + base64_encode(text)) + "?=")
+            }))
+          }
+        }
+      }
+    }
+  }), params)
+  /* Fails closed: a schema that can't be checked gives None.
+     Never coerces or strips fields; excess properties are an
+     error (client.ts matcher over codecFor). */
+}
+
+pub fn matcher<T0, R>(schema: T0) -> R /* RT-TODO: signature types */ {
+  /* Excess properties are an error when the
+                                  schema names its properties. */
+  {
+    let uncheckable = {
+      let scan = |_arg|match _arg {
+        crate::json::Object(fields) => (list_mem_assoc("$ref", fields) ||list_exists((|(_, value)|{
+          scan(value)
+        }), fields)), crate::json::Array(items) => list_exists(scan, items), _ => false
+      };
+      scan(schema)
+    };
+    if uncheckable {
+      None
+    } else {
+      {
+        fn check(schema, value) -> crate::mcp::RtTodo {
+          match schema {
+            crate::json::Bool(flag) => flag, crate::json::Object(fields) => ({
+              let type_ok = match list_assoc_opt("type", fields) {
+                None => true, Some((crate::json::String("object"))) => (match value {
+                  crate::json::Object(_) => true, _ => false
+                }), Some((crate::json::String("array"))) => (match value {
+                  crate::json::Array(_) => true, _ => false
+                }), Some((crate::json::String("string"))) => (match value {
+                  crate::json::String(_) => true, _ => false
+                }), Some((crate::json::String("boolean"))) => (match value {
+                  crate::json::Bool(_) => true, _ => false
+                }), Some((crate::json::String("null"))) => (value == crate::json::Null), Some((crate::json::String("integer"))) =>
+                (match value {
+                  crate::json::Number(raw) => (match float_of_string_opt(raw) {
+                    Some(number) => float_is_integer(number), None => false
+                  }), _ => false
+                }), Some((crate::json::String("number"))) => (match value {
+                  crate::json::Number(_) => true, _ => false
+                }), Some((crate::json::Array(types))) => list_exists((|ty|{
+                  check((crate::json::Object(vec![("type", ty)])), value)
+                }), types), Some(_) => false
+              };
+              if (!type_ok) {
+                false
               } else {
-                Error
+                {
+                  let enum_ok = match list_assoc_opt("enum", fields) {
+                    Some((crate::json::Array(options))) => list_mem(value, options), _ => true
+                  };
                   {
-                    uri;
-                    check: `Frontmatter;
-                    message:
-                      format!
-                        "MCP skill file %s frontmatter does not match its \
-                         entry"
-                        uri;
+                    let const_ok = match list_assoc_opt("const", fields) {
+                      Some(expected) => (value == expected), None => true
+                    };
+                    {
+                      let combinators_ok = ((((match list_assoc_opt("allOf", fields) {
+                        Some((crate::json::Array(schemas))) => list_for_all((|schema|{
+                          check(schema, value)
+                        }), schemas), _ => true
+                      }) &&(match list_assoc_opt("anyOf", fields) {
+                        Some((crate::json::Array(schemas))) => list_exists((|schema|{
+                          check(schema, value)
+                        }), schemas), _ => true
+                      })) &&(match list_assoc_opt("oneOf", fields) {
+                        Some((crate::json::Array(schemas))) => (list_length((list_filter((|schema|{
+                          check(schema, value)
+                        }), schemas))) == 1), _ => true
+                      })) &&(match list_assoc_opt("not", fields) {
+                        Some(schema) => (!(check(schema, value))), None => true
+                      }));
+                      {
+                        let object_ok = match value {
+                          crate::json::Object(entries) => {
+                            let properties = match list_assoc_opt("properties", fields) {
+                              Some((crate::json::Object(properties))) => properties, _ => vec![]
+                            };
+                            {
+                              let required = match list_assoc_opt("required", fields) {
+                                Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
+                                  crate::json::String(key) => Some(key), _ => None
+                                }), items), _ => vec![]
+                              };
+                              (list_for_all((|key|{
+                                list_mem_assoc(key, entries)
+                              }), required) &&list_for_all((|(key, entry)|{
+                                match list_assoc_opt(key, properties) {
+                                  Some(property_schema) => check(property_schema, entry), None => ((properties == vec![]) ||
+                                  match list_assoc_opt("additionalProperties", fields) {
+                                    Some((crate::json::Bool(true))) => true, Some((extra @ crate::json::Object(_))) => check(extra,
+                                    entry), _ => false
+                                  })
+                                }
+                              }), entries))
+                            }
+                          }, _ => true
+                        };
+                        {
+                          let array_ok = match (value, list_assoc_opt("items", fields)) {
+                            (crate::json::Array(items), Some(item_schema)) => list_for_all((check(item_schema)),
+                            items), _ => true
+                          };
+                          ((((enum_ok &&const_ok) &&combinators_ok) &&object_ok) &&array_ok)
+                        }
+                      }
+                    }
                   }
-            } else { Ok content)
+                }
+              }
+            }), _ => true
+          }
+        }
+        Some((check(schema)))
+      }
+    }
+  }
+  /* ---------- MCP Events decoding (client.ts) ---------- */
 }
-pub fn events_relist_hook() {
- ref (|_ -> ())
 
-/* Answer server-initiated requests the way client.ts does:
-   roots/list returns the workspace directory (a shared
-   connection declares no roots and leaves it unanswered),
-   elicitation/create goes to the elicitation handler on its own
-   thread so the reader keeps dispatching (a legacy URL
-   completion can settle the form), ping answers empty; anything
-   else is method-not-found. List-changed, subscriptions
-   acknowledged and elicitation-complete notifications reach
-   their callbacks; the rest are dropped. */
+pub fn decode_event_type<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
+  match value {
+    crate::json::Object(fields) => (match (string_field(fields, "name"), list_assoc_opt("delivery", fields),
+    list_assoc_opt("inputSchema", fields), list_assoc_opt("payloadSchema", fields)) {
+      (Some(name), Some((crate::json::Array(delivery))), Some((input @ crate::json::Object(_))), Some((payload @ crate::json::Object(_))))
+      if ((delivery != vec![]) &&list_for_all((|_arg|match _arg {
+        crate::json::String(_) => true, _ => false
+      }), delivery)) => Some(RtRecord {
+        name, description: string_field(fields, "description"), delivery: list_filter_map((|_arg|match _arg {
+          crate::json::String(text) => Some(text), _ => None
+        }), delivery), input_schema: input, payload_schema: payload
+      }), _ => None
+    }), _ => None
+  }
 }
-pub fn handle_server_message(client: _, message: _) {
-  match message { /* RT-TODO: match arms close */
-  | crate::json::Object fields -> (
-      match (list_assoc_opt "id" fields, list_assoc_opt "method" fields) { /* RT-TODO: match arms close */
-      | Some id, Some (crate::json::String "roots/list") ->
-          if client.roots { reply_json client id (roots_result client)
-          } else { reply_error client id (-32601) "Method not found: roots/list"
-      | Some id, Some (crate::json::String "ping") ->
-          reply_json client id (crate::json::Object [])
-      | Some id, Some (crate::json::String "elicitation/create") -> (
-          match client.elicitation { /* RT-TODO: match arms close */
-          | Some handler ->
-              let params =
-                option_value ~default:(crate::json::Object [])
-                  (list_assoc_opt "params" fields)
-              ;
-              ignore
-                (thread_create
-                   (|() ->
-                     /* RT-TODO: try -> Result match */ (
-                       reply_json client id
-                         (handle_elicitation ~server:client.name handler params)
-                     { /* RT-TODO: match arms close */ exn ->
-                       reply_error client id (-32603) (printexc_to_string exn))
-                   ())
-          | None ->
-              reply_error client id (-32601)
-                "Method not found: elicitation/create")
-      | Some id, Some (crate::json::String method_name) ->
-          reply_error client id (-32601) ("Method not found: " + method_name)
-      | None, Some (crate::json::String "notifications/elicitation/complete") -> (
-          match (client.elicitation, list_assoc_opt "params" fields) { /* RT-TODO: match arms close */
-          | Some handler, Some (crate::json::Object params) -> (
-              match string_field params "elicitationId" { /* RT-TODO: match arms close */
-              | Some elicitation_id ->
-                  handler.complete ~server:client.name ~elicitation_id
-              | None -> ())
-          | _ -> ())
-      | None, Some (crate::json::String "notifications/subscriptions/acknowledged") ->
-          client.listen_backoff_ms = 1_000
-      | None, Some (crate::json::String "notifications/tools/list_changed") ->
-          /* Off the reader thread: the callback relists, which
-             needs the reader to dispatch the list response. */
-          option_iter
-            (|callback -> ignore (thread_create callback ()))
-            client.on_tools_changed
-      | None, Some (crate::json::String "notifications/prompts/list_changed") ->
-          /* Off the reader thread: the callback relists, which
-             needs the reader to dispatch the list response. */
-          option_iter
-            (|callback -> ignore (thread_create callback ()))
-            client.on_prompts_changed
-      | None, Some (crate::json::String "notifications/resources/list_changed") ->
-          /* Off the reader thread: the callback relists, which
-             needs the reader to dispatch the list response. */
-          option_iter
-            (|callback -> ignore (thread_create callback ()))
-            client.on_resources_changed;
-          /* MCP Skills announces a changed list as a resource
-             list change; the wiring refreshes skills there. */
-          ()
-      | None, Some (crate::json::String "notifications/events/list_changed") ->
-          ignore
-            (thread_create
-               (|() ->
-                 if client.declare_events && client.modern {
-                   *events_relist_hook client)
-               ())
-      | None, Some (crate::json::String method_name)
-        when string_length method_name > 21
-             && string_sub method_name 0 21 = "notifications/events/" -> (
-          match
-            decode_event_notification method_name
-              (option_value ~default:(crate::json::Object [])
-                 (list_assoc_opt "params" fields))
-          { /* RT-TODO: match arms close */
-          | Some (subscription, `Message (message, heartbeat)) -> (
-              match int_of_string_opt subscription { /* RT-TODO: match arms close */
-              | Some id -> (
-                  match hashtbl_find_opt client.event_streams id { /* RT-TODO: match arms close */
-                  | Some stream ->
-                      (match heartbeat { /* RT-TODO: match arms close */
-                       | Some heartbeat ->
-                           stream.silence_ms = heartbeat * 3
-                       | None -> ());
-                      deliver_event stream message
-                  | None -> ())
-              | None -> ())
-          | Some (subscription, `Terminated error) -> (
-              match int_of_string_opt subscription { /* RT-TODO: match arms close */
-              | Some id -> (
-                  match hashtbl_find_opt client.event_streams id { /* RT-TODO: match arms close */
-                  | Some stream ->
-                      stream.terminated = Some error;
-                      stream.last_heard = unix_gettimeofday ();
-                      poke_event_stream stream
-                  | None -> ())
-              | None -> ())
-          | None -> ())
-      | _ -> ())
-  | _ -> ()
-}
-pub fn settle_pending(client: _, id: _, outcome: _) {
-  mutex_lock client.mutex;
-  let entry = hashtbl_find_opt client.pending id ;
-  (match entry { /* RT-TODO: match arms close */
-   | Some entry ->
-       hashtbl_remove client.pending id;
-       entry.outcome = Some outcome
-   | None -> ());
-  mutex_unlock client.mutex;
-  match entry { /* RT-TODO: match arms close */
-  | Some entry -> (/* RT-TODO: try -> Result match */ ( ignore (unix_write entry.wake (bytes_of_string "x") 0 1) { /* RT-TODO: match arms close */ _ -> ())
-  | None -> ()
-}
-pub fn fail_all_pending(client: _, message: _) {
-  mutex_lock client.mutex;
-  let entries =
-    hashtbl_fold (|id entry acc -> (id, entry) :: acc) client.pending []
-  ;
-  hashtbl_clear client.pending;
-  mutex_unlock client.mutex;
-  list_iter
-    (|(_, entry) ->
-      entry.outcome = Some (Error { code: None; message });
-      /* RT-TODO: try -> Result match */ ( ignore (unix_write entry.wake (bytes_of_string "x") 0 1) { /* RT-TODO: match arms close */ _ -> ())
-    entries
 
-/* One reader thread owns stdout: responses settle their pending
-   request, server requests and notifications dispatch as they
-   arrive, so elicitation and list-changed work while a tool call
-   is in flight. EOF fails everything pending. */
+pub fn known_event_of<T0, R>(event_type: T0) -> R /* RT-TODO: signature types */ {
+  match header_params(event_type.input_schema) {
+    Error(_) => None, Ok(headers) => (match (matcher(event_type.input_schema), matcher(event_type.payload_schema)) {
+      (Some(arguments_match), Some(data_match)) => Some(RtRecord {
+        event_type, headers, arguments_match, data_match
+      }), _ => None
+    })
+  }
+}
+
+pub fn cursor_of<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
+  match list_assoc_opt("cursor", fields) {
+    Some((crate::json::String(cursor))) => Some((Some(cursor))), Some(crate::json::Null)|None => Some(None),
+    Some(_) => None
+  }
+}
+
+pub fn subscription_of<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
+  match list_assoc_opt("_meta", fields) {
+    Some((crate::json::Object(meta))) => (match list_assoc_opt(subscription_id_key, meta) {
+      Some((crate::json::String(id))) => Some(id), Some((crate::json::Number(raw))) => (match crate::json::as_int((crate::json::Number(raw))) {
+        Some(id) => Some((string_of_int(id))), None => None
+      }), _ => None
+    }), _ => None
+  }
+}
+
+pub fn iso8601<T0, R>(text: T0) -> R /* RT-TODO: signature types */ {
+  {
+    let length = string_length(text);
+    ((((((length >= 20) &&(text[4] == '-')) &&(text[7] == '-')) &&(text[10] == 'T')) &&(text[13] == ':')) &&{
+      let digits = |from, count|{
+        {
+          fn loop_(i) -> crate::mcp::RtTodo {
+            ((i >= (from + count)) ||((((text[i] >= '0') &&(text[i] <= '9')) &&loop_(((i + 1))))))
+          }
+          (((from + count) <= length) &&loop_(from))
+        }
+      };
+      (((((digits(0, 4) &&digits(5, 2)) &&digits(8, 2)) &&digits(11, 2)) &&digits(14, 2)) &&{
+        let month = int_of_string((string_sub(text, 5, 2)));
+        {
+          let day = int_of_string((string_sub(text, 8, 2)));
+          {
+            let hour = int_of_string((string_sub(text, 11, 2)));
+            (((((month >= 1) &&(month <= 12)) &&(day >= 1)) &&(day <= 31)) &&(hour <= 23))
+          }
+        }
+      })
+    })
+  }
+  /* One notifications/events/ * message: its subscription id and the
+     decoded message, or a termination. Malformed notifications
+     decode to None and are dropped, as the SDK schema check does. */
+}
+
+pub fn decode_event_notification<T0, T1, R>(method_name: T0, params: T1) -> R /* RT-TODO: signature types */ {
+  match params {
+    crate::json::Object(fields) => (match subscription_of(fields) {
+      None => None, Some(subscription) => ({
+        let error_of = |_unit|{
+          match list_assoc_opt("error", fields) {
+            Some((crate::json::Object(error))) => (match (option_bind((list_assoc_opt("code", error)), crate::json::as_int),
+            string_field(error, "message")) {
+              (Some(code), Some(message)) => Some(RtRecord {
+                code, message, data: list_assoc_opt("data", error)
+              }), _ => None
+            }), _ => None
+          }
+        };
+        match method_name {
+          "notifications/events/active" => (match (cursor_of(fields), option_bind((list_assoc_opt("heartbeatMs",
+          fields)), crate::json::as_int)) {
+            (Some(cursor), Some(heartbeat)) if (heartbeat> 0) => Some((subscription, Message((Event_active(RtRecord {
+              cursor, truncated: rt_pipe(bool_field(fields, "truncated"), option_value(/*~default*/ false)) /* RT-TODO: pipe */
+            }), Some(heartbeat))))), _ => None
+          }), "notifications/events/event" => (match (string_field(fields, "eventId"), string_field(fields,
+          "name"), string_field(fields, "timestamp"), list_assoc_opt("data", fields), cursor_of(fields)) {
+            (Some(event_id), Some(name), Some(timestamp), Some((data @ crate::json::Object(_))), Some(cursor)) if iso8601(timestamp) =>
+            Some((subscription, Message((Event_event(RtRecord {
+              event_id, name, timestamp, data, cursor
+            }), None)))), _ => None
+          }), "notifications/events/heartbeat" => (match cursor_of(fields) {
+            Some(cursor) => Some((subscription, Message((Event_heartbeat(RtRecord {
+              cursor
+            }), None)))), None => None
+          }), "notifications/events/error" => (match error_of(()) {
+            Some(error) => Some((subscription, Message((Event_error_message(error), None)))), None => None
+          }), "notifications/events/terminated" => (match error_of(()) {
+            Some(error) => Some((subscription, Terminated(error))), None => None
+          }), _ => None
+        }
+      })
+    }), _ => None
+  }
+  /* ---------- MCP Apps view (tool/mcp.ts appView) ---------- */
+}
+
+pub struct AppView {
+  pub resource_uri: Option<String>,
+  pub visibility: Vec<String>,
+}
+
+pub fn app_view<T0, R>(tool /* RT-TODO: param pattern tool : tool */: T0) -> R /* RT-TODO: signature types */ {
+  {
+    let meta = match tool.meta {
+      Some((crate::json::Object(fields))) => fields, _ => vec![]
+    };
+    {
+      let ui = match list_assoc_opt("ui", meta) {
+        Some((crate::json::Object(fields))) => fields, _ => vec![]
+      };
+      {
+        let uri = match string_field(ui, "resourceUri") {
+          uri @ Some(_) => uri, None => string_field(meta, "ui/resourceUri")
+        };
+        RtRecord {
+          resource_uri:(match uri {
+            Some(uri) if ((string_length(uri) >= 5) &&(string_sub(uri, 0, 5) == "ui://")) => Some(uri), _ => None
+          }), visibility:(match list_assoc_opt("visibility", ui) {
+            Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
+              crate::json::String(text) => Some(text), _ => None
+            }), items), _ => vec!["model", "app"]
+          })
+        }
+      }
+    }
+  }
+  /* ---------- MCP Skills (SEP-2640, client.ts Skills) ---------- */
+}
+
+pub struct SkillFileEntry {
+  pub uri: String,
+  pub digest: String,
+  pub size: i64,
+}
+
+pub struct Skill {
+  pub uri: String,
+  pub frontmatter: crate::json::Json,
+  pub resources: crate::mcp::RtTodo /* [ `Dynamic | `Files of skill_file_entry list ] */,
+  pub raw: crate::json::Json,
+}
+
+pub struct SkillFile {
+  pub uri: String,
+  pub text: Option<String>,
+  pub blob: Option<String>,
+}
+
+pub struct SkillMismatch {
+  pub uri: String,
+  pub check: crate::mcp::RtTodo /* [ `Unlisted | `Size | `Digest | `Frontmatter ] */,
+  pub message: String,
+}
+
+pub fn decode_skill<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
+  match value {
+    crate::json::Object(fields) => (match (string_field(fields, "uri"), list_assoc_opt("frontmatter", fields),
+    list_assoc_opt("resources", fields)) {
+      (Some(uri), Some((frontmatter_json @ crate::json::Object(frontmatter))), resources) if ((string_field(frontmatter,
+      "name") != None) &&(string_field(frontmatter, "description") != None)) => (match resources {
+        Some((crate::json::String("dynamic"))) => Some(RtRecord {
+          uri, frontmatter: frontmatter_json, resources: Dynamic, raw: value
+        }), Some((crate::json::Array(items))) => {
+          let files = list_filter_map((|_arg|match _arg {
+            crate::json::Object(file) => (match (string_field(file, "uri"), string_field(file, "digest"), option_bind((list_assoc_opt("size",
+            file)), crate::json::as_int)) {
+              (Some(uri), Some(digest), Some(size)) => Some(RtRecord {
+                uri, digest, size
+              }), _ => None
+            }), _ => None
+          }), items);
+          if (list_length(files) == list_length(items)) {
+            Some(RtRecord {
+              uri, frontmatter: frontmatter_json, resources: Files(files), raw: value
+            })
+          } else {
+            None
+          }
+        }, _ => None
+      }), _ => None
+    }), _ => None
+  }
+  /* Saved entries that still match the skill entry schema. */
+}
+
+pub fn decode_skills<T0, R>(entries: T0) -> R /* RT-TODO: signature types */ {
+  list_filter_map(decode_skill, entries)
+}
+
+pub fn skill_name<T0, R>(skill /* RT-TODO: param pattern skill : skill */: T0) -> R /* RT-TODO: signature types */ {
+  match skill.frontmatter {
+    crate::json::Object(fields) => string_field(fields, "name"), _ => None
+  }
+  /* The file a read asks for: SKILL.md by default, else the listed
+     file whose path below the skill folder is [ref]. */
+}
+
+pub fn skill_file_uri<T0, T1, R>(skill /* RT-TODO: param pattern skill : skill */: T0, ref_: T1) -> R /* RT-TODO: signature types */ {
+  match ref_ {
+    None => skill.uri, Some(ref) => {
+      let folder = match string_rindex_opt(skill.uri, '/') {
+        Some(index) => string_sub(skill.uri, 0, ((index + 1))), None => (skill.uri + "/")
+      };
+      (folder + ref_)
+    }
+  }
+  /* Verify a read file against its entry: listed, size, digest,
+     and for SKILL.md the frontmatter name/description. */
+}
+
+pub fn verify_skill_file<T0, T1, T2, R>(skill /* RT-TODO: param pattern skill : skill */: T0, uri: T1, content: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
+  /* Frontmatter of SKILL.md must match the entry. */ {
+    let bytes = match content {
+      RtRecord {
+        text: Some(text), ..
+      }
+      => text, RtRecord {
+        blob: Some(blob), ..
+      }
+      => (match base64_decode(blob) {
+        Some(bytes) => bytes, None => blob
+      }), _ => ""
+    };
+    match skill.resources {
+      Dynamic => Ok(content), Files(files) => (match list_find_opt((|file|{
+        (file.uri == uri)
+      }), files) {
+        None => Error(RtRecord {
+          uri, check: Unlisted, message: format!("MCP skill file %s is not listed in %s", uri, skill.uri)
+        }), Some(entry) => if (string_length(bytes) != entry.size) {
+          Error(RtRecord {
+            uri, check: Size, message: format!("MCP skill file %s is %d bytes, listed as %d", uri, (string_length(bytes)),
+            entry.size)
+          })
+        } else {
+          {
+            let digest = ("sha256:" + crate::provider_bedrock::sha256_hex(bytes));
+            if (digest != entry.digest) {
+              Error(RtRecord {
+                uri, check: Digest, message: format!("MCP skill file %s digest %s does not match listed %s",
+                uri, digest, entry.digest)
+              })
+            } else {
+              if (uri == skill.uri) {
+                {
+                  let field = |key|{
+                    {
+                      let prefix = (key + ":");
+                      rt_pipe(rt_pipe(bytes, string_split_on_char('\n')) /* RT-TODO: pipe */, list_find_map((|line|{
+                        {
+                          let line = string_trim(line);
+                          if ((string_length(line)> string_length(prefix)) &&(string_sub(line, 0, (string_length(prefix))) == prefix)) {
+                            Some((string_trim((string_sub(line, (string_length(prefix)), ((string_length(line) - string_length(prefix))))))))
+                          } else {
+                            None
+                          }
+                        }
+                      }))) /* RT-TODO: pipe */
+                    }
+                  };
+                  {
+                    let listed = |key|{
+                      match skill.frontmatter {
+                        crate::json::Object(fields) => string_field(fields, key), _ => None
+                      }
+                    };
+                    if ((field("name") == listed("name")) &&(field("description") == listed("description"))) {
+                      Ok(content)
+                    } else {
+                      Error(RtRecord {
+                        uri, check: Frontmatter, message: format!("MCP skill file %s frontmatter does not match its \
+                         entry",
+                        uri)
+                      })
+                    }
+                  }
+                }
+              } else {
+                Ok(content)
+              }
+            }
+          }
+        }
+      })
+    }
+  }
+}
+
+pub fn events_relist_hook<R>() -> R /* RT-TODO: signature types */ {
+  rt_ref((|_|{
+    ()
+  })) /* RT-TODO: ref */
+  /* Answer server-initiated requests the way client.ts does:
+     roots/list returns the workspace directory (a shared
+     connection declares no roots and leaves it unanswered),
+     elicitation/create goes to the elicitation handler on its own
+     thread so the reader keeps dispatching (a legacy URL
+     completion can settle the form), ping answers empty; anything
+     else is method-not-found. List-changed, subscriptions
+     acknowledged and elicitation-complete notifications reach
+     their callbacks; the rest are dropped. */
+}
+
+pub fn handle_server_message<T0, T1, R>(client: T0, message: T1) -> R /* RT-TODO: signature types */ {
+  /* RT-TODO: try -> Result match */
+  /* Off the reader thread: the callback relists, which
+               needs the reader to dispatch the list response. */
+  /* MCP Skills announces a changed list as a resource
+               list change; the wiring refreshes skills there. */
+  match message {
+    crate::json::Object(fields) => (match (list_assoc_opt("id", fields), list_assoc_opt("method", fields)) {
+      (Some(id), Some((crate::json::String("roots/list")))) => if client.roots {
+        reply_json(client, id, (roots_result(client)))
+      } else {
+        reply_error(client, id, ((- 32601)), "Method not found: roots/list")
+      }, (Some(id), Some((crate::json::String("ping")))) => reply_json(client, id, (crate::json::Object(vec![]))),
+      (Some(id), Some((crate::json::String("elicitation/create")))) => (match client.elicitation {
+        Some(handler) => {
+          let params = option_value(/*~default*/(crate::json::Object(vec![])), (list_assoc_opt("params", fields)));
+          ignore((thread_create((|_unit|{
+            (match rt_try({
+              reply_json(client, id, (handle_elicitation(/*~server*/ client.name, handler, params)))
+            }) {
+              exn => reply_error(client, id, ((- 32603)), (printexc_to_string(exn)))
+            } /* RT-TODO: try */)(())
+          }))))
+        }, None => reply_error(client, id, ((- 32601)), "Method not found: elicitation/create")
+      }), (Some(id), Some((crate::json::String(method_name)))) => reply_error(client, id, ((- 32601)), (("Method not found: " + method_name))),
+      (None, Some((crate::json::String("notifications/elicitation/complete")))) => (match (client.elicitation,
+      list_assoc_opt("params", fields)) {
+        (Some(handler), Some((crate::json::Object(params)))) => (match string_field(params, "elicitationId") {
+          Some(elicitation_id) => (handler.complete)(/*~server*/ client.name, /*~elicitation_id*/ elicitation_id),
+          None => ()
+        }), _ => ()
+      }), (None, Some((crate::json::String("notifications/subscriptions/acknowledged")))) => client.listen_backoff_ms = 1_000,
+      (None, Some((crate::json::String("notifications/tools/list_changed")))) => option_iter((|callback|{
+        ignore((thread_create(callback, ())))
+      }), client.on_tools_changed), (None, Some((crate::json::String("notifications/prompts/list_changed")))) => option_iter((|callback|{
+        ignore((thread_create(callback, ())))
+      }), client.on_prompts_changed), (None, Some((crate::json::String("notifications/resources/list_changed")))) => {
+        option_iter((|callback|{
+          ignore((thread_create(callback, ())))
+        }), client.on_resources_changed);
+        ()
+      }, (None, Some((crate::json::String("notifications/events/list_changed")))) => ignore((thread_create((|_unit|{
+        if (client.declare_events &&client.modern) {
+          (*events_relist_hook(client))
+        }
+      }), ()))), (None, Some((crate::json::String(method_name)))) if ((string_length(method_name)> 21) &&(string_sub(method_name,
+      0, 21) == "notifications/events/")) => (match decode_event_notification(method_name, (option_value(/*~default*/(crate::json::Object(vec![])),
+      (list_assoc_opt("params", fields))))) {
+        Some((subscription, Message((message, heartbeat)))) => (match int_of_string_opt(subscription) {
+          Some(id) => (match hashtbl_find_opt(client.event_streams, id) {
+            Some(stream) => {
+              (match heartbeat {
+                Some(heartbeat) => stream.silence_ms = (heartbeat *3), None => ()
+              });
+              deliver_event(stream, message)
+            }, None => ()
+          }), None => ()
+        }), Some((subscription, Terminated(error))) => (match int_of_string_opt(subscription) {
+          Some(id) => (match hashtbl_find_opt(client.event_streams, id) {
+            Some(stream) => {
+              stream.terminated = Some(error);
+              stream.last_heard = unix_gettimeofday(());
+              poke_event_stream(stream)
+            }, None => ()
+          }), None => ()
+        }), None => ()
+      }), _ => ()
+    }), _ => ()
+  }
+}
+
+pub fn settle_pending<T0, T1, T2, R>(client: T0, id: T1, outcome: T2) -> R /* RT-TODO: signature types */ {
+  /* RT-TODO: try -> Result match */ {
+    mutex_lock(client.mutex);
+    {
+      let entry = hashtbl_find_opt(client.pending, id);
+      {
+        (match entry {
+          Some(entry) => {
+            hashtbl_remove(client.pending, id);
+            entry.outcome = Some(outcome)
+          }, None => ()
+        });
+        mutex_unlock(client.mutex);
+        match entry {
+          Some(entry) => (match rt_try({
+            ignore((unix_write(entry.wake, (bytes_of_string("x")), 0, 1)))
+          }) {
+            _ => ()
+          } /* RT-TODO: try */), None => ()
+        }
+      }
+    }
+  }
+}
+
+pub fn fail_all_pending<T0, T1, R>(client: T0, message: T1) -> R /* RT-TODO: signature types */ {
+  /* RT-TODO: try -> Result match */ {
+    mutex_lock(client.mutex);
+    {
+      let entries = hashtbl_fold((|id, entry, acc|{
+        rt_cons((id, entry), acc) /* RT-TODO: cons */
+      }), client.pending, vec![]);
+      {
+        hashtbl_clear(client.pending);
+        mutex_unlock(client.mutex);
+        list_iter((|(_, entry)|{
+          {
+            entry.outcome = Some((Error(RtRecord {
+              code: None, message
+            })));
+            (match rt_try({
+              ignore((unix_write(entry.wake, (bytes_of_string("x")), 0, 1)))
+            }) {
+              _ => ()
+            } /* RT-TODO: try */)(entries)
+          }
+        }))
+      }
+    }
+  }
+  /* One reader thread owns stdout: responses settle their pending
+     request, server requests and notifications dispatch as they
+     arrive, so elicitation and list-changed work while a tool call
+     is in flight. EOF fails everything pending. */
 }

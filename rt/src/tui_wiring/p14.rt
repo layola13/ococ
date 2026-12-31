@@ -4,6 +4,18 @@
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
 
+// RT-TODO: stitch prefix for run fragment (part 14 of 14): dummy
+// constructs recreating the delimiter stack at this split point so
+// the fragment parses as items; remove when run is reassembled
+// into callable parts. Original fragment text follows verbatim.
+pub fn run_part14_stitch() {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { rt_stitch( rt_stitch( rt_stitch( { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { if true { { { if true { { { { if true { { { { match rt_stitch { _ => { {
+{ { if true { { if true { { { { {
+
                                             }; if (connect_polling).clone() /* deref */ {
                                             { { { let mut (next, active) = hooks.on_connect_poll((state).clone() /* deref */); {
                                             state = next; connect_polling = active
@@ -443,11 +455,11 @@ use super::*;
                                                printexc_get_backtrace(()); (match (match
                                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                                crash_screen(e, backtrace) })) { Ok(__v) => __v, Err(_) =>
-                                               { { cleanup(()); panic!("{:?}", e) /* RT-TODO:
-                                               exception->Result * / } } } /* RT-TODO: try/with arms: _ ->
-                                               { cleanup(()); panic!("{:?}", e) /* RT-TODO:
+                                               { { cleanup(()); panic!("{:?}", e) / * RT-TODO:
+                                               exception->Result * / } } } / * RT-TODO: try/with arms: _ ->
+                                               { cleanup(()); panic!("{:?}", e) / * RT-TODO:
                                                exception->Result * / } * /) { Restart => { crash_restart =
-                                               Some((crate::tui_app::tui((state).clone() /* deref *
+                                               Some((crate::tui_app::tui((state).clone() / * deref *
                                                /)).session) }, Quit => { () } }) } */
                                             ); cleanup(());
                                         (match (crash_restart).clone() /* deref */ {
@@ -639,3 +651,4 @@ use super::*;
         }
     }
 }
+} // RT-TODO: stitch wrapper close (run_part14_stitch)

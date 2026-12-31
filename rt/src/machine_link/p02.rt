@@ -522,7 +522,7 @@ pub fn noise_result(_arg: String) {
 // the welcome name. Returns machine, worker key, ciphers.
 // RT-TODO: return type of accept_handshake to pin in compile phase.
 
-pub fn accept_handshake(carrier: Carrier, identity: Identity /* ~(identity) */, authenticate: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~authenticate */, static: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
+pub fn accept_handshake(carrier: Carrier, identity: Identity /* ~(identity) */, authenticate: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~authenticate */, static_: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
     let static_ = match static_ {
     Some(pair) => { pair },
     None => { (match x25519_generate(()) {
@@ -530,7 +530,7 @@ pub fn accept_handshake(carrier: Carrier, identity: Identity /* ~(identity) */, 
     None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
     }) }
     };
-    let noise = noise_result((noise::handshake_create(false, prologue, static, ephemeral, ())));
+    let noise = noise_result((noise::handshake_create(false, prologue, static_, ephemeral, ())));
     {
     let _ = (noise_result((noise::read(noise, (receive_exact(carrier, 32))))));
     let hash = match noise::hash(noise) {
@@ -585,7 +585,7 @@ pub fn accept_handshake(carrier: Carrier, identity: Identity /* ~(identity) */, 
 // sending the join secret (link.ts dial).
 // RT-TODO: return type of dial_handshake to pin in compile phase.
 
-pub fn dial_handshake(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~(identity) */, secret: Option<String> /* ?secret */, static: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
+pub fn dial_handshake(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~(identity) */, secret: Option<String> /* ?secret */, static_: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
     let secret_bytes = match secret {
     Some(s) => { s },
     None => { std::iter::repeat(0u8 as char).take(32 as usize).collect::<String>() }
@@ -599,7 +599,7 @@ pub fn dial_handshake(carrier: Carrier, home: Home /* ~home */, identity: Identi
     None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
     }) }
     };
-    let noise = noise_result((noise::handshake_create(true, prologue, static, ephemeral, ())));
+    let noise = noise_result((noise::handshake_create(true, prologue, static_, ephemeral, ())));
     {
     carrier.send((noise_result((noise::write(noise, "".to_string())))));
     let h1 = match noise::hash(noise) {

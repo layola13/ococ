@@ -1,20 +1,20 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, error_expanded: _, false: _, permission: _, diff_view: _, uto: _, diff_wrap: _, rap_word: _, subagent_costs: _, model_names: _, subagent_running: _, directory: _, expanded_keys: _, hovered_key: _, width: _, part: _) /* RT-TODO: labelled/optional params */ {
+pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, animations: T5, not: T6, c_policy: T7, minimal_ui: T8, frame: T9, error_expanded: T10, false_arg11: T11, permission: T12, diff_view: T13, uto: T14, diff_wrap: T15, rap_word: T16, subagent_costs: T17, model_names: T18, subagent_running: T19, directory: T20, expanded_keys: T21, hovered_key: T22, width: T23, part: T24) /* RT-TODO: labelled/optional params */ {
 /* Edit view: config diffs.view, auto = split when the full
      session width > 120 (routes/session/index.tsx), not the
      diff pane width */
   let diff_view =
     match diff_view { /* RT-TODO: match arms/close */
-    Auto => if width > 120 { Split } else { Unified
+    Auto => if width > 120 { Split } else { Unified,
     view => view;
   match part { /* RT-TODO: match arms/close */
-  crate::message::Tool { id: part_id; name; state; _ } =>       let input = tool_input state;
+  crate::message::Tool { id: part_id, name, state, _ } =>       let input = tool_input state;
       let metadata = tool_metadata state;
       let status = crate::message::tool_state_status state;
       let error_message =
         match state { /* RT-TODO: match arms/close */
-        crate::message::Err { error; _ } => Some error.message
+        crate::message::Err { error; _ } => Some(error).message,
         _ => None;
       /* InlineTool: error = stripAnsi(message) before the
          denied/failed checks, so ANSI codes splitting a denied
@@ -22,58 +22,58 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
          not a failure. Block tools strip their own copy. */
       let inline_error = option_map crate::tui_util::strip_ansi error_message;
       let denied =
-        match inline_error { /* RT-TODO: match arms/close */ Some m => denied_error m | None => false;
+        match inline_error { /* RT-TODO: match arms/close */ Some(m) => denied_error m | None => false;
       /* Inline::failed: a non-empty error that was not denied */
       let failed =
-        (match inline_error { /* RT-TODO: match arms/close */ Some m => m != "" | None => false)
-        && not denied;
+        (match inline_error { /* RT-TODO: match arms/close */ Some(m) => m != "" | None => false)
+        && !denied;
       let error_expanded =
         error_expanded || list_mem (tool_error_key part_id) expanded_keys;
       /* dispatch::format_path: relative to the session directory
          (else cwd), ~ for home */
-      let format_path path =
+      let format_path = |path|
         let base =
           match directory { /* RT-TODO: match arms/close */
-          Some dir when dir != "" => dir
+          Some(dir) if dir != "" => dir,
           _ => sys_getcwd ();
         /* context/path-format.tsx: home is paths.home
            (Global.Path.home: OPENCODE_TEST_HOME, else
            os.homedir()), not $HOME/USERPROFILE alone */
         let home = (crate::platform::Paths.current ()).crate::platform::Paths.home;
-        crate::tui_util::format_path ~home ~base path;
+        crate::tui_util::format_path home base path;
       /* BlockTool error row: ANSI-stripped, only when non-empty,
          a gap row before it */
-      let block_error ?fg () =
+      let block_error fg () =
         match error_message { /* RT-TODO: match arms/close */
-        Some message =>             let message = crate::tui_util::strip_ansi message;
-            if message = "" { Vec::new()
+        Some(message) =>             let message = crate::tui_util::strip_ansi message;
+            if message == "" { Vec::new()
             } else {
               ("", "")
-               /* RT-TODO: cons */ +  plain_body ~color ~theme
-                   ~fg:
+               /* RT-TODO: cons */ +  plain_body color theme
+                   
                      (option_value fg
-                        ~default:theme.crate::tui_theme::text_feedback_error.base)
+                        theme.crate::tui_theme::text_feedback_error.base)
                    (wrap_plain (width - 5) message)
         None => Vec::new();
-      let output = option_value (tool_output state) ~default:"";
+      let output = option_value (tool_output state) "";
       let warning_fg = theme.crate::tui_theme::text_feedback_warning.base;
-      let row ~icon ~pending ~complete ?(spinner = false)
-          ?(suppress_error = false) ?row_fg label =
+      let row icon pending complete ?(spinner = false)
+          ?(suppress_error = false) row_fg label =
         /* tools/subagent.rs: while the child still works the
            call's error is hidden, not painted or expandable.
            InlineTool fg: an explicit color prop wins, then the
            permission warning (useToolPermission), then failed. */
         let row_fg =
           match row_fg { /* RT-TODO: match arms/close */
-          Some _ => row_fg
-          None => if permission { Some warning_fg } else { None;
-        inline_tool_row ~color ~theme ~animations ~frame ~spinner ~width
-          ~failed:(failed && not suppress_error)
-          ~denied:(denied && not suppress_error)
-          ?error:(if suppress_error { None } else { inline_error)
-          ~error_expanded ?row_fg ~icon ~pending ~complete label;
-      let str key = json_string input key;
-      let opt = option_value ~default:"";
+          Some(_) => row_fg,
+          None => if permission { Some(warning_fg) } else { None;
+        inline_tool_row color theme animations frame spinner width
+          (failed && !suppress_error)
+          (denied && !suppress_error)
+          (if suppress_error { None } else { inline_error }
+          error_expanded row_fg icon pending complete label;
+      let str = |key| json_string input key;
+      let opt = option_value "";
       (match tool_display name { /* RT-TODO: match arms/close */
        "shell" =>            /* routes/session Shell + ShellDisplay: collapseShellOutput
               over a 10-line budget, stripAnsi+trim output, a stopped
@@ -83,7 +83,7 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
            let command = str "command";
            let workdir =
              match str "workdir" { /* RT-TODO: match arms/close */
-             Some _ as v => Some (format_path v)
+             Some _ as v => Some (format_path v),
              None => Some (format_path None);
            let shell_expanded =
              list_mem (tool_shell_key part_id) expanded_keys;
@@ -95,25 +95,25 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
               turn ends, until the shell itself exits. */
            let background =
              status = "completed"
-             && json_string metadata "status" = Some "running";
+             && json_string metadata "status" = Some("running");
            let shell_id =
              match json_string metadata "shellID" { /* RT-TODO: match arms/close */
-             Some shell_id when shell_id != "" => Some shell_id
+             Some(shell_id) if shell_id != "" => Some(shell_id),
              _ => None;
            let live_running, live_output, live_earlier =
              match shell_id { /* RT-TODO: match arms/close */
-             Some shell_id when status = "running" || background =>                  shell_live_output ~shell_id ~background
-                   ~expanded:shell_expanded
+             Some(shell_id) if status = "running" || background =>                  shell_live_output shell_id background
+                   shell_expanded
              _ => (false, None, 0);
            let running = status = "running" || live_running;
            let stopped =
              match error_message { /* RT-TODO: match arms/close */
-             Some message
+             Some(message)
                when status = "error"
                     && list_assoc_opt "interrupted" metadata
-                       = Some (crate::message::Bool true) => (
+                       = Some (crate::message::bool true) => (
                  match json_string metadata "notice" { /* RT-TODO: match arms/close */
-                 Some notice when notice != ""
+                 Some(notice) when notice != ""
                      && string_length message >= string_length notice
                      && string_sub message
                           (string_length message - string_length notice)
@@ -121,16 +121,16 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                         = notice =>                      let out =
                        string_sub message 0
                          (string_length message - string_length notice);
-                     let mut len = (string_length out);
-                     while len > 0 && out.[len - 1] = '\n' {
+                     let mut = |len| (string_length out);
+                     while len > 0 && out[len - 1] == '\n' {
                        len -= 1
                      };
                      Some (string_sub out 0 len, notice)
-                 _ => None)
+                 _ => None),
              _ => None;
            let shown_output, shown_error =
              match stopped { /* RT-TODO: match arms/close */
-             Some (out, notice) => (out, Some notice)
+             Some (out, notice) => (out, Some(notice)),
              None =>                  /* BlockTool shows the part error as-is, denied
                     included */
                  (output, error_message);
@@ -142,32 +142,32 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
               printed output shows as usual. */
            let shown_output =
              match live_output { /* RT-TODO: match arms/close */
-             Some live => live
-             None =>                  if background && shell_id != None && not shell_expanded { ""
+             Some(live) => live,
+             None =>                  if background && shell_id != None && !shell_expanded { ""
                  } else { shown_output;
            let body =
              match command { /* RT-TODO: match arms/close */
-             None | Some "" =>                  [
+             None | Some("") =>                  [
                    ( "Writing command\u{2026}",
-                     if running || status = "streaming" {
-                       spinner_line ~color ~theme ~animations ~frame
-                         ~fg:
+                     if running || status == "streaming" {
+                       spinner_line color theme animations frame
+                         
                            (if permission { warning_fg
-                            } else { theme.crate::tui_theme::text_base)
+                            } else { theme.crate::tui_theme::text_base }
                          "Writing command\u{2026}"
                      } else {
-                       styled ~color theme.crate::tui_theme::text_muted
-                         "Writing command\u{2026}" );
+                       styled color theme.crate::tui_theme::text_muted
+                         "Writing command\u{2026}" ),
                  ]
-             Some command =>                  let prefix =
+             Some(command) =>                  let prefix =
                    match workdir { /* RT-TODO: match arms/close */
-                   Some dir when dir != "" && dir != "." =>                        "cd " + dir + " && "
+                   Some(dir) if dir != "" && dir != "." =>                        "cd " + dir + " && ",
                    _ => "";
                  let shown =
                    normalize_line_endings
                      ((if running { "" } else { "$ ") + prefix + command);
                  let out =
-                   if status = "streaming" { ""
+                   if status == "streaming" { ""
                    } else {
                      normalize_line_endings
                        (crate::tui_util::strip_ansi (js_trim shown_output));
@@ -182,60 +182,60 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                    } else { fix_earlier_label live_earlier collapsed_output;
                  let command_lines =
                    (if shell_expanded {
-                      wrap (max 1 (width - if running { 7 } else { 5))
+                      wrap (max 1 (width - if running { 7 } else { 5) }
                         collapsed_input
                     } else {
                       char_wrap
-                        (max 1 (width - if running { 7 } else { 5))
+                        (max 1 (width - if running { 7 } else { 5) }
                         collapsed_input)
-                   > filteri_tail (|i _| shell_expanded || i < 2)
-                   > mapi_tail (|i l|                           ( l,
-                            if running && i = 0 {
-                              spinner_line ~color ~theme ~animations ~frame
-                                ~fg:
+                   filteri_tail (|i _| shell_expanded || i < 2)
+                   mapi_tail (|i l|                           ( l,
+                            if running && i == 0 {
+                              spinner_line color theme animations frame
+                                
                                   (if permission { warning_fg
-                                   } else { theme.crate::tui_theme::text_base)
+                                   } else { theme.crate::tui_theme::text_base }
                                 l
                             } else {
-                              styled ~color
+                              styled color
                                 (if permission { warning_fg
-                                 } else { theme.crate::tui_theme::text_base)
+                                 } else { theme.crate::tui_theme::text_base }
                                 l ));
                  let output_lines =
-                   if collapsed_output = "" { Vec::new()
+                   if collapsed_output == "" { Vec::new()
                    } else {
                      /* ShellDisplay box gap=1 */
                      ("", "")
                       /* RT-TODO: cons */ +  (wrap_plain (width - 5) collapsed_output
-                         > plain_body ~color ~theme
-                              ~fg:theme.crate::tui_theme::text_muted);
+                         plain_body color theme
+                              theme.crate::tui_theme::text_muted);
                  append_tail command_lines output_lines;
            let body =
              if background {
                /* StatusBadge raised: " Background " */
                append_tail body
                  [
-                   ("", "");
+                   ("", ""),
                    ( " Background ",
-                     crate::tui_theme::style ~enabled:color
-                       ~fg:theme.crate::tui_theme::text_muted
-                       ~bg:
+                     crate::tui_theme::style color
+                       theme.crate::tui_theme::text_muted
+                       
                          (crate::tui_theme::decrease theme
                             theme.crate::tui_theme::background_raised_base 1)
-                       " Background " );
+                       " Background " ),
                  ]
              } else { body;
            let body =
              match shown_error { /* RT-TODO: match arms/close */
-             Some message when crate::tui_util::strip_ansi message != "" =>                  /* BlockTool gap=1 before the error text */
+             Some(message) if crate::tui_util::strip_ansi message != "" =>                  /* BlockTool gap=1 before the error text */
                  append_tail body
                    (("", "")
-                     /* RT-TODO: cons */ +  plain_body ~color ~theme
-                         ~fg:theme.crate::tui_theme::text_feedback_error.base
+                     /* RT-TODO: cons */ +  plain_body color theme
+                         theme.crate::tui_theme::text_feedback_error.base
                          (wrap_plain (width - 5) (crate::tui_util::strip_ansi message)))
              _ => body;
-           block_tool_lines ~color ~theme ~width
-             ~hovered:(hovered_key = Some (tool_shell_key part_id))
+           block_tool_lines color theme width
+             (hovered_key = Some (tool_shell_key part_id))
              body
        "read" =>            let path = str "path";
            /* Read: the range shows when offset or limit is present
@@ -244,44 +244,44 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
              if
                list_assoc_opt "offset" input = None
                && list_assoc_opt "limit" input = None
-             then ""
-             } else {
+             { "" }
+             else {
                /* finite(offset) || 1 in dispatch::finite terms:
                   0 and non-numbers fall back, fractions print as
                   JS numbers */
                let start =
                  match json_number input "offset" { /* RT-TODO: match arms/close */
-                 Some o when o != 0. => o
+                 Some(o) if o != 0. => o,
                  _ => 1.;
                let limit_present =
                  /* JS truthiness of input.limit: 0, -0 and NaN are
                     all falsy, so no end line is printed */
                  match list_assoc_opt "limit" input { /* RT-TODO: match arms/close */
-                 Some (crate::message::Int 0) => false
-                 Some (crate::message::Float f) when f = 0. || float_is_nan f =>                      false
-                 Some (crate::message::Bool false) | Some crate::message::Null | None =>                      false
-                 Some (crate::message::String "") => false
-                 Some _ => true;
+                 Some (crate::message::Int 0) => false,
+                 Some (crate::message::Float f) if f = 0. || float_is_nan f =>                      false,
+                 Some (crate::message::bool false) | Some(crate::message::Null) | None =>                      false,
+                 Some (crate::message::String "") => false,
+                 Some(_) => true;
                ":"
                + crate::json::js_number_text start
                + "-"
                + (if limit_present {
                     let limit =
-                      option_value (json_number input "limit") ~default:0.;
+                      option_value (json_number input "limit") 0.;
                     crate::json::js_number_text (start + limit - 1.)
                   } else { "");
            let rows =
-             row ~icon:"→" ~pending:"Reading file…"
-               ~complete:(match path { /* RT-TODO: match arms/close */ Some p => p != "" | None => false)
-               ~spinner:(status = "running")
+             row "→" "Reading file…"
+               (match path { /* RT-TODO: match arms/close */ Some(p) => p != "" | None => false)
+               (status = "running")
                ("Read " + format_path path + range);
            /* Read: instruction files loaded by a completed read */
            let loaded =
              if status != "completed" { Vec::new()
              } else {
                match list_assoc_opt "loaded" metadata { /* RT-TODO: match arms/close */
-               Some (crate::message::Array items) =>                    filter_map_tail
-                     (match _arg { /* RT-TODO: function arms/close */ crate::message::String p => Some p | _ => None)
+               Some (crate::message::Array items) =>                    filter_map_tail,
+                     (match _arg { /* RT-TODO: function arms/close */ crate::message::String p => Some(p) | _ => None)
                      items
                _ => Vec::new();
            append_tail rows
@@ -289,48 +289,48 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                 (|filepath|                   /* Read loaded rows: box paddingLeft 3, the
                      <text> word-wraps in that column */
                   wrap_plain (width - 3)
-                    ("↳ Loaded " + format_path (Some filepath))
-                  > map_tail (|line|                          "   "
-                         + styled ~color theme.crate::tui_theme::text_muted line))
+                    ("↳ Loaded " + format_path (Some(filepath)))
+                  map_tail (|line|                          "   "
+                         + styled color theme.crate::tui_theme::text_muted line))
                 loaded)
        "glob" =>            let pattern = str "pattern";
            let count = json_number metadata "count";
-           row ~icon:"✱" ~pending:"Finding files…"
-             ~complete:
-               (match pattern { /* RT-TODO: match arms/close */ Some p => p != "" | None => false)
+           row "✱" "Finding files…"
+             
+               (match pattern { /* RT-TODO: match arms/close */ Some(p) => p != "" | None => false)
              (printf_sprintf "Glob \"%s\" %s%s" (opt pattern)
                 (match str "path" { /* RT-TODO: match arms/close */
-                 Some p when p != "" =>                      "in " + format_path (Some p) + " "
+                 Some(p) if p != "" =>                      "in " + format_path (Some(p)) + " ",
                  _ => "")
                 /* Show when={finiteNumber(count)}: 0 is falsy */
                 (match count { /* RT-TODO: match arms/close */
-                 Some c when c != 0. =>                      "(" + crate::json::js_number_text c + " "
+                 Some(c) if c != 0. =>                      "(" + crate::json::js_number_text c + " "
                      + (if c = 1. { "match" } else { "matches") + ")"
-                 _ => ""))
+                 _ => "")),
        "grep" =>            let pattern = str "pattern";
            let matches = json_number metadata "matches";
-           row ~icon:"✱" ~pending:"Searching content…"
-             ~complete:
-               (match pattern { /* RT-TODO: match arms/close */ Some p => p != "" | None => false)
+           row "✱" "Searching content…"
+             
+               (match pattern { /* RT-TODO: match arms/close */ Some(p) => p != "" | None => false)
              (printf_sprintf "Grep \"%s\" %s%s" (opt pattern)
                 (match str "path" { /* RT-TODO: match arms/close */
-                 Some p when p != "" =>                      "in " + format_path (Some p) + " "
+                 Some(p) if p != "" =>                      "in " + format_path (Some(p)) + " ",
                  _ => "")
                 (match matches { /* RT-TODO: match arms/close */
-                 Some c when c != 0. =>                      "(" + crate::json::js_number_text c + " "
+                 Some(c) if c != 0. =>                      "(" + crate::json::js_number_text c + " "
                      + (if c = 1. { "match" } else { "matches") + ")"
-                 _ => ""))
-       "webfetch" =>            row ~icon:"%" ~pending:"Fetching from the web…"
-             ~complete:
-               (match str "url" { /* RT-TODO: match arms/close */ Some u => u != "" | None => false)
+                 _ => "")),
+       "webfetch" =>            row "%" "Fetching from the web…"
+             
+               (match str "url" { /* RT-TODO: match arms/close */ Some(u) => u != "" | None => false)
              ("WebFetch " + opt (str "url"))
        "websearch" =>            let provider = web_search_provider_name (json_string metadata "provider");
-           row ~icon:"◈" ~pending:"Searching web…"
-             ~complete:
-               (match str "query" { /* RT-TODO: match arms/close */ Some q => q != "" | None => false)
+           row "◈" "Searching web…"
+             
+               (match str "query" { /* RT-TODO: match arms/close */ Some(q) => q != "" | None => false)
              (printf_sprintf "%s \"%s\""
                 (if provider = "" { "Web Search"
-                 } else { "Web Search via " + provider)
+                 } else { "Web Search via " + provider }
                 (opt (str "query")))
        "write" =>            if status = "completed" {
              let code = opt (str "content");
@@ -343,7 +343,7 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                 keeps the plain text.base fg */
              let lang =
                match normalize_syntax_lang (crate::tui_util::filetype (str "path")) { /* RT-TODO: match arms/close */
-               Some _ as lang => lang
+               Some _ as lang => lang,
                None => None;
              let source_lines =
                string_split_on_char '\n' (normalize_line_endings code);
@@ -353,78 +353,78 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
              let avail = max 1 (width - 5 - gutter_w - 1);
              let code_lines =
                source_lines
-               > mapi_tail (|i l|                       let no =
+               mapi_tail (|i l|                       let no =
                         printf_sprintf "%*d " gutter_w (i + 1);
                       char_wrap avail l
-                      > mapi_tail (|j segment|                              let gutter =
-                               if j = 0 { no
+                      mapi_tail (|j segment|                              let gutter =
+                               if j == 0 { no
                                } else { string_make (gutter_w + 1) ' ';
                              ( gutter + segment,
-                               styled ~color theme.crate::tui_theme::text_muted
+                               styled color theme.crate::tui_theme::text_muted
                                  gutter
                                +                                match lang { /* RT-TODO: match arms/close */
-                               Some _ =>                                    syntax_line ?lang ~color ~theme segment
-                               None =>                                    styled ~color theme.crate::tui_theme::text_base
+                               Some(_) =>                                    syntax_line lang color theme segment,
+                               None =>                                    styled color theme.crate::tui_theme::text_base
                                      segment )))
-               > concat_tail;
+               concat_tail;
              let diagnostics =
-               diagnostics_lines ~color ~theme ~width metadata
+               diagnostics_lines color theme width metadata
                  (opt (str "path"));
              let body =
-               if diagnostics = Vec::new() { code_lines
+               if diagnostics == Vec::new() { code_lines
                } else { append_tail code_lines (("", "")  /* RT-TODO: cons */ +  diagnostics);
-             block_tool_lines ~color ~theme ~width
-               ~header_fg:
+             block_tool_lines color theme width
+               
                  (if permission { warning_fg
-                  } else { theme.crate::tui_theme::text_muted)
-               ~header_path:("# Wrote", format_path (str "path"))
+                  } else { theme.crate::tui_theme::text_muted }
+               ("# Wrote", format_path (str "path"))
                body
            } else {
-             row ~icon:"←" ~pending:"Preparing write…"
-               ~complete:
-                 (match str "path" { /* RT-TODO: match arms/close */ Some p => p != "" | None => false)
+             row "←" "Preparing write…"
+               
+                 (match str "path" { /* RT-TODO: match arms/close */ Some(p) => p != "" | None => false)
                ("Write " + format_path (str "path"))
        "edit" => (
            match metadata_files metadata { /* RT-TODO: match arms/close */
            (_type, path, patch, _additions, _deletions)  /* RT-TODO: cons */ +  _ =>                let diff =
-                 diff_lines ~color ~theme ~view:diff_view ~wrap:diff_wrap
-                   ~width:(max 1 (width - 7)) patch
-                 > map_tail (|l| ("", l));
+                 diff_lines color theme diff_view diff_wrap
+                   (max 1 (width - 7)) patch
+                 map_tail (|l| ("", l));
                /* visible width already accounted inside diff_lines */
                let diff =
                  map_tail
                    (|(_, l)|                      ( string_make (min (width - 5) (width - 5)) ' ', l ))
                    diff;
                let diagnostics =
-                 diagnostics_lines ~color ~theme ~width metadata
+                 diagnostics_lines color theme width metadata
                    (opt (str "path"));
                let body =
-                 if diagnostics = Vec::new() { diff
+                 if diagnostics == Vec::new() { diff
                  } else { append_tail diff (("", "")  /* RT-TODO: cons */ +  diagnostics);
-               block_tool_lines ~color ~theme ~width
-                 ~header_fg:
+               block_tool_lines color theme width
+                 
                    (if permission { warning_fg
-                    } else { theme.crate::tui_theme::text_muted)
-                 ~header_path:("← Edit", format_path (Some path))
+                    } else { theme.crate::tui_theme::text_muted }
+                 ("← Edit", format_path (Some(path)))
                  (append_tail body (block_error ()))
            Vec::new() =>                let spinner = status = "streaming";
                let body =
                  match block_error () { /* RT-TODO: match arms/close */
-                 ("", "")  /* RT-TODO: cons */ +  rest => rest
+                 ("", "")  /* RT-TODO: cons */ +  rest => rest,
                  lines => lines;
                (match str "path" { /* RT-TODO: match arms/close */
-                Some p when p != "" =>                     block_tool_lines ~color ~theme ~animations ~frame
-                      ~width ~header_spinner:spinner
-                      ~header_fg:
+                Some(p) if p != "" =>                     block_tool_lines color theme animations frame
+                      width spinner
+                      
                         (if permission { warning_fg
-                         } else { theme.crate::tui_theme::text_muted)
-                      ~header_path:("← Edit", format_path (Some p)) body
-                _ =>                     block_tool_lines ~color ~theme ~animations ~frame
-                      ~width ~header_spinner:spinner
-                      ~header_fg:
+                         } else { theme.crate::tui_theme::text_muted }
+                      ("← Edit", format_path (Some(p))) body
+                _ =>                     block_tool_lines color theme animations frame
+                      width spinner
+                      
                         (if permission { warning_fg
-                         } else { theme.crate::tui_theme::text_muted)
-                      ~header:"# Preparing edit…" body))
+                         } else { theme.crate::tui_theme::text_muted }
+                      "# Preparing edit…" body))
        "patch" => (
            /* ApplyPatch: changed files, else applied resources, else
               the single target named in the patch text */
@@ -437,9 +437,9 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                            ( json_string fields "type",
                              json_string fields "resource" )
                          with
-                         Some type_, Some resource
-                           when type_ != "" && resource != "" =>                              Some (type_, resource)
-                         _ => None)
+                         Some(type_), Some(resource)
+                           if type_ != "" && resource != "" =>                              Some (type_, resource),
+                         _ => None),
                      _ => None)
                    items
              _ => Vec::new();
@@ -447,12 +447,12 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
              /* /\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g,
                 trimmed: the marker may sit anywhere in a line */
              match str "patchText" { /* RT-TODO: match arms/close */
-             None => Vec::new()
-             Some patch =>                  let prefixes =
+             None => Vec::new(),
+             Some(patch) =>                  let prefixes =
                    [
-                     "*** Add File: ";
-                     "*** Update File: ";
-                     "*** Delete File: ";
+                     "*** Add File: ",
+                     "*** Update File: ",
+                     "*** Delete File: ",
                    ];
                  let len = string_length patch;
                  let /* RT-TODO: local rec fn */ scan i acc =
@@ -464,17 +464,17 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                            if
                              i + plen <= len
                              && string_sub patch i plen = prefix
-                           then Some (i + plen)
-                           } else { None)
+                           { Some (i + plen) }
+                           else { None }
                          prefixes
                      with
-                     Some start when start < len
-                                       && patch.[start] != '\n'
-                                       && patch.[start] != '\r' =>                          let mut stop = start;
+                     Some(start) when start < len
+                                       && patch[start] != '\n'
+                                       && patch[start] != '\r' =>                          let mut = |stop| start;
                          while
-                           stop < len && patch.[stop] != '\n'
-                           && patch.[stop] != '\r'
-                         do
+                           stop < len && patch[stop] != '\n'
+                           && patch[stop] != '\r'
+                         {
                            stop += 1
                          };
                          scan stop
@@ -484,13 +484,13 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                      _ => scan (i + 1) acc;
                  scan 0 Vec::new();
            match metadata_files metadata { /* RT-TODO: match arms/close */
-           Vec::new() when applied != Vec::new() =>                applied
-               > concat_map_tail (|(type_, resource)|                       let label =
-                        if type_ = "add" { "# Created"
-                        } } else { if type_ = "delete" { "# Deleted"
+           Vec::new() if applied != Vec::new() =>                applied
+               concat_map_tail (|(type_, resource)|                       let label =
+                        if type_ == "add" { "# Created"
+                        } else { if type_ = "delete" { "# Deleted"
                         } else { "← Patched";
                       let fg =
-                        if type_ = "delete" {
+                        if type_ == "delete" {
                           theme.crate::tui_theme::diff.text_removed
                         } else { theme.crate::tui_theme::text_muted;
                       /* ApplyPatch applied: the header path is
@@ -499,74 +499,74 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                          width - 5); BlockTool carries the part,
                          so a failed patch repeats its error in
                          every applied block */
-                      ""  /* RT-TODO: cons */ +  block_tool_lines ~color ~theme ~width
-                              ~header_fg:
+                      ""  /* RT-TODO: cons */ +  block_tool_lines color theme width
+                              
                                 (if permission { warning_fg
-                                 } else { theme.crate::tui_theme::text_muted)
-                              ~header_path:
-                                (label, format_path (Some resource))
+                                 } else { theme.crate::tui_theme::text_muted }
+                              
+                                (label, format_path (Some(resource)))
                               (append_tail
-                                 (plain_body ~color ~theme ~fg
+                                 (plain_body color theme fg
                                     [ crate::tui_util::truncate_file_path
                                         resource
                                         (max 2 (width - 5)) ])
                                  (block_error ())))
-               > (match _arg { /* RT-TODO: function arms/close */ ""  /* RT-TODO: cons */ +  rest => rest | lines => lines)
+               (match _arg { /* RT-TODO: function arms/close */ ""  /* RT-TODO: cons */ +  rest => rest | lines => lines),
            Vec::new() =>                let label =
-                 if status = "error" { "# Patch failed" } else { "Patching";
+                 if status == "error" { "# Patch failed" } else { "Patching";
                let spinner =
                  status = "streaming" || status = "running";
                let header_fg =
                  if permission { warning_fg
-                 } } else { if status = "error" {
+                 } else { if status = "error" {
                    theme.crate::tui_theme::text_feedback_error.base
                  } else { theme.crate::tui_theme::text_muted;
                let body =
                  match
                    block_error
-                     ~fg:
+                     
                        (if status = "error" {
                           theme.crate::tui_theme::text_muted
-                        } else { theme.crate::tui_theme::text_feedback_error.base)
+                        } else { theme.crate::tui_theme::text_feedback_error.base }
                      ()
                  with
-                 ("", "")  /* RT-TODO: cons */ +  rest => rest
+                 ("", "")  /* RT-TODO: cons */ +  rest => rest,
                  lines => lines;
                (match targets { /* RT-TODO: match arms/close */
-                [ target ] =>                     block_tool_lines ~color ~theme ~animations ~frame
-                      ~width ~header_spinner:spinner ~header_fg
-                      ~header_path:(label, format_path (Some target))
+                [ target ] =>                     block_tool_lines color theme animations frame
+                      width spinner header_fg
+                      (label, format_path (Some(target)))
                       body
-                _ =>                     block_tool_lines ~color ~theme ~animations ~frame
-                      ~width ~header_spinner:spinner ~header_fg
-                      ~header:label body)
+                _ =>                     block_tool_lines color theme animations frame
+                      width spinner header_fg
+                      label body)
            files =>                files
-               > concat_map_tail
+               concat_map_tail
                     (|(type_, path, patch, additions, deletions)|                       let label =
-                        if type_ = "add" { "# Created"
-                        } } else { if type_ = "delete" { "# Deleted"
+                        if type_ == "add" { "# Created"
+                        } else { if type_ = "delete" { "# Deleted"
                         } else { "← Patched";
                       let body =
                         if type_ != "delete" && contains patch "@@" {
-                          diff_lines ~color ~theme ~view:diff_view
-                            ~wrap:diff_wrap ~width:(max 1 (width - 7)) patch
-                          > map_tail (|l|                                  (string_make (max 0 (width - 5)) ' ', l))
+                          diff_lines color theme diff_view
+                            diff_wrap (max 1 (width - 7)) patch
+                          map_tail (|l|                                  (string_make (max 0 (width - 5)) ' ', l))
                         } else {
-                          change_counts_body ~color ~theme additions
+                          change_counts_body color theme additions
                             deletions;
                       /* PatchedFiles passes the part to every
                          BlockTool, so a failed patch repeats its
                          error row in each file block (the execute
                          script changes above pass no part and
                          stay error-free) */
-                      ""  /* RT-TODO: cons */ +  block_tool_lines ~color ~theme ~width
-                              ~header_fg:
+                      ""  /* RT-TODO: cons */ +  block_tool_lines color theme width
+                              
                                 (if permission { warning_fg
-                                 } else { theme.crate::tui_theme::text_muted)
-                              ~header_path:
-                                (label, format_path (Some path))
+                                 } else { theme.crate::tui_theme::text_muted }
+                              
+                                (label, format_path (Some(path)))
                               (append_tail body (block_error ())))
-               > (match _arg { /* RT-TODO: function arms/close */ ""  /* RT-TODO: cons */ +  rest => rest | lines => lines))
+               (match _arg { /* RT-TODO: function arms/close */ ""  /* RT-TODO: cons */ +  rest => rest | lines => lines)),
        "subagent" =>            /* routes/session Subagent: child session from metadata
               (sessionID/sessionId), else the continuation input
               unless the call failed (a failed continuation may
@@ -580,77 +580,77 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
            /* Boolean(stringValue(input.sessionID)): an empty
               sessionID is not a continuation */
            let continuation =
-             match str "sessionID" { /* RT-TODO: match arms/close */ Some id => id != "" | None => false;
+             match str "sessionID" { /* RT-TODO: match arms/close */ Some(id) => id != "" | None => false;
            let child_id =
              match json_string metadata "sessionID" { /* RT-TODO: match arms/close */
-             Some _ as v => v
+             Some _ as v => v,
              None => (
                  match json_string metadata "sessionId" { /* RT-TODO: match arms/close */
-                 Some _ as v => v
+                 Some _ as v => v,
                  None =>                      if status = "error" { None } else { str "sessionID");
            let running =
              status = "running"
              ||
              match child_id { /* RT-TODO: match arms/close */
-             Some id => list_mem id subagent_running
+             Some(id) => list_mem id subagent_running,
              None => false;
            let icon =
              if running { "│"
-             } } else { if continuation { "↳"
-             } } else { if status = "completed" { "✓"
+             } else { if continuation { "↳"
+             } else { if status = "completed" { "✓"
              } else { "│";
            let agent =
              match str "agent" { /* RT-TODO: match arms/close */
-             Some _ as v => v
+             Some _ as v => v,
              None => str "subagent_type";
            let model = subagent_model_label (str "model") model_names;
            let cost =
              match child_id { /* RT-TODO: match arms/close */
-             Some id => (
+             Some(id) => (
                  match list_assoc_opt id subagent_costs { /* RT-TODO: match arms/close */
-                 Some cost when float_is_finite cost && cost > 0. =>                      Some (crate::tui_util::money cost)
-                 _ => None)
+                 Some(cost) if float_is_finite cost && cost > 0. =>                      Some (crate::tui_util::money cost),
+                 _ => None),
              None => None;
-           row ~icon ~pending:"Delegating…"
-             ~complete:
-               (match description { /* RT-TODO: match arms/close */ Some d => d != "" | None => false)
-             ~spinner:running ~suppress_error:running
+           row icon "Delegating…"
+             
+               (match description { /* RT-TODO: match arms/close */ Some(d) => d != "" | None => false)
+             running running
              /* InlineTool fg: Subagent always passes onClick, so
                 the row takes text.base under the pointer; the
                 permission warning and a shown failure outrank
                 it, a running child's hidden error does not.  The
                 span naming the child is the hover gate. */
-             ?row_fg:
+             
                (if
-                  (not permission)
-                  && not (failed && not running)
+                  (!permission)
+                  && !(failed && !running)
                   &&
                   match child_id { /* RT-TODO: match arms/close */
-                  Some child when child != "" =>                       hovered_key = Some ("subagent:" + child)
+                  Some(child) if child != "" =>                       hovered_key = Some ("subagent:" + child),
                   _ => false
-                then Some theme.crate::tui_theme::text_base
-                } else { None)
+                { Some(theme).crate::tui_theme::text_base }
+                else { None }
              (printf_sprintf "%s — %s%s%s"
                 (if continuation { "Continue subagent"
-                 } else { titlecase (option_value agent ~default:"General")
+                 } else { titlecase (option_value agent "General" }
                       + " Subagent")
-                (option_value description ~default:"Subagent")
+                (option_value description "Subagent")
                 (match model { /* RT-TODO: match arms/close */
-                 Some model => " \u{00b7} " + model
+                 Some(model) => " \u{00b7} " + model,
                  None => "")
                 (match cost { /* RT-TODO: match arms/close */
-                 Some cost => " \u{00b7} " + cost
-                 None => ""))
+                 Some(cost) => " \u{00b7} " + cost,
+                 None => "")),
        "execute" =>            /* Execute: the row, one summary row per inner call from
               metadata.toolCalls, then one block per change in
               metadata.files (live from progress while running,
               final from the settled metadata). */
            let has_error =
              status = "error"
-             || list_assoc_opt "error" metadata = Some (crate::message::Bool true);
+             || list_assoc_opt "error" metadata = Some (crate::message::bool true);
            let icon =
              if has_error { "✗"
-             } } else { if status = "completed" { "✓"
+             } else { if status = "completed" { "✓"
              } else { "│";
            let calls =
              match list_assoc_opt "toolCalls" metadata { /* RT-TODO: match arms/close */
@@ -661,22 +661,22 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                            ( json_string fields "tool",
                              json_string fields "status" )
                          with
-                         Some tool,
+                         Some(tool),
                            Some
                              (("running" | "completed" | "error"
                               "interrupted") as call_status) =>                              let call_input =
                                match list_assoc_opt "input" fields { /* RT-TODO: match arms/close */
-                               Some (crate::message::Object input) => input
+                               Some (crate::message::Object input) => input,
                                _ => Vec::new();
                              let args =
                                /* Object.entries order */
                                crate::json::js_entries call_input
-                               > filter_map_tail
+                               filter_map_tail
                                     (|(key, value)|                                       match value { /* RT-TODO: match arms/close */
-                                      crate::message::String v => Some (key, v)
-                                      crate::message::Int i =>                                           Some (key, string_of_int i)
-                                      crate::message::Float f =>                                           Some (key, crate::json::js_number_text f)
-                                      crate::message::Bool b =>                                           Some (key, string_of_bool b)
+                                      crate::message::String v => Some (key, v),
+                                      crate::message::Int i =>                                           Some (key, string_of_int i),
+                                      crate::message::Float f =>                                           Some (key, crate::json::js_number_text f),
+                                      crate::message::bool b =>                                           Some (key, string_of_bool b),
                                       _ => None);
                              Some
                                ( tool,
@@ -684,13 +684,13 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                                    (max 1 (width - 5)),
                                  call_status,
                                  call_input )
-                         _ => None)
+                         _ => None),
                      _ => None)
                    items
              _ => Vec::new();
            let call_rows =
              calls
-             > mapi_tail (|index (tool, summary, call_status, call_input)|                     let expanded =
+             mapi_tail (|index (tool, summary, call_status, call_input)|                     let expanded =
                       list_mem (tool_execute_key part_id index)
                         expanded_keys;
                     /* ExecuteCallView color(): error, then hover
@@ -698,25 +698,25 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                        expandable call, input non-empty), then
                        expanded/interrupted decrease(muted) */
                     let fg =
-                      if call_status = "error" {
+                      if call_status == "error" {
                         theme.crate::tui_theme::text_feedback_error.base
-                      } } else { if
+                      } else { if
                         call_input != Vec::new()
                         && hovered_key
                            = Some (tool_execute_key part_id index)
-                      then theme.crate::tui_theme::text_base
-                      } } else { if expanded || call_status = "interrupted" {
+                      { theme.crate::tui_theme::text_base }
+                      else { if expanded || call_status = "interrupted" {
                         crate::tui_theme::decrease theme
                           theme.crate::tui_theme::text_muted 1
                       } else { theme.crate::tui_theme::text_muted;
                     let row_line =
                       "   "
-                      + styled ~color fg
-                          ((if call_status = "error" { "✗" } else { "›")
+                      + styled color fg
+                          ((if call_status = "error" { "✗" } else { "›" }
                           + " "
                           + crate::tui::truncate (max 1 (width - 5))
                               (if expanded { tool } else { summary));
-                    if not expanded { [ row_line ]
+                    if !expanded { [ row_line ]
                     } else {
                       /* details: left rule, "key: value" rows,
                          non-string values pretty JSON */
@@ -727,27 +727,27 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                        /* RT-TODO: cons */ +  concat_map_tail
                            (|(key, value)|                              let value =
                                match value { /* RT-TODO: match arms/close */
-                               crate::message::String text => text
+                               crate::message::String text => text,
                                other =>                                    crate::json::to_string_pretty
                                      (message_json_to_json other);
                              let head = key + ": ";
-                             detail_value_lines ~color ~theme
-                               ~width:
+                             detail_value_lines color theme
+                               
                                  (max 1
                                     (width - 5 - crate::tui::text_width head))
                                value
-                             > mapi_tail (|i line|                                     "   "
-                                    + styled ~color border_fg "┃"
+                             mapi_tail (|i line|                                     "   "
+                                    + styled color border_fg "┃"
                                     + " "
                                     + (if i = 0 {
-                                         styled ~color
+                                         styled color
                                            theme.crate::tui_theme::text_muted head
                                        } else {
                                          string_make
                                            (crate::tui::text_width head) ' ')
                                     + line))
                            (crate::json::js_entries call_input))
-             > concat_tail;
+             concat_tail;
            let changes =
              match list_assoc_opt "files" metadata { /* RT-TODO: match arms/close */
              Some (crate::message::Array items) =>                  filter_map_tail
@@ -757,48 +757,51 @@ pub fn tool_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, ani
                            ( json_string fields "file",
                              json_string fields "status" )
                          with
-                         Some file,
+                         Some(file),
                            Some (("added" | "deleted" | "modified") as st)
-                           when file != "" =>                              Some
+                           if file != "" =>                              Some
                                ( file,
                                  st,
                                  option_value
                                    (json_string fields "patch")
-                                   ~default:"",
+                                   "",
                                  json_number fields "additions",
                                  json_number fields "deletions" )
-                         _ => None)
+                         _ => None),
                      _ => None)
                    items
              _ => Vec::new();
            let file_blocks =
              changes
-             > concat_map_tail (|(file, st, patch, additions, deletions)|                     let label =
+             concat_map_tail (|(file, st, patch, additions, deletions)|                     let label =
                       match st { /* RT-TODO: match arms/close */
-                      "added" => "# Created"
-                      "deleted" => "# Deleted"
+                      "added" => "# Created",
+                      "deleted" => "# Deleted",
                       _ => "← Patched";
                     let body =
                       if st != "deleted" && contains patch "@@" {
-                        diff_lines ~color ~theme ~view:diff_view ~wrap:diff_wrap
-                          ~width:(max 1 (width - 7)) patch
-                        > map_tail (|l|                                (string_make (max 0 (width - 5)) ' ', l))
+                        diff_lines color theme diff_view diff_wrap
+                          (max 1 (width - 7)) patch
+                        map_tail (|l|                                (string_make (max 0 (width - 5)) ' ', l))
                       } else {
-                        change_counts_body ~color ~theme
-                          (option_value additions ~default:0.)
-                          (option_value deletions ~default:0.);
-                    ""  /* RT-TODO: cons */ +  block_tool_lines ~color ~theme ~width
-                            ~header_path:
-                              (label, format_path (Some file))
+                        change_counts_body color theme
+                          (option_value additions 0.)
+                          (option_value deletions 0.);
+                    ""  /* RT-TODO: cons */ +  block_tool_lines color theme width
+                            
+                              (label, format_path (Some(file)))
                             body);
            /* Execute: a runtime error previews its output, collapsed
               to 4 lines, under a ↳ marker */
            let output_preview =
              let out =
                normalize_line_endings (crate::tui_util::strip_ansi (js_trim output));
-             if out = "" || not has_error { Vec::new()
+             if out == "" || !has_error { Vec::new()
              } else {
                let preview, _overflow =
                  crate::tui_util::collapse_tool_output out 4
 
 /* RT-TODO: tool_part_lines continues in next part */
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}

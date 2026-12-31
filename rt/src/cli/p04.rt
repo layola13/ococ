@@ -57,29 +57,29 @@ pub fn simulated_tools_snapshot(_unit: ()) -> RtAny {
                   let name = crate::simulated_provider::exposed_tool_name registration ;
                   let description =
                     rt_option_value
-                      (rt_option_bind (crate::json::find "description" registration)
+                      (rt_option_bind ( crate_::json::find "description" registration)
                          crate::json::as_string)
                       default: ""
                   ;
                   let input_schema =
                     crate::tool_loop::message_json_of_json
-                      (rt_option_value (crate::json::find "inputSchema" registration)
-                         default: (Json.Object []))
+                      (rt_option_value ( crate_::json::find "inputSchema" registration)
+                         default: (crate::json::Object []))
                   ;
                   let output_schema =
                     rt_option_map crate::tool_loop::message_json_of_json
-                      (crate::json::find "outputSchema" registration)
+                      ( crate_::json::find "outputSchema" registration)
                   ;
                   let permission =
                     rt_option_value
-                      (rt_option_bind (crate::json::find "permission" registration)
+                      (rt_option_bind ( crate_::json::find "permission" registration)
                          crate::json::as_string)
                       default: name
                   ;
                   let codemode =
                     match crate::json::find "options" registration with
                     | Some options ->
-                        crate::json::find "codemode" options != Some (Json.Bool false)
+                        crate::json::find "codemode" options != Some (crate::json::Bool false)
                     | None -> true
                   ;
                   /* Registry catalog path (simulated-provider.ts
@@ -91,9 +91,9 @@ pub fn simulated_tools_snapshot(_unit: ()) -> RtAny {
                     match crate::json::find "options" registration with
                     | Some options -> (
                         match
-                          ( rt_option_bind (crate::json::find "namespace" options)
+                          ( rt_option_bind ( crate_::json::find "namespace" options)
                               crate::json::as_string,
-                            rt_option_bind (crate::json::find "name" registration)
+                            rt_option_bind ( crate_::json::find "name" registration)
                               crate::json::as_string )
                         with
                         | Some namespace, Some leaf -> namespace + "." + leaf
@@ -122,15 +122,15 @@ pub fn simulated_handler_of(snapshot: RtAny, session_id: RtAny, agent_id: RtAny,
               try
                 match
                   crate::simulated_provider::invoke_tool provider ~name
-                    input: (crate::tool_loop::json_of_message_json input) ~session_id
+                    input: ( crate_::tool_loop::json_of_message_json input) ~session_id
                     agent: agent_id ~message_id call_id: name
                     progress: (fun update ->
                       match update with
-                      | Json.Object fields ->
+                      | crate::json::Object fields ->
                           progress
                             (rt_list_map
                                (fun (key, value) ->
-                                 (key, crate::tool_loop::message_json_of_json value))
+                                 (key, crate_::tool_loop::message_json_of_json value))
                                fields)
                       | _ -> ())
                     generation: (Some generation) ()
@@ -141,34 +141,34 @@ pub fn simulated_handler_of(snapshot: RtAny, session_id: RtAny, agent_id: RtAny,
                       rt_list_filter_map
                         (fun part ->
                           match
-                            rt_option_bind (crate::json::find "type" part) crate::json::as_string
+                            rt_option_bind ( crate_::json::find "type" part) crate::json::as_string
                           with
                           | Some "text" ->
                               Some
-                                (Message.ToolText
+                                (crate::message::ToolText
                                    {
                                      text =
                                        rt_option_value
-                                         (rt_option_bind (crate::json::find "text" part)
+                                         (rt_option_bind ( crate_::json::find "text" part)
                                             crate::json::as_string)
                                          default: "";
                                    })
                           | Some "file" ->
                               Some
-                                (Message.ToolFile
+                                (crate::message::ToolFile
                                    {
                                      uri =
                                        rt_option_value
-                                         (rt_option_bind (crate::json::find "uri" part)
+                                         (rt_option_bind ( crate_::json::find "uri" part)
                                             crate::json::as_string)
                                          default: "";
                                      mime =
                                        rt_option_value
-                                         (rt_option_bind (crate::json::find "mime" part)
+                                         (rt_option_bind ( crate_::json::find "mime" part)
                                             crate::json::as_string)
                                          default: "";
                                      name =
-                                       rt_option_bind (crate::json::find "name" part)
+                                       rt_option_bind ( crate_::json::find "name" part)
                                          crate::json::as_string;
                                    })
                           | _ -> None)
@@ -177,20 +177,20 @@ pub fn simulated_handler_of(snapshot: RtAny, session_id: RtAny, agent_id: RtAny,
                     let content =
                       if content = [] then
                         [
-                          Message.ToolText
+                          crate::message::ToolText
                             { text = crate::json::to_string structured };
                         ]
                       else content
                     ;
                     Ok
                       ( content,
-                        Some (crate::tool_loop::message_json_of_json structured),
+                        Some ( crate_::tool_loop::message_json_of_json structured),
                         None )
               with Failure message -> Error message)
 }
 
 /* Code Mode inner calls resolve registrations at call time: the
-   cached host context outlives a single step's snapshot. */
+   cached host context outlives a single stepRtAny snapshot. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn simulated_dynamic_handler(session_id: RtAny, agent_id: RtAny, message_id: RtAny, progress: RtAny) -> RtAny {
       if not (simulation_enabled ()) then None
@@ -210,7 +210,7 @@ pub fn simulated_dynamic_handler(session_id: RtAny, agent_id: RtAny, message_id:
               Error
                 (format!
                    "No tool named \"%s\" is currently available. Please use a \
-                    tool from the available tool list."
+                    tool from the available Vec<tool>."
                    name)
             | Some exposed -> (
                 match
@@ -232,22 +232,22 @@ pub fn simulated_permission_list(tools: RtAny) -> RtAny {
 
 /* Generic plugin-frontend context hook: while a plugin
    frontend renderer is live, it may inject dialogue tools
-   (and an optional instruction layer) into its own session's
+   (and an optional instruction layer) into its own sessionRtAny
    turns through the frontend context protocol
    (Plugin_sdk.serve_frontend on_context/on_tool). Registered
-   by mini_live_terminal for the renderer's current session
+   by mini_live_terminal for the rendererRtAny current session
    only; [None] on every occ surface and for subagent
    children, keeping the occ tool surface 1:1. All tool
    definitions, validation and receipts are plugin-side; the
    host only executes generic core actions the plugin
    delegates. */
 pub struct FrontendContext {
-    pub definitions: Provider_openai.Vec<tool>,
+    pub definitions: Vec<tool>,
     pub instruction: Option<String>,
-    pub handler: String -> MessageJson -> (String, String) result,
+    pub handler: fn(String) -> MessageJson -> Result<String, String>,
 }
 
-pub fn frontend_context_host(arg0: RtAny /* pattern: string -> frontend_context option */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn frontend_context_host(arg0: RtAny /* hook type: RtAny /* pattern: String -> Option<frontend_context> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -264,13 +264,13 @@ pub fn frontend_context_of(session_id: RtAny) -> RtAny {
    the requested frontend on the SAME session -- one global
    conversation, context preserved across frontends and
    plugin layout modes. */
-pub fn pending_frontend(arg0: RtAny /* pattern: string * string * Json.t option */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn pending_frontend(arg0: RtAny /* pattern: String * string * Option<Json> */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* Process-wide catalog fetch singleton (memory red line): every
    load_context / config reload used to build a fresh
-   Catalog_fetch.t, re-decode the whole catalog into a new copy,
+   Catalog_fetch, re-decode the whole catalog into a new copy,
    and spawn another immortal refresh thread whose closure kept
    that copy resident forever. Fresh-dir first run (config watcher
    reloads while cache files appear) stacked copies toward GBs.
@@ -280,11 +280,11 @@ pub fn pending_frontend(arg0: RtAny /* pattern: string * string * Json.t option 
 pub struct CatalogSingleton {
     pub fetch: Catalog_fetch,
     pub options: Catalog_fetchOptions,
-    pub callbacks: (Models_catalogCatalog -> ()) list ref,
+    pub callbacks: (Models_catalogCatalog -> ()) RtRef<Vec<RtAny>>,
     pub thread_started: bool,
 }
 
-pub fn catalog_singletons(arg0: RtAny /* pattern: string, catalog_singleton */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn catalog_singletons(arg0: RtAny /* pattern: String, catalog_singleton */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 4
 }
 
@@ -293,10 +293,10 @@ pub fn catalog_singleton_mutex() -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn catalog_fetch_of(paths: Platform.Paths) -> RtAny {
+pub fn catalog_fetch_of(paths: crate::platform::Paths) -> RtAny {
       let options =
         {
-          (crate::catalog_fetch::default_options app_version: version
+          ( crate_::catalog_fetch::default_options app_version: version
              user_agent: (user_agent ()) cache_dir: paths.cache) with
           crate::catalog_fetch::source =
             rt_option_value (env_nonempty "OPENCODE_MODELS_URL")
@@ -308,7 +308,7 @@ pub fn catalog_fetch_of(paths: Platform.Paths) -> RtAny {
              cache serve the catalog */
           fetch_enabled =
             (not (truthy_env "OPENCODE_DISABLE_MODELS_FETCH"))
-            && ((not (crate::gc_policy::tight ())) || truthy_env "OPENCODE_MODELS_FETCH");
+            && ((not ( crate_::gc_policy::tight ())) || truthy_env "OPENCODE_MODELS_FETCH");
         }
       ;
       let key =
@@ -340,17 +340,17 @@ pub fn catalog_fetch_of(paths: Platform.Paths) -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn load_catalog(on_refresh: RtAny, paths: Platform.Paths) -> RtAny {
+pub fn load_catalog(on_refresh: RtAny, paths: crate::platform::Paths) -> RtAny {
       /* Simulation backend (simulation/src/backend): the models route
          answers an empty catalog; providers come from seeded config. */
       if simulation_enabled () then {
-        /* OPENCODE_DRIVE set: DriveManifest.resolve runs at backend
+        /* OPENCODE_DRIVE set: crate::drivemanifest::Resolve runs at backend
            startup; an invalid manifest aborts with its message. */
         (match rt_sys_getenv_opt "OPENCODE_DRIVE" with
         | Some _ ->
             /* layerDrive: start the backend control websocket; a
                failed driver installation aborts startup (orDie). */
-            ignore (crate::simulated_provider::ensure_started ~version ())
+            ignore ( crate_::simulated_provider::ensure_started ~version ())
         | None -> ());
         []
       }
@@ -395,7 +395,7 @@ pub fn load_catalog(on_refresh: RtAny, paths: Platform.Paths) -> RtAny {
                       reading as TUI idle spin. The original refreshes
                       in the background on the 5min TTL; the exact
                       first-run offset is not user-visible beyond the
-                      model list updating a minute later. */
+                      Vec<model> updating a minute later. */
                    /* Startup build_data/plugin churn re-expands the
                       heap after the catalog-load compaction; one more
                       compaction once startup settles returns those
@@ -408,18 +408,18 @@ pub fn load_catalog(on_refresh: RtAny, paths: Platform.Paths) -> RtAny {
                      crate::gc_policy::wait_for_idle ();
                      crate::gc_policy::with_burst_gc (fun () ->
                       /* A refresh defect must not kill the thread:
-                         the next TTL tick retries, as the original's
+                         the next TTL tick retries, as the originalRtAny
                          background refresh swallows errors. */
                       (try
                          match crate::catalog_fetch::refresh fetch with
-                         | Catalog_fetch.Refreshed_catalog raw ->
+                         | crate::catalog_fetch::Refreshed_catalog raw ->
                              rt_list_iter
                                (fun apply -> try apply raw with _ -> ())
                                !(singleton.callbacks);
                              /* Raw pending/bundled copies are duplicates
                                 once applied; do not keep them resident. */
                              crate::catalog_fetch::release_transient fetch
-                         | Catalog_fetch.Failed error ->
+                         | crate::catalog_fetch::Failed error ->
                              /* original: tapCause logError "Failed to
                                 fetch models.dev", then ignore */
                              crate::logging::error
@@ -436,7 +436,7 @@ pub fn load_catalog(on_refresh: RtAny, paths: Platform.Paths) -> RtAny {
                         "heap > 2 x live" test was always true and this
                         background thread compacted (stop-the-world,
                         stalling the UI) every TTL. Hand the compaction
-                        to the TUI's idle window instead; without a TUI
+                        to the TUIRtAny idle window instead; without a TUI
                         loop, compact only when actually bloated. */
                      if crate::gc_policy::has_idle_loop () then
                        crate::gc_policy::request_compact ()
@@ -456,7 +456,7 @@ pub fn load_catalog(on_refresh: RtAny, paths: Platform.Paths) -> RtAny {
    for commands the original answers from the already-running
    service without waiting on a catalog fetch (auth export). */
 // RT-TODO: compile-loop fix: match arms/application
-pub fn load_catalog_cached(paths: Platform.Paths) -> RtAny {
+pub fn load_catalog_cached(paths: crate::platform::Paths) -> RtAny {
       if simulation_enabled () then []
       else
         let singleton = catalog_fetch_of paths ;
@@ -476,13 +476,13 @@ pub fn load_config_only(_unit: ()) -> RtAny {
         let sources = discover_sources paths start ;
         let loaded = crate::config_load::load content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT") ~paths ~sources ~start () ;
         (paths, loaded.crate::config_load::config, loaded.crate::config_load::entries)
-      with Sys_error _ as exn -> raise exn | _ -> (paths, crate::config::empty, [])
+      with Sys_error _ as exn -> raise exn | _ -> (paths, crate_::config::empty, [])
 }
 
 /* Serve only: a config load defect (OPENCODE_CONFIG at a
    directory) does not stop the server; requests answer the
    defect 500 shape. CLI commands keep raising. */
-pub fn serve_config_defect(string: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn serve_config_defect( string_: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -490,11 +490,11 @@ pub fn serve_config_defect(string: RtAny, option: RtAny, ref: RtAny) -> RtAny {
    well-known documents (config.ts loadWellknown): both load right
    after managed policies, so user/project config overrides their
    settings while their policies outrank user/project policies. */
-pub fn console_entry(onfig_load: RtAny, entry: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn console_entry(onfig_load: RtAny, entry: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
-pub fn console_connection(string: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn console_connection( string_: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -502,11 +502,11 @@ pub fn console_connection(string: RtAny, option: RtAny, ref: RtAny) -> RtAny {
    the host services its plugin context would carry, installed
    per context; the wake lands through wake_for_notice once that
    is defined. Storage is the plugin KV (ctx.storage). */
-pub fn console_watch_wake_hook(arg0: RtAny /* pattern: context -> string -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn console_watch_wake_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
-pub fn console_watch_memory(arg0: RtAny /* pattern: string, Json.t */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn console_watch_memory(arg0: RtAny /* pattern: String, Json */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 8
 }
 
@@ -536,7 +536,7 @@ pub fn install_console_watch_host(ctx: RtAny) -> RtAny {
               | Some db ->
                   rt_list_map
                     (fun (entry : crate::kv::entry) -> (entry.key, entry.value))
-                    (crate::kv::scan db ~prefix limit: (float_of_int limit) ()).entries
+                    ( crate_::kv::scan db ~prefix limit: (float_of_int limit) ()).entries
               | None ->
                   rt_hashtbl_fold
                     (fun key value acc ->
@@ -554,7 +554,7 @@ pub fn install_console_watch_host(ctx: RtAny) -> RtAny {
                   let running =
                     match (session.crate::session::time_busy, session.time_idle) with
                     | Some _busy, None -> true
-                    | Some busy, Some idle -> crate::int64::compare busy idle > 0
+                    | Some busy, Some idle -> crate::i64::compare busy idle > 0
                     | None, _ -> false
                   ;
                   Some (running, session.parentID));
@@ -574,18 +574,18 @@ pub fn install_console_watch_host(ctx: RtAny) -> RtAny {
               if conflict then false
               else {
                 ignore
-                  (crate::session_deep::admit ctx.deep ~session_id ~id
+                  ( crate_::session_deep::admit ctx.deep ~session_id ~id
                      kind: "synthetic"
                      payload: 
-                       (Json.Object
+                       (crate::json::Object
                           ([
-                             ("text", Json.String text);
+                             ("text", crate::json::String text);
                              ("metadata", metadata);
                            ]
                           @
                           match description with
                           | Some description ->
-                              [ ("description", Json.String description) ]
+                              [ ("description", crate::json::String description) ]
                           | None -> []))
                      ~delivery admitted_after: 0);
                 crate::session_deep::set_wake_on_restart ctx.deep ~session_id ~id;
@@ -607,7 +607,7 @@ pub fn install_console_watch_host(ctx: RtAny) -> RtAny {
         }
 }
 
-pub fn wellknown_entries(onfig_load: RtAny, entry: RtAny, list: RtAny, ref: RtAny) -> RtAny {
+pub fn wellknown_entries(onfig_load: RtAny, entry: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
@@ -617,8 +617,8 @@ pub fn insert_remote_entries(entries: RtAny) -> RtAny {
       let entries =
         rt_list_filter
           (function
-            | Config_load.Integration _ -> false
-            | Config_load.Wellknown _ -> false
+            | crate::config_load::Integration _ -> false
+            | crate::config_load::Wellknown _ -> false
             | _ -> true)
           entries
       ;
@@ -626,7 +626,7 @@ pub fn insert_remote_entries(entries: RtAny) -> RtAny {
       else
         let go acc = function
           | [] -> rt_list_rev acc @ remote
-          | (Config_load.Document { info; _ } as head) :: rest
+          | (crate::config_load::Document { info; _ } as head) :: rest
             when info.crate::config::policies != None
                  && info = { crate::config::empty with crate::config::policies = info.policies } ->
               go (head :: acc) rest
@@ -640,7 +640,7 @@ pub fn insert_console_entry() -> RtAny {
 }
 
 /* config.get entries for a non-serve location: discover and load
-   that directory's documents fresh, remote entries inserted as
+   that directoryRtAny documents fresh, remote entries inserted as
    for the serve location (dual-serve v2.5.1, par164). */
 // RT-TODO: compile-loop fix: exception handling, labelled arguments
 pub fn config_entries_json_for(directory: RtAny) -> RtAny {
@@ -653,16 +653,16 @@ pub fn config_entries_json_for(directory: RtAny) -> RtAny {
             ~paths ~sources start: directory ()
         ;
         Some
-          (crate::server_seed::entries_json
+          ( crate_::server_seed::entries_json
              (insert_remote_entries loaded.crate::config_load::entries))
       with _ -> None
 }
 
 /* persistent-shell configured shell (46334e0f): discover and load
-   the directory's config fresh (as config_entries_json_for does)
+   the directoryRtAny config fresh (as config_entries_json_for does)
    and resolve its shell with Config priority; a load failure
    falls back to the pty default (None), never swallowing
-   Sys.Break. */
+   crate::sys::Break. */
 // RT-TODO: compile-loop fix: exception handling, labelled arguments
 pub fn configured_shell_for(directory: RtAny) -> RtAny {
       try
@@ -674,10 +674,10 @@ pub fn configured_shell_for(directory: RtAny) -> RtAny {
             ~paths ~sources start: directory ()
         ;
         Some
-          (crate::platform::shell::resolve Platform.Shell.Config
+          ( crate_::platform::shell::resolve crate::platform::Shell.Config
              loaded.crate::config_load::config.crate::config::shell)
       with
-      | Sys.Break -> raise Sys.Break
+      | crate::sys::Break -> raise crate::sys::Break
       | _ -> None
 }
 
@@ -686,7 +686,7 @@ pub fn configured_shell_for(directory: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: cons/list pattern, function pattern match
 pub fn lockdown_statements(entries: RtAny) -> RtAny {
       let take acc = function
-        | (Config_load.Document { info; _ } as head) :: rest
+        | (crate::config_load::Document { info; _ } as head) :: rest
           when info.crate::config::policies != None
                && info = { crate::config::empty with crate::config::policies = info.policies } ->
             take (head :: acc) rest
@@ -698,9 +698,9 @@ pub fn lockdown_statements(entries: RtAny) -> RtAny {
 /* --- WellKnown service wiring (wellknown.ts + wellknown/plugin.ts) --- */
 
 /* Set by load_context: reload well-known (and Console) documents
-   into the live context. WellKnown.Event.Updated and credential
+   into the live context. crate::wellknown::Event.Updated and credential
    switches for a well-known origin both land here. */
-pub fn wellknown_reload_hook(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn wellknown_reload_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -742,7 +742,7 @@ pub fn wellknown_http(ellknown: RtAny, http: RtAny) -> RtAny {
                 | Some (status, _headers, body) -> Ok (status, body)
                 | None -> (
                     match collected.status with
-                    | Unix.WEXITED 0 -> Ok (200, collected.raw)
+                    | crate::unix::WEXITED 0 -> Ok (200, collected.raw)
                     | _ ->
                         Error
                           (let message = crate::http_server::trim collected.stderr ;
@@ -750,16 +750,16 @@ pub fn wellknown_http(ellknown: RtAny, http: RtAny) -> RtAny {
       }
 }
 
-pub fn wellknown_memory(arg0: RtAny /* pattern: string, Json.t */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn wellknown_memory(arg0: RtAny /* pattern: String, Json */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 8
 }
 
-pub fn wellknown_service_cache(arg0: RtAny /* pattern: string * Wellknown.service */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn wellknown_service_cache(arg0: RtAny /* pattern: String * Wellknown.service */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn wellknown_service_of_db(db: Sqlite_store.Option<t>) -> RtAny {
+pub fn wellknown_service_of_db(db: Option<t>) -> RtAny {
       let key =
         match db with
         | Some db -> db.crate::sqlite_store::path
@@ -801,7 +801,7 @@ pub fn wellknown_service(ctx: RtAny) -> RtAny {
 
 /* wellknown/plugin.ts integration rows: hostname name, one command
    method "login" / "Log in". Snapshot only; discovery (entries)
-   runs in load_context / add, not on every list. */
+   runs in load_context / add, not on Vec<every>. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
 pub fn wellknown_integration_rows(ctx: RtAny) -> RtAny {
       let service = wellknown_service ctx ;
@@ -810,7 +810,7 @@ pub fn wellknown_integration_rows(ctx: RtAny) -> RtAny {
       let snapshot = crate::wellknown::snapshot service ;
       let entries =
         if
-          rt_list_sort rt_string_compare (crate::wellknown::origins service)
+          rt_list_sort rt_string_compare ( crate_::wellknown::origins service)
           = rt_list_sort rt_string_compare
               (rt_list_map (fun (e : crate::wellknown::entry) -> e.origin) snapshot)
         then snapshot
@@ -827,7 +827,7 @@ pub fn wellknown_integration_rows(ctx: RtAny) -> RtAny {
                 experimental_status = None;
                 methods =
                   [
-                    Auth_login.Command_method
+                    crate::auth_login::Command_method
                       { id = "login"; label = "Log in"; command = auth.command };
                   ];
                 connections =
@@ -845,10 +845,10 @@ pub fn wellknown_integration_rows(ctx: RtAny) -> RtAny {
 pub fn agent_documents(entries: RtAny) -> RtAny {
       rt_list_concat_map
         (function
-          | Config_load.Document { info; _ } -> [ info ]
-          | Config_load.Integration { info; _ } -> [ info ]
-          | Config_load.Wellknown { info; _ } -> [ info ]
-          | Config_load.Directory path -> crate::agent::documents_of_directory path)
+          | crate::config_load::Document { info; _ } -> [ info ]
+          | crate::config_load::Integration { info; _ } -> [ info ]
+          | crate::config_load::Wellknown { info; _ } -> [ info ]
+          | crate::config_load::Directory path -> crate::agent::documents_of_directory path)
         entries
 }
 
@@ -862,29 +862,29 @@ pub fn agent_documents(entries: RtAny) -> RtAny {
    the registered callbacks when a poll changes the overlay. One
    poller per home+directory; a changed discovery signature
    (provider config / credentials) resets the overlay and retries
-   at once, as the original's config.updated reload and
+   at once, as the originalRtAny config.updated reload and
    credential-switch refresh do. A fetch returns the discovered
    catalog, the provider ids whose discovery failed (their
-   previous overlay is kept; a successful empty list clears it —
+   previous overlay is kept; a successful Vec<empty> clears it —
    see Models_catalog.merge_discovery_overlay), and a notify key
    for side-effect state a poll can move without changing the
    overlay (the Console config entry). */
 pub struct DiscoveryState {
     pub signature: String,
-    pub overlay: Models_catalog.Vec<snapshot>,
-    pub base: Models_catalog.Vec<snapshot>,
-    pub fetch: Models_catalog.Vec<snapshot> ->
-    Models_catalog.Vec<snapshot> * Vec<String> * String,
+    pub overlay: Vec<snapshot>,
+    pub base: Vec<snapshot>,
+    pub fetch: Vec<snapshot> ->
+    Vec<snapshot> * Vec<String> * String,
     pub notify_key: String,
-    pub callbacks: (Models_catalog.Vec<snapshot> -> ()) list,
+    pub callbacks: (Vec<snapshot> -> ()) list,
     pub started: bool,
     // RT-TODO field: /* Gateway model lists refresh on the SharedCache interval
-     (ten minutes fro
+    // RT-TODO field cont: (ten minutes fro
     // RT-TODO field: the cache lives here so it survives across passes. */
-  gateway_cache : Shared_c
+    pub gateway_cache: Shared_c,
 }
 
-pub fn discovery_states(arg0: RtAny /* pattern: string, discovery_state */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn discovery_states(arg0: RtAny /* pattern: String, discovery_state */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 4
 }
 
@@ -921,14 +921,14 @@ pub fn discovery_state_of(key: RtAny) -> RtAny {
 pub fn discovery_poll(state: RtAny) -> RtAny {
       let base = state.base ;
       /* A fetch that raises outright keeps the whole previous
-         overlay; per-provider failures ride in the failed list. */
+         overlay; per-provider failures ride in the Vec<failed>. */
       match (try Some (state.fetch base) with _ -> None) with
       | None -> ()
       | Some (result, failed, notify_key) ->
           let overlay =
             crate::models_catalog::merge_discovery_overlay previous: state.overlay
               ~failed
-              (crate::models_catalog::discovery_overlay ~base result)
+              ( crate_::models_catalog::discovery_overlay ~base result)
           ;
           let changed =
             crate::models_catalog::discovery_changed overlay state.overlay

@@ -7,12 +7,13 @@
    packages/cli/src/services/updater.ts (channel sanitize + release
    lookup URL). Pure decisions only: no publishing, no downloads. */
 
-pub fn starts_with(s: _, prefix: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn starts_with(s: RtAny, prefix: RtAny) {
   String::length s >= String::length prefix
   && String::sub s 0 (String::length prefix) = prefix
 
 }
-pub fn ends_with(s: _, suffix: _) {
+pub fn ends_with(s: RtAny, suffix: RtAny) {
   String::length s >= String::length suffix
   && String::sub s (String::length s - String::length suffix)
        (String::length suffix)
@@ -25,8 +26,9 @@ pub fn trim() {
 /* ---------- channel / version (packages/script/src/index.ts) ---------- */
 
 /* [^a-zA-Z0-9._-] -> "-" */
+
 }
-pub fn sanitize_channel(channel: _) {
+pub fn sanitize_channel(channel: RtAny) {
   String::map
     (|c|
       if
@@ -38,20 +40,21 @@ pub fn sanitize_channel(channel: _) {
       } else { b'-')
     channel
 
-}
-pub fn is_alnum(c: _) {
+}}
+pub fn is_alnum(c: RtAny) {
   (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
 
 /* CHANNEL: explicit env wins; a non-preview OPENCODE_VERSION means
    "latest"; otherwise the git branch (sanitized, "branch-" prefixed
    when it does not start alphanumeric); detached HEAD -> "detached". */
+
 }
-pub fn channel_of(env_channel: _, env_version: _, branch: _) {
+pub fn channel_of(env_channel: RtAny, env_version: RtAny, branch: RtAny) {
   match env_channel {
-  Some channel if channel != "" => channel
+  Some(channel) if channel != "" => channel
   _ => (
       match env_version {
-      Some version if version != "" && !(starts_with version "0.0.0-") => 
+      Some(version) if version != "" && !(starts_with version "0.0.0-") => 
           "latest"
       _ => 
           let mut branch = trim branch;
@@ -61,35 +64,37 @@ pub fn channel_of(env_channel: _, env_version: _, branch: _) {
             if channel != "" && is_alnum channel[0] { channel
             } else { "branch-" + channel)
 
-}
-pub fn is_preview(channel: _) {
+}}}}}
+pub fn is_preview(channel: RtAny) {
     channel != "latest"
 
 /* previewBuildNumber: GITHUB_RUN_NUMBER (+ ".attempt" when > 1),
    else the UTC timestamp YYYYMMDDHHMM. [now_iso] is the ISO string
    whose first 16 chars have [-:T] stripped, as in the original. */
+
 }
-pub fn preview_build_number(run_number: _, run_attempt: _, now_iso: _) {
+pub fn preview_build_number(run_number: RtAny, run_attempt: RtAny, now_iso: RtAny) {
   match run_number {
-  Some run if run != "" => (
+  Some(run) if run != "" => (
       match run_attempt {
-      Some attempt if attempt != "" && attempt != "1" => 
+      Some(attempt) if attempt != "" && attempt != "1" => 
           run + "." + attempt
       _ => run)
   _ => 
       let mut head = 
         if String::length now_iso >= 16 { String::sub now_iso 0 16 } else { now_iso
       String::concat ""
-        (list::filter_map
+        (list_::filter_map
            (|c| if c = b'-' || c = b':' || c = b'T' { None } else { Some (String::make 1 c))
-           (list::init (String::length head) (String::get head)))
+           (list_::init (String::length head) (String::get head)))
 
 /* VERSION: explicit env wins; latest-channel builds require it;
    preview builds are 0.0.0-<channel>-<build>. */
-}
-pub fn version_of(env_version: _, channel: _, build_number: _) {
+
+}}}}}
+pub fn version_of(env_version: RtAny, channel: RtAny, build_number: RtAny) {
   match env_version {
-  Some version if version != "" => Ok version
+  Some(version) if version != "" => Ok(version)
   _ => 
       if !(is_preview channel) {
         Error "OPENCODE_VERSION is required for latest-channel builds"
@@ -97,20 +102,24 @@ pub fn version_of(env_version: _, channel: _, build_number: _) {
 
 /* script/release.ts version input: major|minor|patch, or an explicit
    semver ^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$ (default "patch"). */
-}
-pub type ReleaseInput = Bump of String | Explicit of String;
 
-pub fn is_digits(s: _) {
+}}}
+pub enum ReleaseInput {
+    Bump(String),
+    Explicit(String),
+
+}
+pub fn is_digits(s: RtAny) {
   s != "" && String::for_all (|c| c >= b'0' && c <= b'9') s
 
 }
-pub fn release_input_of(input: _) {
+pub fn release_input_of(input: RtAny) {
   match input {
   "major" | "minor" | "patch" => Some (Bump input)
   _ => 
       let core = |__arg0, rest| {  };
         match String::index_opt input b'-' {
-        Some i => 
+        Some(i) => 
             ( String::sub input 0 i,
               Some (String::sub input i (String::length input - i)) )
         None => (input, None)
@@ -121,7 +130,7 @@ pub fn release_input_of(input: _) {
       let mut rest_ok = 
         match rest {
         None => true
-        Some r => 
+        Some(r) => 
             String::length r > 1
             && String::for_all
                  (|c| is_alnum c || c = b'.' || c = b'-')
@@ -129,7 +138,7 @@ pub fn release_input_of(input: _) {
       /* the original also allows a dot-suffix: 1.2.3.beta */
       let mut dotted_ok = 
         match String::split_on_char b'.' input {
-        | a /*RT-TODO: cons ::*/ , b /*RT-TODO: cons ::*/ , c /*RT-TODO: cons ::*/ , (_ /*RT-TODO: cons ::*/ , _ as tail) ->
+        a /*RT-TODO: cons ::*/ , b /*RT-TODO: cons ::*/ , c /*RT-TODO: cons ::*/ , (_ /*RT-TODO: cons ::*/ , _ as tail) =>
             is_digits a && is_digits b && is_digits c
             && list::for_all
                  (|part|
@@ -141,9 +150,10 @@ pub fn release_input_of(input: _) {
 
 /* ---------- upgrade channel (services/updater.ts) ---------- */
 
-}
-pub fn encode_uri_component(s: _) {
-  let mut buf = buffer::create (String::length s);
+
+}}}}}}}
+pub fn encode_uri_component(s: RtAny) {
+  let buf = buffer::create (String::length s);
   String::iter
     (|c|
       if
@@ -151,15 +161,16 @@ pub fn encode_uri_component(s: _) {
         || c = b'*' || c = b'\'' || c = b'(' || c = b')'
       { buffer::add_char buf c
       } else { buffer::add_string buf (format! "%%%02X" (u8::code c)))
-    s;
-  buffer::contents buf
+    s, buffer::contents buf
 
 /* release(): brew-core reads formulae.brew.sh; everything else hits
    https://opencode.ai/update/api/<channel>/<artifact>/<distribution>
    ?current=<version> with the sanitized channel, distribution
    "homebrew" for brew and "npm" otherwise. */
+ }
+
 }
-pub fn update_url(channel: _, artifact: _, current: _, brew: _, brew_core: _) {
+pub fn update_url(channel: RtAny, artifact: RtAny, current: RtAny, brew: RtAny, brew_core: RtAny) {
   if brew_core { "https://formulae.brew.sh/api/formula/opencode.json"
   } else {
     format! "https://opencode.ai/update/api/%s/%s/%s?current=%s"
@@ -170,27 +181,30 @@ pub fn update_url(channel: _, artifact: _, current: _, brew: _, brew_core: _) {
 
 /* The install script's version discovery endpoint (latest channel,
    cli artifact, npm distribution, no current). */
-}
+
+
+}}}
 pub fn latest_metadata_url() {
     "https://opencode.ai/update/api/latest/cli/npm"
 
 /* ---------- install target detection (root install script) ---------- */
 
+
 }
 pub struct Probe {
     pub uname_s: String,
     pub uname_m: String,
-    pub rosetta: bool; /* sysctl sysctl.proc_translated = 1 */,
+    pub rosetta: bool, /* sysctl sysctl.proc_translated = 1 */
     pub processor_identifier: String,
     pub avx2: bool,
-    pub cpu_flags: String; /* linux /proc/cpuinfo flags line */,
-    pub darwin_avx1: Option<String>; /* sysctl hw.optional.avx1_0 */,
+    pub cpu_flags: String, /* linux /proc/cpuinfo flags line */
+    pub darwin_avx1: Option<String>, /* sysctl hw.optional.avx1_0 */
     pub alpine: bool,
     pub ldd_musl: bool,
-}
 
-pub fn os_of_uname(uname_s: _) {
-  let mut lower = String::lowercase_ascii uname_s;
+}
+pub fn os_of_uname(uname_s: RtAny) {
+  let lower = String::lowercase_ascii uname_s;
   if starts_with uname_s "Darwin" { "darwin"
   } else { if starts_with uname_s "Linux" { "linux"
   } else { if
@@ -199,11 +213,15 @@ pub fn os_of_uname(uname_s: _) {
   { "windows"
   } else { lower
 
-}
-pub fn arch_of_uname(uname_m: _) {
-  match uname_m with "aarch64" -> "arm64" | "x86_64" -> "x64" | other -> other
 
-}
+
+}}}}
+pub fn arch_of_uname(uname_m: RtAny) {
+  match uname_m { "aarch64" -> "arm64" | "x86_64" -> "x64" | other -> other
+
+
+
+}}
 pub fn supported_combos() {
   [ "linux-x64"; "linux-arm64"; "darwin-x64"; "darwin-arm64"; "windows-x64";
     "windows-arm64" ]
@@ -211,28 +229,32 @@ pub fn supported_combos() {
 /* Bun cannot start without SSE4.2/POPCNT (linux) or AVX (darwin);
    the installer refuses those CPUs. Returns the missing-feature
    description the original prints. */
+
 }
-pub fn missing_cpu(os: _, arch: _, probe: _) {
+pub fn missing_cpu(os: RtAny, arch: RtAny, probe: RtAny) {
   if arch != "x64" { None
   } else { if os = "linux" {
     let mut flags = String::split_on_char b' ' probe.cpu_flags;
     if
       probe.cpu_flags != ""
-      && (!(list::mem "sse4_2" flags) || !(list::mem "popcnt" flags))
-    { Some "SSE4.2 and POPCNT (Intel Nehalem, AMD Bulldozer or newer)"
+      && (!(list_::mem "sse4_2" flags) || !(list_::mem "popcnt" flags))
+    { Some("SSE4.2 and POPCNT (Intel Nehalem, AMD Bulldozer or newer)")
     } else { None
-  } else { if os = "darwin" && probe.darwin_avx1 = Some "0" {
-    Some "AVX (Intel Sandy Bridge or newer)"
+  } else { if os = "darwin" && probe.darwin_avx1 = Some("0") {
+    Some("AVX (Intel Sandy Bridge or newer)")
   } else { None
 
-}
+
+
+}}}}}
 pub enum TargetResult {
     Target(String),
     Unsupported(String /* "Unsupported OS/Arch: <os>/<arch>" */),
     Unsupported_cpu(String),
     
+
 }
-pub fn target_of_probe(probe: _) {
+pub fn target_of_probe(probe: RtAny) {
   let mut os = os_of_uname probe.uname_s;
   let mut arch = arch_of_uname probe.uname_m;
   let mut arch = 
@@ -246,11 +268,11 @@ pub fn target_of_probe(probe: _) {
          || starts_with probe.processor_identifier "ARM")
     { "arm64"
     } else { arch
-  if !(list::mem (os + "-" + arch) supported_combos) {
+  if !(list_::mem (os + "-" + arch) supported_combos) {
     Unsupported (format! "Unsupported OS/Arch: %s/%s" os arch)
   } else {
     match missing_cpu os arch probe {
-    Some missing => Unsupported_cpu missing
+    Some(missing) => Unsupported_cpu missing
     None => 
         let mut is_musl = os = "linux" && (probe.alpine || probe.ldd_musl);
         let mut needs_baseline = arch = "x64" && *probe.avx2;
@@ -261,19 +283,22 @@ pub fn target_of_probe(probe: _) {
 
 /* ---------- npm registry / package naming (install script) ---------- */
 
-}
+
+
+}}}}}}}
 pub fn default_npm_registry() {
     "https://registry.npmjs.org"
 
 /* resolve_npm_registry: NPM_CONFIG_REGISTRY / npm_config_registry,
    trailing slashes stripped, only http(s) honored. */
+
 }
-pub fn resolve_npm_registry(configured: _) {
+pub fn resolve_npm_registry(configured: RtAny) {
   let strip = |s| {  };
     if ends_with s "/" { strip (String::sub s 0 (String::length s - 1)) } else { s
   match configured {
   None => (default_npm_registry, None)
-  Some raw => 
+  Some(raw) => 
       let mut configured = strip raw;
       if starts_with configured "http://" || starts_with configured "https://"
       { (configured, None)
@@ -286,8 +311,10 @@ pub fn resolve_npm_registry(configured: _) {
 
 /* Latest metadata carries {version, package}; the package scope is
    the package name minus the trailing "/cli". */
-}
-pub fn parse_latest_metadata(text: _) {
+
+
+}}}}}
+pub fn parse_latest_metadata(text: RtAny) {
   let field = |name| {  };
     let mut needle = "\"" + name + "\":\"";
     match
@@ -299,7 +326,7 @@ pub fn parse_latest_metadata(text: _) {
       find 0
     { // RT-TODO: with
     None => None
-    Some start => (
+    Some(start) => (
         match String::index_from_opt text start b'"' {
         | Some stop -> Some (String.sub text start (stop - start))
         | None -> None)
@@ -346,18 +373,18 @@ let version_unavailable_message ~version ~target ~package_name =
      Available versions: https://www.npmjs.com/package/%s?activeTab=versions"
     version target package_name
 
-(* ---------- pack shapes (packages/cli/script/pack.ts) ---------- *)
+/* ---------- pack shapes (packages/cli/script/pack.ts) ---------- */
 
-(* Wrapper package.json (@opencode/cli): bin opencode + opencode2
+/* Wrapper package.json (@opencode/cli): bin opencode + opencode2
    legacy command pointing at the same .exe placeholder replaced by
-   postinstall, os/cpu, optionalDependencies = binary packages. *)
+   postinstall, os/cpu, optionalDependencies = binary packages. */
 let wrapper_package_json ~name ~command ~legacy_command ~binary ~version
     ~license ~binaries =
   let bin_fields =
     [ (command, Json.String ("./bin/" ^ command ^ ".exe")) ]
-    @ (match legacy_command with
-      | Some legacy -> [ (legacy, Json.String ("./bin/" ^ command ^ ".exe")) ]
-      | None -> [])
+    @ (match legacy_command {
+      Some(legacy) => [ (legacy, Json.String ("./bin/" ^ command ^ ".exe")) ]
+      None => [])
   in
   Json.Object
     ([ ("name", Json.String name); ("bin", Json.Object bin_fields) ]
@@ -384,10 +411,10 @@ let wrapper_package_json ~name ~command ~legacy_command ~binary ~version
         ("cpu", Json.Array [ Json.String "arm64"; Json.String "x64" ]);
         ( "optionalDependencies",
           Json.Object
-            (List.map (fun (pkg, ver) -> (pkg, Json.String ver)) binaries) );
+            (List.map (|pkg, ver| (pkg, Json.String ver)) binaries) );
       ])
 
-(* Binary package.json (@opencode/cli-<target>). *)
+/* Binary package.json (@opencode/cli-<target>). */
 let binary_package_json ~target ~version ~license =
   let executable =
     if starts_with target "windows-" then "opencode.exe" else "opencode"
@@ -402,20 +429,20 @@ let binary_package_json ~target ~version ~license =
       ("files", Json.Array [ Json.String "bin" ]);
     ]
 
-(* pack() tarball name: pkg.name without @, slash -> dash. *)
+/* pack() tarball name: pkg.name without @, slash -> dash. */
 let pack_tarball_name ~name ~version =
   let stripped =
     if starts_with name "@" then String.sub name 1 (String.length name - 1)
     else name
   in
   let dashed =
-    String.map (fun c -> if c = '/' then '-' else c) stripped
+    String.map (|c| if c = '/' then '-' else c) stripped
   in
   Printf.sprintf "%s-%s.tgz" dashed version
 
-(* Standalone archive: linux targets tar.gz, others zip;
+/* Standalone archive: linux targets tar.gz, others zip;
    <binary>-<target>.<ext>. The main distribution archives linux
-   only; the node distribution archives every target. *)
+   only; the node distribution archives every target. */
 let archive_filename ~binary ~target =
   let extension = if starts_with target "linux-" then "tar.gz" else "zip" in
   Printf.sprintf "%s-%s.%s" binary target extension
@@ -427,20 +454,20 @@ let node_targets =
   [ "darwin-arm64"; "linux-arm64"; "linux-x64"; "windows-arm64";
     "windows-x64" ]
 
-(* packDistribution version agreement checks, verbatim errors. *)
+/* packDistribution version agreement checks, verbatim errors. */
 let check_binary_versions ~name ~expected binaries =
   let versions = List.sort_uniq String.compare (List.map snd binaries) in
-  match versions with
-  | [] -> Error (Printf.sprintf "No binary packages found for %s" name)
-  | [ version ] ->
-      if version = expected then Ok version
+  match versions {
+  [] => Error (Printf.sprintf "No binary packages found for %s" name)
+  [ version ] =>
+      if version = expected then Ok(version)
       else
         Error
           (Printf.sprintf "Expected %s, got %s for %s" expected version name)
-  | _ ->
+  _ =>
       Error (Printf.sprintf "Binary package versions do not match for %s" name)
 
-(* ---------- install layout (install script) ---------- *)
+/* ---------- install layout (install script) ---------- */
 
 let install_dir home = home ^ "/.opencode/bin"
 
@@ -455,9 +482,12 @@ let legacy_shim_content ~os =
   } else { "#!/bin/sh\nexec \"$(dirname \"$0\")/opencode\" \"$@\"\n"
 
 /* Shell config candidates per shell, in probe order. */
-}
-pub fn shell_config_files(home: _, xdg_config_home: _, zdotdir: _, shell: _) {
-  let mut zdotdir = match zdotdir with Some dir -> dir | None -> home;
+
+
+
+}}}}}}
+pub fn shell_config_files(home: RtAny, xdg_config_home: RtAny, zdotdir: RtAny, shell: RtAny) {
+  let mut zdotdir = match zdotdir { Some(dir) -> dir | None -> home;
   match shell {
   "fish" => [ home + "/.config/fish/config.fish" ]
   "zsh" => 
@@ -485,16 +515,22 @@ pub fn shell_config_files(home: _, xdg_config_home: _, zdotdir: _, shell: _) {
       ]
 
 /* A new Mac has no ~/.zshrc: create the shell's main config. */
-}
-pub fn new_config_file(home: _, zdotdir: _, shell: _) {
+
+
+
+}}}
+pub fn new_config_file(home: RtAny, zdotdir: RtAny, shell: RtAny) {
   match shell {
   "zsh" => 
-      Some ((match zdotdir with Some dir -> dir | None -> home) + "/.zshrc")
+      Some ((match zdotdir { Some(dir) -> dir | None -> home) + "/.zshrc")
   "fish" => Some (home + "/.config/fish/config.fish")
   _ => None
 
-}
-pub fn path_command(shell: _, install_dir: _) {
+
+
+
+}}}
+pub fn path_command(shell: RtAny, install_dir: RtAny) {
   match shell {
   "fish" => Some ("fish_add_path " + install_dir)
   "zsh" | "bash" | "ash" | "sh" => 
@@ -505,14 +541,16 @@ pub fn path_command(shell: _, install_dir: _) {
 
 /* allTargets, in original order. [os] keeps the original spelling
    ("win32"); target names map it to "windows". */
-}
+
+
+}}
 pub struct BuildTarget {
     pub os: String,
-    pub arch: String; /* "arm64" | "x64" */,
+    pub arch: String, /* "arm64" | "x64" */
     pub musl: bool,
-    pub baseline: bool; /* avx2 = false */,
-}
+    pub baseline: bool, /* avx2 = false */
 
+}
 pub fn all_build_targets() {
   [
     { os = "linux"; arch = "arm64"; musl = false; baseline = false };
@@ -530,8 +568,9 @@ pub fn all_build_targets() {
   ]
 
 /* targetName: <binary>-<os>-<arch>[-baseline][-musl] */
+
 }
-pub fn build_target_name(binary: _, target: _) {
+pub fn build_target_name(binary: RtAny, target: RtAny) {
   String::concat "-"
     ([ binary; (if target.os = "win32" { "windows" } else { target.os);
        target.arch ]
@@ -539,23 +578,27 @@ pub fn build_target_name(binary: _, target: _) {
     /*RT-TODO: list append @*/ + if target.musl { [ "musl" ] } else { [])
 
 /* The bare <target> used in package/archive names (cli-<target>). */
-}
-pub fn build_target_suffix(target: _) {
+
+
+}}}}
+pub fn build_target_suffix(target: RtAny) {
   let mut name = build_target_name /*~*/binary: "opencode" target;
   String::sub name 9 (String::length name - 9)
 
 /* Bun compile target: targetName { // RT-TODO: with the binary replaced by "bun". */
+
 }
-pub fn bun_compile_target(target: _) {
+pub fn bun_compile_target(target: RtAny) {
     build_target_name /*~*/binary: "bun" target
 
 /* Selection: an explicit --target filters by name (unknown is the
    verbatim error); --single keeps the host os/arch, never musl, and
    baseline only with --baseline; otherwise every target. */
+
 }
-pub fn select_build_targets(requested: _, single: _, baseline_flag: _, host_os: _, host_arch: _) {
+pub fn select_build_targets(requested: RtAny, single: RtAny, baseline_flag: RtAny, host_os: RtAny, host_arch: RtAny) {
   match requested {
-  Some requested => 
+  Some(requested) => 
       let mut matches = 
         list::filter
           (|target|
@@ -564,12 +607,12 @@ pub fn select_build_targets(requested: _, single: _, baseline_flag: _, host_os: 
           all_build_targets
       if matches = [] {
         Error (format! "Unknown build target: %s" requested)
-      } else { Ok matches
+      } else { Ok(matches)
   None => 
-      if *single { Ok all_build_targets
+      if *single { Ok(all_build_targets)
       } else {
         Ok
-          (list::filter
+          (list_::filter
              (|target|
                target.os = host_os && target.arch = host_arch
                && *target.musl
@@ -581,8 +624,10 @@ pub fn select_build_targets(requested: _, single: _, baseline_flag: _, host_os: 
    original cross-compiles with Bun from one host; an OCaml build
    needs a cross compiler per triple, so this is the plan shape,
    not a claim that every triple builds on this host. */
-}
-pub fn cross_triple(target: _) {
+
+
+}}}}
+pub fn cross_triple(target: RtAny) {
   let mut cpu = if target.arch = "arm64" { "aarch64" } else { "x86_64";
   match target.os {
   "linux" => cpu + "-linux-" + if target.musl { "musl" } else { "gnu"
@@ -592,15 +637,19 @@ pub fn cross_triple(target: _) {
 
 /* Native packages the original embeds per target (parcel watcher /
    iroh binding naming); Intel Macs have no iroh binding. */
-}
-pub fn parcel_watcher_package(target: _) {
+
+
+}}}}
+pub fn parcel_watcher_package(target: RtAny) {
   format! "@parcel/watcher-%s-%s%s" target.os target.arch
     (if target.os = "linux" {
        "-" + if target.musl { "musl" } else { "glibc"
      } else { "")
 
-}
-pub fn iroh_binding_package(target: _) {
+
+
+}}}
+pub fn iroh_binding_package(target: RtAny) {
   if target.os = "darwin" && target.arch = "x64" { None
   } else {
     Some
@@ -615,19 +664,23 @@ pub fn iroh_binding_package(target: _) {
 /* print_progress: width 50, filled ■ / empty ･, percent clamped to
    100, nothing when the length is unknown. The shell wraps it in
    \r + ORANGE ... NC on fd 4 (stderr). */
-}
-pub fn progress_percent(bytes: _, length: _) {
+
+
+}}}}}
+pub fn progress_percent(bytes: RtAny, length: RtAny) {
   if length <= 0 { None
   } else { Some (min 100 (Vec<u8> * 100 / length))
 
-}
-pub fn progress_bar(bytes: _, length: _) {
+
+
+}}
+pub fn progress_bar(bytes: RtAny, length: RtAny) {
   match progress_percent ~Vec<u8> length {
   None => None
-  Some percent => 
+  Some(percent) => 
       let mut width = 50;
       let mut on = percent * width / 100;
-      let repeat = |s, n| { String::concat "" (list::init n (|_| s)) in };
+      let repeat = |s, n| { String::concat "" (list_::init n (|_| s)) }
       Some
         (format! "%s%s %3d%%" (repeat "■" on)
            (repeat "･" (width - on))
@@ -635,37 +688,42 @@ pub fn progress_bar(bytes: _, length: _) {
 
 /* Custom progress only on non-Windows { // RT-TODO: with a TTY stderr; otherwise
    the fallback is curl -f -# -L. */
-}
-pub fn use_custom_progress(os: _, stderr_tty: _) {
+
+
+}}
+pub fn use_custom_progress(os: RtAny, stderr_tty: RtAny) {
     os != "windows" && stderr_tty
 
+
 }
-pub fn download_fallback_argv(url: _) {
+pub fn download_fallback_argv(url: RtAny) {
   [ "curl"; "-f"; "-#"; "-L"; "--connect-timeout"; "10"; url ]
 
 /* ---------- code signing shapes (.github/release) ---------- */
 
 /* sign-cli-macos.sh signs these three inside their npm tarballs;
    dry runs sign ad-hoc (identity "-", --timestamp=none). */
+
 }
 pub fn macos_sign_targets() {
     [ "darwin-arm64"; "darwin-x64"; "darwin-x64-baseline" ]
+
 
 }
 pub fn cli_entitlements_plist() {
   {|<?xml version="1.0" encoding="UTF-8"?>
 <*DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-    <key>com.apple.security.cs.allow-jit</key>
+<Dict>
+    <Key>com.apple.security.cs.allow-jit</key>
     <true/>
-    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <Key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
-    <key>com.apple.security.cs.disable-executable-page-protection</key>
+    <Key>com.apple.security.cs.disable-executable-page-protection</key>
     <true/>
-    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <Key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
-    <key>com.apple.security.cs.disable-library-validation</key>
+    <Key>com.apple.security.cs.disable-library-validation</key>
     <true/>
 </dict>
 </plist>
@@ -673,8 +731,9 @@ pub fn cli_entitlements_plist() {
 
 /* identity: first "Developer ID Application: ..." from
    security find-identity -v -p codesigning build.keychain */
+
 }
-pub fn developer_id_identity(find_identity_output: _) {
+pub fn developer_id_identity(find_identity_output: RtAny) {
   let mut prefix = "\"Developer ID Application:";
   let mut lines = match __arg { // RT-TODO: function
     [] => None
@@ -686,7 +745,7 @@ pub fn developer_id_identity(find_identity_output: _) {
           } else { find (i + 1)
         match find 0 {
         None => lines rest
-        Some start => (
+        Some(start) => (
             match String::index_from_opt line start b'"' {
             | Some stop -> Some (String.sub line start (stop - start))
             | None -> lines rest))
@@ -724,17 +783,17 @@ let authenticode_error ~path ~status ~has_timestamp =
     Some (Printf.sprintf "Missing RFC 3161 timestamp on %s" path)
   else None
 
-(* ---------- distribution channels (publish-*.sh) ---------- *)
+/* ---------- distribution channels (publish-*.sh) ---------- */
 
-(* Update-server distributions registered for the cli artifact.
+/* Update-server distributions registered for the cli artifact.
    There is no scoop channel in the original; Windows is winget
-   (manifests only, submission paused) plus the npm/install paths. *)
+   (manifests only, submission paused) plus the npm/install paths. */
 let cli_distributions = [ "npm"; "opencode"; "homebrew"; "aur" ]
 
 let files_base_url ~version =
   Printf.sprintf "https://opencode.ai/files/bin/%s" version
 
-(* publish_update body: {channel, name, distribution, version,
+/* publish_update body: {channel, name, distribution, version,
    metadata} POSTed to https://opencode.ai/update/api/publish. *)
 let publish_update_body ~channel ~name ~distribution ~version ~metadata =
   Json.Object
@@ -744,9 +803,9 @@ let publish_update_body ~channel ~name ~distribution ~version ~metadata =
 
 let publish_update_url = "https://opencode.ai/update/api/publish"
 
-(* Homebrew (render-homebrew.sh): Formula opencode-v2 in
+/* Homebrew (render-homebrew.sh): Formula opencode-v2 in
    anomalyco/homebrew-tap; macOS archives are the signed zips, Linux
-   the build archives; x64 uses the baseline builds. *)
+   the build archives; x64 uses the baseline builds. */
 let homebrew_formula ~version ~sha256_darwin_arm64 ~sha256_darwin_x64_baseline
     ~sha256_linux_arm64 ~sha256_linux_x64_baseline =
   let base = files_base_url ~version in
@@ -770,8 +829,8 @@ class OpencodeV2 < Formula
     else
       url "%s/opencode-darwin-x64-baseline.zip"
       sha256 "%s"
-    end
-  end
+    }
+  }
 
   on_linux do
     if Hardware::CPU.arm?
@@ -780,13 +839,13 @@ class OpencodeV2 < Formula
     else
       url "%s/opencode-linux-x64-baseline.tar.gz"
       sha256 "%s"
-    end
-  end
+    }
+  }
 
   def install
     bin.install "opencode"
-  end
-end
+  }
+}
 |}
     version base sha256_darwin_arm64 base sha256_darwin_x64_baseline base
     sha256_linux_arm64 base sha256_linux_x64_baseline
@@ -800,8 +859,8 @@ let homebrew_commit_message ~version =
 let homebrew_metadata =
   Json.Object [ ("package", Json.String "anomalyco/tap/opencode-v2") ]
 
-(* AUR (render-aur.sh): opencode-beta installs the published npm
-   tarballs; pkgver replaces - with . *)
+/* AUR (render-aur.sh): opencode-beta installs the published npm
+   tarballs; pkgver replaces - with . */
 let aur_pkgver ~version = String.map (fun c -> if c = '-' then '.' else c) version
 
 let aur_pkgbuild ~version ~sha256_license ~sha256_shim ~sha256_x64
@@ -881,8 +940,8 @@ let aur_repo = "ssh://aur@aur.archlinux.org/opencode-beta.git"
 let aur_metadata =
   Json.Object [ ("package", Json.String "opencode-beta") ]
 
-(* WinGet (render-winget.sh): Anomaly.OpenCode manifests, schema
-   1.12.0, uppercase sha256; submission paused in the original. *)
+/* WinGet (render-winget.sh): Anomaly.OpenCode manifests, schema
+   1.12.0, uppercase sha256; submission paused in the original. */
 let winget_manifests ~version ~release_date ~sha256_x64_baseline ~sha256_arm64
     =
   let base = files_base_url ~version in
@@ -911,8 +970,8 @@ let winget_manifests ~version ~release_date ~sha256_x64_baseline ~sha256_arm64
       ^ footer "defaultLocale" );
   ]
 
-(* Docker (publish-docker.sh): multi-arch OCI archive copied to
-   ghcr.io/anomalyco/opencode:<version> with skopeo, no build. *)
+/* Docker (publish-docker.sh): multi-arch OCI archive copied to
+   ghcr.io/anomalyco/opencode:<version> with skopeo, no build. */
 let docker_image_ref ~version =
   Printf.sprintf "ghcr.io/anomalyco/opencode:%s" version
 
@@ -920,7 +979,16 @@ let docker_copy_argv ~version ~image_tar =
   [ "skopeo"; "copy"; "--all"; "oci-archive:" ^ image_tar;
     "docker://" ^ docker_image_ref ~version ]
 
-(* Dry run gate shared by the publish scripts. *)
-let dry_run_of_env value = value = Some "true"
+/* Dry run gate shared by the publish scripts. */
+let dry_run_of_env value = value = Some("true")
 
 }
+
+}}}}}
+}}}}}
+}}}}}
+}}}}}
+}}}}}
+}}}}}
+}}}}}
+}}}}}

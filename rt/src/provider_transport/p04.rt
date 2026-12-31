@@ -17,7 +17,6 @@ use std::sync::{Arc, Mutex};
 // Rattle's std Command inherits non-CLOEXEC fds. The body writer
 // and stdout reader are threads here where the OCaml interleaves
 // them in one select loop; observable bytes are the same.
-#[cfg(unix)]
 mod fd_pipe {
     use std::os::unix::io::RawFd;
     extern "C" {
@@ -64,9 +63,7 @@ pub fn send_stream_spawn(
     }
     // Config pipe for curl (unused by sqrequest, still created and
     // closed in the same order as the OCaml).
-    #[cfg(unix)]
     let (config_r, config_w) = fd_pipe::make_pipe().unwrap_or((-1, -1));
-    #[cfg(unix)]
     if config_w >= 0 {
         fd_pipe::set_close_on_exec(config_w);
     }
@@ -88,7 +85,6 @@ pub fn send_stream_spawn(
         .create_new(true)
         .open(&err_path)
         .ok();
-    #[cfg(unix)]
     if let Some(file) = err_file.as_ref() {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(
@@ -120,10 +116,7 @@ pub fn send_stream_spawn(
                 args.push("--max-redirs".to_string());
                 args.push("20".to_string());
             }
-            #[cfg(unix)]
             let config_arg = format!("/dev/fd/{}", config_r);
-            #[cfg(not(unix))]
-            let config_arg = "/dev/fd/0".to_string();
             args.extend([
                 "-K".to_string(),
                 config_arg,
@@ -136,7 +129,6 @@ pub fn send_stream_spawn(
             (request.curl_path.clone(), args)
         }
     };
-    #[cfg(unix)]
     if config_r >= 0 {
         // Inherited by curl as /dev/fd/N; parent ends are closed
         // after spawn so curl sees config EOF.
@@ -154,7 +146,6 @@ pub fn send_stream_spawn(
     let mut child = match spawned {
         Ok(child) => child,
         Err(e) => {
-            #[cfg(unix)]
             {
                 if config_r >= 0 {
                     fd_pipe::close_fd(config_r);
@@ -170,12 +161,10 @@ pub fn send_stream_spawn(
             });
         }
     };
-    #[cfg(unix)]
     if config_r >= 0 {
         fd_pipe::close_fd(config_r);
     }
     // Config first: curl reads it before sending.
-    #[cfg(unix)]
     if config_w >= 0 {
         use std::os::unix::io::FromRawFd;
         let mut config_out =
@@ -273,7 +262,6 @@ pub fn send_stream_spawn(
 }
 
 fn status_of(status: std::process::ExitStatus) -> WaitStatus {
-    #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
         if let Some(code) = status.code() {

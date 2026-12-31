@@ -117,7 +117,7 @@ pub fn iso_of_epoch_ms(mut ms: i64) {
 pub fn to_model_content(mut results: Vec<Result>) {
     if (results == Vec::new()) { no_results }
     else {
-        string_concat("\n\n", list_map(((|mut hit: SearchResult| {
+        string_concat("\n\n", list_map(|mut hit: SearchResult| {
             let mut title = option_value(hit.title, hit.url);
             let mut published = match hit.published {
                 Some(published) if (published != 0.0) => { string_cat("\nPublished: ", iso_of_epoch_ms(published)) },
@@ -128,7 +128,7 @@ pub fn to_model_content(mut results: Vec<Result>) {
                 _ => { "" }
             };
             format!("## [{}]({}){}{}", title, hit.url, published, content)
-        })), results))
+        }, results))
     }
 }
 
@@ -211,7 +211,7 @@ pub fn execute_full(mut authorize: String /* RT-TODO: param type */, mut search:
 }
 
 pub fn execute(mut authorize: String /* RT-TODO: param type */, mut search: String, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
-    result_map_error(((|mut failure: Failure| {
+    result_map_error(|mut failure: Failure| {
         failure.message
-    })), execute_full(authorize, search, Some(select_provider), Some(persist_selection), input))
+    }, execute_full(authorize, search, Some(select_provider), Some(persist_selection), input))
 }

@@ -44,7 +44,7 @@ pub use crate::provider_openai::sum_tokens;
 // re-billed totals kept in native metadata.
 pub fn map_google_usage(parser: super::RtTodo, usage: super::RtTodo) -> super::RtTodo {
     let continued = parser.continued_usage;
-    if (usage == None) && super::p01::rt_for_all((|hop| hop == None), continued) {
+    if (usage == None) && super::p01::rt_for_all(|hop| hop == None, continued) {
         None
     } else {
         let hops = super::p01::rt_append(continued, vec![usage]);
@@ -82,7 +82,7 @@ pub fn map_google_usage(parser: super::RtTodo, usage: super::RtTodo) -> super::R
         let native_usage = if continued == Vec::new() {
             (usage).unwrap_or((obj(Vec::new())))
         } else {
-            obj((super::p01::rt_append(super::p01::rt_filter_map((|(name, value)| (value).map((|v| ((name, crate::message::Float(v)))))), vec![(("total_input_tokens", sum("total_input_tokens"))), (("total_cached_tokens", sum("total_cached_tokens"))), (("total_output_tokens", text)), (("total_thought_tokens", reasoning)), (("total_tokens", sum("total_tokens")))]), vec![(("requests", crate::message::Int(((hops).len() as i64))))])))
+            obj((super::p01::rt_append(super::p01::rt_filter_map(|(name, value)| (value).map(|v| ((name, crate::message::Float(v)))), vec![(("total_input_tokens", sum("total_input_tokens"))), (("total_cached_tokens", sum("total_cached_tokens"))), (("total_output_tokens", text)), (("total_thought_tokens", reasoning)), (("total_tokens", sum("total_tokens")))]), vec![(("requests", crate::message::Int(((hops).len() as i64))))])))
         };
         Some((({ let mut __rt = crate::turn::empty_usage.clone(); __rt.contextTokens = {
             match get("raw_prompt_token", first) {
@@ -100,7 +100,7 @@ pub const recoverable_codes: &[&str] = &[
 pub const invalid_output_codes: &[&str] = &["MISSING_THOUGHT_SIGNATURE", "TOO_MANY_TOOL_CALLS", "NO_IMAGE"];
 
 pub fn normalize_code(code: super::RtTodo) -> super::RtTodo {
-    (code).map((|code| super::p01::rt_string_map((|c| if c == b'-' { b'_' } else { c }), (((code).trim().to_string())).to_ascii_uppercase())))
+    (code).map(|code| super::p01::rt_string_map(|c| if c == b'-' { b'_' } else { c }, (((code).trim().to_string())).to_ascii_uppercase()))
 }
 
 pub fn failure_reason(route: super::RtTodo, code: super::RtTodo, message: super::RtTodo, body: super::RtTodo) -> super::RtTodo {
@@ -166,21 +166,21 @@ pub fn finish_tool(parser: super::RtTodo, index: super::RtTodo) -> super::RtTodo
 
 pub fn finish_all_tools(parser: super::RtTodo) -> super::RtTodo {
     let indexes = super::p01::rt_sort(
-        compare, super::p01::rt_hashtbl_fold((|index, _, acc| super::p01::rt_cons(index, acc)), parser.tools, Vec::new())
+        compare, super::p01::rt_hashtbl_fold(|index, _, acc| super::p01::rt_cons(index, acc), parser.tools, Vec::new())
     );
-    super::p01::rt_concat_map((|index| match finish_tool(parser, index) {
+    super::p01::rt_concat_map(|index| match finish_tool(parser, index) {
         Ok(events) => events,
         Error(_) => Vec::new(),
-    }), indexes)
+    }, indexes)
 }
 
 // NextRequest hop boundary: close open blocks/tools, retain usage.
 pub fn google_next_request(mut parser: super::RtTodo) -> super::RtTodo {
     let mut events = Box::new((finish_all_tools(parser)));
     let indexes = super::p01::rt_sort(
-        compare, super::p01::rt_hashtbl_fold((|index, _, acc| super::p01::rt_cons(index, acc)), parser.steps, Vec::new())
+        compare, super::p01::rt_hashtbl_fold(|index, _, acc| super::p01::rt_cons(index, acc), parser.steps, Vec::new())
     );
-    super::p01::rt_iter((|index| {
+    super::p01::rt_iter(|index| {
         let step = (parser.steps).get(&index).cloned().expect("Not_found");
         match string_field("type", step) {
             Some("thought") => {
@@ -196,7 +196,7 @@ pub fn google_next_request(mut parser: super::RtTodo) -> super::RtTodo {
             }
             _ => (),
         }
-    }), indexes);
+    }, indexes);
     parser.hop = parser.hop + 1;
     (parser.steps).clear();
     parser.continued_usage = super::p01::rt_append(parser.continued_usage, vec![parser.usage]);
@@ -224,7 +224,7 @@ pub fn google_step_inner(mut parser: super::RtTodo, payload: super::RtTodo) -> s
                                     Some(crate::message::Array(parts)) => parts,
                                     _ => Vec::new(),
                                 };
-                                Ok((super::p01::rt_append(events, super::p01::rt_filter_map((|part| ((string_field("text", part))).map((|text| crate::turn::Reasoning_delta { id, text, native: None }))), summary))))
+                                Ok((super::p01::rt_append(events, super::p01::rt_filter_map(|part| ((string_field("text", part))).map(|text| crate::turn::Reasoning_delta { id, text, native: None }), summary))))
                             }
                             Some("model_output") => {
                                 {
@@ -242,10 +242,10 @@ pub fn google_step_inner(mut parser: super::RtTodo, payload: super::RtTodo) -> s
                                         }
                                         None => {
                                             { (parser.steps).insert(index, step); };
-                                            Ok((super::p01::rt_cons(crate::turn::Text_start { id, native: None }, super::p01::rt_filter_map((|part| match string_field("text", part) {
+                                            Ok((super::p01::rt_cons(crate::turn::Text_start { id, native: None }, super::p01::rt_filter_map(|part| match string_field("text", part) {
                                                 Some(text) if text != "" => Some((crate::turn::Text_delta { id, text, native: None })),
                                                 _ => None,
-                                            }), content))))
+                                            }, content))))
                                         }
                                     }
                                 }
@@ -311,7 +311,7 @@ pub fn google_step_inner(mut parser: super::RtTodo, payload: super::RtTodo) -> s
                                             let signature = string_field("signature", delta);
                                             let next = match step {
                                                 crate::message::Object(fields) => {
-                                                    obj((super::p01::rt_append(super::p01::rt_filter((|(k, _)| k != "signature"), fields), opt_field("signature", ((signature).map(str)), Vec::new()))))
+                                                    obj((super::p01::rt_append(super::p01::rt_filter(|(k, _)| k != "signature", fields), opt_field("signature", ((signature).map(str)), Vec::new()))))
                                                 }
                                                 other => other,
                                             };
@@ -429,12 +429,12 @@ pub fn google_step_inner(mut parser: super::RtTodo, payload: super::RtTodo) -> s
                                 Some(crate::message::Array(errors)) => errors,
                                 _ => Vec::new(),
                             };
-                            let messages = super::p01::rt_filter_map((|e| match string_field("message", e) {
+                            let messages = super::p01::rt_filter_map(|e| match string_field("message", e) {
                                 Some(message) if (message).trim().to_string() != "" => Some(message),
                                 _ => None,
-                            }), errors);
-                            let coded = super::p01::rt_find_opt((|e| string_field("code", e) != None), errors);
-                            let code = (coded).and_then((|e| string_field("code", e)));
+                            }, errors);
+                            let coded = super::p01::rt_find_opt(|e| string_field("code", e) != None, errors);
+                            let code = (coded).and_then(|e| string_field("code", e));
                             let message = if messages == Vec::new() { format!("{}{}", "Google Interactions ", status) } else { (messages).join("\n") };
                             Error((failure_reason(parser.route, code, message, payload)))
                         } else if !(super::p01::rt_mem(status, vec!["completed", "requires_action", "incomplete"])) {
@@ -580,7 +580,7 @@ pub fn google_run_continuation(
                 let mut terminal = Box::new(false);
                 let mut pending_tools = Box::new(Vec::new());
                 let mut step_error = Box::new(None);
-                super::p01::rt_iter((|frame| if (*step_error == None) && !(*terminal) {
+                super::p01::rt_iter(|frame| if (*step_error == None) && !(*terminal) {
                     match crate::stream::json::parse_opt(frame) {
                         None => *step_error = Some((event_error(google_adapter, (format!("Invalid {} stream event", parser.route)), frame))),
                         Some(json) => {
@@ -655,7 +655,7 @@ pub fn google_run_continuation(
                                         let index = ((int_field("index", json))).unwrap_or(0);
                                         if super::p01::rt_mem(index, *pending_tools) {
                                             {
-                                                *pending_tools = super::p01::rt_filter((|i| i != index), *pending_tools);
+                                                *pending_tools = super::p01::rt_filter(|i| i != index, *pending_tools);
                                                 *content_since_token = true
                                             }
                                         }
@@ -671,7 +671,7 @@ pub fn google_run_continuation(
                             }
                         }
                     }
-                }), frames);
+                }, frames);
                 match *step_error {
                     Some(e) => Error(e),
                     None => {
@@ -799,12 +799,12 @@ pub fn xai_restore_hosted_item(item: super::RtTodo) -> super::RtTodo {
 }
 
 pub fn xai_lower_hosted_replay(items: super::RtTodo) -> super::RtTodo {
-    super::p01::rt_map((|item| match xai_restore_hosted_item(item) {
+    super::p01::rt_map(|item| match xai_restore_hosted_item(item) {
         Some(item) => item,
         None => {
             obj(vec![(("type", str("message"))), (("role", str("user"))), (("content", crate::message::Array(vec![obj(vec![(("type", str("input_text"))), (("text", str((json_to_string(item)))))])])))])
         }
-    }), items)
+    }, items)
 }
 
 // lowerMedia: video becomes input_file by URL or data URL.
@@ -816,7 +816,7 @@ pub fn xai_lower_media(asset: Media) -> super::RtTodo {
         match asset.uri {
             Some(url) => Some((obj(vec![(("type", str("input_file"))), (("filename", str(filename))), (("file_url", str(url)))]))),
             None => {
-                (asset.data).map((|data| obj(vec![(("type", str("input_file"))), (("filename", str(filename))), (("file_data", str((format!("{}{}", "data:", (format!("{}{}", asset.media_type, (format!("{}{}", ";base64,", data)))))))))])))
+                (asset.data).map(|data| obj(vec![(("type", str("input_file"))), (("filename", str(filename))), (("file_data", str((format!("{}{}", "data:", (format!("{}{}", asset.media_type, (format!("{}{}", ";base64,", data)))))))))]))
             }
         }
     }
@@ -833,22 +833,22 @@ pub fn xai_body(request: super::RtTodo) -> super::RtTodo {
         };
         match crate::provider_responses::body(base) {
             crate::message::Object(fields) => {
-                let fields = super::p01::rt_filter((|(k, _)| (k != "presence_penalty") && (k != "frequency_penalty")), fields);
+                let fields = super::p01::rt_filter(|(k, _)| (k != "presence_penalty") && (k != "frequency_penalty"), fields);
                 let fields = match request.hosted_replay {
                     [] => fields,
                     replay => {
-                        super::p01::rt_map((|(k, v)| if k == "input" {
+                        super::p01::rt_map(|(k, v)| if k == "input" {
                             match v {
                                 crate::message::Array(items) => ((k, crate::message::Array((super::p01::rt_append(xai_lower_hosted_replay(replay), items))))),
                                 _ => ((k, v)),
                             }
                         } else {
                             ((k, v))
-                        }), fields)
+                        }, fields)
                     }
                 };
-                let fields = opt_field("top_k", ((request.top_k).map((|v| crate::message::Int(v)))), fields);
-                let fields = opt_field("min_p", ((request.min_p).map((|v| crate::message::Float(v)))), fields);
+                let fields = opt_field("top_k", ((request.top_k).map(|v| crate::message::Int(v))), fields);
+                let fields = opt_field("min_p", ((request.min_p).map(|v| crate::message::Float(v))), fields);
                 Ok((obj(fields)))
             }
             other => Ok(other),

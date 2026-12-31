@@ -1,16 +1,16 @@
 // Ported from lib/models_catalog.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn stream_members(ic: _, kind: _, want: _, string: _, option: _, bool: _, f: _, unit: _) /* RT-TODO: labelled/optional params */ {
+pub fn stream_members<T0, T1, T2, T3, T4, T5, T6, T7>(ic: T0, kind: T1, want: T2, string_arg3: T3, option_arg4: T4, bool: T5, f: T6, unit: T7) /* RT-TODO: labelled/optional params */ {
 let chunk = 65536;
   let buf = bytes_create chunk;
-  let mut len = 0 and pos = ref 0 and eof = ref false;
+  let mut = |len| 0; let pos = std::sync::Arc::new(std::sync::Mutex::new(0)) and eof = std::sync::Arc::new(std::sync::Mutex::new(false));
   let acc = buffer_create chunk;
-  let mut capturing = false;
+  let mut = |capturing| false;
   let peek () =
-    if pos >= len && not eof { {
+    if pos >= len && !eof { {
       len = input ic buf 0 chunk;
       pos = 0;
-      if len = 0 { eof: true
+      if len == 0 { eof: true
     };
     if eof { '\000' } else { bytes_unsafe_get buf pos;
   let next () =
@@ -21,8 +21,8 @@ let chunk = 65536;
     c;
   let /* RT-TODO: local rec fn */ skip_ws () =
     match peek () { /* RT-TODO: match arms/close */
-    ' ' | '\t' | '\n' | '\r' => let _ = (next ()); skip_ws ()
-    '/' => return Err(/* RT-TODO: raise */ Stream_fail
+    ' ' | '\t' | '\n' | '\r' => let _ = (next ()); skip_ws (),
+    '/' => return Err(/* RT-TODO: raise */ Stream_fail,
     _ => ();
   let /* RT-TODO: local rec fn */ string_body () =
     match next () { /* RT-TODO: match arms/close */
@@ -32,9 +32,9 @@ let chunk = 65536;
   let skip_value () =
     skip_ws ();
     match peek () { /* RT-TODO: match arms/close */
-    '"' => let _ = (next ()); string_body ()
-    '{' | '[' =>         let _ = (next ());
-        let mut depth = 1;
+    '"' => let _ = (next ()); string_body (),
+    '{' | '[' =>         let _ = (next ()),
+        let mut = |depth| 1,
         while depth > 0 {
           match next () { /* RT-TODO: match arms/close */
           '"' => string_body ()
@@ -52,9 +52,9 @@ let chunk = 65536;
         };
   let key_buf = buffer_create 64;
   let read_key () =
-    if peek () != '"' { return Err(/* RT-TODO: raise */ Stream_fail;
-    let _ = (next ());
-    buffer_clear key_buf;
+    if peek () != '"' { return Err(/* RT-TODO: raise */ Stream_fail,
+    let _ = (next ()),
+    buffer_clear key_buf,
     let /* RT-TODO: local rec fn */ loop () =
       match next () { /* RT-TODO: match arms/close */
       '"' => ()
@@ -70,7 +70,7 @@ let chunk = 65536;
     skip_ws ();
     if peek () = close_char { let _ = (next ())
     } else { {
-      let mut continue = true;
+      let mut = |continue| true;
       while continue {
         let key =
           if kind = `Object { {
@@ -103,10 +103,10 @@ let chunk = 65536;
 /* the provider-keyed models.dev object (bundled snapshot, fetched
    body), decoded and shared provider by provider. [keep] filters
    providers by id before they are parsed. */
-}
+}}}}}}}}}}}}}}}}}}}}}
 pub fn decode_catalog_channel(today: _, utc_day: _, keep: _, _: _, true: _, ic: _) /* RT-TODO: labelled/optional params */ {
 let share = crate::hashcons_obj::sharer ();
-  let mut acc = Vec::new();
+  let mut = |acc| Vec::new();
   let ok =
     stream_members ic ~kind:`Object
       ~want:(match _arg { /* RT-TODO: function arms/close */ Some id => keep id | None => true)
@@ -126,7 +126,7 @@ let share = crate::hashcons_obj::sharer ();
 
 /* plugin/models-dev.ts snapshots(): deprecated aliases and models,
    non-text chat models, and Bedrock profile-only models are dropped. */
-}
+}}}}}}}
 pub fn bedrock_profile_only_ids() {
 [
     "amazon.nova-2-lite-v1:0";
@@ -176,7 +176,7 @@ list_map
             snapshot.models;
       })
     catalog
-}
+}}}
 pub fn prepare(catalog: _) {
 catalog
   > list_filter (|snapshot|          snapshot.provider.id != "azure-cognitive-services"
@@ -196,7 +196,7 @@ catalog
 /* --- config overlay --- */
 }
 pub fn overlay_cost(value: _) {
-let one entry =
+let one = |entry|
     match (field_float "input" entry, field_float "output" entry) { /* RT-TODO: match arms/close */
     Some input, Some output =>         let cache = field "cache" entry;
         Some
@@ -216,7 +216,7 @@ let one entry =
   match value { /* RT-TODO: match arms/close */
   crate::json::Array entries => list_filter_map one entries
   entry => option_to_list (one entry)
-}
+}}}
 pub fn overlay_model(provider_package: _, provider_id: _, id: _, base: _, config: _) /* RT-TODO: labelled/optional params */ {
 let model = option_value base ~default:(empty_model provider_id id);
   let capabilities =
@@ -405,7 +405,7 @@ let model = option_value base ~default:(empty_model provider_id id);
                 if existing = None { acc + [ updated ]
                 } else {
                   list_map
-                    (|(variant : variant)|                       if variant.id = variant_id { updated } else { variant)
+                    (|(variant : variant)|                       if variant.id = variant_id { updated } else { variant }
                     acc)
           base_variants entries
     _ => base_variants;
@@ -445,7 +445,7 @@ let model = option_value base ~default:(empty_model provider_id id);
     variants;
     released =
       (match field_string "releaseDate" config { /* RT-TODO: match arms/close */
-       Some date => released_ms (if string_length date = 7 { date + "-01" } else { date)
+       Some date => released_ms (if string_length date = 7 { date + "-01" } else { date }
        None => model.released);
     cost =
       (match field "cost" config { /* RT-TODO: match arms/close */
@@ -467,12 +467,12 @@ let model = option_value base ~default:(empty_model provider_id id);
       option_value
         (option_bind limit (field_int "output"))
         ~default:model.limit_output;
-  }
-}
+}}
+}}}}}}}}}}}}}}}}}}}}}}}
 pub fn remove_base_url(settings: _) {
 match settings { /* RT-TODO: match arms/close */
   Some (crate::json::Object fields) =>       let fields = list_remove_assoc "baseURL" fields;
-      if fields = Vec::new() { None } else { Some (crate::json::Object fields)
+      if fields = Vec::new() { None } else { Some (crate::json::Object fields }
   value => value
 
 /* AISDKNative.rewrite call sites (provider.ts provider update +
@@ -480,7 +480,7 @@ match settings { /* RT-TODO: match arms/close */
    AI SDK specifier is replaced by its native package and its
    settings/headers/body/variants translated; builtins are
    Provider.builtinPackages. */
-}
+}}
 pub fn rewrite_provider(provider: _) {
 if provider.package = "" { provider
   } else {
@@ -510,7 +510,7 @@ if provider.package = "" { provider
       settings = target.settings;
       headers = target.headers;
       body = target.body;
-    }
+}}
 }
 pub fn rewrite_model(provider_package: _, provider_canonical: _, model: _) /* RT-TODO: labelled/optional params */ {
 let specifier =
@@ -576,10 +576,10 @@ let specifier =
    configured default model reference, if any. A configured provider
    is activation enabled; canonical copies the source provider and
    its models before overlaying. */
-}
+}}}}}}
 pub fn apply_config(catalog: _, config: _) {
 let configured = option_value config.providers ~default:Vec::new();
-  let find_snapshot id =
+  let find_snapshot = |id|
     list_find_opt (|snapshot| snapshot.provider.id = id) catalog;
   let result =
     list_fold_left
@@ -666,7 +666,7 @@ let configured = option_value config.providers ~default:Vec::new();
                 None => model;
               if provider_base_url != None {
                 { model with settings = remove_base_url model.settings }
-              } else { model)
+              } else { model }
             base_models;
         let models =
           list_fold_left
@@ -692,14 +692,14 @@ let configured = option_value config.providers ~default:Vec::new();
         let snapshot = { provider; models; environment };
         if list_exists (|s| s.provider.id = provider_id) acc {
           list_map
-            (|s| if s.provider.id = provider_id { snapshot } else { s)
+            (|s| if s.provider.id = provider_id { snapshot } else { s }
             acc
-        } else { acc + [ snapshot ])
+        } else { acc + [ snapshot ] }
       catalog configured;
   (result, config.model)
 
 /* --- availability --- */
-}
+}}}}}}}}}}}}
 pub fn configured_api_key(provider: _) {
 match option_bind provider.settings (field_string "apiKey") { /* RT-TODO: match arms/close */
   Some key when key != "" => Some key
@@ -708,7 +708,7 @@ match option_bind provider.settings (field_string "apiKey") { /* RT-TODO: match 
 /* Provider.snapshot availability: disabled never, enabled always,
    auto needs a connection. A connection is a stored credential
    (connected_ids), a non-empty env value, or settings.apiKey. */
-}
+}}
 pub fn provider_available(getenv: _, connected_ids: _, snapshot: _) /* RT-TODO: labelled/optional params */ {
 match snapshot.provider.activation { /* RT-TODO: match arms/close */
   Disabled => false
@@ -722,7 +722,7 @@ match snapshot.provider.activation { /* RT-TODO: match arms/close */
            (crate::provider_env::credential_env_names snapshot.provider.id
               snapshot.environment)
          != None
-}
+}}}
 pub fn available_catalog(getenv: _, connected_ids: _, catalog: _) /* RT-TODO: labelled/optional params */ {
 list_filter (provider_available ~getenv ~connected_ids) catalog
 }
@@ -757,7 +757,7 @@ let free_only =
    model inherits (schema/model.ts picks compaction/cache/encoding).
    nativeSettings drops every key OpenCode reads itself;
    modelSettings drops provider-only keys (core/provider.ts). */
-}
+}}
 pub fn provider_settings_keys() {
 [
     "timeout";
@@ -779,7 +779,7 @@ match _arg { /* RT-TODO: function arms/close */
         (crate::json::Object
            (list_filter (|(name, _)| not (list_mem name keys)) fields))
   other => other
-}
+}}
 pub fn native_settings(settings: _) {
 omit_settings provider_settings_keys settings
 }
@@ -804,11 +804,11 @@ match option_bind settings (field name) { /* RT-TODO: match arms/close */
       Some ms when ms > 0. && float_is_finite ms =>           Some (Some (max 1 (int_of_float ms)))
       _ => None)
   None => None
-}
+}}}
 pub fn provider_timeouts(settings: _, family: _) {
 let long_header =
     match family { /* RT-TODO: match arms/close */
-    Some family =>         let starts prefix =
+    Some family =>         let starts = |prefix|
           string_length family >= string_length prefix
           && string_sub family 0 (string_length prefix) = prefix;
         starts "gemini" || starts "deepseek"
@@ -821,7 +821,7 @@ let long_header =
 
 /* A model's speeds are offered only while the base model is enabled
    in the same provider (core/model.ts). */
-}
+}}}
 pub fn speed_offered(catalog: _, model: _) {
 match model.speed { /* RT-TODO: match arms/close */
   None => true
@@ -831,7 +831,7 @@ match model.speed { /* RT-TODO: match arms/close */
       None => false)
 
 /* Model.available: enabled chat models, newest release first. */
-}
+}}}
 pub fn available_models(catalog: _) {
 all_models catalog
   > list_filter (|(model : model_info)|          model.enabled && is_chat_model model && speed_offered catalog model)
@@ -852,9 +852,9 @@ if types = Vec::new() { available_models catalog
 /* Model.default: configured default, then the most recent session's
    model, then the first available text model. Only enabled models
    count for the first two. */
-}
+}}}
 pub fn default_model(catalog: _, configured: _, recent: _) /* RT-TODO: labelled/optional params */ {
-let enabled provider_id model_id =
+let enabled = |provider_id, model_id|
     match find_model catalog provider_id model_id { /* RT-TODO: match arms/close */
     Some model when model.enabled && is_chat_model model => Some model
     _ => None;
@@ -871,3 +871,6 @@ let enabled provider_id model_id =
 
 /* Model.small: first active text model of the preferred families. */
 }
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}

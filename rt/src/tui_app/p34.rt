@@ -7,6 +7,8 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p34_fragment() {
 /* ui/dialog.tsx backdrop dismiss flag, captured at
 mouseDown before the press clears the selection: a live
 selection or a press inside the dialog/panel content
@@ -962,3 +964,5 @@ a selection does nothing */
   no move commits the current size (the click alone
   never resizes) and arms the double-click window;
   a moved drag clears it. */
+}
+}

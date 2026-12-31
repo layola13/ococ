@@ -17,16 +17,16 @@ pub struct Auth {
 
 pub struct RemoteConfig {
     pub url: String,
-    pub headers: (String * String) Option<list>,
+    pub headers: Option<Vec<(String, String)>>,
 }
 
 // RT-TODO: compile-loop fix: object
 pub struct Manifest {
     pub auth: Option<auth>,
-    pub config: Json.Option<t>,
+    pub config: Option<t>,
     // RT-TODO field: /* object
     // RT-TODO field: None covers absent and null */
-  remote_config : remote_config option
+    pub remote_config: Option<remote_config>,
 }
 
 pub struct Entry {
@@ -37,15 +37,15 @@ pub struct Entry {
 
 /* GET returning (status, body); Error is the transport failure. */
 pub struct Http {
-    pub get: url:String ->
-    headers:(String * String) list ->
-    (i64 * String, String) result,
+    pub get: fn(String, Vec<(String, String)>) -> Result<(i64, String), String>, // RT-TODO get type
+    // RT-TODO get type cont: headers:Vec<(String, String)> ->
+    // RT-TODO get type cont: Result<i64 * String, String>,
 }
 
 pub struct Kv {
-    pub get: String -> Json.Option<t>,
-    pub set: String -> Json -> (),
-    pub remove: String -> (),
+    pub get: fn(String) -> Option<t>,
+    pub set: fn(String, Json) -> (),
+    pub remove: fn(String) -> (),
 }
 
 pub fn sources_key() -> RtAny {
@@ -75,11 +75,11 @@ pub fn strip_trailing_slashes(value: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
 pub fn strings_of_json() -> RtAny {
      function
-      | Json.Array items ->
+      | crate::json::Array items ->
           rt_list_fold_right
             (fun item acc ->
               match (item, acc) with
-              | Json.String value, Some rest -> Some (value :: rest)
+              | crate::json::String value, Some rest -> Some (value :: rest)
               | _ -> None)
             items (Some [])
       | _ -> None
@@ -88,11 +88,11 @@ pub fn strings_of_json() -> RtAny {
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
 pub fn manifest_of_json() -> RtAny {
      function
-      | Json.Object fields ->
+      | crate::json::Object fields ->
           let auth =
             match rt_list_assoc_opt "auth" fields with
             | None -> Some None
-            | Some (Json.Object auth_fields) -> (
+            | Some (crate::json::Object auth_fields) -> (
                 match
                   ( rt_option_bind
                       (rt_list_assoc_opt "command" auth_fields)
@@ -106,14 +106,14 @@ pub fn manifest_of_json() -> RtAny {
           ;
           let config =
             match rt_list_assoc_opt "config" fields with
-            | None | Some Json.Null -> Some None
-            | Some (Json.Object _ as value) -> Some (Some value)
+            | None | Some crate::json::Null -> Some None
+            | Some (crate::json::Object _ as value) -> Some (Some value)
             | Some _ -> None
           ;
           let remote_config =
             match rt_list_assoc_opt "remote_config" fields with
             | None -> Some None
-            | Some (Json.Object remote_fields) -> (
+            | Some (crate::json::Object remote_fields) -> (
                 match
                   rt_option_bind (rt_list_assoc_opt "url" remote_fields) crate::json::as_string
                 with
@@ -122,10 +122,10 @@ pub fn manifest_of_json() -> RtAny {
                     let headers =
                       match rt_list_assoc_opt "headers" remote_fields with
                       | None -> Some None
-                      | Some (Json.Object pairs) ->
+                      | Some (crate::json::Object pairs) ->
                           rt_list_fold_right
                             (fun (key, value) acc ->
-                              match (crate::json::as_string value, acc) with
+                              match ( crate_::json::as_string value, acc) with
                               | Some value, Some rest -> Some ((key, value) :: rest)
                               | _ -> None)
                             pairs (Some [])
@@ -146,18 +146,18 @@ pub fn manifest_of_json() -> RtAny {
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, list append, match arms/application
 pub fn manifest_to_json(manifest: RtAny) -> RtAny {
-      Json.Object
+      crate::json::Object
         ((match manifest.auth with
           | None -> []
           | Some auth ->
               [
                 ( "auth",
-                  Json.Object
+                  crate::json::Object
                     [
                       ( "command",
-                        Json.Array
-                          (rt_list_map (fun item -> Json.String item) auth.command) );
-                      ("env", Json.String auth.env);
+                        crate::json::Array
+                          (rt_list_map (fun item -> crate::json::String item) auth.command) );
+                      ("env", crate::json::String auth.env);
                     ] );
               ])
         @ (match manifest.config with
@@ -169,17 +169,17 @@ pub fn manifest_to_json(manifest: RtAny) -> RtAny {
         | Some remote ->
             [
               ( "remote_config",
-                Json.Object
-                  (( "url", Json.String remote.url)
+                crate::json::Object
+                  (( "url", crate::json::String remote.url)
                   ::
                   (match remote.headers with
                   | None -> []
                   | Some headers ->
                       [
                         ( "headers",
-                          Json.Object
+                          crate::json::Object
                             (rt_list_map
-                               (fun (key, value) -> (key, Json.String value))
+                               (fun (key, value) -> (key, crate::json::String value))
                                headers) );
                       ])) );
             ])
@@ -278,9 +278,9 @@ pub fn resolve_entry(http: RtAny, entry: RtAny, variables: RtAny) -> RtAny {
              fetch_json http ~url ~headers what: "wellknown remote config"
            with
           | Error _ as error -> error
-          | Ok (Json.Object _ as remote_json) -> (
+          | Ok (crate::json::Object _ as remote_json) -> (
               match crate::json::find "config" remote_json with
-              | Some (Json.Object _ as config) -> Ok (configs @ [ config ])
+              | Some (crate::json::Object _ as config) -> Ok (configs @ [ config ])
               | _ -> Ok (configs @ [ remote_json ]))
           | Ok _ ->
               Error
@@ -307,8 +307,8 @@ pub fn resolve(http: RtAny, origin: RtAny, arg2: RtAny /* pattern: variables = [
 pub struct Service {
     pub http: http,
     pub kv: kv,
-    pub publish: () -> (),
-    pub cache: (String, entry) Hashtbl,
+    pub publish: fn(()) -> (),
+    pub cache: std::collections::HashMap<String, entry>,
     pub lock: Mutex,
 }
 
@@ -418,7 +418,7 @@ pub fn add(service: RtAny, value: RtAny) -> RtAny {
                   if rt_list_mem origin origins then origins else origins @ [ origin ]
                 ;
                 service.kv.set sources_key
-                  (Json.Array (rt_list_map (fun item -> Json.String item) origins));
+                  (crate::json::Array (rt_list_map (fun item -> crate::json::String item) origins));
                 rt_hashtbl_replace service.cache origin entry;
                 service.publish ();
                 Ok entry
@@ -431,9 +431,9 @@ pub fn remove(service: RtAny, value: RtAny) -> RtAny {
           let origin = strip_trailing_slashes value ;
           let origins = read_origins service ;
           service.kv.set sources_key
-            (Json.Array
+            (crate::json::Array
                (rt_list_map
-                  (fun item -> Json.String item)
+                  (fun item -> crate::json::String item)
                   (rt_list_filter (fun item -> item != origin) origins)));
           service.kv.remove (manifest_key origin);
           service.kv.remove (config_key origin);
@@ -446,15 +446,15 @@ pub fn resolve_service(service: RtAny, entry: RtAny, variables: RtAny) -> RtAny 
       match resolve_entry service.http entry variables with
       | Error _ as error -> error
       | Ok configs ->
-          service.kv.set (config_key entry.origin) (Json.Array configs);
+          service.kv.set (config_key entry.origin) (crate::json::Array configs);
           Ok configs
 }
 
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn cached(service: RtAny, origin: RtAny) -> RtAny {
       match service.kv.get (config_key origin) with
-      | Some (Json.Array items)
-        when rt_list_for_all (function Json.Object _ -> true | _ -> false) items ->
+      | Some (crate::json::Array items)
+        when rt_list_for_all (function crate::json::Object _ -> true | _ -> false) items ->
           items
       | _ -> []
 }
@@ -467,7 +467,7 @@ pub fn origins(service: RtAny) -> RtAny {
      read_origins service
 }
 
-/* wellknown/plugin.ts: the integration is named by the origin's
+/* wellknown/plugin.ts: the integration is named by the originRtAny
    hostname (new URL(origin).hostname). */
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn hostname_of_origin(origin: RtAny) -> RtAny {

@@ -7,12 +7,12 @@ pub type RtAny = String;
 pub fn root_tui_cont2() -> RtAny {
                      since we loaded it; merge its turns first or
                      our new message collides on seq and is lost */
-                  ignore (crate::session_store::reload ctx.store session.crate::session::id);
+                  ignore ( crate_::session_store::reload ctx.store session.crate::session::id);
                   persist_session ctx session;
                   match ctx.wired with
                   | Some wired ->
                       ignore
-                        (crate::sqlite_store::claim_session (crate::store_wiring::db wired)
+                        ( crate_::sqlite_store::claim_session ( crate_::store_wiring::db wired)
                            session.crate::session::id)
                   | None -> ());
               on_turn_settled = persist_session ctx;
@@ -21,7 +21,7 @@ pub fn root_tui_cont2() -> RtAny {
                   current_session = session;
                   (match crate::session_store::get ctx.store session.crate::session::id with
                    | Some recorded when recorded == session -> ()
-                   | _ -> ignore (crate::session_store::put ctx.store session)));
+                   | _ -> ignore ( crate_::session_store::put ctx.store session)));
               on_catalog_needed = (fun () -> catalog_wanted = true);
               on_refresh_data =
                 (fun kind ->
@@ -62,7 +62,7 @@ pub fn root_tui_cont2() -> RtAny {
                         (match
                            match target.crate::session::model with
                            | Some _ as model -> model
-                           | None -> (*current_session).crate::session::model
+                           | None -> (, current_session).crate::session::model
                          with
                          | Some model ->
                              maybe_generate_title ctx regenerate: true
@@ -81,15 +81,15 @@ pub fn root_tui_cont2() -> RtAny {
                       });
               on_session_delete =
                 (fun session_id ->
-                  let result =
+                  let result_ =
                     match ctx.wired with
                     | Some wired ->
                         crate::result::map_error crate::store_wiring::error_to_string
-                          (crate::store_wiring::remove_session wired session_id)
+                          ( crate_::store_wiring::remove_session wired session_id)
                     | None -> (
                         match crate::session_store::remove ctx.store session_id with
                         | Ok () -> Ok ()
-                        | Error (Session_store.Not_found id) ->
+                        | Error (crate::session_store::Not_found id) ->
                             Error ("Session not found: " + id))
                   ;
                   (match result with
@@ -110,12 +110,12 @@ pub fn root_tui_cont2() -> RtAny {
                        crate::browser_tools::on_session_deleted session_id;
                        crate::goal_wire::notify_deleted session_id;
                        crate::claude_agent::remove getenv: rt_sys_getenv_opt
-                         storage: (crate::claude_agent::default_storage ())
+                         storage: ( crate_::claude_agent::default_storage ())
                          session_id;
                        crate::tui_wiring::save_pinned
                          (rt_list_filter
                             (fun pinned -> pinned != session_id)
-                            (crate::tui_wiring::load_pinned ()))
+                            ( crate_::tui_wiring::load_pinned ()))
                    | Error _ -> ());
                   result);
               on_connect_selected =
@@ -130,8 +130,8 @@ pub fn root_tui_cont2() -> RtAny {
                             (fun integration_id state ->
                               crate::tui_app::open_after_sign_in state integration_id));
                        crate::tui_app::set_integrations state
-                         (crate::connect_exec::integrations executor)
-                       |> fun state -> crate::tui_app::open_dialog state Tui_app.Connect
+                         ( crate_::connect_exec::integrations executor)
+                       |> fun state -> crate::tui_app::open_dialog state crate::tui_app::Connect
                    | None -> state));
               on_connect_prompt_warning =
                 (fun state ->
@@ -141,8 +141,8 @@ pub fn root_tui_cont2() -> RtAny {
                    | Some executor ->
                        crate::connect_exec::set_on_connected executor None;
                        crate::tui_app::set_integrations state
-                         (crate::connect_exec::integrations executor)
-                       |> fun state -> crate::tui_app::open_dialog state Tui_app.Connect
+                         ( crate_::connect_exec::integrations executor)
+                       |> fun state -> crate::tui_app::open_dialog state crate::tui_app::Connect
                    | None -> state));
               on_mcp_toggle =
                 (fun name done_ ->
@@ -158,7 +158,7 @@ pub fn root_tui_cont2() -> RtAny {
                       match crate::mcp_wiring::find registry name with
                       | None -> done_ None
                       | Some server ->
-                          let connected = server.crate::mcp_wiring::status = Mcp.Connected ;
+                          let connected = server.crate::mcp_wiring::status = crate::mcp::Connected ;
                           ignore
                             (rt_thread_create
                                (fun () ->
@@ -166,7 +166,7 @@ pub fn root_tui_cont2() -> RtAny {
                                    (try
                                       if connected then {
                                         ignore
-                                          (crate::mcp_wiring::disconnect_one registry
+                                          ( crate_::mcp_wiring::disconnect_one registry
                                              name);
                                         None
                                       }
@@ -176,7 +176,7 @@ pub fn root_tui_cont2() -> RtAny {
                                         with
                                         | Ok () -> None
                                         | Error message -> Some message
-                                    with e -> Some (crate::printexc::to_string e)))
+                                    with e -> Some ( crate_::printexc::to_string e)))
                                ())));
               on_mcp_sign_in =
                 (fun state integration server ->
@@ -190,13 +190,13 @@ pub fn root_tui_cont2() -> RtAny {
                              crate::tui_app::open_mcp_focused state server));
                       let state =
                         crate::tui_app::set_integrations state
-                          (crate::connect_exec::integrations executor)
+                          ( crate_::connect_exec::integrations executor)
                       ;
                       let state, action =
                         crate::tui_app::open_connect_auto state integration
                       ;
                       (match action with
-                       | Tui_app.Continue -> state
+                       | crate::tui_app::Continue -> state
                        | action -> crate::connect_exec::handle executor state action)
                   | None -> state);
               on_connect_action =
@@ -213,14 +213,14 @@ pub fn root_tui_cont2() -> RtAny {
                 (fun name value ->
                   match
                     env_secret_set session: *current_session ctx ~name
-                      scope: Tool_hooks.Env_secret.Project ~value
+                      scope: crate::tool_hooks::Env_secret.Project ~value
                   with
                   | Ok _ -> Ok ()
                   | Error message -> Error message);
               on_secret_remove =
                 (fun name ->
                   env_secret_remove session: *current_session ctx ~name
-                    scope: Tool_hooks.Env_secret.Project);
+                    scope: crate::tool_hooks::Env_secret.Project);
               on_plugin_action =
                 (fun command ->
                   match *plugin_action_hook with
@@ -239,14 +239,14 @@ pub fn root_tui_cont2() -> RtAny {
                          let creatable =
                            ctx.config.crate::config::automations != Some false
                          ;
-                         let result =
+                         let result_ =
                            match
                              automation_request
                                automations_enabled: creatable
                                "experimental.automation.list"
                                query: [ ("directory", directory) ] ()
                            with
-                           | Ok (Some (Json.Array items)) ->
+                           | Ok (Some (crate::json::Array items)) ->
                                Ok
                                  (rt_list_map crate::tui_automations::row_of_json
                                     items)
@@ -267,7 +267,7 @@ pub fn root_tui_cont2() -> RtAny {
                            | Poly::Run -> "experimental.automation.run"
                            | Poly::Delete -> "experimental.automation.delete"
                          ;
-                         let result =
+                         let result_ =
                            automation_request
                              automations_enabled: 
                                (ctx.config.crate::config::automations != Some false)
@@ -347,7 +347,7 @@ pub fn root_tui_cont2() -> RtAny {
                 (fun () ->
                   match *config_reload_hook with
                   | Some reload ->
-                      reload ctx paths: (crate::platform::paths::current ())
+                      reload ctx paths: ( crate_::platform::paths::current ())
                         ~directory
                   | None -> Ok ());
               on_workspace_delete =
@@ -356,7 +356,7 @@ pub fn root_tui_cont2() -> RtAny {
                     workspace_wiring_for_session ctx *current_session
                   ;
                   ignore
-                    (crate::worktree::remove wiring.crate::worktree_wire::service project
+                    ( crate_::worktree::remove wiring.crate::worktree_wire::service project
                        {
                          crate::worktree::project_id =
                            *current_session.crate::session::projectID;
@@ -369,7 +369,7 @@ pub fn root_tui_cont2() -> RtAny {
                     workspace_wiring_for_session ctx *current_session
                   ;
                   ignore
-                    (crate::worktree::refresh wiring.crate::worktree_wire::service project));
+                    ( crate_::worktree::refresh wiring.crate::worktree_wire::service project));
               on_open_new_worktree =
                 (fun project_id name ->
                   /* dialog-open.tsx onConfirm: worktree.create then
@@ -381,7 +381,7 @@ pub fn root_tui_cont2() -> RtAny {
                     match ctx.wired with
                     | Some wired -> (
                         match
-                          crate::sqlite_store::get_project (crate::store_wiring::db wired)
+                          crate::sqlite_store::get_project ( crate_::store_wiring::db wired)
                             project_id
                         with
                         | Ok (Some project) -> Some project.crate::sqlite_store::worktree
@@ -406,7 +406,7 @@ pub fn root_tui_cont2() -> RtAny {
                              name;
                            }
                        with
-                       | Error error -> Error (crate::worktree::error_message error)
+                       | Error error -> Error ( crate_::worktree::error_message error)
                        | Ok created ->
                            let fresh =
                              crate::session::create_new projectID: project_id
@@ -417,7 +417,7 @@ pub fn root_tui_cont2() -> RtAny {
                                  }
                                ()
                            ;
-                           ignore (crate::session_store::put ctx.store fresh);
+                           ignore ( crate_::session_store::put ctx.store fresh);
                            /* home draft at the new location: no row
                               until the first prompt, like the
                               original home route */
@@ -428,8 +428,8 @@ pub fn root_tui_cont2() -> RtAny {
                   let session = *current_session ;
                   let directory_result =
                     match selection with
-                    | Worktree.Directory { directory; _ } -> Ok directory
-                    | Worktree.New name ->
+                    | crate::worktree::Directory { directory; _ } -> Ok directory
+                    | crate::worktree::New name ->
                         let wiring, project =
                           workspace_wiring_for_session ctx session
                         ;
@@ -449,7 +449,7 @@ pub fn root_tui_cont2() -> RtAny {
                          with
                          | Ok created -> Ok created.crate::worktree::directory
                          | Error error ->
-                             Error (crate::worktree::error_message error))
+                             Error ( crate_::worktree::error_message error))
                   ;
                   match directory_result with
                   | Error _ as e -> e
@@ -466,7 +466,7 @@ pub fn root_tui_cont2() -> RtAny {
                            location (new empty session there) */
                         let home =
                           match
-                            (crate::platform::paths::current ()).crate::platform::paths::home
+                            ( crate_::platform::paths::current ()).crate::platform::paths::home
                           with
                           | "" -> directory
                           | home -> home
@@ -478,11 +478,11 @@ pub fn root_tui_cont2() -> RtAny {
                              ~home directory
                          with
                          | Error
-                             (Session_deep.Destination_not_found directory) ->
+                             (crate::session_deep::Destination_not_found directory) ->
                              Error
                                ("Directory does not exist: " + directory)
                          | Error
-                             (Session_deep.Destination_not_directory
+                             (crate::session_deep::Destination_not_directory
                                 directory) ->
                              Error ("Not a directory: " + directory)
                          | Ok destination ->
@@ -498,7 +498,7 @@ pub fn root_tui_cont2() -> RtAny {
                                    }
                                  subpath: destination.subpath ()
                              ;
-                             ignore (crate::session_store::put ctx.store fresh);
+                             ignore ( crate_::session_store::put ctx.store fresh);
                              /* home draft: no row until first prompt */
                              current_session = fresh;
                              Ok fresh));
@@ -538,14 +538,14 @@ pub fn root_tui_cont2() -> RtAny {
                     match goal_of ctx with
                     | Some goal ->
                         ignore
-                          (crate::goal_wire::execute goal
+                          ( crate_::goal_wire::execute goal
                              session_id: *current_session.crate::session::id
                              {
                                crate::goal_wire::text = goal_text;
                                files = [];
                                agents = [];
                                skills = [];
-                               delivery = Session_runner.Steer;
+                               delivery = crate::session_runner::Steer;
                              });
                         true
                     | None -> true
@@ -566,30 +566,30 @@ pub fn root_tui_cont2() -> RtAny {
                     ignore
                       (rt_thread_create
                          (fun () ->
-                           let result =
+                           let result_ =
                              try
                                match crate::session_claim::kill_foreign session_id with
-                               | Session_claim.No_foreign ->
+                               | crate::session_claim::No_foreign ->
                                    Ok
                                      "No other terminal is driving this \
                                       session; nothing to kill"
-                               | Session_claim.Owned_by_self ->
+                               | crate::session_claim::Owned_by_self ->
                                    Ok
                                      "This terminal is driving the \
                                       session; nothing to kill"
-                               | Session_claim.Released_cooperative pid ->
+                               | crate::session_claim::Released_cooperative pid ->
                                    Ok
                                      (Printf.sprintf
                                         "Stopped the other terminal \
                                          (pid %d); you can continue here"
                                         pid)
-                               | Session_claim.Released_term pid ->
+                               | crate::session_claim::Released_term pid ->
                                    Ok
                                      (Printf.sprintf
                                         "Terminated the other terminal \
                                          (pid %d); you can continue here"
                                         pid)
-                               | Session_claim.Failed message -> Error message
+                               | crate::session_claim::Failed message -> Error message
                              with exn -> Error (Printexc.to_string exn)
                            in
                            Tui_app.notify_memory_result result)
@@ -615,21 +615,21 @@ pub fn root_tui_cont2() -> RtAny {
                     ignore
                       (rt_thread_create
                          (fun () ->
-                           let result =
+                           let result_ =
                              try
                                match
                                  generate_for_session ctx ~session_id
                                    prompt: 
-                                     (crate::tui_app::btw_generate_prompt question)
-                                   payload: Json.Null
+                                     ( crate_::tui_app::btw_generate_prompt question)
+                                   payload: crate::json::Null
                                with
-                               | Ok (Json.Object fields) -> (
+                               | Ok (crate::json::Object fields) -> (
                                    match rt_list_assoc_opt "text" fields with
-                                   | Some (Json.String text) -> Ok text
+                                   | Some (crate::json::String text) -> Ok text
                                    | _ -> Ok "")
                                | Ok _ -> Ok ""
                                | Error message -> Error message
-                             with exn -> Error (crate::printexc::to_string exn)
+                             with exn -> Error ( crate_::printexc::to_string exn)
                            ;
                            crate::tui_app::notify_btw_result ~question result)
                          ());
@@ -645,7 +645,7 @@ pub fn root_tui_cont2() -> RtAny {
          leaves nothing behind. One empty row per startup otherwise
          accumulates and shadows the real session for --continue. */
       let persist_unless_draft session =
-        if not (crate::session_store::is_draft ctx.store session) then
+        if not ( crate_::session_store::is_draft ctx.store session) then
           persist_session ctx session
       ;
       persist_unless_draft *current_session;
@@ -675,7 +675,7 @@ pub fn root_tui_cont2() -> RtAny {
 /* --- auth / models --- */
 
 /* --- auth login/logout/export/import/switch execution ---
-   Handlers mirror packages/cli/src/commands/handlers/auth/*.ts:
+   Handlers mirror packages/cli/src/commands/handlers/auth/* .ts:
    login/logout/switch run the Auth_login flow with clack-shaped
    output (intro/log/spinner/outro, log.error + outro "Failed" and
    exit 1 on error, handlePromptErrors); export/import print plain
@@ -711,14 +711,14 @@ pub fn open_url_detached(url: RtAny) -> RtAny {
           let program = argv.(0) ;
           try
             let devnull =
-              rt_unix_openfile crate::platform::process::devnull_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ]
+              rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY ]
                 0o600
             ;
             crate::fun::protect
               finally: (fun () -> try rt_unix_close devnull with _ -> ())
               (fun () ->
                 ignore
-                  (crate::platform::process::spawn prog: program ~argv
+                  ( crate_::platform::process::spawn prog: program ~argv
                      stdin: rt_unix_stdin stdout: devnull stderr: devnull ());
                 Ok ())
           with _ -> Error "Could not open the browser")
@@ -727,24 +727,24 @@ pub fn open_url_detached(url: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match
 pub fn auth_emit() -> RtAny {
      function
-      | Auth_login.Intro message ->
+      | crate::auth_login::Intro message ->
           print! "\xe2\x94\x8c  %s\n" message;
           flush stdout
-      | Auth_login.Outro message ->
+      | crate::auth_login::Outro message ->
           print! "\xe2\x94\x82\n\xe2\x94\x94  %s\n\n" message;
           flush stdout
-      | Auth_login.Spinner_start message ->
+      | crate::auth_login::Spinner_start message ->
           print! "\xe2\x97\x87  %s\n" message;
           flush stdout
-      | Auth_login.Spinner_stop (message, code) ->
+      | crate::auth_login::Spinner_stop (message, code) ->
           clack_lines (if code = 0 then "\xe2\x97\x86" else "\xe2\x96\xa0")
             message
-      | Auth_login.Log_info message -> clack_lines "\xe2\x97\x8f" message
-      | Auth_login.Log_step message -> clack_lines "\xe2\x97\x86" message
-      | Auth_login.Log_success message -> clack_lines "\xe2\x97\x86" message
-      | Auth_login.Log_error message -> clack_lines "\xe2\x96\xa0" message
-      | Auth_login.Log_message message -> clack_lines "\xe2\x94\x82" message
-      | Auth_login.Open_url url ->
+      | crate::auth_login::Log_info message -> clack_lines "\xe2\x97\x8f" message
+      | crate::auth_login::Log_step message -> clack_lines "\xe2\x97\x86" message
+      | crate::auth_login::Log_success message -> clack_lines "\xe2\x97\x86" message
+      | crate::auth_login::Log_error message -> clack_lines "\xe2\x96\xa0" message
+      | crate::auth_login::Log_message message -> clack_lines "\xe2\x94\x82" message
+      | crate::auth_login::Open_url url ->
           /* ui/prompt.ts openUrl: best effort, URL already printed. */
           ignore (open_url_detached url)
 }
@@ -763,11 +763,11 @@ pub fn auth_fail(message: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn auth_connections(ctx: RtAny, id: RtAny) -> RtAny {
       claude_agent_connection_status id
-        (crate::auth_models::connections store: ctx.credentials integration_id: id
+        ( crate_::auth_models::connections store: ctx.credentials integration_id: id
         env_names: (provider_env_names ctx id) getenv: rt_sys_getenv_opt
         shared: 
-          (crate::identity_wire::shared_groups
-                 entries: (crate::cli_wire::entries_configs ctx.config_entries)
+          ( crate_::identity_wire::shared_groups
+                 entries: ( crate_::cli_wire::entries_configs ctx.config_entries)
              provider_id: id)
         ())
 }

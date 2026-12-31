@@ -27,38 +27,38 @@ pub fn provider_settings_api_key_field() {
 }
 pub fn known_env_names() {
 match _arg { /* RT-TODO: function arms/close */
-  "opencode" => Some [ "OPENCODE_API_KEY" ]
-  "anthropic" => Some [ "ANTHROPIC_API_KEY" ]
-  "openai" => Some [ "OPENAI_API_KEY" ]
+  "opencode" => Some([ "OPENCODE_API_KEY" ]),
+  "anthropic" => Some([ "ANTHROPIC_API_KEY" ]),
+  "openai" => Some([ "OPENAI_API_KEY" ])
   /* providers/google.ts auth order, not the snapshot order. */
   "google" =>       Some
-        [ "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY"; "GOOGLE_API_KEY" ]
-  "google-vertex" => Some [ "GOOGLE_VERTEX_API_KEY" ]
-  "github-copilot" => Some [ "COPILOT_GITHUB_TOKEN" ]
+        [ "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY" ]
+  "google-vertex" => Some([ "GOOGLE_VERTEX_API_KEY" ]),
+  "github-copilot" => Some([ "COPILOT_GITHUB_TOKEN" ]),
   "azure" =>       Some
         [
-          "AZURE_API_KEY";
-          "AZURE_COGNITIVE_SERVICES_API_KEY";
-          "AZURE_OPENAI_API_KEY";
+          "AZURE_API_KEY",
+          "AZURE_COGNITIVE_SERVICES_API_KEY",
+          "AZURE_OPENAI_API_KEY",
         ]
-  "amazon-bedrock" => Some [ "AWS_BEARER_TOKEN_BEDROCK" ]
-  "cloudflare-ai-gateway" => Some [ "CLOUDFLARE_API_TOKEN"; "CF_AIG_TOKEN" ]
-  "alibaba" => Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
-  "openrouter" => Some [ "OPENROUTER_API_KEY" ]
-  "groq" => Some [ "GROQ_API_KEY" ]
-  "mistral" => Some [ "MISTRAL_API_KEY" ]
-  "xai" => Some [ "XAI_API_KEY" ]
-  "meta" => Some [ "META_API_KEY" ]
-  "deepseek" => Some [ "DEEPSEEK_API_KEY" ]
-  "bifrost" => Some [ "BIFROST_API_KEY" ]
-  "kong" => Some [ "KONG_API_KEY" ]
-  "litellm" => Some [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ]
-  "portkey" => Some [ "PORTKEY_API_KEY" ]
-  "databricks" => Some [ "DATABRICKS_TOKEN" ]
-  "neon" => Some [ "NEON_AI_GATEWAY_TOKEN" ]
-  "cloudflare-workers-ai" =>       Some [ "CLOUDFLARE_API_KEY"; "CLOUDFLARE_WORKERS_AI_TOKEN"; "CLOUDFLARE_API_TOKEN" ]
-  "snowflake-cortex" => Some [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ]
-  /* Provider package auth env (packages/ai/src/providers/*.ts):
+  "amazon-bedrock" => Some([ "AWS_BEARER_TOKEN_BEDROCK" ]),
+  "cloudflare-ai-gateway" => Some([ "CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN" ]),
+  "alibaba" => Some([ "DASHSCOPE_API_KEY", "ALIBABA_API_KEY" ]),
+  "openrouter" => Some([ "OPENROUTER_API_KEY" ]),
+  "groq" => Some([ "GROQ_API_KEY" ]),
+  "mistral" => Some([ "MISTRAL_API_KEY" ]),
+  "xai" => Some([ "XAI_API_KEY" ]),
+  "meta" => Some([ "META_API_KEY" ]),
+  "deepseek" => Some([ "DEEPSEEK_API_KEY" ]),
+  "bifrost" => Some([ "BIFROST_API_KEY" ]),
+  "kong" => Some([ "KONG_API_KEY" ]),
+  "litellm" => Some([ "LITELLM_API_KEY", "LITELLM_PROXY_API_KEY" ]),
+  "portkey" => Some([ "PORTKEY_API_KEY" ]),
+  "databricks" => Some([ "DATABRICKS_TOKEN" ]),
+  "neon" => Some([ "NEON_AI_GATEWAY_TOKEN" ]),
+  "cloudflare-workers-ai" =>       Some([ "CLOUDFLARE_API_KEY", "CLOUDFLARE_WORKERS_AI_TOKEN", "CLOUDFLARE_API_TOKEN" ]),
+  "snowflake-cortex" => Some([ "SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT" ])
+  /* Provider package auth env (packages/ai/src/providers/ *.ts):
      aliases beyond the models.dev snapshot list, in original
      order. zai also keeps the snapshot name ZHIPU_API_KEY so
      either spelling resolves; the known list still overrides
@@ -100,7 +100,7 @@ match _arg { /* RT-TODO: function arms/close */
   "alibaba-cn" => Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
   "minimax-coding-plan" | "minimax-cn-coding-plan" =>       Some [ "MINIMAX_API_KEY" ]
   "zhipuai" | "zhipuai-coding-plan" =>       Some [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]
-  /* Provider plugin env methods (plugin/provider/*.ts) whose
+  /* Provider plugin env methods (plugin/provider/ *.ts) whose
      snapshot entry carries the same single name: pinning them
      here keeps env_names non-empty before the catalog loads,
      so an env-only connection still resolves. modal reads
@@ -117,7 +117,7 @@ match _arg { /* RT-TODO: function arms/close */
 /* Configured providers.<id>.env replaces the built-in list, matching
    config/plugin/provider.ts which registers the configured names as
    the env auth method. */
-}
+}}
 pub fn env_names(configured: _, provider_id: _) /* RT-TODO: labelled/optional params */ {
 match configured { /* RT-TODO: match arms/close */
   Some names => names
@@ -129,7 +129,7 @@ match configured { /* RT-TODO: match arms/close */
    (resource name, project, region, host) that must never be sent
    as the credential (models-dev.ts plugin override). Providers
    without a known override keep the catalog list. */
-}
+}}}
 pub fn credential_env_names(provider_id: _, catalog_names: _) {
 match known_env_names provider_id { /* RT-TODO: match arms/close */
   Some names => names
@@ -138,7 +138,7 @@ match known_env_names provider_id { /* RT-TODO: match arms/close */
 /* The original treats an empty value as unset: integration.ts filters
    on process.env[name] being truthy and discovery.ts picks the first
    truthy value. */
-}
+}}
 pub fn lookup(getenv: _, names: _) /* RT-TODO: labelled/optional params */ {
 let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
     Vec::new() => None
@@ -147,12 +147,12 @@ let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/clos
         Some value when value != "" => Some (name, value)
         _ => go rest);
   go names
-}
+}}}
 pub fn present_names(getenv: _, names: _) /* RT-TODO: labelled/optional params */ {
 list_filter
     (|name| match getenv name { /* RT-TODO: match arms/close */ Some value => value != "" | None => false)
     names
-}
+}}
 pub fn getenv(name: _) {
 sys_getenv_opt name
 
@@ -168,3 +168,6 @@ match _arg { /* RT-TODO: function arms/close */
       Ok ref => Ok (Some ref)
       Err message => Err message)
 }
+
+}}}}}}
+}}

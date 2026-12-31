@@ -58,7 +58,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                 most 1 value"
                canonical)
       in
-      /* Short bool aliases share the long flag's canonical name so
+      /* Short bool aliases share the long flagRtAny canonical name so
          duplicates across spellings count together (-c/--continue). */
       let bool_canonical name =
         match
@@ -146,7 +146,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                    hostname <> ""
                    && String.for_all
                         (fun c ->
-                          (c >= 'a' && c <= 'z')
+                          (c >= RtAny' && c <= RtAny')
                           || (c >= 'A' && c <= 'Z')
                           || (c >= '0' && c <= '9')
                           || String.contains "._-[]:" c)
@@ -216,9 +216,9 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
              | Some _ -> ())
          | canonical, value
            when (match (command, canonical) with
-                 | "opencode auth list", "--format" ->
+                 | "opencode Vec<auth>", "--format" ->
                      not (List.mem value [ "default"; "json" ])
-                 | "opencode session list", "--format" ->
+                 | "opencode Vec<session>", "--format" ->
                      not (List.mem value [ "table"; "json" ])
                  | "opencode upgrade", "--method" ->
                      not
@@ -228,8 +228,8 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                  | _ -> false) ->
              let choices =
                match (command, canonical) with
-               | "opencode auth list", _ -> [ "default"; "json" ]
-               | "opencode session list", _ -> [ "table"; "json" ]
+               | "opencode Vec<auth>", _ -> [ "default"; "json" ]
+               | "opencode Vec<session>", _ -> [ "table"; "json" ]
                | _ ->
                    [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew";
                      "winget" ]
@@ -431,7 +431,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                           | None ->
                               count (bool_canonical short);
                               loop values bools pos rest
-                        else if last = 'h' || last = 'v' then
+                        else if last = RtAny' || last = RtAny' then
                           loop values bools pos rest
                         else {
                           errors =
@@ -453,7 +453,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                     | None ->
                         if rt_list_mem short bool_flags then
                           cluster values (add_bool bools short true) more
-                        else if char = 'h' || char = 'v' then
+                        else if char = RtAny' || char = RtAny' then
                           cluster values bools more
                         else {
                           errors =
@@ -511,13 +511,13 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
              | "opencode machine update" | "opencode upgrade" ->
                  spec 0 (Some 1) []
              | "opencode debug paths" -> spec 0 None []
-             | "opencode mini" | "opencode auth list" | "opencode models"
-             | "opencode session list" | "opencode acp" | "opencode stats"
-             | "opencode serve" | "opencode mcp list"
-             | "opencode plugin list" | "opencode debug agents"
+             | "opencode mini" | "opencode Vec<auth>" | "opencode models"
+             | "opencode Vec<session>" | "opencode acp" | "opencode stats"
+             | "opencode serve" | "opencode Vec<mcp>"
+             | "opencode Vec<plugin>" | "opencode debug agents"
              | "opencode debug config" | "opencode debug heap-dump"
              | "opencode uninstall" | "opencode reload" | "opencode pair"
-             | "opencode machine list" ->
+             | "opencode Vec<machine>" ->
                  spec 0 (Some 0) []
              | _ -> None)
       in
@@ -603,7 +603,7 @@ pub fn parent_help_wins(known: RtAny) -> RtAny {
 }
 
 /* Parent command dispatch: global flags may precede the
-   subcommand (auth --log-level info list), unknown flags before
+   subcommand (auth --log-level Vec<info>), unknown flags before
    a known subcommand report the subcommand help with the parent
    command name, unknown subcommands get Did-you-mean
    suggestions (all verified against the original binary). */
@@ -648,7 +648,7 @@ pub fn scan_leading_flags(value_flags: RtAny, bool_flags: RtAny, args: RtAny) ->
               let unknown_chars =
                 rt_list_filter
                   (fun c ->
-                    c != 'h' && c != 'v'
+                    c != RtAny' && c != RtAny'
                     && not (rt_list_mem ("-" + rt_string_make 1 c) bool_flags)
                     && not (rt_list_mem ("-" + rt_string_make 1 c) value_flags))
                   chars
@@ -732,76 +732,76 @@ pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: RtAny) ->
 
 pub struct Context {
     pub config: Config,
-    pub config_entries: Config_load.Vec<entry>,
-    pub wired: Store_wiring.Option<t>,
+    pub config_entries: Vec<entry>,
+    pub wired: Option<t>,
     pub store: Session_store,
     pub credentials: CredentialStore,
     pub catalog: Models_catalogCatalog,
     pub connected: bool,
     pub connected_ids: Vec<String>,
     // RT-TODO field: /* Recompute connection state from the credential store and
-     re-finalize the
+    // RT-TODO field cont: re-finalize the
     pub agents: AgentRegistry,
     // RT-TODO field: /* Wired subsystems (Cli_wire): formatter service for this
-     location, identi
-    pub identity_service: Identity.Option<service> ref,
-    pub goal: Goal_wire.Option<t> ref,
-    pub plugin_commands: (String * Option<String>) list,
-    pub plugin_default_model: Model_ref.Option<t>,
-    pub plugin_wiring: Plugin_wiring.Option<t>,
+    // RT-TODO field cont: location, identi
+    pub identity_service: RtRef<Option<service>>,
+    pub goal: RtRef<Option<t>>,
+    pub plugin_commands: Vec<(String, Option<String>)>,
+    pub plugin_default_model: Option<t>,
+    pub plugin_wiring: Option<t>,
     // RT-TODO field: /* Server plugin load deferred off the TUI first frame
      (root_tui)
     // RT-TODO field: run once by the startup thread, merging plugin
-     agents/catalog/commands into
+    // RT-TODO field cont: agents/catalog/commands into
     // RT-TODO field: /* Catalog load deferred off the TUI first frame (root_tui):
-     decoding the m
+    // RT-TODO field cont: decoding the m
     // RT-TODO field: a turn submitted before it lands waits in ensure_catalog. */
   deferred_catalog_
     // RT-TODO field: /* Plugin transform re-apply over the landed catalog, running
-     in the backgr
+    // RT-TODO field cont: in the backgr
     // RT-TODO field: a turn
      waits it out in ensure_catalog_full so plugin providers
      route, 
     // RT-TODO field: /* Config hot reload (watcher / location.reload): the reload
-     rebuilds the c
+    // RT-TODO field cont: rebuilds the c
     // RT-TODO field: None keeps the reload's own
      attribution/free fallback. */
   finalize_reload
     pub catalog_mutex: Mutex,
     // RT-TODO field: /* Session deep state (inbox/fork/move/revert/form), shared by
-     the server h
+    // RT-TODO field cont: the server h
     // RT-TODO field: /* One compaction executor per context (wake coalescing and
-     precomputed sum
+    // RT-TODO field cont: precomputed sum
     // RT-TODO field: a process-wide
-     single-slot cache rebuilt it whenever contexts alternated). 
+    // RT-TODO field cont: single-slot cache rebuilt it whenever contexts alternated).
     // RT-TODO field: /* cxu save mode (user 2026-12-29): per-session cheap
-     compaction model over
+    // RT-TODO field cont: compaction model over
     // RT-TODO field: a new session (or a restart) starts off. */
   compaction_model_override : (strin
     pub compaction_model_override_mutex: Mutex,
     // RT-TODO field: /* cxu save call limit (user 2026-12-29): per-session
-     dialogue call limit s
+    // RT-TODO field cont: dialogue call limit s
     // RT-TODO field: new session starts off. */
-  save_limits : (string, Save_limit.state) Hashtbl.t
+  save_limits : std::collections::HashMap<String, Save_limit.state>
     pub save_limits_mutex: Mutex,
     // RT-TODO field: /* priten auto-follow-up （自动追问， user 2026-12-29):
      per-session state (Priten
     // RT-TODO field: default off, a new session starts off. */
-  priten_auto : (string, Priten_auto.s
+  priten_auto : (String, Priten_auto.s
     pub priten_auto_mutex: Mutex,
     // RT-TODO field: /* Forced summary model while a save-limit compaction runs
-     for a session (s
+    // RT-TODO field cont: for a session (s
     // RT-TODO field: summarize reads it. */
-  save_limit_forced_model : (string, Message.model_ref) H
+  save_limit_forced_model : (String, Message.model_ref) H
     // RT-TODO field: /* Generic upstream session id override registry (plugin
      hook, SDK set/clea
     // RT-TODO field: cleared when the session is deleted. */
-  upstream_session_ids : Upstream_sessio
+    pub upstream_session_ids: Upstream_sessio,
     // RT-TODO field: /* Config observers + the domain services they feed
-     (config/plugin/observer
+    // RT-TODO field cont: (config/plugin/observer
 }
 
-pub fn shell_notice_ctx(context: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn shell_notice_ctx(context: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -809,24 +809,24 @@ pub fn shell_notice_ctx(context: RtAny, option: RtAny, ref: RtAny) -> RtAny {
    filled after plugin_install below; load_context passes it to
    Cli_wire.load_plugins so configured package specifiers install
    and load as installed {directory, name}. */
-pub fn plugin_install_hook(arg0: RtAny /* pattern: string -> (string * string option, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn plugin_install_hook(arg0: RtAny /* hook type: RtAny /* pattern: String -> Result<String * Option<String>, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* Generic plugin host hooks (docs/SWARM-HOOKS.md): the cli
-   layer registers session.*/quota.query handlers per context
+   layer registers session.* /quota.query handlers per context
    (it owns sessions, worktrees and permission modes); the
    registration function lives below stream_turn, load_context
    reaches it through this hook. Last context wins, matching
    the single active surface a plugin talks to. */
-pub fn plugin_host_hooks_register(arg0: RtAny /* pattern: context -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn plugin_host_hooks_register(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
 /* Live permission mode for plugin-spawned child sessions:
-   root_tui keeps this in sync with its auto ref (prompt |
+   root_tui keeps this in sync with its RtRef<auto> (prompt |
    autoaccept); a worker inherits, never exceeds, it. */
-pub fn plugin_permission_auto(bool: RtAny, ref: RtAny) -> RtAny {
+pub fn plugin_permission_auto( bool_: RtAny, ref_: RtAny) -> RtAny {
      ref false
 }
 
@@ -893,7 +893,7 @@ pub fn filewatcher_enabled(_unit: ()) -> RtAny {
 }
 
 /* server-process.ts fs.fff: unset -> on except win32; set ->
-   !truthy. The replica search path is ripgrep (the original's
+   !truthy. The replica search path is ripgrep (the originalRtAny
    fff-off layer), so the gate is recorded for parity. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn fff_enabled(_unit: ()) -> RtAny {
@@ -915,15 +915,15 @@ pub fn integrations_activated() -> RtAny {
 /* Lazy catalog: subsystems that captured ctx.catalog at startup
    (generate/media ops env) re-configure when the deferred catalog
    lands; filled below once configure_generate_ops exists. */
-pub fn catalog_loaded_hook(arg0: RtAny /* pattern: context -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn catalog_loaded_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
 /* Background catalog/plugin landing notification for the TUI:
    root_tui installs a data re-feed so an open /models picker
-   updates in place when plugin models land (the original's
+   updates in place when plugin models land (the originalRtAny
    reactive model store). None outside the TUI. */
-pub fn catalog_refreshed_hook(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn catalog_refreshed_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 

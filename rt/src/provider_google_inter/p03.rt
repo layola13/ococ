@@ -79,7 +79,7 @@ pub fn xai_step_inner(parser: super::RtTodo, payload: super::RtTodo) -> super::R
                                 (Some(index), Some(_), crate::message::Object(fields)) => {
                                     {
                                         match (parser.output_items).get(&index).cloned() {
-                                        Some(id) => json_to_string((obj((super::p01::rt_map((|(k, v)| if k == "item_id" { ((k, str(id))) } else { ((k, v)) }), fields))))),
+                                        Some(id) => json_to_string((obj((super::p01::rt_map(|(k, v)| if k == "item_id" { ((k, str(id))) } else { ((k, v)) }, fields))))),
                                         None => payload,
                                     }
                                     }

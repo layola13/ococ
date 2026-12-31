@@ -17,7 +17,7 @@ pub fn refresh_connected(ctx: RtAny) -> RtAny {
         rt_list_sort_uniq rt_string_compare
           (rt_list_map
              (fun (entry : crate::credential::entry) -> entry.integration_id)
-             (crate::credential::all ctx.credentials));
+             ( crate_::credential::all ctx.credentials));
       ctx.connected <- rt_list_mem crate::free_models::provider_id ctx.connected_ids;
       /* the load-time free transform disabled paid opencode models
          while signed out; signing in/out mid-session flips them */
@@ -156,14 +156,14 @@ pub fn explicit_server_endpoint(parsed: RtAny) -> RtAny {
             Error "--server and --standalone cannot be combined"
           else
             match
-              crate::service::resolve_connection (crate::platform::paths::current ())
+              crate::service::resolve_connection ( crate_::platform::paths::current ())
                 server: 
                   (match crate::service::infer_server_url url with
                    | Ok inferred -> inferred
                    | Error _ -> url)
                 standalone: false autostart: false mismatch: Poly::Ignore ~version ()
             with
-            | Ok connection -> Ok (Some (crate::service::connection_endpoint connection))
+            | Ok connection -> Ok (Some ( crate_::service::connection_endpoint connection))
             | Error message -> Error message)
 }
 
@@ -205,7 +205,7 @@ pub fn remote_request(endpoint: RtAny, method_: RtAny, path: RtAny, body: RtAny)
 pub fn remote_data(endpoint: RtAny, method_: RtAny, path: RtAny, body: RtAny) -> RtAny {
       match remote_request endpoint ~method_ path body with
       | Some (code, text) when code >= 200 && code < 300 -> (
-          if rt_string_trim text = "" then Ok Json.Null
+          if rt_string_trim text = "" then Ok crate::json::Null
           else
             match crate::json::parse text with
             | Ok json ->
@@ -215,7 +215,7 @@ pub fn remote_data(endpoint: RtAny, method_: RtAny, path: RtAny, body: RtAny) ->
           match crate::json::parse text with
           | Ok json -> (
               match crate::json::find "message" json with
-              | Some (Json.String message) -> Error message
+              | Some (crate::json::String message) -> Error message
               | _ -> Error (format! "HTTP %d" code))
           | Error _ -> Error (format! "HTTP %d" code))
       | None -> Error "Could not reach server"
@@ -228,7 +228,7 @@ pub fn remote_location_query(_unit: ()) -> RtAny {
         rt_string_iter
           (fun c ->
             match c with
-            | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
+            | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | '-' | RtAny' | '.' | '~' ->
                 rt_buffer_add_char buf c
             | c -> crate::printf::bprintf buf "%%%02X" (rt_char_code c))
           value;
@@ -239,13 +239,13 @@ pub fn remote_location_query(_unit: ()) -> RtAny {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn remote_string(json: RtAny, name: RtAny) -> RtAny {
-      match crate::json::find name json with Some (Json.String v) -> Some v | _ -> None
+      match crate::json::find name json with Some (crate::json::String v) -> Some v | _ -> None
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn remote_int(json: RtAny, name: RtAny) -> RtAny {
       match crate::json::find name json with
-      | Some (Json.Number raw) -> int_of_string_opt raw
+      | Some (crate::json::Number raw) -> int_of_string_opt raw
       | _ -> None
 }
 
@@ -260,12 +260,12 @@ pub fn automation_request(automations_enabled: RtAny, operation: RtAny, arg2: Rt
       let state = crate::server_gap::default_state ;
       let existing =
         match state.crate::server_gap::flags with
-        | Json.Object fields -> fields
+        | crate::json::Object fields -> fields
         | _ -> []
       ;
       state.crate::server_gap::flags <-
-        Json.Object
-          (("automations", Json.Bool automations_enabled)
+        crate::json::Object
+          (("automations", crate::json::Bool automations_enabled)
            :: rt_list_remove_assoc "automations" existing);
       match
         rt_list_find_opt
@@ -292,14 +292,14 @@ pub fn automation_request(automations_enabled: RtAny, operation: RtAny, arg2: Rt
                 if response.body = "" then Ok None
                 else
                   match crate::json::parse response.body with
-                  | Ok json -> Ok (crate::json::find "data" json)
-                  | Error error -> Error (crate::json::error_to_string error)
+                  | Ok json -> Ok ( crate_::json::find "data" json)
+                  | Error error -> Error ( crate_::json::error_to_string error)
               else
                 let message =
                   match crate::json::parse response.body with
                   | Ok json -> (
                       match crate::json::find "message" json with
-                      | Some (Json.String message) -> message
+                      | Some (crate::json::String message) -> message
                       | _ -> response.body)
                   | Error _ -> response.body
                 ;
@@ -344,7 +344,7 @@ pub fn generate_for_session(ctx: RtAny, session_id: RtAny, prompt: RtAny, payloa
                     system_parts_for
                   directory: (session_directory session) ~session ctx agent;
                   history =
-                    crate::compaction::window_history (crate::session::history session)
+                    crate::compaction::window_history ( crate_::session::history session)
                     @ [ crate::message::user prompt ];
                 }
               ;
@@ -353,10 +353,10 @@ pub fn generate_for_session(ctx: RtAny, session_id: RtAny, prompt: RtAny, payloa
               match
                 crate::runner_routing::stream
                   on_event: (function
-                    | Turn.Text_delta { text = delta; _ } ->
+                    | crate::turn::Text_delta { text = delta; _ } ->
                         rt_buffer_add_string text delta
-                    | Turn.Step_finish { usage = step_usage; _ }
-                    | Turn.Finish { usage = step_usage; _ } ->
+                    | crate::turn::Step_finish { usage = step_usage; _ }
+                    | crate::turn::Finish { usage = step_usage; _ } ->
                         if step_usage != None then usage = step_usage
                     | _ -> ())
                   (runner_config ~session tools: [] kind: "generate" ctx) request
@@ -367,24 +367,24 @@ pub fn generate_for_session(ctx: RtAny, session_id: RtAny, prompt: RtAny, payloa
                        default: error.crate::session_runner::error.message)
               | Ok _ ->
                   let tokens = crate::turn::tokens_of_usage *usage ;
-                  let number value = Json.Number (format! "%g" value) ;
+                  let number value = crate::json::Number (format! "%g" value) ;
                   Ok
-                    (Json.Object
+                    (crate::json::Object
                        [
-                         ("text", Json.String (rt_buffer_contents text));
+                         ("text", crate::json::String (rt_buffer_contents text));
                          ( "tokens",
-                           Json.Object
+                           crate::json::Object
                              [
                                ("input", number tokens.input);
                                ("output", number tokens.output);
                                ("reasoning", number tokens.reasoning);
                                ( "cache",
-                                 Json.Object
+                                 crate::json::Object
                                    [
                                      ("read", number tokens.cache_read);
                                      ("write", number tokens.cache_write);
                                    ] );
                              ] );
-                         ("cost", Json.Number "0");
+                         ("cost", crate::json::Number "0");
                        ]))
 }

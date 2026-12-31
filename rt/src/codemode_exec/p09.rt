@@ -1,24 +1,28 @@
-pub fn running_jobs(session_id: _) {
-  mutex::lock jobs_mutex;
-  let mut running = 
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn running_jobs(session_id: RtAny) {
+  mutex::lock jobs_mutex,
+  let mut running =
     hashtbl::fold
-      (fun _ (job : job) acc ->
+      (fun _ (job : Job) acc ->
         if job.session_id = session_id && job.status = "running" {
           { id = job.id; session_id; started_at = job.started_at } /*RT-TODO: cons ::*/ , acc
         } else { acc)
       jobs []
-  mutex::unlock jobs_mutex;
-  list::sort (fun (a : job_info) b -> compare a.started_at b.started_at) running
+  mutex::unlock jobs_mutex,
+  list_::sort (fun (a : JobInfo) b -> compare a.started_at b.started_at) running
 
 /* Listed running scripts (job/list.ts + jobs-tab.tsx listedJobs):
    backgrounded only -- a foreground execute still blocking its
    call is not a listed job yet. */
-}
-pub fn running_listed_jobs(session_id: _) {
-  mutex::lock jobs_mutex;
+
+
+
+}}
+pub fn running_listed_jobs(session_id: RtAny) {
+  mutex::lock jobs_mutex,
   let mut running = 
     hashtbl::fold
-      (fun _ (job : job) acc ->
+      (fun _ (job : Job) acc ->
         if
           job.session_id = session_id && job.status = "running"
           && job.backgrounded && *job.quiet_cancelled
@@ -26,59 +30,69 @@ pub fn running_listed_jobs(session_id: _) {
           { id = job.id; session_id; started_at = job.started_at } /*RT-TODO: cons ::*/ , acc
         } else { acc)
       jobs []
-  mutex::unlock jobs_mutex;
-  list::sort (fun (a : job_info) b -> compare a.started_at b.started_at) running
+  mutex::unlock jobs_mutex,
+  list_::sort (fun (a : JobInfo) b -> compare a.started_at b.started_at) running
 
 /* Claim a job's result inline; false when already claimed. */
 /* Every running job, for compaction_jobs outstanding lists. */
-}
+
+
+}}
 pub fn all_running_jobs() {
-  mutex::lock jobs_mutex;
+  mutex::lock jobs_mutex,
   let mut running = 
     hashtbl::fold
-      (fun _ (job : job) acc ->
+      (fun _ (job : Job) acc ->
         if job.status = "running" {
           { id = job.id; session_id = job.session_id;
             started_at = job.started_at }
           /*RT-TODO: cons ::*/ , acc
         } else { acc)
       jobs []
-  mutex::unlock jobs_mutex;
-  list::sort (fun (a : job_info) b -> compare a.started_at b.started_at) running
+  mutex::unlock jobs_mutex,
+  list_::sort (fun (a : JobInfo) b -> compare a.started_at b.started_at) running
 
-}
-pub fn claim_job(id: _) {
-  mutex::lock jobs_mutex;
+
+
+}}
+pub fn claim_job(id: RtAny) {
+  mutex::lock jobs_mutex,
   let mut claimed = 
     match hashtbl::find_opt jobs id {
-    Some job if *job.claimed => 
+    Some(job) if *job.claimed => 
         job.claimed <- true;
         true
     _ => false
-  mutex::unlock jobs_mutex;
+  mutex::unlock jobs_mutex,
   claimed
 
-}
-pub fn job_status(id: _) {
-  mutex::lock jobs_mutex;
+
+
+}}
+pub fn job_status(id: RtAny) {
+  mutex::lock jobs_mutex,
   let mut status = 
     match hashtbl::find_opt jobs id {
-    Some job => Some job.status
+    Some(job) => Some(job).status
     None => None
-  mutex::unlock jobs_mutex;
+  mutex::unlock jobs_mutex,
   status
 
-}
-pub fn job_files(id: _) {
-  mutex::lock jobs_mutex;
+
+
+}}
+pub fn job_files(id: RtAny) {
+  mutex::lock jobs_mutex,
   let mut files = 
     match hashtbl::find_opt jobs id {
-    Some job => diff_files job.diffs
+    Some(job) => diff_files job.diffs
     None => []
-  mutex::unlock jobs_mutex;
+  mutex::unlock jobs_mutex,
   files
 
-}
+
+
+}}
 pub struct JobSnapshot {
     pub id: String,
     pub session_id: String,
@@ -87,24 +101,24 @@ pub struct JobSnapshot {
     pub completed_at: Option<f64>,
     pub claimed: bool,
     pub body: Option<String>,
-}
 
-pub fn job_body(job: job) {
+}
+pub fn job_body(job: Job) {
   match job.outcome {
   None => None
-  Some outcome => 
+  Some(outcome) => 
       let calls = |tool_calls| {  };
         list::map
-          (fun (c : tool_call_record) ->
+          (|c : tool_call_record|
             { crate::codemode::tool = c.name; status = c.status; input = c.input })
           tool_calls
       Some
         (match outcome {
         Success { value; warnings; logs; tool_calls; _ } => 
-            crate::codemode::format_result /*~*/ok: true /*~*/value: (Some value)
+            crate::codemode::format_result /*~*/ok: true /*~*/value: (Some(value))
               /*~*/error_message: "" /*~*/error_kind: "" /*~*/suggestions: []
               /*~*/warnings: 
-                (list::map (|w| (w.kind, w.message)) warnings)
+                (list_::map (|w| (w.kind, w.message)) warnings)
               logs (calls tool_calls)
         Failure { error; logs; tool_calls; _ } => 
             crate::codemode::format_result /*~*/ok: false /*~*/value: None
@@ -113,12 +127,14 @@ pub fn job_body(job: job) {
               (calls tool_calls))
 
 /* All jobs for a session (wait/cancel background list). */
-}
-pub fn job_snapshots(session_id: _) {
-  mutex::lock jobs_mutex;
+
+
+}}}
+pub fn job_snapshots(session_id: RtAny) {
+  mutex::lock jobs_mutex,
   let mut snapshots = 
     hashtbl::fold
-      (fun _ (job : job) acc ->
+      (fun _ (job : Job) acc ->
         if job.session_id = session_id && *job.quiet_cancelled {
           {
             id = job.id;
@@ -132,18 +148,20 @@ pub fn job_snapshots(session_id: _) {
           /*RT-TODO: cons ::*/ , acc
         } else { acc)
       jobs []
-  mutex::unlock jobs_mutex;
-  list::sort (fun (a : job_snapshot) b -> compare a.started_at b.started_at) snapshots
+  mutex::unlock jobs_mutex,
+  list_::sort (fun (a : JobSnapshot) b -> compare a.started_at b.started_at) snapshots
 
 /* job.list: every listed (backgrounded, unconsumed) job across
    sessions, oldest first. Suspended jobs keep only their resume
    snapshot; claimed jobs were consumed inline. */
-}
+
+
+}}
 pub fn all_job_snapshots() {
-  mutex::lock jobs_mutex;
+  mutex::lock jobs_mutex,
   let mut snapshots = 
     hashtbl::fold
-      (fun _ (job : job) acc ->
+      (fun _ (job : Job) acc ->
         if
           job.backgrounded && *job.claimed && *job.quiet_cancelled
           && job.status != "suspended"
@@ -160,8 +178,8 @@ pub fn all_job_snapshots() {
           /*RT-TODO: cons ::*/ , acc
         } else { acc)
       jobs []
-  mutex::unlock jobs_mutex;
-  list::sort (fun (a : job_snapshot) b -> compare a.started_at b.started_at) snapshots
+  mutex::unlock jobs_mutex,
+  list_::sort (fun (a : JobSnapshot) b -> compare a.started_at b.started_at) snapshots
 
 /* Job.cancel (243b76b9): a running job settles as cancelled;
    quiet sends no notice and drops it from job.list, non-quiet
@@ -170,26 +188,28 @@ pub fn all_job_snapshots() {
    already settled or claimed (its result still follows).
    [quiet] defaults to true, the historical cancel-tool
    behaviour. */
-}
-pub fn cancel_job((quiet: Option<_>) {
+
+
+}}
+pub fn cancel_job(quiet: Option<RtAny>) {
     true) id =
-  mutex::lock jobs_mutex;
+  mutex::lock jobs_mutex,
   let mut cancelled_job = 
     match hashtbl::find_opt jobs id {
-    Some job if job.status = "running" && *job.claimed => 
+    Some(job) if job.status = "running" && *job.claimed => 
         job.cancelled <- true;
         job.quiet_cancelled <- quiet;
         job.status <- "cancelled";
         job.completed_at <- Some (unix::gettimeofday ());
-        if (*quiet) && *notice_handler != None { job.claimed <- true;
-        Some job
+        if /*quiet) && *notice_handler != None { job.claimed <- true;
+        Some(job)
     _ => None
-  mutex::unlock jobs_mutex;
-  option::iter notify_updated cancelled_job;
+  pub mutex: :unlock jobs_mutex,
+  pub option: :iter notify_updated cancelled_job,
   (match cancelled_job {
-   Some job if *quiet => (
+   Some(job) if *quiet => (
        match *notice_handler {
-       Some handler => 
+       Some(handler) => 
            (/*RT-TODO: try*/
               handler /*~*/session_id: job.session_id /*~*/job_id: job.id
                 /*~*/status: "cancelled" /*~*/output: None /*~*/error: None
@@ -203,8 +223,8 @@ pub fn cancel_job((quiet: Option<_>) {
    killed, but its repl commit is discarded by the epoch bump
    that follows (repl_forget), and no notice is delivered. */
 }
-pub fn cancel_session_jobs(session_id: _) {
-  mutex::lock jobs_mutex;
+pub fn cancel_session_jobs(session_id: RtAny) {
+  pub mutex: :lock jobs_mutex,
   let mut cancelled = ref [];
   hashtbl::iter
     (fun _ (job : job) ->
@@ -216,38 +236,38 @@ pub fn cancel_session_jobs(session_id: _) {
         cancelled = job /*RT-TODO: cons ::*/ , *cancelled
       })
     jobs;
-  mutex::unlock jobs_mutex;
+  pub mutex: :unlock jobs_mutex,
   list::iter notify_updated *cancelled
 
 /* Blocks until the job settles (or timeout_ms passes) */
 }
-pub fn wait_job(timeout_ms: Option<_>, background_flag: Option<_>, id: _) {
+pub fn wait_job(timeout_ms: Option<RtAny>, background_flag: Option<RtAny>, id: RtAny) {
   let mut deadline = 
     option::map
       (|timeout| unix::gettimeofday () + (float_of_int timeout / 1000.))
       timeout_ms
   let loop = || {  };
-    mutex::lock jobs_mutex;
+    pub mutex: :lock jobs_mutex,
     let mut outcome = 
       match hashtbl::find_opt jobs id {
-      Some job => job.outcome
+      Some(job) => job.outcome
       None => None
     let mut known = hashtbl::mem jobs id;
-    mutex::unlock jobs_mutex;
+    pub mutex: :unlock jobs_mutex,
     match outcome {
-    Some outcome => Some outcome
+    Some(outcome) => Some(outcome)
     None => 
         if *known { None
         } else { if
-          match background_flag with Some flag -> *flag | None -> false
+          match background_flag with Some(flag) -> *flag | None -> false
         { None
         } else { if
           match deadline {
-          Some deadline => unix::gettimeofday () >= deadline
+          Some(deadline) => unix::gettimeofday () >= deadline
           None => false
         { None
         } else { (
-          thread::delay 0.01;
+          pub thread: :delay 0.01,
           loop ())
   loop ()
 
@@ -257,7 +277,7 @@ pub fn wait_job(timeout_ms: Option<_>, background_flag: Option<_>, id: _) {
    standalone tools go to Other, namespace tools only via search)
    and render it for the model. */
 }
-pub fn catalog_inventory(entries: tool_entry list, __arg1: _ /*RT-TODO: pattern :*/, __arg2: _ /*RT-TODO: pattern Codemode.entry*/, list: _) {
+pub fn catalog_inventory(entries: Vec<tool_entry>, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Codemode.entry*/, list: RtAny) {
   let insert = |nodes, segments, tool, ns_desc| {  };
     match segments {
     [] => nodes
@@ -266,7 +286,7 @@ pub fn catalog_inventory(entries: tool_entry list, __arg1: _ /*RT-TODO: pattern 
         /*RT-TODO: list append @*/ + [
             crate::codemode::Tool
               {
-                crate::codemode::name;
+                pub crate: :codemode::name,
                 description = tool.description;
                 signature = tool.signature;
                 pinned = tool.pinned;
@@ -276,7 +296,7 @@ pub fn catalog_inventory(entries: tool_entry list, __arg1: _ /*RT-TODO: pattern 
     | name /*RT-TODO: cons ::*/ , rest ->
         let mut description = 
           match ns_desc {
-          | d /*RT-TODO: cons ::*/ , _ when d != "" => Some d
+          | d /*RT-TODO: cons ::*/ , _ when d != "" => Some(d)
           _ => None
         let mut go = match __arg { // RT-TODO: function
           [] => 
@@ -296,7 +316,7 @@ pub fn catalog_inventory(entries: tool_entry list, __arg1: _ /*RT-TODO: pattern 
                   ns { // RT-TODO: with
                   description =
                     (match ns.description {
-                    Some _ => ns.description
+                    Some(_) => ns.description
                     None => description);
                   tools =
                     insert ns.tools rest tool
@@ -304,15 +324,14 @@ pub fn catalog_inventory(entries: tool_entry list, __arg1: _ /*RT-TODO: pattern 
                 }
               /*RT-TODO: cons ::*/ , tail
           | other /*RT-TODO: cons ::*/ , tail => other /*RT-TODO: cons ::*/ , go tail
-        go nodes
-  list::fold_left
+        go Vec<nodes>::fold_left
     (fun nodes (tool : tool_entry) ->
       insert nodes (String::split_on_char b'.' tool.path) tool
         tool.namespace_description)
     [] entries
 
 }
-pub fn catalog_text(entries: _) {
+pub fn catalog_text(entries: RtAny) {
   crate::codemode::render_catalog (crate::codemode::build_catalog (catalog_inventory entries))
 
 /* ---------- execute tool registration (tool.ts) ---------- */
@@ -329,8 +348,8 @@ pub fn tool_id() {
    description (codemode/tool.ts). [entries] is accepted for
    callers that already hold the inventory. */
 }
-pub fn definition((mode: Option<_>) {
-    crate::codemode::plain_mode) ?(wait = false) /*?*/entries: _ () :
+pub fn definition(mode: Option<RtAny> {
+    crate::codemode::plain_mode) wait: RtAny /*?*/entries: RtAny () :
     crate::tool_loop::definition =
   {
     name = tool_name;
@@ -352,7 +371,7 @@ pub fn definition((mode: Option<_>) {
   }
 
 }
-pub fn input_schema((mode: Option<_>) {
+pub fn input_schema(mode: Option<RtAny> {
     crate::codemode::plain_mode) () =
   crate::message::Object
     [
@@ -377,7 +396,7 @@ pub fn input_schema((mode: Option<_>) {
                   [
                     ("type", crate::message::String "number");
                     ( "description",
-                      crate::message::String crate::codemode::full_input_timeout_description );
+                      pub crate: :message::String crate::codemode::full_input_timeout_description ),
                   ] );
               ( "background",
                 crate::message::Object
@@ -385,7 +404,7 @@ pub fn input_schema((mode: Option<_>) {
                     ("type", crate::message::String "boolean");
                     ( "description",
                       crate::message::String
-                        crate::codemode::full_input_background_description );
+                        pub crate: :codemode::full_input_background_description ),
                   ] );
             ]
           } else { []) );
@@ -400,35 +419,35 @@ pub fn input_schema((mode: Option<_>) {
    parameter names. Patch is freeform, as in the original. */
 /* JSON-schema property surgery for the shell Code Mode variants. */
 }
-pub fn schema_properties(schema: _) {
+pub fn schema_properties(schema: RtAny) {
   match schema {
-  crate::message::Object fields => (
-      match list::assoc_opt "properties" fields {
-      Some (crate::message::Object properties) => properties
+  crate::message::Object(fields) => (
+      Vec<match>::assoc_opt "properties" fields {
+      Some (crate::message::Object(properties)) => properties
       _ => [])
   _ => []
 
 }
-pub fn schema_with_properties(schema: _, properties: _) {
+pub fn schema_with_properties(schema: RtAny, properties: RtAny) {
   match schema {
-  crate::message::Object fields => 
+  crate::message::Object(fields) => 
       crate::message::Object
         (list::map
            (fun (key, value) ->
-             if key = "properties" { (key, crate::message::Object properties)
+             if key = "properties" { (key, crate::message::Object(properties))
              } else { (key, value))
            fields)
   other => other
 
 }
-pub fn registry_entries((mode: Option<_>) {
-    crate::codemode::plain_mode) ?(input_schemas = [])
-    ?(output_schemas = []) ?(gates = crate::tool_namespace::all_gates)
-    ?artifact_description ?(image = false) ?(video = false)
-    ?(machines = false) ?(decision = false) ?(hidden = [])
-    ?(denied_actions = []) ?(extra_entries = [])
-    ?(subagent_join = false) ?(codemode_shell_timeout = false) ?shell_name
-    ?(local = true) ?(local_id = true) () =
+pub fn registry_entries(mode: Option<RtAny> {
+    crate::codemode::plain_mode) input_schemas: RtAny
+    output_schemas: RtAny gates: RtAny
+    ?artifact_description image: RtAny video: RtAny
+    machines: RtAny decision: RtAny hidden: RtAny
+    denied_actions: RtAny extra_entries: RtAny
+    subagent_join: RtAny codemode_shell_timeout: RtAny ?shell_name
+    local: RtAny local_id: RtAny () =
   /* shell.ts Code Mode registration: input drops background (and
      timeout unless codemode_shell_timeout, which re-describes it);
      persistent joins under subagent_join; output drops
@@ -452,7 +471,7 @@ pub fn registry_entries((mode: Option<_>) {
                          (format!
                             "Stops the command and throws after this many milliseconds (default %d, max %d)."
                             crate::tool_bash::codemode_timeout_ms
-                            crate::tool_bash::codemode_max_timeout_ms) );
+                            pub crate: :tool_bash::codemode_max_timeout_ms) ),
                    ] )
              } else { (name, value))
     let mut properties = 
@@ -464,7 +483,7 @@ pub fn registry_entries((mode: Option<_>) {
                 [
                   ("type", crate::message::String "boolean");
                   ( "description",
-                    crate::message::String crate::tool_bash::persistent_marker );
+                    pub crate: :message::String crate::tool_bash::persistent_marker ),
                 ] );
           ]
       } else { properties
@@ -494,7 +513,7 @@ pub fn registry_entries((mode: Option<_>) {
       && (d.name != "classify" || decision)
       &&
       match crate::tool_namespace::find_effective d.name {
-      Some definition => 
+      Some(definition) => 
           crate::tool_namespace::enabled local local_id gates definition
       None => true)
     crate::tool_loop::registry
@@ -516,13 +535,13 @@ pub fn registry_entries((mode: Option<_>) {
              option::value d.codemode_description /*~*/default: d.description)
         /*~*/namespace_description: 
           (match d.namespace {
-          Some namespace => 
+          Some(namespace) => 
               list::filter_map
                 (fun (name, description) ->
                   if
                     name = namespace
                     || String::starts_with /*~*/prefix: (name + ".") namespace
-                  { Some description
+                  { Some(description)
                   } else { None)
                 crate::tool_namespace::namespace_descriptions
           None => [])
@@ -542,7 +561,7 @@ pub fn registry_entries((mode: Option<_>) {
 /* Entries from arbitrary tool schemas (MCP/plugin tools):
    (path, description, input schema, output schema, freeform) */
 }
-pub fn entries_of_schemas(tools: _) {
+pub fn entries_of_schemas(tools: RtAny) {
   list::map
     (fun (path, description, input_schema, output_schema, freeform) ->
       entry path description freeform input_schema ?output_schema ())
@@ -565,19 +584,19 @@ pub fn codemode_shell_max_timeout_ms() {
     2 * 60 * 60 * 1000
 
 }
-pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Option<_>, (codemode_timeout: Option<_>) {
-    false) ?(subagent_join = false)
-    ?(automation = false) ?shell ?max_lines ?max_bytes
-    ?(extra_env = []) () : durable_phases =
+pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, session_id: Option<RtAny>, codemode_timeout: Option<RtAny> {
+    false) subagent_join: RtAny
+    automation: RtAny ?shell ?max_lines ?max_bytes
+    extra_env: RtAny () : durable_phases =
   let output_json = |info, running, background| {  };
     let mut raw = 
       match
-        crate::shell_registry::output registry info.id /*~*/cursor: (Some 0)
+        crate::shell_registry::output registry info.id /*~*/cursor: (Some(0))
           /*~*/limit: (Some (16 * 1024 * 1024))
       { // RT-TODO: with
-      Some json => (
+      Some(json) => (
           match crate::json::find "output" json {
-          Some (crate::json::String text) => text
+          Some (crate::json::String(text)) => text
           _ => "")
       None => ""
     let text = |__arg0, truncated| {  };
@@ -589,7 +608,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                  "Command moved to the background (shell ID: %s)." info.id;
              ]
             /*RT-TODO: list append @*/ + (match info.pid {
-               Some pid => [ format! "PID: %d" pid ]
+               Some(pid) => [ format! "PID: %d" pid ]
                None => [])
             /*RT-TODO: list append @*/ + [ format! "Output is streaming to: %s" info.file ]),
           false )
@@ -603,21 +622,21 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
         /*RT-TODO: list append @*/ + [
             ( "exitCode",
               match info.exit {
-              Some code => crate::message::Int code
+              Some(code) => crate::message::Int code
               None => crate::message::Null );
           ]
         /*RT-TODO: list append @*/ + (match info.signal {
-           Some signal => [ ("signal", crate::message::String signal) ]
+           Some(signal) => [ ("signal", crate::message::String(signal)) ]
            None => [])
         /*RT-TODO: list append @*/ + (match info.killed {
-           Some killed => [ ("killed", crate::message::String killed) ]
+           Some(killed) => [ ("killed", crate::message::String(killed)) ]
            None => [])
-        /*RT-TODO: list append @*/ + [ ("truncated", crate::message::Bool truncated) ]
+        /*RT-TODO: list append @*/ + [ ("truncated", crate::message::Bool(truncated)) ]
         /*RT-TODO: list append @*/ + (if truncated || running {
              [ ("fullOutputPath", crate::message::String info.file) ]
            } else { [])
         /*RT-TODO: list append @*/ + (match (background, info.pid) {
-           true, Some pid => [ ("pid", crate::message::Int pid) ]
+           true, Some(pid) => [ ("pid", crate::message::Int(pid)) ]
            _ => [])
         /*RT-TODO: list append @*/ + [
             ( "wallTimeSeconds",
@@ -627,7 +646,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                       /*~*/default: (crate::pty::now_ms ())
                    - info.started)
                 / 1000.) );
-            ("output", crate::message::String text);
+            ("output", crate::message::String(text));
           ]),
       text,
       truncated )
@@ -646,7 +665,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
      live job (a second watch thread would double-deliver). */
   let ensure_shell_job = |persistent, info| {  };
     match session_id {
-    Some session_id
+    Some(session_id)
       when crate::background_jobs::find session_id info.id = None ->
         let mut notice_metadata = ref [];
         crate::background_jobs::watch
@@ -660,7 +679,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
              /*~*/recovery: 
                (crate::job_recovery::shell_recovery_json
                   {
-                    crate::job_recovery::shell_session_id = session_id;
+                    pub crate: :job_recovery::shell_session_id = session_id,
                     shell_id = info.id;
                     command = info.command;
                     persistent;
@@ -671,7 +690,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                let mut _ = (crate::shell_registry::release registry info.id))
              /*~*/poll: (||
                match crate::shell_registry::get registry info.id {
-               Some current if current.status != "running" => 
+               Some(current) if current.status != "running" => 
                    let _json = |__arg0, __arg1, truncated| {  };
                      output_json current /*~*/running: false /*~*/background: true
                    let mut output = 
@@ -696,23 +715,23 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
         let mut command = string_field input "command";
         let mut workdir = 
           match field_of input "workdir" {
-          Some (crate::message::String dir) => Some dir
+          Some (crate::message::String(dir)) => Some(dir)
           _ => None
         let mut requested = 
           match field_of input "timeout" {
-          Some (crate::message::Int n) => Some n
-          Some (crate::message::Float f) => Some (int_of_float f)
+          Some (crate::message::Int(n)) => Some(n)
+          Some (crate::message::Float(f)) => Some (int_of_float f)
           _ => None
         /* Code Mode has no background parameter: a stray one is
            not honored. Persistent (subagent_join) implies it. */
         let mut persistent = 
           subagent_join
           && (match field_of input "persistent" {
-              Some (crate::message::Bool b) => b
+              Some (crate::message::Bool(b)) => b
               _ => false)
         let mut background = persistent;
         let mut tool_input = 
-          { command; workdir; timeout = requested; background = Some background }
+          { command; workdir; timeout = requested; background = Some(background) }
         let mut authorize_all = match __arg { // RT-TODO: function
           [] => Ok ()
           | request /*RT-TODO: cons ::*/ , rest => (
@@ -735,7 +754,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
               } else { if codemode_timeout {
                 min
                   (match requested {
-                  Some t if t > 0 => t
+                  Some(t) if t > 0 => t
                   _ => codemode_shell_timeout_ms)
                   codemode_shell_max_timeout_ms
               } else { option::value requested /*~*/default: 0
@@ -760,22 +779,22 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                  registry
                  {
                    command;
-                   cwd = Some resolved_workdir;
-                   timeout_ms = Some timeout;
+                   cwd = Some(resolved_workdir);
+                   timeout_ms = Some(timeout);
                    metadata =
                      crate::json::Object
                        ([
-                          ("callID", crate::json::String key);
+                          ("callID", crate::json::String(key));
                         ]
                        /*RT-TODO: list append @*/ + (match session_id {
-                          Some id => [ ("sessionID", crate::json::String id) ]
+                          Some(id) => [ ("sessionID", crate::json::String(id)) ]
                           None => [])
                        /*RT-TODO: list append @*/ + (if background {
-                            [ ("background", crate::json::Bool true) ]
+                            [ ("background", crate::json::Bool(true)) ]
                           } else { [])
                        /*RT-TODO: list append @*/ +
                        if persistent {
-                         [ ("persistent", crate::json::Bool true) ]
+                         [ ("persistent", crate::json::Bool(true)) ]
                        } else { []);
                  }
              { // RT-TODO: with
@@ -783,28 +802,28 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                 Error
                   (diagnostic "ToolFailure"
                      ("Unable to execute command: " + command + ": " + message))
-            Ok info => 
+            Ok(info) => 
                 if *automation {
                   ensure_shell_job persistent info;
                 Ok
                   (crate::message::Object
                      [
                        ("shellID", crate::message::String info.id);
-                       ("command", crate::message::String command);
-                       ("timeout", crate::message::Int timeout);
-                       ("background", crate::message::Bool background);
-                       ("persistent", crate::message::Bool persistent);
-                       ("automation", crate::message::Bool automation);
-                       ("timeoutBackgrounds", crate::message::Bool false);
+                       ("command", crate::message::String(command));
+                       ("timeout", crate::message::Int(timeout));
+                       ("background", crate::message::Bool(background));
+                       ("persistent", crate::message::Bool(persistent));
+                       ("automation", crate::message::Bool(automation));
+                       ("timeoutBackgrounds", crate::message::Bool(false));
                      ])));
     wait =
-      (fun /*~*/key: _ data ->
+      (fun /*~*/key: RtAny data ->
         match field_of data "shellID" {
-        None | Some crate::message::Null => 
+        None | Some(crate::message::Null) => 
             Error
               (diagnostic "ToolFailure"
                  "The durable shell call has no shell ID.")
-        Some (crate::message::String id) => 
+        Some (crate::message::String(id)) => 
             if
               String::length id <= 3
               || String::sub id 0 3 != "sh_"
@@ -817,7 +836,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
             } else {
               let mut background = 
                 match field_of data "background" {
-                Some (crate::message::Bool b) => b
+                Some (crate::message::Bool(b)) => b
                 _ => false
               /* reconnect reattach: a persistent shell resumed
                  in a process that never registered its job gets
@@ -827,7 +846,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                  ( field_of data "persistent",
                    crate::shell_registry::get registry id )
                { // RT-TODO: with
-               Some (crate::message::Bool true), Some info
+               Some (crate::message::Bool(true)), Some(info)
                  when *automation ->
                    ensure_shell_job /*~*/persistent: true info
                _ => ());
@@ -841,7 +860,7 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                              may have been lost with the process daemon \
                              that ran it."
                             id))
-                Some info => 
+                Some(info) => 
                     /* A foreground job backgrounded while the call
                        waited (session.background) settles as the
                        background handle, like jobs.block's
@@ -849,11 +868,11 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                     let mut background = 
                       background
                       || (match session_id {
-                          Some session_id => (
+                          Some(session_id) => (
                               match
                                 crate::background_jobs::find session_id id
                               { // RT-TODO: with
-                              Some job => job.crate::background_jobs::backgrounded
+                              Some(job) => job.crate::background_jobs::backgrounded
                               None => false)
                           None => false)
                     if background || info.status != "running" {
@@ -867,11 +886,11 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                                 /*~*/command: (string_field data "command")
                                 /*~*/timeout: 
                                   (match field_of data "timeout" {
-                                  Some (crate::message::Int n) => n
+                                  Some (crate::message::Int(n)) => n
                                   _ => 0)
                                 /*~*/output: text
                                 /*~*/full_output_path: 
-                                  (if truncated { Some info.file
+                                  (if truncated { Some(info).file
                                    } else { None)))
                       } else { {
                         /* Foreground result read inline: consume
@@ -879,35 +898,35 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
                            backgrounded/persistent handle keeps its
                            job and durable row. */
                         (match session_id {
-                         Some session_id if *background => (
+                         Some(session_id) if *background => (
                              match
                                crate::background_jobs::find session_id id
                              { // RT-TODO: with
-                             Some job
+                             Some(job)
                                when *job.crate::background_jobs::backgrounded ->
                                  crate::background_jobs::consume job
                              _ => ())
                          _ => ());
-                        Ok json
+                        Ok(json)
 }
                     } else { (
-                      thread::delay 0.01;
+                      pub thread: :delay 0.01,
                       settle ())
               settle ()
-        Some _ => 
+        Some(_) => 
             Error
               (diagnostic "ToolFailure"
                  "The durable shell call has no shell ID."));
     cancel =
       (|data|
         match field_of data "shellID" {
-        Some (crate::message::String id) => 
+        Some (crate::message::String(id)) => 
             /* Quiet-cancel the background job first (its cancel
                stops/releases the shell and suppresses the
                notice); an unregistered shell stops directly. */
             let mut cancelled = 
               match session_id {
-              Some session_id => 
+              Some(session_id) => 
                   crate::background_jobs::cancel /*~*/quiet: true session_id id
                   = crate::background_jobs::Cancelled_now
               None => false
@@ -921,3 +940,12 @@ pub fn shell_durable_phases(registry: _, authorize: _, cwd: _, session_id: Optio
 /* Register the shell tool's durable phases on a host/program so a
    suspend is allowed once the command has started and resume
    reconnects by shell ID. */
+
+}}
+}}
+}}
+}}
+}}
+}}
+}}
+}}

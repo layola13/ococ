@@ -64,11 +64,11 @@ pub struct WsState {
 
 pub fn ws_fill(mut state: State) {
     let chunk = vec![0u8; 65536 as usize];
-    match rt_stub_unix_read!(state.fd, chunk, 0, ((chunk.len() as i64))) {
-    0 => { false },
-    n => { state.buffer = (state.buffer + String::from_utf8_lossy(&chunk[0 as usize..(0 + n) as usize]).into_owned());
+    match rt_try(|| { rt_stub_unix_read!(state.fd, chunk, 0, ((chunk.len() as i64))) }) {
+    Ok(0) => { false },
+    Ok(n) => { state.buffer = (state.buffer + String::from_utf8_lossy(&chunk[0 as usize..(0 + n) as usize]).into_owned());
     true },
-    exception Unix . Unix_error _ => { false }
+    Err(_) => { false } /* exception Unix.Unix_error _ */
     }
 }
 
@@ -520,7 +520,7 @@ pub fn worker_handle_process(worker: Worker, json: crate::json::Json) {
     }
     }
     } },
-    exception Unix . Unix_error _ => { () }
+    _ => { () } /* exception Unix.Unix_error _ */
     } }; /* RT-TODO inner recursive fn -> closure */
     {
     go(());

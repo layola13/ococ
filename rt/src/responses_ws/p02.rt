@@ -26,10 +26,10 @@ pub fn rt_stub_unix_gettimeofday(unit_arg) -> f64 {
 }
 
 pub fn close_host(host) {
-  ({ /*try*/ write_line(host.to_host, "{\"close\":true}") } /*catch*/ match __rt_exn { _ => { () } });
-  ({ /*try*/ rt_stub_unix_close(host.to_host) } /*catch*/ match __rt_exn { _ => { () } });
-  ({ /*try*/ rt_stub_unix_close(host.from_host) } /*catch*/ match __rt_exn { _ => { () } });
-  ({ /*try*/ drop((rt_stub_unix_waitpid(vec![rt_stub_unix_wnohang], host.pid))) } /*catch*/ match __rt_exn { _ => { () } })
+  (match (|| -> Result<_, String> { Ok({ write_line(host.to_host, "{\"close\":true}") }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
+  (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close(host.to_host) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
+  (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close(host.from_host) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
+  (match (|| -> Result<_, String> { Ok({ drop(rt_stub_unix_waitpid(vec![rt_stub_unix_wnohang], host.pid)) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } })
 }
 
 pub fn spawn_host(url, headers, affinity) {
@@ -69,8 +69,7 @@ pub fn spawn_host(url, headers, affinity) {
               (list::map((|(k, v)| (k, crate::json::String(v))), headers))))
         ])
     ;
-    ({ /*try*/ write_line(host.to_host, (crate::json::to_string(init)))
-     } /*catch*/ match __rt_exn { _ => { () } });
+    (match (|| -> Result<_, String> { Ok({ write_line(host.to_host, crate::json::to_string(init)) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
     Some(host) } }
 }
 
@@ -147,7 +146,7 @@ pub fn close(session) {
 
 pub fn close_all() {
   mutex::lock(pool_mutex);
-  let sessions = hashtbl::fold((|k, _arg1, acc| k::acc), pool, vec![]);
+  let sessions = hashtbl::fold((|k, _arg1, acc| { let mut __v = vec![k]; __v.extend(acc); __v }), pool, vec![]);
   mutex::unlock(pool_mutex);
   list::iter(close, sessions)
 }
@@ -156,7 +155,7 @@ pub fn close_all() {
 // the close line to an already-dead host must not SIGPIPE the
 // process on the way out.
 pub fn init_responses_ws() { // RT-TODO: top-level initializer
-  ({ /*try*/ rt_stub_sys_set_signal(rt_stub_sys_sigpipe, rt_stub_sys_signal_ignore) } /*catch*/ match __rt_exn { Invalid_argument(_) => { () } });
+  (match (|| -> Result<_, String> { Ok({ rt_stub_sys_set_signal(rt_stub_sys_sigpipe, rt_stub_sys_signal_ignore) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { Invalid_argument(_) => { () } } });
   rt_stub_at_exit(close_all)
 }
 
@@ -245,9 +244,8 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
             let affinity =
               url + "\n"
               + string::concat("\n",
-                  (headers
-                  |> list::sort((|(a, _), (b, _)| string::compare(a, b)))
-                  |> list::map((|(k, v)| k + ": " + v))))
+                  list::map((|(k, v)| k + ": " + v),
+                    list::sort((|(a, _), (b, _)| string::compare(a, b)), headers)))
             ;
             mutex::lock(pool_mutex);
             let entry = hashtbl::find_opt(pool, session);
@@ -264,12 +262,11 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                     None => { None
                   } Some(host) => {
                       let ready =
-                        { /*try*/ wait_ready(host, connect_timeout_ms)
-                        } /*catch*/ match __rt_exn { crate::provider_transport::Interrupted_stream => {
+                        match (|| -> Result<_, String> { Ok({ wait_ready(host, connect_timeout_ms) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { crate::provider_transport::Interrupted_stream => {
                           close_host(host);
                           emit(session, "cancellation", vec![]);
                           panic!("{}", crate::provider_transport::Interrupted_stream)
-                      } };
+                      } } };
                       if ready { {
                         emit(session, "connect", vec![]);
                         Some(host)
@@ -323,17 +320,17 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                  } Some(host) => {
 // A staged checkpoint nobody completed is
 // dropped with the old one.
-                     if host.pending_checkpoint != None { {
+                     if host.pending_checkpoint != None {
                        host.pending_checkpoint = None;
-                       host.checkpoint = None
-                     };
+                       host.checkpoint = None;
+                     }
                      let current_host = Box::new(host);
                      fn attempt(host, retried) {
                        *current_host = host;
                        let (message, mode) =
                          create(shape, Some(host.checkpoint), channel)
                        ;
-                       if mode == Full { host.checkpoint = None;
+                       if mode == Full { host.checkpoint = None; }
                        let observer =
                          make_observer(name, channel, mode)
                        ;
@@ -344,15 +341,14 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                          } None => { frame
                        } };
                        let sent =
-                         { /*try*/
+                         match (|| -> Result<_, String> { Ok({
                            write_line(host.to_host,
                              (crate::json::to_string(
                                 (crate::json::Object(
                                    vec![("message", crate::json::String(frame))])))));
-                           true
-                         } /*catch*/ match __rt_exn { _ => { false
-                       } };
-                       if !( sent } } } } } }) {
+                           true }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { false
+                       } } };
+                       if !sent {
 // Send not-sent: retire and fall back once
 // for this request; never sticky, never
 // mode fails instead.
@@ -419,7 +415,7 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                                          Fallback
                                    } } }
                                    } else {
-                                     } let observation =
+                                     let observation =
                                        observe(observer, frame)
                                      ;
                                      (match observation {
@@ -476,7 +472,7 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                                           } else { {
                                             host.checkpoint = None;
                                             attempt(host, true)
-                                          } } } })
+                                          } } } }) }
                                } Ok(json) if field("closed", json) != None => {
                                    close_host(host);
                                    let close_code =
@@ -570,17 +566,16 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                          } } }
                          read_loop(())
                        }
-                     in
+                       }
 // Cancellation (interrupt or a raising
 // consumer) retires the socket: it is never
 // left half-used for the next exchange.
-                     ({ /*try*/ attempt(host, false)
-                      } /*catch*/ match __rt_exn { exn => {
+                     (match (|| -> Result<_, String> { Ok({ attempt(host, false) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { exn => {
                         close_host(*current_host);
                         set_entry(session, None);
                         emit(session, "cancellation", vec![]);
                         emit(session, "close", vec![]);
-                        panic!("{}", exn) } }) } } } }) } }) } })
+                        panic!("{}", exn) } } }) } }) } } } }) } }) } }
 }
 
 // Concurrent calls on one session serialize; frames never

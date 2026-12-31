@@ -10,10 +10,10 @@ pub type RtAny = String;
    interrupted(shutdown) leaves both unchanged. */
 
 pub struct Attention {
-    pub idle: Option<int64>,
-    pub viewed: Option<int64>,
+    pub idle: Option<i64>,
+    pub viewed: Option<i64>,
     pub outcome: Option<String>,
-    pub updated: int64,
+    pub updated: i64,
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
@@ -109,11 +109,11 @@ pub fn unread_kind(idle: RtAny, viewed: RtAny, outcome: RtAny) -> RtAny {
    signal starts undefined and the effect requires === true, so
    the caller passes [focused = Some true], never a default) and
    a session route is shown; the watermark is recorded before the request
-   so event-driven re-runs don't re-post it. A failure forgets
+   so event-driven re-runs donRtAny re-post it. A failure forgets
    the watermark and retries with backoff (250ms doubling,
    capped at 5s); a success resets the attempt count. */
 pub struct AckState {
-    pub acknowledged: (String * int64) list,
+    pub acknowledged: Vec<(String, i64)>,
     pub attempt: i64,
     pub retry_at: f64,
     // RT-TODO field: /* epoch seconds
@@ -173,7 +173,7 @@ pub fn ack_failed(state: RtAny, now: RtAny, session_id: RtAny, idle: RtAny) -> R
         }
 }
 
-/* Apply to a live Session.t (server session.view + execution
+/* Apply to a live Session (server session.view + execution
    terminal transitions share this path). */
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn apply_view(session: Session, idle: RtAny) -> RtAny {
@@ -213,7 +213,7 @@ pub fn apply_execution(session: Session, now: RtAny, outcome: RtAny, reason: RtA
       (match (next.idle, session.crate::session::time_idle) with
        | Some idle, Some previous when idle <= previous
            && not (outcome = "interrupted" && reason = "shutdown") ->
-           session.crate::session::time_idle <- Some (crate::int64::add previous 1L)
+           session.crate::session::time_idle <- Some ( crate_::i64::add previous 1L)
        | _ -> session.crate::session::time_idle <- next.idle);
       session.crate::session::outcome <- next.outcome
 }

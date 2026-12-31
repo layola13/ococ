@@ -58,8 +58,7 @@ pub fn grant<Arg0, Arg1, Arg2, Arg3>(policy: Arg0, host: Arg1, port: Arg2, extra
           , None =>
               Mutex::lock policy.granted_mutex;
               let existing =
-                Option::value (Hashtbl::find_opt policy.granted normalized)
-                  default:vec![]
+                Option::value(Hashtbl::find_opt(policy.granted, normalized), vec![])
               ;
               Hashtbl::replace policy.granted normalized
                 (List::fold_left
@@ -328,7 +327,7 @@ pub fn sockaddr_of_resolved<Arg1>(resolved: ResolvedAddress, port: Arg1) {
       { Failure _ => None
     })() /*RT-TODO: catch arms*/ { }
 }
-
+}
 pub fn connect_one<Arg0, Arg1, Arg2>(sockaddr: Arg0, deadline: Arg1, cancelled: Arg2) {
     let fd = Unix::socket (Unix::domain_of_sockaddr sockaddr) Unix::SOCK_STREAM 0 ;
       Unix::set_close_on_exec fd;
@@ -346,7 +345,7 @@ pub fn connect_one<Arg0, Arg1, Arg2>(sockaddr: Arg0, deadline: Arg1, cancelled: 
              if remaining <= 0.0 {
                panic! (Unix::Unix_error (Unix::ETIMEDOUT, "connect", ""));
              let slice = min remaining 0.05 ;
-             let _, writable, _ == crate::platform::process::select [] [ fd ] [] slice ;
+             let (_, writable, _) = crate::platform::process::select(vec![], vec![fd], vec![], slice);
              if writable == vec![] { wait ()
              } else {
                match Unix::getsockopt_error fd {
@@ -377,6 +376,7 @@ pub fn connect_one<Arg0, Arg1, Arg2>(sockaddr: Arg0, deadline: Arg1, cancelled: 
 
 //* Connects only to verified IPs (resolveAndConnect). The returned
 //    fd is blocking, TCP_NODELAY, half-open capable.
+}}}}
 pub fn resolve_and_connect<Arg0, Arg1, Arg2, Arg3, Arg4>(policy: Arg0, host: Arg1, port: Arg2, cancelled: Arg3, timeout_ms: Arg4) {
     if cancelled () { Err cancelled_error
       } else {
@@ -391,9 +391,8 @@ pub fn resolve_and_connect<Arg0, Arg1, Arg2, Arg3, Arg4>(policy: Arg0, host: Arg
               /*RT-TODO: local recursive fn*/ let try_each = |last_error| match __arg {
                  [] =>
                     Err
-                      (Option::value last_error
-                         default:
-                           (plain "Browser tunnel closed while connecting."))
+                      (Option::value(last_error,
+                           plain("Browser tunnel closed while connecting.")))
                 , (resolved : resolved_address) /*RT-TODO: cons*/ , rest => (
                     match sockaddr_of_resolved resolved port {
                      None =>
@@ -434,4 +433,5 @@ pub fn resolve_and_connect<Arg0, Arg1, Arg2, Arg3, Arg4>(policy: Arg0, host: Arg
     }
     }
     }
+}
 }

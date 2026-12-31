@@ -3,5 +3,5 @@
 pub fn rt_main_entry() {
   exit
     (crate::ocaml_opencode_lib::pty::persistent::daemon_main
-       (crate::array::to_list crate::sys::argv |> crate::list::tl))
+       (crate::array::to_list(crate)::sys::argv |> crate::list::tl))
 }

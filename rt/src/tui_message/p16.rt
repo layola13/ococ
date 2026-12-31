@@ -1,54 +1,54 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn hover_owner_message(key: _) {
-let strip_prefix prefix =
+pub fn hover_owner_message<T0>(key: T0) {
+let strip_prefix = |prefix|
     if
       string_length key > string_length prefix
       && string_sub key 0 (string_length prefix) = prefix
-    then
+    {
       Some
         (string_sub key (string_length prefix)
            (string_length key - string_length prefix))
     } else { None;
   match strip_prefix "instructions:" { /* RT-TODO: match arms/close */
-  Some message_id => Some message_id
+  Some(message_id) => Some(message_id),
   None => (
       match user_hover_message key { /* RT-TODO: match arms/close */
-      Some message_id => Some message_id
+      Some(message_id) => Some(message_id),
       None => (
       match shellmsg_hover_message key { /* RT-TODO: match arms/close */
-      Some message_id => Some message_id
+      Some(message_id) => Some(message_id),
       None => (
       match strip_prefix "compaction:" { /* RT-TODO: match arms/close */
-      Some message_id => Some message_id
+      Some(message_id) => Some(message_id),
       None => (
           match strip_prefix "notice:" { /* RT-TODO: match arms/close */
-          Some message_id => Some message_id
-          None when strip_prefix "turn-usage:" != None => None
+          Some(message_id) => Some(message_id),
+          None if strip_prefix "turn-usage:" != None => None
           /* an execute-call key names a tool part, not its
              message: the chunk loop carries its hover by
              entry, like turn-usage */
-          None when execute_call_hover_part key != None => None
+          None if execute_call_hover_part key != None => None
           /* InlineTool hover keys name a tool part (details /
              execute-dialog) or a child session (subagent), not
              the painting message: by entry, like execute-call */
-          None when inline_tool_hover_part key != None => None
-          None when subagent_hover_child key != None => None
+          None if inline_tool_hover_part key != None => None,
+          None if subagent_hover_child key != None => None
           /* a shell tool key names its part, not the painting
              message: by entry, like execute-call */
-          None when shell_hover_part key != None => None
+          None if shell_hover_part key != None => None,
           None =>       let rest =
         match strip_prefix "activity:" { /* RT-TODO: match arms/close */
-        Some _ as rest => rest
+        Some _ as rest => rest,
         None => (
             match strip_prefix "exploration:" { /* RT-TODO: match arms/close */
-            Some _ as rest => rest
+            Some _ as rest => rest,
             None => (
                 match strip_prefix "reasoning:" { /* RT-TODO: match arms/close */
-                Some _ as rest => rest
-                None => Some key));
+                Some _ as rest => rest,
+                None => Some(key)));
       option_bind rest (|rest|           match string_rindex_opt rest ':' { /* RT-TODO: match arms/close */
-          Some i when i > 0 => Some (string_sub rest 0 i)
+          Some(i) if i > 0 => Some (string_sub rest 0 i),
           _ => None)))))
 
 /* Tail-recursive: recursion depth must not scale with history
@@ -68,111 +68,106 @@ let strip_prefix prefix =
    every closing row, so a running compaction alone does not
    close the group before it, but a closing row after it does;
    permission-pending does not exempt a top-level row. */
-}
-pub fn entry_closes_previous(pending_tools: _, level: _, entry: _, path: _) /* RT-TODO: labelled/optional params */ {
+}}}}}}}}}}}
+pub fn entry_closes_previous<T0, T1, T2, T3>(pending_tools: T0, level: T1, entry: T2, path: T3) /* RT-TODO: labelled/optional params */ {
 path != Vec::new()
   ||
   (level = 0
   ||
   match entry.te_part { /* RT-TODO: match arms/close */
-  Some (crate::message::Tool { id; _ }) => not (list_mem id pending_tools)
+  Some (crate::message::Tool { id; _ }) => !(list_mem id pending_tools),
   _ => true)
   &&
   (match entry.te_message { /* RT-TODO: match arms/close */
-   crate::message::Compaction { status: crate::message::Compaction_running _; _ }
-     when entry.te_part = None && not entry.te_footer
-          && entry.te_turn_usage = None =>        false
+   crate::message::Compaction { status: crate::message::Compaction_running _, _ }
+     when entry.te_part = None && !entry.te_footer
+          && entry.te_turn_usage = None =>        false,
    _ => true)
-}
-pub fn build_nodes(pending_tools: _, level: _, parent_completed: _, false: _, entries: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn build_nodes<T0, T1, T2, T3, T4>(pending_tools: T0, level: T1, parent_completed: T2, false_arg3: T3, entries: T4) /* RT-TODO: labelled/optional params */ {
 let /* RT-TODO: local rec fn */ loop acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
-    (entry, Vec::new())  /* RT-TODO: cons */ +  rest => loop (TEntry entry  /* RT-TODO: cons */ +  acc) rest
-    (entry, kind  /* RT-TODO: cons */ +  _)  /* RT-TODO: cons */ +  _ as entries =>         let /* RT-TODO: local rec fn */ take acc = match _arg { /* RT-TODO: function arms/close */
-          (e, k  /* RT-TODO: cons */ +  path)  /* RT-TODO: cons */ +  rest when k = kind =>               take ((e, path)  /* RT-TODO: cons */ +  acc) rest
+    Vec::new() => list_rev acc,
+    (entry, Vec::new())  /* RT-TODO: cons */ +  rest => loop (TEntry(entry)  /* RT-TODO: cons */ +  acc) rest,
+    (entry, kind  /* RT-TODO: cons */ +  _)  /* RT-TODO: cons */ +  _ as entries =>         let /* RT-TODO: local rec fn */ take acc = match _arg { /* RT-TODO: function arms/close */,
+          (e, k  /* RT-TODO: cons */ +  path)  /* RT-TODO: cons */ +  rest if k = kind =>               take ((e, path)  /* RT-TODO: cons */ +  acc) rest,
           rest => (list_rev acc, rest);
         let group, rest = take Vec::new() entries;
         let completed =
           parent_completed
-          || list_exists (entry_closes_previous ~pending_tools ~level) rest
+          || list_exists (entry_closes_previous pending_tools level) rest
           ||
           kind = GReasoning
           && list_for_all
                (|(e, _)|                  match e.te_part { /* RT-TODO: match arms/close */
-                 Some (crate::message::Reasoning { time_completed; _ }) =>                      time_completed != None
+                 Some (crate::message::Reasoning { time_completed; _ }) =>                      time_completed != None,
                  _ => false)
                group;
         let children =
-          build_nodes ~pending_tools ~level:(level + 1)
-            ~parent_completed:completed group;
+          build_nodes pending_tools (level + 1)
+            completed group;
         loop
           (TGroup
-             { kind; children; completed; key: group_key_of ~level kind entry }
+             { kind, children, completed, key: group_key_of level kind entry }
             /* RT-TODO: cons */ +  acc)
           rest;
   loop Vec::new() entries
-}
+}}}}
 pub fn node_entries() {
 match _arg { /* RT-TODO: function arms/close */
-  TEntry entry => [ entry ]
+  TEntry(entry) => [ entry ],
   TGroup { children; _ } => concat_map_tail node_entries children
-}
-pub type RenderCtx = {
-  rc_color : bool;
-  rc_theme : crate::tui_theme::TuiTheme;
-  rc_thinking : thinking_mode;
-  rc_tps : bool;
-  rc_turn_tokens : turn_tokens_mode;
-  rc_expanded_reasoning : bool;
-  rc_expanded_groups : Vec<String>;
-  rc_markdown : markdown_mode;
-  rc_animations : bool;
-  rc_frame : i64;
-  rc_agent_colors : (String , Option<String>) list;
-  rc_session_agent : String;
-  rc_new_designs : bool;
-  rc_model_name : Option<String>;
-  rc_duration : Option<i64>;
-  rc_copy_icons : bool;
-  rc_copied_id : Option<String>;
-  rc_diff_view : Option<diff_view>;
-  rc_diff_wrap : Option<diff_wrap>;
-  rc_pending : bool;
-  rc_width : i64;
-  rc_terminal_width : i64;
-  rc_verbosity : verbosity;
-  rc_grouping : grouping_mode;
-  rc_compaction_fold : bool;
-  /* group-view.tsx header hover: the disclosure key under the
+}}
+pub struct RenderCtx {
+    pub rc_color: bool,
+    pub rc_theme: crate::tui_theme::TuiTheme,
+    pub rc_thinking: ThinkingMode,
+    pub rc_tps: bool,
+    pub rc_turn_tokens: TurnTokensMode,
+    pub rc_expanded_reasoning: bool,
+    pub rc_expanded_groups: Vec<String>,
+    pub rc_markdown: MarkdownMode,
+    pub rc_animations: bool,
+    pub rc_frame: i64,
+    pub rc_agent_colors: Vec<(String , Option<String>)>,
+    pub rc_session_agent: String,
+    pub rc_new_designs: bool,
+    pub rc_model_name: Option<String>,
+    pub rc_duration: Option<i64>,
+    pub rc_copy_icons: bool,
+    pub rc_copied_id: Option<String>,
+    pub rc_diff_view: Option<DiffView>,
+    pub rc_diff_wrap: Option<DiffWrap>,
+    pub rc_pending: bool,
+    pub rc_width: i64,
+    pub rc_terminal_width: i64,
+    pub rc_verbosity: Verbosity,
+    pub rc_grouping: GroupingMode,
+    pub rc_compaction_fold: bool,
+    // RT-TODO: record field /* group-view.tsx header hover: the disclosure key under the
      pointer, whose header takes text.base (reasoning: full
-     warning) instead of its resting color */
-  rc_hovered_key : Option<String>;
-  rc_find : Option<find_view>;
-  rc_subagent_costs : (String , f64) list;
-  rc_model_names : (String , String , String) list;
-  rc_subagent_running : Vec<String>;
-  /* grouping/session.ts partitionPending: tool part ids blocked
+     warning) instead of its resting color */   rc_hovered_key : Option<String>
+    pub rc_find: Option<FindView>,
+    pub rc_subagent_costs: Vec<(String , f64)>,
+    pub rc_model_names: Vec<(String , String , String)>,
+    pub rc_subagent_running: Vec<String>,
+    // RT-TODO: record field /* grouping/session.ts partitionPending: tool part ids blocked
      on a permission ask stay outside their collapsed group;
      rc_permission_tools is the subset painted in the warning
      color (useToolPermission: autoaccept suppresses it unless
-     the ask is required) */
-  rc_pending_tools : Vec<String>;
-  rc_permission_tools : Vec<String>;
-  rc_directory : Option<String>;
-  rc_metrics : (String, Option<i64> , Option<f64>) hashtbl_t;
-  /* session-link.ts labelOf for text parts / compaction body;
-     [rc_session_link_targets] is the click-time marked render */
-  rc_session_label : Option<session_label>;
-  rc_session_link_targets : bool;
-  rc_file_link : Option<file_link>;
-  rc_file_link_targets : bool;
-}
-
-/* routes/session compaction fold: disclosure key is the
+     the ask is required) */   rc_pending_tools : Vec<String>
+    pub rc_permission_tools: Vec<String>,
+    pub rc_directory: Option<String>,
+    pub rc_metrics: std::collections::HashMap<String, Option<i64> , Option<f64>>,
+    // RT-TODO: record field /* session-link.ts labelOf for text parts / compaction body;
+     [rc_session_link_targets] is the click-time marked render */   rc_session_label : Option<SessionLabel>
+    pub rc_session_link_targets: bool,
+    pub rc_file_link: Option<FileLink>,
+    pub rc_file_link_targets: bool,
+}/* routes/session compaction fold: disclosure key is the
    compaction message id (groupExpanded(session, messageID,
    "compaction")); high verbosity opens by default, a toggle in
-   expanded_groups flips it. */;
-pub fn compaction_key(message_id: _) {
+   expanded_groups flips it. */
+pub fn compaction_key<T0>(message_id: T0) {
 "compaction:" + message_id
 
 /* SessionNoticeMessageV2 completion row: its span/hover key
@@ -180,16 +175,16 @@ pub fn compaction_key(message_id: _) {
    from its metadata), distinct from the subagent tool row's
    "subagent:<child>" navigation span for the same child */
 }
-pub fn notice_key(message_id: _) {
+pub fn notice_key<T0>(message_id: T0) {
 "notice:" + message_id
 }
 pub fn compaction_can_fold() {
 match _arg { /* RT-TODO: function arms/close */
   crate::message::Compaction
-      { status: crate::message::Compaction_completed { summary; _ }; _ } =>       js_trim summary != ""
+      { status: crate::message::Compaction_completed { summary; _ }; _ } =>       js_trim summary != "",
   _ => false
-}
-pub fn compaction_foldable(ctx: _, message: _) {
+}}
+pub fn compaction_foldable<T0, T1>(ctx: T0, message: T1) {
 ctx.rc_compaction_fold && compaction_can_fold message
 
 /* groupExpanded(session, id, "compaction"): the message with
@@ -198,15 +193,15 @@ ctx.rc_compaction_fold && compaction_can_fold message
    toggling it clears foundMessage app-side, so their choice
    wins until Find moves to another match. */
 }
-pub fn compaction_expanded(ctx: _, message: _) {
+pub fn compaction_expanded<T0, T1>(ctx: T0, message: T1) {
 (match ctx.rc_find { /* RT-TODO: match arms/close */
-   Some find => find.fv_found = Some (crate::message::id message)
+   Some(find) => find.fv_found = Some (crate::message::id message),
    None => false)
   || (ctx.rc_verbosity = High)
      != list_mem (compaction_key (crate::message::id message))
           ctx.rc_expanded_groups
-}
-pub fn group_expanded(ctx: _, kind: _, key: _) {
+}}
+pub fn group_expanded<T0, T1, T2>(ctx: T0, kind: T1, key: T2) {
 let default =
     ctx.rc_verbosity = High
     && (kind = GExploration || kind = GInstructions);
@@ -214,18 +209,18 @@ let default =
 }
 pub fn message_completed_of() {
 match _arg { /* RT-TODO: function arms/close */
-  crate::message::Assistant { time_completed; _ } => time_completed
+  crate::message::Assistant { time_completed; _ } => time_completed,
   _ => None
-}
-pub fn render_entry(ctx: _, entry: _) {
-let color = ctx.rc_color and theme = ctx.rc_theme and width = ctx.rc_width;
+}}
+pub fn render_entry<T0, T1>(ctx: T0, entry: T1) {
+let color = ctx.rc_color; let theme = ctx.rc_theme and width = ctx.rc_width;
   match entry.te_turn_usage { /* RT-TODO: match arms/close */
   Some (steps, previous_cache) =>       let key = option_get (turn_usage_entry_key entry);
-      turn_usage_lines ~color ~theme
-        ~expanded:(list_mem key ctx.rc_expanded_groups)
-        ~verbose:(ctx.rc_turn_tokens = Turn_tokens_verbose)
-        ~hovered:(ctx.rc_hovered_key = Some key)
-        ~width ~steps ~previous_cache ()
+      turn_usage_lines color theme
+        (list_mem key ctx.rc_expanded_groups)
+        (ctx.rc_turn_tokens = Turn_tokens_verbose)
+        (ctx.rc_hovered_key = Some(key))
+        width steps previous_cache ()
   None =>   if entry.te_footer {
     let message = entry.te_message;
     let metric = hashtbl_find_opt ctx.rc_metrics (crate::message::id message);
@@ -233,7 +228,7 @@ let color = ctx.rc_color and theme = ctx.rc_theme and width = ctx.rc_width;
       match metric { /* RT-TODO: match arms/close */ Some (_, tps) => tps | None => None;
     let duration =
       match ctx.rc_duration { /* RT-TODO: match arms/close */
-      Some _ as d => d
+      Some _ as d => d,
       None => (
           match metric { /* RT-TODO: match arms/close */
           /* A metrics entry with no duration is SessionTurn's
@@ -241,158 +236,159 @@ let color = ctx.rc_color and theme = ctx.rc_theme and width = ctx.rc_width;
              completion): the footer hides the segment. Only a
              message outside the metrics map falls back to its
              own created->completed span. */
-          Some (duration, _) => duration
+          Some (duration, _) => duration,
           None => (
               match message { /* RT-TODO: match arms/close */
-              crate::message::Assistant { base; time_completed: Some done_; _ } =>                   Some
+              crate::message::Assistant { base, time_completed: Some(done_), _ } =>                   Some
                     (max 0
                        (int64_to_int (int64_sub done_ base.crate::message::time_created)))
               _ => None));
     let copy_icon =
-      if not ctx.rc_copy_icons { None
+      if !ctx.rc_copy_icons { None
       } else {
         Some
           (if ctx.rc_copied_id = Some (crate::message::id message) { `Check
            } else { `Copy);
-    assistant_footer_lines ~color ~theme ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs
-      ?model_name:ctx.rc_model_name ~model_names:ctx.rc_model_names
-      ?duration
-      ?tokens_per_second:(if ctx.rc_tps { tokens_per_second } else { None)
-      ?copy_icon ~terminal_width:ctx.rc_terminal_width ~width message
+    assistant_footer_lines color theme ctx.rc_agent_colors ctx.rc_session_agent ctx.rc_new_designs
+      ctx.rc_model_name ctx.rc_model_names
+      duration
+      (if ctx.rc_tps { tokens_per_second } else { None }
+      copy_icon ctx.rc_terminal_width width message
   } else {
     match entry.te_part { /* RT-TODO: match arms/close */
     Some (crate::message::Text { text; _ }) =>         /* rows.ts partID "text:<ordinal among text parts>" */
         let ordinal =
           match entry.te_message { /* RT-TODO: match arms/close */
           crate::message::Assistant { content; _ } =>               content
-              > list_filteri (|i _| i < entry.te_part_index)
-              > list_fold_left
-                   (|acc part|                      match part { /* RT-TODO: match arms/close */ crate::message::Text _ => acc + 1 | _ => acc)
+              list_filteri (|i _| i < entry.te_part_index)
+              list_fold_left
+                   (|acc part|                      match part { /* RT-TODO: match arms/close */ crate::message::Text(_) => acc + 1 | _ => acc)
                    0
           _ => 0;
-        text_part_lines ~color ~theme ~mode:ctx.rc_markdown
-          ?find:ctx.rc_find
-          ~message_id:(crate::message::id entry.te_message)
-          ~part_id:("text:" + string_of_int ordinal)
-          ?session_label:ctx.rc_session_label
-          ~session_link_targets:ctx.rc_session_link_targets
-          ?file_link:ctx.rc_file_link
-          ~file_link_targets:ctx.rc_file_link_targets ~width text
-    Some (crate::message::Reasoning _ as part) =>         reasoning_part_lines ~color ~theme ~thinking:ctx.rc_thinking
-          ~expanded:ctx.rc_expanded_reasoning ~markdown:ctx.rc_markdown
-          ~animations:ctx.rc_animations ~frame:ctx.rc_frame
-          ?message_completed:(message_completed_of entry.te_message)
-          ~message_created:(crate::message::time_created entry.te_message)
-          ~width part
-    Some (crate::message::Tool { id; _ } as part) =>         tool_part_lines ~color ~theme ~animations:ctx.rc_animations
-          ~permission:(list_mem id ctx.rc_permission_tools)
-          ~frame:ctx.rc_frame ?diff_view:ctx.rc_diff_view
-          ?diff_wrap:ctx.rc_diff_wrap
-          ~subagent_costs:ctx.rc_subagent_costs
-          ~model_names:ctx.rc_model_names
-          ~subagent_running:ctx.rc_subagent_running
-          ?directory:ctx.rc_directory
-          ~expanded_keys:ctx.rc_expanded_groups
-          ?hovered_key:ctx.rc_hovered_key ~width part
-    _ =>         message_lines_flat ~color ~theme ~thinking:ctx.rc_thinking
-          ~tps:ctx.rc_tps ~expanded_reasoning:ctx.rc_expanded_reasoning
-          ~expanded_groups:ctx.rc_expanded_groups ~markdown:ctx.rc_markdown
-          ~permission_tools:ctx.rc_permission_tools
-          ~compaction_fold:ctx.rc_compaction_fold
-          ~compaction_expanded:
+        text_part_lines color theme ctx.rc_markdown
+          ctx.rc_find
+          (crate::message::id entry.te_message)
+          ("text:" + string_of_int ordinal)
+          ctx.rc_session_label
+          ctx.rc_session_link_targets
+          ctx.rc_file_link
+          ctx.rc_file_link_targets width text
+    Some (crate::message::Reasoning _ as part) =>         reasoning_part_lines color theme ctx.rc_thinking
+          ctx.rc_expanded_reasoning ctx.rc_markdown
+          ctx.rc_animations ctx.rc_frame
+          (message_completed_of entry.te_message)
+          (crate::message::time_created entry.te_message)
+          width part
+    Some (crate::message::Tool { id; _ } as part) =>         tool_part_lines color theme ctx.rc_animations
+          (list_mem id ctx.rc_permission_tools)
+          ctx.rc_frame ctx.rc_diff_view
+          ctx.rc_diff_wrap
+          ctx.rc_subagent_costs
+          ctx.rc_model_names
+          ctx.rc_subagent_running
+          ctx.rc_directory
+          ctx.rc_expanded_groups
+          ctx.rc_hovered_key width part
+    _ =>         message_lines_flat color theme ctx.rc_thinking
+          ctx.rc_tps ctx.rc_expanded_reasoning
+          ctx.rc_expanded_groups ctx.rc_markdown
+          ctx.rc_permission_tools
+          ctx.rc_compaction_fold
+          
             (compaction_expanded ctx entry.te_message)
-          ~compaction_hovered:
+          
             (ctx.rc_hovered_key
              = Some (compaction_key (crate::message::id entry.te_message)))
-          ~notice_hovered:
+          
             (ctx.rc_hovered_key
              = Some (notice_key (crate::message::id entry.te_message)))
-          ?hovered_key:ctx.rc_hovered_key
-          ~animations:ctx.rc_animations ~frame:ctx.rc_frame
-          ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs ?model_name:ctx.rc_model_name
-          ?duration:ctx.rc_duration
+          ctx.rc_hovered_key
+          ctx.rc_animations ctx.rc_frame
+          ctx.rc_agent_colors ctx.rc_session_agent ctx.rc_new_designs ctx.rc_model_name
+          ctx.rc_duration
           /* the compaction summary's copy glyph reads the same
              copied state as an assistant footer; other flat
              messages keep no icon here (assistant footers are
              their own entry) */
-          ?copy_icon:
+          
             (match entry.te_message { /* RT-TODO: match arms/close */
-             crate::message::Compaction _ when ctx.rc_copy_icons =>                  Some
+             crate::message::Compaction _ if ctx.rc_copy_icons =>                  Some
                    (if
                       ctx.rc_copied_id
                       = Some (crate::message::id entry.te_message)
-                    then `Check
-                    } else { `Copy)
+                    { `Check }
+                    else { `Copy }
              _ => None)
-          ?diff_view:ctx.rc_diff_view
-          ?diff_wrap:ctx.rc_diff_wrap ~pending:ctx.rc_pending
-          ?find:ctx.rc_find ~subagent_costs:ctx.rc_subagent_costs
-          ~model_names:ctx.rc_model_names
-          ~subagent_running:ctx.rc_subagent_running
-          ?directory:ctx.rc_directory
-          ~terminal_width:ctx.rc_terminal_width
-          ?session_label:ctx.rc_session_label
-          ~session_link_targets:ctx.rc_session_link_targets
-          ?file_link:ctx.rc_file_link
-          ~file_link_targets:ctx.rc_file_link_targets ~width
+          ctx.rc_diff_view
+          ctx.rc_diff_wrap ctx.rc_pending
+          ctx.rc_find ctx.rc_subagent_costs
+          ctx.rc_model_names
+          ctx.rc_subagent_running
+          ctx.rc_directory
+          ctx.rc_terminal_width
+          ctx.rc_session_label
+          ctx.rc_session_link_targets
+          ctx.rc_file_link
+          ctx.rc_file_link_targets width
           entry.te_message
 
 /* activity-summary.ts activitySummary + busyLabel */
+}}}}}}}}}}}}
 }
-pub fn tool_is_active(part: _) {
+pub fn tool_is_active<T0>(part: T0) {
 match part { /* RT-TODO: match arms/close */
   crate::message::Tool { state; _ } => (
       match state { /* RT-TODO: match arms/close */
-      crate::message::Streaming _ | crate::message::Running _ => true
-      crate::message::Completed _ | crate::message::Err _ => false)
+      crate::message::Streaming _ | crate::message::Running(_) => true,
+      crate::message::Completed(_) | crate::message::Err(_) => false),
   _ => false
-}
-pub fn busy_label(part: _) {
+}}}
+pub fn busy_label<T0>(part: T0) {
 match part { /* RT-TODO: match arms/close */
-  crate::message::Reasoning _ => "Thinking\u{2026}"
+  crate::message::Reasoning _ => "Thinking\u{2026}",
   crate::message::Tool { name; state; _ } =>       let canonical = canonical_tool_name name;
       let noun =
-        if canonical = "shell" { "command"
-        } } else { if canonical = "execute" { "code"
+        if canonical == "shell" { "command"
+        } else { if canonical = "execute" { "code"
         } else { canonical;
       (match state { /* RT-TODO: match arms/close */
-       crate::message::Streaming _ => "Preparing "
+       crate::message::Streaming _ => "Preparing ",
        _ => "Running ")
       + noun + "\u{2026}"
   _ => ""
-}
-pub fn activity_summary(entries: _, closed: _) {
-let mut command = 0 and edit = ref 0 and thought = ref 0;
-  let mut read = 0 and tool = ref 0;
-  let mut files = Vec::new();
-  let mut active = false;
-  let mut first_active = None;
+}}}}}
+pub fn activity_summary<T0, T1>(entries: T0, closed: T1) {
+let mut = |command| 0; let edit = std::sync::Arc::new(std::sync::Mutex::new(0)) and thought = std::sync::Arc::new(std::sync::Mutex::new(0));
+  let mut = |read| 0; let tool = std::sync::Arc::new(std::sync::Mutex::new(0));
+  let mut = |files| Vec::new();
+  let mut = |active| false;
+  let mut = |first_active| None;
   list_iter
     (|entry|       list_iter
-        (|path|           if not (list_mem path files) { files: path  /* RT-TODO: cons */ +  files)
+        (|path|           if !(list_mem path files) { files: path  /* RT-TODO: cons */ +  files)
         (instruction_paths_of_message entry.te_message);
       match entry.te_part { /* RT-TODO: match arms/close */
       Some (crate::message::Reasoning { text; time_completed; _ }) =>           let is_active =
-            (not closed) && time_completed = None
+            (!closed) && time_completed = None
             && message_completed_of entry.te_message = None;
           if is_active { {
             active = true;
-            if first_active = None { first_active: entry.te_part
-          }
-          } } else { if reasoning_content text != "" { thought += 1
+            if first_active == None { first_active: entry.te_part
+}
+          else { if reasoning_content text != "" { thought += 1
       Some (crate::message::Tool { name; state; _ } as part) =>           let is_active = tool_is_active part;
           if is_active { {
             active = true;
-            if first_active = None { first_active: entry.te_part
+            if first_active == None { first_active: entry.te_part
           };
           let canonical = canonical_tool_name name;
-          if canonical = "execute" { {
+          if canonical == "execute" { {
             let metadata =
               match state { /* RT-TODO: match arms/close */
-              crate::message::Streaming _ => Vec::new()
-              crate::message::Running { metadata; _ } => metadata
-              crate::message::Completed { metadata; _ } =>                   option_value metadata ~default:Vec::new()
-              crate::message::Err { metadata; _ } =>                   option_value metadata ~default:Vec::new();
+              crate::message::Streaming _ => Vec::new(),
+              crate::message::Running { metadata; _ } => metadata,
+              crate::message::Completed { metadata; _ } =>                   option_value metadata Vec::new(),
+              crate::message::Err { metadata; _ } =>                   option_value metadata Vec::new();
             let calls =
               match list_assoc_opt "toolCalls" metadata { /* RT-TODO: match arms/close */
               Some (crate::message::Array items) =>                   filter_map_tail
@@ -402,68 +398,69 @@ let mut command = 0 and edit = ref 0 and thought = ref 0;
                             ( json_string fields "tool",
                               json_string fields "status" )
                           with
-                          Some tool_name, Some status
+                          Some(tool_name), Some(status)
                             when status = "completed" || status = "error"
-                                 || status = "interrupted" =>                               Some tool_name
-                          _ => None)
+                                 || status = "interrupted" =>                               Some(tool_name),
+                          _ => None),
                       _ => None)
                     items
               _ => Vec::new();
             list_iter
               (|tool_name|                 if canonical_tool_name tool_name = "read" { read += 1
-                } else { tool += 1)
+                } else { tool += 1 }
               calls;
-            if calls = Vec::new() && not is_active { tool += 1
-          }
-          } } else { if not is_active {
-            if canonical = "shell" { command += 1
-            } } else { if canonical = "read" { read += 1
-            } } else { if
+            if calls == Vec::new() && !is_active { tool += 1
+}
+          else { if !is_active {
+            if canonical == "shell" { command += 1
+            } else { if canonical = "read" { read += 1
+            } else { if
               canonical = "edit" || canonical = "write"
               || canonical = "patch"
-            then edit += 1
-            } else { tool += 1
+            { edit += 1 }
+            else { tool += 1
       _ => ())
     entries;
   let counts =
     [
-      ("command", command);
-      ("edit", edit);
-      ("thought", thought);
-      ("read", read);
-      ("tool", tool);
-      ("instruction", list_length files);
+      ("command", command),
+      ("edit", edit),
+      ("thought", thought),
+      ("read", read),
+      ("tool", tool),
+      ("instruction", list_length files),
     ];
   let label =
     counts
-    > list_filter (|(_, count)| count > 0)
-    > list_map (|(name, count)|            printf_sprintf "%d %s%s" count name
-             (if count = 1 { "" } else { "s"))
-    > string_concat ", ";
+    list_filter (|(_, count)| count > 0)
+    list_map (|(name, count)|            printf_sprintf "%d %s%s" count name
+             (if count = 1 { "" } else { "s") }
+    string_concat ", ";
   let label =
     if label != "" { label
     } else {
       match first_active { /* RT-TODO: match arms/close */
-      Some part => busy_label part
+      Some(part) => busy_label part,
       None => "";
   (label, active)
 
 /* group-view.tsx exploration label: Explored/Exploring counts by
    display name, insertion order */
-}
-pub fn exploration_label(entries: _, completed: _) {
-let mut counts = Vec::new();
+}}}}}}}}}}}}}}}}}}
+}}}
+pub fn exploration_label<T0, T1>(entries: T0, completed: T1) {
+let mut = |counts| Vec::new();
   list_iter
     (|entry|       match entry.te_part { /* RT-TODO: match arms/close */
       Some (crate::message::Tool { name; _ }) =>           let display = tool_display name;
           let label =
             match display { /* RT-TODO: match arms/close */
-            "grep" | "glob" | "websearch" => "search"
-            "webfetch" => "fetch"
+            "grep" | "glob" | "websearch" => "search",
+            "webfetch" => "fetch",
             other => other;
           let /* RT-TODO: local rec fn */ bump = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() => [ (label, 1) ]
-            (name, count)  /* RT-TODO: cons */ +  rest when name = label =>                 (name, count + 1)  /* RT-TODO: cons */ +  rest
+            Vec::new() => [ (label, 1) ],
+            (name, count)  /* RT-TODO: cons */ +  rest if name = label =>                 (name, count + 1)  /* RT-TODO: cons */ +  rest,
             item  /* RT-TODO: cons */ +  rest => item  /* RT-TODO: cons */ +  bump rest;
           counts = bump counts
       _ => ())
@@ -472,10 +469,10 @@ let mut counts = Vec::new();
     list_map
       (|(name, count)|         printf_sprintf "%d %s" count
           (if count = 1 { name
-           } } else { if name = "search" || name = "fetch" { name + "es"
-           } else { name + "s"))
+           } else { if name = "search" || name = "fetch" { name + "es"
+           } else { name + "s") }
       counts;
-  (if completed { "Explored: " } else { "Exploring: ")
+  (if completed { "Explored: " } else { "Exploring: " }
   + string_concat ", " names
 
 /* routes/session/anchors.ts: only mounted parts and actual
@@ -485,71 +482,71 @@ let mut counts = Vec::new();
    messages have the canonical body part "message"; derived
    footer rows register nothing. A group target is anchors.ts
    groupID: JSON [first ref messageID, partID, kind, level]. */
-}
+}}}}}
 pub enum AnchorTarget {
-    Anchor_part({ message_id : String; part_id : String }),
+    Anchor_part { message_id: String, part_id: String },
     Anchor_group(String),
 }
 pub struct TimelineAnchor {
-    pub anchor_target: anchor_target,
+    pub anchor_target: AnchorTarget,
     pub anchor_row: i64,
-    /* RT-TODO: field /* history-body row of the node top */
-  anchor_height : int */
+    /* RT-TODO: field / * history-body row of the node top */
+  pub anchor_height: i64,
     pub anchor_message_id: String,
-    /* RT-TODO: field /* first ref's message */
-  anchor_assistant : bool */
+    /* RT-TODO: field / * first ref's message */
+  pub anchor_assistant: bool,
 }
 pub fn anchor_key() {
 match _arg { /* RT-TODO: function arms/close */
-  Anchor_part { message_id; part_id } =>       printf_sprintf "[\"part\",%S,%S]" message_id part_id
-  Anchor_group group_id => printf_sprintf "[\"group\",%S]" group_id
-}
-pub fn part_id_of_entry(entry: _) {
+  Anchor_part { message_id; part_id } =>       printf_sprintf "[\"part\",%S,%S]" message_id part_id,
+  Anchor_group(group_id) => printf_sprintf "[\"group\",%S]" group_id
+}}
+pub fn part_id_of_entry<T0>(entry: T0) {
 match entry.te_part { /* RT-TODO: match arms/close */
-  Some (crate::message::Tool { id; _ }) => Some id
-  Some (crate::message::Text _) | Some (crate::message::Reasoning _) => (
+  Some (crate::message::Tool { id; _ }) => Some(id),
+  Some (crate::message::Text(_)) | Some (crate::message::Reasoning _) => (
       let kind =
         match entry.te_part { /* RT-TODO: match arms/close */
-        Some (crate::message::Text _) => "text"
+        Some (crate::message::Text(_)) => "text",
         _ => "reasoning";
       match entry.te_message { /* RT-TODO: match arms/close */
       crate::message::Assistant { content; _ } =>           let ordinal =
             content
-            > list_filteri (|i _| i < entry.te_part_index)
-            > list_fold_left
+            list_filteri (|i _| i < entry.te_part_index)
+            list_fold_left
                  (|acc part|                    match (kind, part) { /* RT-TODO: match arms/close */
-                   "text", crate::message::Text _ => acc + 1
-                   "reasoning", crate::message::Reasoning _ => acc + 1
+                   "text", crate::message::Text(_) => acc + 1,
+                   "reasoning", crate::message::Reasoning _ => acc + 1,
                    _ => acc)
                  0;
           Some (kind + ":" + string_of_int ordinal)
-      _ => None)
-  Some (crate::message::Compaction_part _) => None
+      _ => None),
+  Some (crate::message::Compaction_part _) => None,
   None =>       if entry.te_footer || entry.te_turn_usage != None { None
-      } else { Some "message"
+      } else { Some("message" }
 
 /* anchors.ts entryRef */
-}
-pub fn entry_anchor_target(entry: _) {
+}}}}}}
+pub fn entry_anchor_target<T0>(entry: T0) {
 option_map
-    (|part_id|       Anchor_part { message_id: crate::message::id entry.te_message; part_id })
+    (|part_id|       Anchor_part { message_id: crate::message::id entry.te_message, part_id })
     (part_id_of_entry entry)
 }
 pub fn group_kind_name() {
 match _arg { /* RT-TODO: function arms/close */
-  GActivity => "activity"
-  GReasoning => "reasoning"
-  GExploration => "exploration"
+  GActivity => "activity",
+  GReasoning => "reasoning",
+  GExploration => "exploration",
   GInstructions => "instructions"
 
 /* anchors.ts groupID + firstRef */
-}
-pub fn group_anchor_id(level: _, kind: _, entries: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn group_anchor_id<T0, T1, T2>(level: T0, kind: T1, entries: T2) /* RT-TODO: labelled/optional params */ {
 let /* RT-TODO: local rec fn */ first = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => None
+    Vec::new() => None,
     entry  /* RT-TODO: cons */ +  rest => (
         match part_id_of_entry entry { /* RT-TODO: match arms/close */
-        Some part_id => Some (crate::message::id entry.te_message, part_id)
+        Some(part_id) => Some (crate::message::id entry.te_message, part_id),
         None => first rest);
   option_map
     (|(message_id, part_id)|       printf_sprintf "[%S,%S,%S,%d]" message_id part_id
@@ -561,7 +558,7 @@ let /* RT-TODO: local rec fn */ first = match _arg { /* RT-TODO: function arms/c
    key, header row offset, total height (header + body), whether
    the body shows, and its nesting level. The sticky group
    header (grouping.rs Stuck) reads the top-level open spans. */
-}
+}}}
 pub struct SummarySpan {
     pub span_key: String,
     pub span_offset: i64,
@@ -569,7 +566,7 @@ pub struct SummarySpan {
     pub span_expanded: bool,
     pub span_level: i64,
 }
-pub fn shift_spans(offset: _, spans: _) {
+pub fn shift_spans<T0, T1>(offset: T0, spans: T1) {
 list_map
     (|span| { span with span_offset = span.span_offset + offset })
     spans
@@ -580,14 +577,14 @@ list_map
    ID or collapsed overflow), an execute call row its input.
    Level is bumped so these never become the sticky group header. */
 }
-pub fn tool_toggle_spans(ctx: _, level: _, entry: _, lines: _) {
+pub fn tool_toggle_spans<T0, T1, T2, T3>(ctx: T0, level: T1, entry: T2, lines: T3) {
 match entry.te_part { /* RT-TODO: match arms/close */
-  Some (crate::message::Tool { id; name; state; _ }) when lines != Vec::new() =>       let input = tool_input state;
+  Some (crate::message::Tool { id; name; state; _ }) if lines != Vec::new() =>       let input = tool_input state;
       let metadata = tool_metadata state;
       let status = crate::message::tool_state_status state;
       let error_message =
         match state { /* RT-TODO: match arms/close */
-        crate::message::Err { error; _ } => Some error.message
+        crate::message::Err { error; _ } => Some(error).message,
         _ => None;
       /* InlineTool: the error is ANSI-stripped before the
          denied/failed checks, as in the paint, so an ANSI-only
@@ -595,12 +592,12 @@ match entry.te_part { /* RT-TODO: match arms/close */
          ANSI codes is still denied */
       let inline_error = option_map crate::tui_util::strip_ansi error_message;
       let failed =
-        (match inline_error { /* RT-TODO: match arms/close */ Some m => m != "" | None => false)
+        (match inline_error { /* RT-TODO: match arms/close */ Some(m) => m != "" | None => false)
         && not
              (match inline_error { /* RT-TODO: match arms/close */
-              Some m => denied_error m
+              Some(m) => denied_error m,
               None => false);
-      let span key offset height =
+      let span = |key, offset, height|
         {
           span_key = key;
           span_offset = offset;
@@ -608,7 +605,7 @@ match entry.te_part { /* RT-TODO: match arms/close */
           span_expanded = list_mem key ctx.rc_expanded_groups;
           span_level = level + 1;
         };
-      let whole key = [ span key 0 (list_length lines) ];
+      let whole = |key| [ span key 0 (list_length lines) ];
       (match tool_display name { /* RT-TODO: match arms/close */
        "shell" =>            let command = json_string input "command";
            let overflow =
@@ -617,25 +614,25 @@ match entry.te_part { /* RT-TODO: match arms/close */
                 (relative to the session directory, ~ for
                 home), so overflow is measured over that
                 text, not the raw input path */
-             let format_path path =
+             let format_path = |path|
                let base =
                  match ctx.rc_directory { /* RT-TODO: match arms/close */
-                 Some dir when dir != "" => dir
+                 Some(dir) if dir != "" => dir,
                  _ => sys_getcwd ();
                /* paths.home, as in the paint above */
                let home =
                  (crate::platform::Paths.current ()).crate::platform::Paths.home;
-               crate::tui_util::format_path ~home ~base path;
+               crate::tui_util::format_path home base path;
              let workdir =
                match format_path (json_string input "workdir") { /* RT-TODO: match arms/close */
-               dir when dir != "" && dir != "." =>                    "cd " + dir + " && "
+               dir if dir != "" && dir != "." =>                    "cd " + dir + " && ",
                _ => "";
              /* an empty/absent command still collapses its
                 output (ShellDisplay input is "" then), so a
                 long output alone makes the row expandable */
              let shown =
                match command { /* RT-TODO: match arms/close */
-               Some command when command != "" =>                    (if running { "" } else { "$ ") + workdir
+               Some(command) if command != "" =>                    (if running { "" } else { "$ ") + workdir
                    + command
                _ => "";
              /* the output the row collapses (tools/shell.rs
@@ -645,12 +642,12 @@ match entry.te_part { /* RT-TODO: match arms/close */
                 background call with a shell ID shows none */
              let stopped_output =
                match error_message { /* RT-TODO: match arms/close */
-               Some message
+               Some(message)
                  when status = "error"
                       && list_assoc_opt "interrupted" metadata
-                         = Some (crate::message::Bool true) => (
+                         = Some (crate::message::bool true) => (
                    match json_string metadata "notice" { /* RT-TODO: match arms/close */
-                   Some notice
+                   Some(notice)
                      when notice != ""
                           && string_length message
                              >= string_length notice
@@ -662,31 +659,31 @@ match entry.te_part { /* RT-TODO: match arms/close */
                          string_sub message 0
                            (string_length message
                           - string_length notice);
-                       let mut len = (string_length out);
-                       while len > 0 && out.[len - 1] = '\n' {
+                       let mut = |len| (string_length out);
+                       while len > 0 && out[len - 1] == '\n' {
                          len -= 1
                        };
                        Some (string_sub out 0 len)
-                   _ => None)
+                   _ => None),
                _ => None;
              let background_hidden =
                status = "completed"
-               && json_string metadata "status" = Some "running"
+               && json_string metadata "status" = Some("running")
                && (match json_string metadata "shellID" { /* RT-TODO: match arms/close */
-                   Some shell_id => shell_id != ""
+                   Some(shell_id) => shell_id != "",
                    None => false)
                && not
                     (list_mem (tool_shell_key id)
                        ctx.rc_expanded_groups);
              let out =
-               if status = "streaming" || background_hidden { ""
+               if status == "streaming" || background_hidden { ""
                } else {
                  crate::tui_util::strip_ansi
                    (js_trim
                       (match stopped_output { /* RT-TODO: match arms/close */
-                       Some out => out
+                       Some(out) => out,
                        None =>                            option_value (tool_output state)
-                             ~default:""));
+                             ""));
              let max_chars =
                10 * max 20 (ctx.rc_width - 8 - if running { 2 } else { 0);
              let _, _, overflow =
@@ -697,12 +694,12 @@ match entry.te_part { /* RT-TODO: match arms/close */
               output overflows */
            if
              (match json_string metadata "shellID" { /* RT-TODO: match arms/close */
-              Some shell_id => shell_id != ""
+              Some(shell_id) => shell_id != "",
               None => false)
              || overflow
-           then
+           {
              whole (tool_shell_key id)
-           } else { Vec::new()
+           } else { Vec::new( }
        "execute" =>            let calls =
              match list_assoc_opt "toolCalls" metadata { /* RT-TODO: match arms/close */
              Some (crate::message::Array items) =>                  filter_map_tail
@@ -712,29 +709,29 @@ match entry.te_part { /* RT-TODO: match arms/close */
                            ( json_string fields "tool",
                              json_string fields "status" )
                          with
-                         Some _,
+                         Some(_),
                            Some
                              ("running" | "completed" | "error"
                              "interrupted") =>                              Some
                                (match list_assoc_opt "input" fields { /* RT-TODO: match arms/close */
-                                Some (crate::message::Object call_input) =>                                     call_input
-                                _ => Vec::new())
-                         _ => None)
+                                Some (crate::message::Object call_input) =>                                     call_input,
+                                _ => Vec::new()),
+                         _ => None),
                      _ => None)
                    items
              _ => Vec::new();
-           let call_height index call_input =
+           let call_height = |index, call_input|
              if
                not
                  (list_mem (tool_execute_key id index)
                     ctx.rc_expanded_groups)
-             then 1
-             } else {
+             { 1 }
+             else {
                1
                + list_fold_left
                    (|acc (key, value)|                      let value =
                        match value { /* RT-TODO: match arms/close */
-                       crate::message::String text => text
+                       crate::message::String text => text,
                        other =>                            crate::json::to_string_pretty
                              (message_json_to_json other);
                      acc
@@ -744,9 +741,9 @@ match entry.te_part { /* RT-TODO: match arms/close */
                             wrap_styled alone counted a multiline
                             value as one row, so the click span
                             ended above the painted details */
-                         (detail_value_lines ~color:ctx.rc_color
-                            ~theme:ctx.rc_theme
-                            ~width:
+                         (detail_value_lines ctx.rc_color
+                            ctx.rc_theme
+                            
                               (max 1
                                  (ctx.rc_width - 5
                                  - crate::tui::text_width (key + ": ")))
@@ -756,7 +753,7 @@ match entry.te_part { /* RT-TODO: match arms/close */
              list_fold_left
                (|(offset, spans) (index, call_input)|                  let height = call_height index call_input;
                  ( offset + height,
-                   if call_input = Vec::new() { spans
+                   if call_input == Vec::new() { spans
                    } else { span (tool_execute_key id index) offset height
                          /* RT-TODO: cons */ +  spans ))
                (1,
@@ -770,26 +767,26 @@ match entry.te_part { /* RT-TODO: match arms/close */
               span to expand; the click navigates instead */
            let child_id =
              match json_string metadata "sessionID" { /* RT-TODO: match arms/close */
-             Some _ as v => v
+             Some _ as v => v,
              None => (
                  match json_string metadata "sessionId" { /* RT-TODO: match arms/close */
-                 Some _ as v => v
+                 Some _ as v => v,
                  None =>                      if status = "error" { None
                      } else { json_string input "sessionID");
            let running =
              status = "running"
              ||
              match child_id { /* RT-TODO: match arms/close */
-             Some id => list_mem id ctx.rc_subagent_running
+             Some(id) => list_mem id ctx.rc_subagent_running,
              None => false;
-           if failed && not running { whole (tool_error_key id)
+           if failed && !running { whole (tool_error_key id)
            } else {
              /* Subagent onClick navigates to the child session;
                 a failed row's click expands its error instead
                 (InlineTool onMouseUp), handled above */
              (match child_id { /* RT-TODO: match arms/close */
-              Some child when child != "" =>                   whole ("subagent:" + child)
-              _ => Vec::new())
+              Some(child) if child != "" =>                   whole ("subagent:" + child),
+              _ => Vec::new()),
        "generic" =>            /* Only the InlineTool row itself is clickable
               (GenericTool's onClick); the expanded details box
               below it is not, so the span covers the summary
@@ -797,18 +794,18 @@ match entry.te_part { /* RT-TODO: match arms/close */
               the row component -- and not the whole entry. */
            let args =
              crate::json::js_entries input
-             > filter_map_tail (|(key, value)|                     match value { /* RT-TODO: match arms/close */
-                    crate::message::String s => Some (key + "=" + s)
-                    crate::message::Int i => Some (key + "=" + string_of_int i)
-                    crate::message::Float f =>                         Some (key + "=" + crate::json::js_number_text f)
-                    crate::message::Bool b => Some (key + "=" + string_of_bool b)
+             filter_map_tail (|(key, value)|                     match value { /* RT-TODO: match arms/close */
+                    crate::message::String s => Some (key + "=" + s),
+                    crate::message::Int i => Some (key + "=" + string_of_int i),
+                    crate::message::Float f =>                         Some (key + "=" + crate::json::js_number_text f),
+                    crate::message::bool b => Some (key + "=" + string_of_bool b),
                     _ => None);
            let summary =
              name
              + (match primitive_summary args { /* RT-TODO: match arms/close */
-                "" => ""
+                "" => "",
                 summary => " " + summary);
-           let row_height text =
+           let row_height = |text|
              if ctx.rc_width <= 5 { 1
              } else { list_length (wrap (ctx.rc_width - 5) text);
            let height =
@@ -817,10 +814,10 @@ match entry.te_part { /* RT-TODO: match arms/close */
              if
                failed
                && list_mem (tool_error_key id) ctx.rc_expanded_groups
-             then
+             {
                row_height
                  (crate::tui_util::strip_ansi
-                    (option_value inline_error ~default:""))
+                    (option_value inline_error ""))
              } else { 0;
            let height = max 1 (min height (list_length lines));
            if failed { [ span (tool_error_key id) 0 height ]
@@ -831,25 +828,28 @@ match entry.te_part { /* RT-TODO: match arms/close */
                 a U+FEFF-only one is not */
              let shown_output =
                crate::tui_util::strip_ansi
-                 (js_trim (option_value (tool_output state) ~default:""));
+                 (js_trim (option_value (tool_output state) ""));
              if input != Vec::new() || shown_output != "" {
                [ span (tool_details_key id) 0 height ]
-             } else { Vec::new()
-       "write" => if status != "completed" && failed { whole (tool_error_key id) } else { Vec::new()
+             } else { Vec::new( }
+       "write" => if status != "completed" && failed { whole (tool_error_key id) } else { Vec::new(),
        "todowrite" =>            let listed =
              status = "completed"
              &&
              match list_assoc_opt "todos" input { /* RT-TODO: match arms/close */
-             Some (crate::message::Array (_  /* RT-TODO: cons */ +  _)) => true
+             Some (crate::message::Array (_  /* RT-TODO: cons */ +  _)) => true,
              _ => false;
-           if (not listed) && failed { whole (tool_error_key id) } else { Vec::new()
+           if (!listed) && failed { whole (tool_error_key id) } else { Vec::new( }
        "question" =>            let answered =
              match list_assoc_opt "answers" metadata { /* RT-TODO: match arms/close */
-             Some (crate::message::Array _) => true
+             Some (crate::message::Array _) => true,
              _ => false;
-           if (not answered) && failed { whole (tool_error_key id)
-           } else { Vec::new()
-       "edit" | "patch" => Vec::new()
-       _ => if failed { whole (tool_error_key id) } else { Vec::new())
+           if (!answered) && failed { whole (tool_error_key id)
+           } else { Vec::new( }
+       "edit" | "patch" => Vec::new(),
+       _ => if failed { whole (tool_error_key id) } else { Vec::new()),
   _ => Vec::new()
+}
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }

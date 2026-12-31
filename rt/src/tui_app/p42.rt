@@ -7,6 +7,17 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p42_fragment() {
+{
+{
+{
+{
+{
+{
+{
+{
+{
                  let offset = if draft == "".to_string() {
                  0
                  } else {
@@ -963,3 +974,10 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  }
                  } {
                  match plugin_command_for_key(state, event) {
+}
+}
+}
+}
+}
+}
+}

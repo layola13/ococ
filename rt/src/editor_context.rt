@@ -179,9 +179,9 @@ pub fn label_state(selection: RtAny, sent: RtAny) -> RtAny {
    minLength 1; legacy form carries text+selection at top level. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn position_of_json(json: RtAny) -> RtAny {
-      match (crate::json::find "line" json, crate::json::find "character" json) with
+      match ( crate_::json::find "line" json, crate_::json::find "character" json) with
       | Some line, Some character -> (
-          match (crate::json::as_int line, crate::json::as_int character) with
+          match ( crate_::json::as_int line, crate_::json::as_int character) with
           | Some line, Some character -> Some { line; character }
           | _ -> None)
       | _ -> None
@@ -190,14 +190,14 @@ pub fn position_of_json(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn range_of_json(json: RtAny) -> RtAny {
       match
-        ( crate::json::find "text" json,
+        ( crate_::json::find "text" json,
           crate::json::find "selection" json )
       with
       | Some text, Some sel -> (
           match
-            ( crate::json::as_string text,
-              rt_option_bind (crate::json::find "start" sel) position_of_json,
-              rt_option_bind (crate::json::find "end" sel) position_of_json )
+            ( crate_::json::as_string text,
+              rt_option_bind ( crate_::json::find "start" sel) position_of_json,
+              rt_option_bind ( crate_::json::find "end" sel) position_of_json )
           with
           | Some text, Some start, Some end_ -> Some { text; start; end_ }
           | _ -> None)
@@ -207,14 +207,14 @@ pub fn range_of_json(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn selection_of_json(json: RtAny) -> RtAny {
       let source =
-        match rt_option_bind (crate::json::find "source" json) crate::json::as_string with
+        match rt_option_bind ( crate_::json::find "source" json) crate::json::as_string with
         | Some ("websocket" | "zed" as value) -> Some value
         | _ -> None
       ;
-      match rt_option_bind (crate::json::find "filePath" json) crate::json::as_string with
+      match rt_option_bind ( crate_::json::find "filePath" json) crate::json::as_string with
       | None -> None
       | Some file_path -> (
-          match rt_option_bind (crate::json::find "ranges" json) crate::json::as_array with
+          match rt_option_bind ( crate_::json::find "ranges" json) crate::json::as_array with
           | Some items when items != [] ->
               let ranges = rt_list_filter_map range_of_json items ;
               if rt_list_length ranges = rt_list_length items then
@@ -274,7 +274,7 @@ pub fn visible_selection(store: RtAny, enabled: RtAny) -> RtAny {
 }
 
 /* prompt/index.tsx dismissEditorContext: remember the visible
-   selection's key ("" when none is visible), then clear. */
+   selectionRtAny key ("" when none is visible), then clear. */
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn dismiss(store: RtAny, enabled: RtAny) -> RtAny {
       let dismissed_key = selection_key (visible_selection store ~enabled) ;
@@ -313,7 +313,7 @@ pub fn label_max_width(terminal_width: RtAny) -> RtAny {
 
 /* prompt/index.tsx prompt.footer.file default content: shown
    only while labelState is not "none", text is the visible
-   selection's file label (undefined when dismissed or the
+   selectionRtAny file label (undefined when dismissed or the
    config gate is off, which hides it), pending paints accent,
    sent paints muted -- the caller truncates to label_max_width
    and styles by the returned state. */

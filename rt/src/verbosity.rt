@@ -36,8 +36,8 @@ pub fn contains(needle: &str, text: &str) -> bool {
     go(needle, text, nlen, len, 0)
 }
 
-/* openAIModelID: only direct Responses packages, Bedrock Mantle
-   openai.* ids, and gateway openai/* ids name an OpenAI model. */
+// openAIModelID: only direct Responses packages, Bedrock Mantle
+// openai.* ids, and gateway openai/* ids name an OpenAI model.
 pub fn openai_model_id(package: &str, model_id: &str) -> Option<String> {
     let id = model_id.to_ascii_lowercase();
     if direct_packages.contains(&package) {

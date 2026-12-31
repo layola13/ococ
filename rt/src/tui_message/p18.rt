@@ -1,13 +1,13 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 pub struct MessageCacheEntry {
-    /* RT-TODO: field /* Content fingerprint, not physical identity: switching tabs
+    /* RT-TODO: field / * Content fingerprint, not physical identity: switching tabs
      reloads sessions from the store, so equal messages arrive as
      fresh objects and a physical check missed every entry,
      re-rendering the whole history (markdown included) on every
      tab switch back. Completed messages are immutable, so a
      digest of the marshaled value is a sound equality check. */
-  mutable cached_message : Message.t */
+  pub cached_message: Message.t,
     pub cached_fingerprint: String,
     pub cached_theme: crate::tui_theme::TuiTheme,
     pub cached_params: String,
@@ -18,23 +18,23 @@ pub struct MessageCacheEntry {
 pub fn message_cache() {
 /* low-memory mode: 16 MB; past it LRU eviction re-renders
      only the evicted (least recently drawn) messages */
-  bounded_cache ~entry_cap:65536
-    ~byte_cap:
+  bounded_cache 65536
+    
       /* 32 tier: 1 MB -- with height_cache only the visible
          messages' lines are asked for each frame */
-      (crate::gc_policy::by_tier ~full:(48 * 1024) ~t128:(16 * 1024) ~t64:(6 * 1024)
-         ~t32:1024 ()
+      (crate::gc_policy::by_tier (48 * 1024) (16 * 1024) (6 * 1024)
+         1024 ()
       * 1024)
-    ~size_of:(|entry| lines_bytes entry.cached_lines)
+    (|entry| lines_bytes entry.cached_lines)
 }
 pub fn dbg_miss() {
-ref 0
+std::sync::Arc::new(std::sync::Mutex::new(0))
 }
 pub fn dbg_dynamic() {
-ref 0
+std::sync::Arc::new(std::sync::Mutex::new(0))
 }
 pub fn dbg_miss_bytes() {
-ref 0
+std::sync::Arc::new(std::sync::Mutex::new(0))
 
 /* Per-message row count, kept apart from the rendered lines: the
    windowed body (render_messages_window) needs every chunk's
@@ -45,30 +45,28 @@ ref 0
    7-11 % idle CPU, first key after idle ~100-140 ms). Heights are
    a few words per message; validated like the line cache. */
 }
-pub type HeightEntry = {
-  mutable h_message : crate::message::Message;
-  h_fingerprint : String;
-  h_theme : crate::tui_theme::TuiTheme;
-  h_params : String;
-  h_context : String;
-  h_metric : Option<i64> , Option<f64>;
-  h_height : i64;
-}
-
-/* --mem 64 and below only, where the line cache is small enough
+pub struct HeightEntry {
+    pub h_message: crate::message::Message,
+    pub h_fingerprint: String,
+    pub h_theme: crate::tui_theme::TuiTheme,
+    pub h_params: String,
+    pub h_context: String,
+    pub h_metric: Option<i64> , Option<f64>,
+    pub h_height: i64,
+}/* --mem 64 and below only, where the line cache is small enough
    to thrash on a long transcript. Larger tiers keep the eager path:
    their line cache holds realistic histories, and the lazy chunks
    cost a few words per message per frame (60k-message history:
-   22 -> 53 MB allocated per frame, test_memfix). */;
+   22 -> 53 MB allocated per frame, test_memfix). */
 pub fn windowed_heights() {
 lazy_val(/* RT-TODO: lazy */crate::gc_policy::tight ())
 }
 pub fn height_cache() {
 /* params/context strings are shared with the frame, not owned:
      ~ record + node + key + digest per entry */
-  bounded_cache ~entry_cap:65536
-    ~byte_cap:(crate::gc_policy::by_tier ~full:4096 ~t128:4096 ~t64:2048 ~t32:1024 () * 1024)
-    ~size_of:(|_| 120)
+  bounded_cache 65536
+    (crate::gc_policy::by_tier 4096 4096 2048 1024 () * 1024)
+    (|_| 120)
 }
 pub fn message_static() {
 match _arg { /* RT-TODO: function arms/close */
@@ -85,22 +83,22 @@ match _arg { /* RT-TODO: function arms/close */
                   /* a background shell call keeps spinning and
                      streaming output after its part completed;
                      caching its lines froze both at turn end */
-                  let metadata = option_value metadata ~default:Vec::new();
-                  if json_string metadata "status" = Some "running" {
+                  let metadata = option_value metadata Vec::new();
+                  if json_string metadata "status" == Some("running") {
                     match json_string metadata "shellID" { /* RT-TODO: match arms/close */
-                    Some shell_id when shell_id != "" =>                         not (shell_job_running shell_id)
+                    Some(shell_id) if shell_id != "" =>                         !(shell_job_running shell_id),
                     _ => true
-                  } else { true)
-              crate::message::Err _ => true
-              crate::message::Streaming _ | crate::message::Running _ => false)
-          crate::message::Reasoning { time_completed: tc; _ } =>               tc != None || time_completed != None
-          crate::message::Text _ | crate::message::Compaction_part _ => true)
+                  } else { true }
+              crate::message::Err(_) => true,
+              crate::message::Streaming _ | crate::message::Running(_) => false),
+          crate::message::Reasoning { time_completed: tc, _ } =>               tc != None || time_completed != None,
+          crate::message::Text(_) | crate::message::Compaction_part _ => true)
         content
-  crate::message::Shell { status; _ } => status != "running"
+  crate::message::Shell { status; _ } => status != "running",
   crate::message::Compaction { status; _ } => (
-      match status { /* RT-TODO: match arms/close */ crate::message::Compaction_running _ => false | _ => true)
+      match status { /* RT-TODO: match arms/close */ crate::message::Compaction_running _ => false | _ => true),
   _ => true
-}
+}}}}}}
 pub fn message_cache_id() {
 crate::message::id
 
@@ -119,62 +117,62 @@ crate::message::id
    the messages they reference are the sessions' own. */
 }
 pub fn projection_cache_cap() {
-crate::gc_policy::by_tier ~full:4 ~t128:4 ~t64:2 ~t32:2 ()
+crate::gc_policy::by_tier 4 4 2 2 ()
 }
-pub fn projection_cache(essage: _, t: _, list: _, verbosity: _, turn_tokens_mode: _, string: _, transcript_node: _, array: _, bool: _, ref: _) {
-ref Vec::new()
+pub fn projection_cache<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(essage: T0, t: T1, list: T2, verbosity: T3, turn_tokens_mode: T4, string_arg5: T5, transcript_node: T6, array: T7, bool: T8, ref_arg9: T9) {
+std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
 }
-pub fn message_chunks_lazy(color: _, theme: _, thinking: _, tps: _, true: _, turn_tokens: _, urn_tokens_off: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, false: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, ow: _, grouping: _, rouping_auto: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, messages: _) /* RT-TODO: labelled/optional params */ {
-let thinking_mode = option_value thinking ~default:Hide;
-  let theme_value = option_value theme ~default:crate::tui_theme::default;
+pub fn message_chunks_lazy<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36, T37>(color: T0, theme: T1, thinking: T2, tps: T3, true_arg4: T4, turn_tokens: T5, urn_tokens_off: T6, expanded_reasoning: T7, expanded_groups: T8, markdown: T9, animations: T10, frame: T11, agent_colors: T12, session_agent: T13, new_designs: T14, model_name: T15, duration: T16, copy_icons: T17, false_arg18: T18, copied_id: T19, diff_view: T20, diff_wrap: T21, verbosity: T22, ow: T23, grouping: T24, rouping_auto: T25, compaction_fold: T26, hovered_key: T27, find: T28, subagent_costs: T29, model_names: T30, subagent_running: T31, pending_tools: T32, directory: T33, terminal_width: T34, session_label: T35, width: T36, messages: T37) /* RT-TODO: labelled/optional params */ {
+let thinking_mode = option_value thinking Hide;
+  let theme_value = option_value theme crate::tui_theme::default;
   let ctx =
-    make_render_ctx ?color ?theme ?thinking ~tps ~turn_tokens
-      ?expanded_reasoning
-      ~expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-      ?duration ~copy_icons ?copied_id ?diff_view ?diff_wrap ~verbosity
-      ~grouping ~compaction_fold ?hovered_key ?find ~subagent_costs ~model_names
-      ~subagent_running ~pending_tools ?directory ?terminal_width ?session_label ~width messages;
+    make_render_ctx color theme thinking tps turn_tokens
+      expanded_reasoning
+      expanded_groups markdown animations frame agent_colors session_agent new_designs model_name
+      duration copy_icons copied_id diff_view diff_wrap verbosity
+      grouping compaction_fold hovered_key find subagent_costs model_names
+      subagent_running pending_tools directory terminal_width session_label width messages;
   let params =
     printf_sprintf "%d|%b|%s|%b|%b|%s|%s|%b|%s|%s|%s|%s" width
-      (option_value color ~default:true)
+      (option_value color true)
       (match thinking_mode { /* RT-TODO: match arms/close */ Show => "show" | Hide => "hide")
       tps
-      (option_value expanded_reasoning ~default:false)
+      (option_value expanded_reasoning false)
       (string_concat "," expanded_groups)
-      (match markdown { /* RT-TODO: match arms/close */ Some Source => "source" | _ => "rendered")
-      (option_value animations ~default:true)
-      (option_value model_name ~default:"")
-      (match duration { /* RT-TODO: match arms/close */ Some d => string_of_int d | None => "")
+      (match markdown { /* RT-TODO: match arms/close */ Some(Source) => "source" | _ => "rendered")
+      (option_value animations true)
+      (option_value model_name "")
+      (match duration { /* RT-TODO: match arms/close */ Some(d) => string_of_int d | None => "")
       (string_of_verbosity verbosity)
       (match grouping { /* RT-TODO: match arms/close */ Grouping_auto => "auto" | Grouping_none => "none")
     + "|fold:"
-    + (if compaction_fold { "1" } else { "0")
+    + (if compaction_fold { "1" } else { "0" }
     + "|"
     + (match diff_view { /* RT-TODO: match arms/close */
-       Some Split => "split"
-       Some Unified => "unified"
+       Some(Split) => "split",
+       Some(Unified) => "unified",
        _ => "auto")
     + "|"
-    + (match diff_wrap { /* RT-TODO: match arms/close */ Some Wrap_none => "nowrap" | _ => "wrap")
-    + "|dir:" + option_value directory ~default:""
+    + (match diff_wrap { /* RT-TODO: match arms/close */ Some(Wrap_none) => "nowrap" | _ => "wrap")
+    + "|dir:" + option_value directory ""
     + "|turn_tokens:" + string_of_turn_tokens turn_tokens
     + "|term:"
-    + string_of_int (option_value terminal_width ~default:width);
-  let metric_of message =
+    + string_of_int (option_value terminal_width width);
+  let metric_of = |message|
     option_value
       (hashtbl_find_opt ctx.rc_metrics (crate::message::id message))
-      ~default:(None, None);
-  let copy_state_of message =
-    if not copy_icons { ""
+      (None, None);
+  let copy_state_of = |message|
+    if !copy_icons { ""
     } else {
       let carries_glyph =
         match message { /* RT-TODO: match arms/close */
-        crate::message::Assistant _ => true
+        crate::message::Assistant(_) => true
         crate::message::Compaction
-            { status: crate::message::Compaction_completed { summary; _ }; _ } =>             js_trim summary != ""
+            { status: crate::message::Compaction_completed { summary; _ }; _ } =>             js_trim summary != "",
         _ => false;
-      if not carries_glyph { ""
-      } } else { if copied_id = Some (crate::message::id message) { "|check"
+      if !carries_glyph { ""
+      } else { if copied_id = Some (crate::message::id message) { "|check"
       } else { "|copy";
   /* Params variants are frame constants: concatenating params
      per message per frame allocated a fresh string for every
@@ -205,8 +203,8 @@ let thinking_mode = option_value thinking ~default:Hide;
      reference, description, child id). */
   let find_counts =
     match find { /* RT-TODO: match arms/close */
-    None => None
-    Some find =>         let table = hashtbl_create 64;
+    None => None,
+    Some(find) =>         let table = hashtbl_create 64;
         list_iter
           (|(id, count)| hashtbl_replace table id count)
           find.fv_counts;
@@ -222,12 +220,12 @@ let thinking_mode = option_value thinking ~default:Hide;
   let catalog_name (model : crate::message::model_ref) =
     let key = (model.providerID, model.id);
     match hashtbl_find_opt catalog_names key { /* RT-TODO: match arms/close */
-    Some name => name
+    Some(name) => name,
     None =>         let name =
           list_find_map
             (|(provider, id, name)|               if provider = model.providerID && id = model.id {
-                Some name
-              } else { None)
+                Some(name)
+              } else { None }
             model_names;
         hashtbl_replace catalog_names key name;
         name;
@@ -244,7 +242,7 @@ let thinking_mode = option_value thinking ~default:Hide;
     let tm = unix_localtime (unix_gettimeofday ());
     printf_sprintf "|day:%04d-%02d-%02d" (tm.unix_tm_year + 1900)
       (tm.unix_tm_mon + 1) tm.unix_tm_mday;
-  let external_digest message =
+  let external_digest = |message|
     /* AssistantFooter colors by the message's own agent and
        UserMessage's border by the session's agent
        (context/local.tsx agent.color over the visible-agent
@@ -252,41 +250,41 @@ let thinking_mode = option_value thinking ~default:Hide;
        chunks, or a history first rendered before the agent list
        landed (or before an agent switch) keeps colors[0]. */
     let agent_part =
-      let resolved id =
+      let resolved = |id|
         "|agent:"
         + crate::tui_theme::to_hex
-            (agent_color_of theme_value ~new_designs:ctx.rc_new_designs
-               ~agent_colors:ctx.rc_agent_colors id);
+            (agent_color_of theme_value ctx.rc_new_designs
+               ctx.rc_agent_colors id);
       match message { /* RT-TODO: match arms/close */
-      crate::message::Assistant { agent; error: None; _ } => resolved agent
-      crate::message::User _ => resolved ctx.rc_session_agent
+      crate::message::Assistant { agent, error: None, _ } => resolved agent,
+      crate::message::User(_) => resolved ctx.rc_session_agent,
       _ => "";
     let day_part =
       match message { /* RT-TODO: match arms/close */
-      crate::message::Assistant { error: Some _; retry: None; _ } => local_day
+      crate::message::Assistant { error: Some(_), retry: None, _ } => local_day,
       _ => "";
     let catalog_part =
-      if model_names = Vec::new() { ""
+      if model_names == Vec::new() { ""
       } else {
         match message { /* RT-TODO: match arms/close */
         crate::message::Assistant { model; _ }
         crate::message::ModelSelected { model; _ } => (
             match catalog_name model { /* RT-TODO: match arms/close */
-            Some name => "|model:" + name
-            None => "")
+            Some(name) => "|model:" + name,
+            None => ""),
         _ => "";
     let find_part =
       match find_counts { /* RT-TODO: match arms/close */
-      None => ""
+      None => "",
       Some (find, table) =>           let id = crate::message::id message;
           let count =
-            option_value (hashtbl_find_opt table id) ~default:0;
-          let found = find.fv_found = Some id;
-          if count = 0 && not found { ""
+            option_value (hashtbl_find_opt table id) 0;
+          let found = find.fv_found = Some(id);
+          if count == 0 && !found { ""
           } else {
             let current =
               match find.fv_current { /* RT-TODO: match arms/close */
-              Some (mid, part_id, occurrence) when mid = id =>                   part_id + ":" + string_of_int occurrence
+              Some (mid, part_id, occurrence) if mid = id =>                   part_id + ":" + string_of_int occurrence,
               _ => "-";
             printf_sprintf "|find:%s:%d:%s:%b" find.fv_query count
               current found;
@@ -294,64 +292,64 @@ let thinking_mode = option_value thinking ~default:Hide;
       if
         subagent_costs = Vec::new() && model_names = Vec::new()
         && subagent_running = Vec::new()
-      then ""
-      } else {
+      { "" }
+      else {
         match message { /* RT-TODO: match arms/close */
         crate::message::Assistant { content; _ } =>             content
-            > list_filter_map (match _arg { /* RT-TODO: function arms/close */
+            list_filter_map (match _arg { /* RT-TODO: function arms/close */
                  crate::message::Tool { name; state; _ }
-                   when canonical_tool_name name = "subagent" =>                      let input = tool_input state;
+                   if canonical_tool_name name = "subagent" =>                      let input = tool_input state;
                      let metadata = tool_metadata state;
                      let child_id =
                        match json_string metadata "sessionID" { /* RT-TODO: match arms/close */
-                       Some _ as v => v
+                       Some _ as v => v,
                        None => (
                            match json_string metadata "sessionId" { /* RT-TODO: match arms/close */
-                           Some _ as v => v
+                           Some _ as v => v,
                            None =>                                if crate::message::tool_state_status state = "error" { None
                                } else { json_string input "sessionID");
                      let cost =
                        match child_id { /* RT-TODO: match arms/close */
-                       Some id =>                            option_value
+                       Some(id) =>                            option_value
                              (list_assoc_opt id subagent_costs)
-                             ~default:0.
+                             0.
                        None => 0.;
                      let running =
                        match child_id { /* RT-TODO: match arms/close */
-                       Some id => list_mem id subagent_running
+                       Some(id) => list_mem id subagent_running,
                        None => false;
                      Some
                        (printf_sprintf "%s:%.4f:%b:%s%s"
-                          (option_value child_id ~default:"-") cost
+                          (option_value child_id "-") cost
                           running
                           (option_value
                              (subagent_model_label
                                 (json_string input "model") model_names)
-                             ~default:"")
+                             "")
                           /* a completed subagent tool whose child
                              still runs renders a spinner: the frame
                              is an external input of the chunk, or
                              the cached lines freeze the glyph */
                           (if running && ctx.rc_animations {
                              ":" + string_of_int ctx.rc_frame
-                           } else { ""))
+                           } else { "") }
                  _ => None)
-            > string_concat ","
-            > |joined|             if joined = "" { "" } else { "|sub:" + joined
+            string_concat ","
+            |joined|             if joined = "" { "" } else { "|sub:" + joined
         _ => "";
     let pending_part =
-      if pending_tools = Vec::new() { ""
+      if pending_tools == Vec::new() { ""
       } else {
         match message { /* RT-TODO: match arms/close */
         crate::message::Assistant { content; _ } =>             let hits =
               list_filter
                 (|(id, _)|                   list_exists
                     (match _arg { /* RT-TODO: function arms/close */
-                      crate::message::Tool { id: tool_id; _ } => tool_id = id
+                      crate::message::Tool { id: tool_id, _ } => tool_id = id,
                       _ => false)
                     content)
                 pending_tools;
-            if hits = Vec::new() { ""
+            if hits == Vec::new() { ""
             } else { "|pend:" + pending_tools_digest hits
         _ => "";
     /* A settled tool can still spin: InlineToolRow shows the
@@ -373,7 +371,7 @@ let thinking_mode = option_value thinking ~default:Hide;
        conservatively carrying the frame there only re-renders
        that one chunk. */
     let spin_part =
-      if not ctx.rc_animations { ""
+      if !ctx.rc_animations { ""
       } else {
         match message { /* RT-TODO: match arms/close */
         crate::message::Assistant { content; _ }
@@ -381,37 +379,37 @@ let thinking_mode = option_value thinking ~default:Hide;
                  (match _arg { /* RT-TODO: function arms/close */
                    crate::message::Tool { name; state; time_completed; _ } => (
                        match state { /* RT-TODO: match arms/close */
-                       crate::message::Streaming _ | crate::message::Running _ =>                            false
-                       crate::message::Completed _ | crate::message::Err _ =>                            let input = tool_input state;
+                       crate::message::Streaming _ | crate::message::Running(_) =>                            false,
+                       crate::message::Completed(_) | crate::message::Err(_) =>                            let input = tool_input state;
                            let metadata = tool_metadata state;
                            let failed =
                              match state { /* RT-TODO: match arms/close */
                              crate::message::Err { error; _ } =>                                  let message =
                                    crate::tui_util::strip_ansi error.message;
                                  message != ""
-                                 && not (denied_error message)
+                                 && !(denied_error message)
                              _ => false;
-                           let nonempty key =
+                           let nonempty = |key|
                              match json_string input key { /* RT-TODO: match arms/close */
-                             Some value => value != ""
+                             Some(value) => value != "",
                              None => false;
                            (exploration_tool name
                             && time_completed = None)
-                           || (not failed
+                           || (!failed
                                &&
                                match tool_display name { /* RT-TODO: match arms/close */
-                               "read" => not (nonempty "path")
+                               "read" => !(nonempty "path"),
                                "write" =>                                    crate::message::tool_state_status state
                                    != "completed"
-                                   && not (nonempty "path")
-                               "glob" | "grep" =>                                    not (nonempty "pattern")
-                               "webfetch" => not (nonempty "url")
-                               "websearch" => not (nonempty "query")
-                               "subagent" =>                                    not (nonempty "description")
+                                   && !(nonempty "path")
+                               "glob" | "grep" =>                                    !(nonempty "pattern"),
+                               "webfetch" => !(nonempty "url"),
+                               "websearch" => !(nonempty "query"),
+                               "subagent" =>                                    !(nonempty "description"),
                                "skill" => (
                                    match json_string metadata "name" { /* RT-TODO: match arms/close */
-                                   Some value => value = ""
-                                   None => not (nonempty "id"))
+                                   Some(value) => value = "",
+                                   None => !(nonempty "id")),
                                "question" =>                                    list_assoc_opt "answers" metadata
                                    = None
                                    &&
@@ -424,19 +422,19 @@ let thinking_mode = option_value thinking ~default:Hide;
                                                     json_string fields
                                                       "question"
                                                   with
-                                                  Some q => q != ""
-                                                  None => false)
+                                                  Some(q) => q != "",
+                                                  None => false),
                                               _ => false)
                                             items)
-                                   _ => true)
+                                   _ => true),
                                "generic" =>                                    crate::message::tool_state_status state
                                    != "completed"
-                               _ => false))
+                               _ => false)),
                    crate::message::Reasoning { text; time_completed; _ } =>                        ctx.rc_thinking = Hide
                        && time_completed = None
                        && reasoning_content text != ""
-                   _ => false)
-                 content =>             "|spin:" + string_of_int ctx.rc_frame
+                   _ => false),
+                 content =>             "|spin:" + string_of_int ctx.rc_frame,
         _ => "";
     /* The hovered row's color is an external input of the
        chunk painting it: without it the cached chunk kept
@@ -445,7 +443,7 @@ let thinking_mode = option_value thinking ~default:Hide;
        it, so a pointer move never re-renders the history. */
     let hover_part =
       match ctx.rc_hovered_key { /* RT-TODO: match arms/close */
-      Some key when hover_owner_message key = Some (crate::message::id message) =>           "|hover:" + key
+      Some(key) if hover_owner_message key = Some (crate::message::id message) =>           "|hover:" + key,
       _ => "";
     /* session-link labels are an external input of exactly the
        chunks mentioning a session: a label landing/changing
@@ -454,15 +452,15 @@ let thinking_mode = option_value thinking ~default:Hide;
        even while the chunk itself is cache-hot */
     let session_link_part =
       match ctx.rc_session_label { /* RT-TODO: match arms/close */
-      None => ""
-      Some label_of => (
+      None => "",
+      Some(label_of) => (
           match session_mention_ids_of message { /* RT-TODO: match arms/close */
-          Vec::new() => ""
+          Vec::new() => "",
           ids =>               "|ses:"
               + string_concat "\000"
                   (list_map
                      (|id|                        id + "="
-                       + option_value (label_of id) ~default:"-")
+                       + option_value (label_of id) "-")
                      ids));
     agent_part + day_part + catalog_part + find_part + subagent_part
     + session_link_part
@@ -475,11 +473,11 @@ let thinking_mode = option_value thinking ~default:Hide;
      warning color): the chunk params carry the external digest
      of those grouped neighbours too, or the owner chunk freezes
      them at its first render. */
-  let params_of message grouped_neighbours =
+  let params_of = |message, grouped_neighbours|
     let base =
       match copy_state_of message { /* RT-TODO: match arms/close */
-      "|copy" => params_copy
-      "|check" => params_check
+      "|copy" => params_copy,
+      "|check" => params_check,
       _ => params;
     let digest =
       external_digest message
@@ -500,8 +498,8 @@ let thinking_mode = option_value thinking ~default:Hide;
       table);
     |message|       option_value
         (hashtbl_find_opt (lazy_force table) (crate::message::id message))
-        ~default:0;
-  let entry_signature entry =
+        0;
+  let entry_signature = |entry|
     let part_sig =
       match entry.te_part { /* RT-TODO: match arms/close */
       Some (crate::message::Tool { id; name; state; time_completed; _ }) =>           printf_sprintf "tool:%s:%s:%s:%b" id name
@@ -509,23 +507,23 @@ let thinking_mode = option_value thinking ~default:Hide;
             (time_completed != None)
       Some (crate::message::Reasoning { text; time_completed; _ }) =>           printf_sprintf "reasoning:%b:%s" (time_completed != None)
             (option_value (fst (reasoning_summary (reasoning_content text)))
-               ~default:"")
-      Some (crate::message::Text _) => "text"
+               "")
+      Some (crate::message::Text(_)) => "text",
       _ => "message";
     let usage_sig =
       match entry.te_turn_usage { /* RT-TODO: match arms/close */
-      None => ""
-      Some (steps, previous) =>           let step_sig message =
+      None => "",
+      Some (steps, previous) =>           let step_sig = |message|
             match message { /* RT-TODO: match arms/close */
             crate::message::Assistant { tokens; model; finish; _ } =>                 printf_sprintf "%s:%s/%s/%s:%s:%s" (crate::message::id message)
                   model.crate::message::providerID model.id
-                  (option_value model.variant ~default:"")
-                  (option_value finish ~default:"")
+                  (option_value model.variant "")
+                  (option_value finish "")
                   (match tokens { /* RT-TODO: match arms/close */
-                   Some tokens =>                        printf_sprintf "%.0f,%.0f,%.0f,%.0f,%.0f"
+                   Some(tokens) =>                        printf_sprintf "%.0f,%.0f,%.0f,%.0f,%.0f"
                          tokens.crate::message::input tokens.output tokens.reasoning
                          tokens.cache_read tokens.cache_write
-                   None => "-")
+                   None => "-"),
             _ => crate::message::id message;
           "|usage:"
           + string_concat ";" (list_map step_sig steps)
@@ -533,24 +531,24 @@ let thinking_mode = option_value thinking ~default:Hide;
           + (match previous { /* RT-TODO: match arms/close */
              Some (read, model) =>                  printf_sprintf "%.0f:%s/%s/%s" read model.crate::message::providerID
                    model.id
-                   (option_value model.variant ~default:"")
+                   (option_value model.variant "")
              None => "-");
     printf_sprintf "%s:%d:%b:%s:%s%s" (crate::message::id entry.te_message)
       entry.te_part_index entry.te_footer part_sig
       (string_concat "," (instruction_paths_of_message entry.te_message))
       usage_sig;
-  let node_signature node =
+  let node_signature = |node|
     match node { /* RT-TODO: match arms/close */
-    TEntry entry => "entry:" + entry_signature entry
+    TEntry(entry) => "entry:" + entry_signature entry,
     TGroup { kind; children; completed; key } =>         let kind_name =
           match kind { /* RT-TODO: match arms/close */
-          GActivity => "activity"
-          GReasoning => "reasoning"
-          GExploration => "exploration"
+          GActivity => "activity",
+          GReasoning => "reasoning",
+          GExploration => "exploration",
           GInstructions => "instructions";
         printf_sprintf "group:%s:%s:%b:%s" kind_name key completed
           (concat_map_tail node_entries children
-           > map_tail entry_signature  /* RT-TODO: pipe */  string_concat ";");
+           map_tail entry_signature  /* RT-TODO: pipe */  string_concat ";");
   let chunk_nodes, chunk_signatures, chunk_static, chunk_neighbours =
     match
       list_find_opt
@@ -567,11 +565,11 @@ let thinking_mode = option_value thinking ~default:Hide;
           && array_length nodes = list_length messages)
         projection_cache
     with
-    Some (_, _, _, _, nodes, signatures, static, neighbours) =>         (nodes, signatures, static, neighbours)
+    Some (_, _, _, _, nodes, signatures, static, neighbours) =>         (nodes, signatures, static, neighbours),
     None =>         let entries =
-          entries_of_messages ~verbosity ~turn_tokens messages;
+          entries_of_messages verbosity turn_tokens messages;
         let nodes =
-          build_nodes ~pending_tools:ctx.rc_pending_tools entries;
+          build_nodes ctx.rc_pending_tools entries;
         let chunk_nodes = array_make (list_length messages) Vec::new();
         let chunk_signatures = array_make (list_length messages) Vec::new();
         let chunk_static = array_make (list_length messages) true;
@@ -580,15 +578,15 @@ let thinking_mode = option_value thinking ~default:Hide;
         let chunk_neighbours = array_make (list_length messages) Vec::new();
         list_iter
           (|node|             match node { /* RT-TODO: match arms/close */
-            TEntry entry =>                 let owner = chunk_index_of entry.te_message;
-                chunk_nodes.(owner) = node  /* RT-TODO: cons */ +  chunk_nodes.(owner);
-                if not (message_static entry.te_message) {
-                  chunk_static.(owner) = false
-            TGroup _ =>                 let node_entries_list = node_entries node;
+            TEntry(entry) =>                 let owner = chunk_index_of entry.te_message;
+                chunk_nodes[owner] = node  /* RT-TODO: cons */ +  chunk_nodes[owner];
+                if !(message_static entry.te_message) {
+                  chunk_static[owner] = false
+            TGroup(_) =>                 let node_entries_list = node_entries node;
                 (match node_entries_list { /* RT-TODO: match arms/close */
-                 Vec::new() => ()
+                 Vec::new() => (),
                  first  /* RT-TODO: cons */ +  _ =>                      let owner = chunk_index_of first.te_message;
-                     chunk_nodes.(owner) = node  /* RT-TODO: cons */ +  chunk_nodes.(owner);
+                     chunk_nodes[owner] = node  /* RT-TODO: cons */ +  chunk_nodes[owner];
                      let signature = node_signature node;
                      let static =
                        list_for_all
@@ -597,12 +595,12 @@ let thinking_mode = option_value thinking ~default:Hide;
                      let touched =
                        list_fold_left
                          (|acc entry|                            let index = chunk_index_of entry.te_message;
-                           if list_mem index acc { acc } else { index  /* RT-TODO: cons */ +  acc)
+                           if list_mem index acc { acc } else { index  /* RT-TODO: cons */ +  acc }
                          Vec::new() node_entries_list;
                      list_iter
-                       (|index|                          chunk_signatures.(index) =
-                           signature  /* RT-TODO: cons */ +  chunk_signatures.(index);
-                         if not static { chunk_static.(index) = false)
+                       (|index|                          chunk_signatures[index] =
+                           signature  /* RT-TODO: cons */ +  chunk_signatures[index];
+                         if !static { chunk_static[index] == false)
                        touched;
                      list_iter
                        (|entry|                          if
@@ -611,18 +609,18 @@ let thinking_mode = option_value thinking ~default:Hide;
                                 (list_exists
                                    (|neighbour|                                      crate::message::id neighbour
                                      = crate::message::id entry.te_message)
-                                   chunk_neighbours.(owner))
-                         then
-                           chunk_neighbours.(owner) =
+                                   chunk_neighbours[owner])
+                         {
+                           chunk_neighbours[owner] =
                              entry.te_message
-                              /* RT-TODO: cons */ +  chunk_neighbours.(owner))
+                              /* RT-TODO: cons */ +  chunk_neighbours[owner])
                        node_entries_list))
           nodes;
         array_iteri
-          (|index nodes| chunk_nodes.(index) = list_rev nodes)
+          (|index nodes| chunk_nodes[index] = list_rev nodes)
           chunk_nodes;
         array_iteri
-          (|index neighbours|             chunk_neighbours.(index) = list_rev neighbours)
+          (|index neighbours|             chunk_neighbours[index] = list_rev neighbours)
           chunk_neighbours;
         /* Join contexts once at build time: re-concatenating the
            signature list for every message on every frame was
@@ -641,45 +639,45 @@ let thinking_mode = option_value thinking ~default:Hide;
             chunk_static,
             chunk_neighbours )
            /* RT-TODO: cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-                Vec::new() => Vec::new()
-                _ when n <= 0 => Vec::new()
+                Vec::new() => Vec::new(),
+                _ if n <= 0 => Vec::new()
                 (cached, _, _, _, _, _, _, _)  /* RT-TODO: cons */ +  rest
-                  when cached == messages =>                     take n rest
+                  if cached == messages =>                     take n rest,
                 x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
               take (projection_cache_cap - 1) projection_cache);
         (chunk_nodes, chunk_contexts, chunk_static, chunk_neighbours);
   /* Hoisted out of the per-message loop: a render_chunk /
      fingerprint closure per history message per frame was a
      top frame allocator even when every chunk cache-hit. */
-  let render_chunk index =
-    let mut lines = Vec::new();
+  let render_chunk = |index|
+    let mut = |lines| Vec::new();
     list_iter
       (|node|         let node_lines, _, _ = render_node ctx node;
         if node_lines != Vec::new() { {
           let first_entry =
             match node_entries node { /* RT-TODO: match arms/close */
-            entry  /* RT-TODO: cons */ +  _ => entry
+            entry  /* RT-TODO: cons */ +  _ => entry,
             Vec::new() => assert false;
           let node_lines =
             if
               (first_entry.te_footer || first_entry.te_turn_usage != None)
               && lines != Vec::new()
-            then ""  /* RT-TODO: cons */ +  node_lines
-            } else { node_lines;
+            { ""  /* RT-TODO: cons */ +  node_lines }
+            else { node_lines;
           lines = append_tail lines node_lines
         })
-      chunk_nodes.(index);
+      chunk_nodes[index];
     lines;
   let width_key = "|" + string_of_int width;
-  let mut fingerprint = None;
-  let fingerprint_of message =
+  let mut = |fingerprint| None;
+  let fingerprint_of = |message|
     match fingerprint { /* RT-TODO: match arms/close */
-    Some value => value
+    Some(value) => value,
     None =>         let value = digest_string (marshal_to_string message Vec::new());
-        fingerprint = Some value;
+        fingerprint = Some(value);
         value;
   let /* RT-TODO: local rec fn */ chunks_loop index acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     message  /* RT-TODO: cons */ +  rest =>       let metric = metric_of message;
       /* The turn-usage summary row hovers like a group header,
          but its key names the turn's first step while the row
@@ -688,16 +686,16 @@ let thinking_mode = option_value thinking ~default:Hide;
          cannot name it).  Only scanned while such a row is
          hovered, and only the painting chunk carries it. */
       let params =
-        let base = params_of message chunk_neighbours.(index);
+        let base = params_of message chunk_neighbours[index];
         match ctx.rc_hovered_key { /* RT-TODO: match arms/close */
-        Some key
+        Some(key)
           when (string_length key > 11
                 && string_sub key 0 11 = "turn-usage:"
                 && list_exists
                      (match _arg { /* RT-TODO: function arms/close */
-                       TEntry entry =>                            turn_usage_entry_key entry = Some key
-                       TGroup _ => false)
-                     chunk_nodes.(index))
+                       TEntry(entry) =>                            turn_usage_entry_key entry = Some(key),
+                       TGroup(_) => false)
+                     chunk_nodes[index])
                ||
                /* ExecuteCallView / InlineTool hover likewise:
                   the key names the tool part (execute call,
@@ -707,72 +705,72 @@ let thinking_mode = option_value thinking ~default:Hide;
                   match the entry whose call resolves to it */
                (let part_id =
                   match execute_call_hover_part key { /* RT-TODO: match arms/close */
-                  Some _ as part => part
+                  Some _ as part => part,
                   None => (
                       match inline_tool_hover_part key { /* RT-TODO: match arms/close */
-                      Some _ as part => part
+                      Some _ as part => part,
                       None => shell_hover_part key);
                 match part_id { /* RT-TODO: match arms/close */
-                Some part_id =>                     list_exists
+                Some(part_id) =>                     list_exists
                       (|node|                         list_exists
                           (|entry|                             match entry.te_part { /* RT-TODO: match arms/close */
-                            Some (crate::message::Tool { id; _ }) =>                                 id = part_id
+                            Some (crate::message::Tool { id; _ }) =>                                 id = part_id,
                             _ => false)
                           (node_entries node))
-                      chunk_nodes.(index)
+                      chunk_nodes[index]
                 None => (
                     match subagent_hover_child key { /* RT-TODO: match arms/close */
-                    Some child =>                         list_exists
+                    Some(child) =>                         list_exists
                           (|node|                             list_exists
                               (|entry|                                 match entry.te_part { /* RT-TODO: match arms/close */
                                 Some
                                     (crate::message::Tool { name; state; _ })
-                                  when tool_display name = "subagent" =>                                     let metadata =
+                                  if tool_display name = "subagent" =>                                     let metadata =
                                       tool_metadata state;
                                     let child_id =
                                       match
                                         json_string metadata
                                           "sessionID"
                                       with
-                                      Some _ as v => v
+                                      Some _ as v => v,
                                       None => (
                                           match
                                             json_string metadata
                                               "sessionId"
                                           with
-                                          Some _ as v => v
+                                          Some _ as v => v,
                                           None =>                                               if
                                                 Message
                                                 .tool_state_status
                                                   state
                                                 = "error"
-                                              then None
-                                              } else {
+                                              { None }
+                                              else {
                                                 json_string
                                                   (tool_input state)
                                                   "sessionID");
-                                    child_id = Some child
+                                    child_id = Some(child)
                                 _ => false)
                               (node_entries node))
-                          chunk_nodes.(index)
-                    None => false)) =>             base + "|hover:" + key
+                          chunk_nodes[index]
+                    None => false)) =>             base + "|hover:" + key,
         _ => base;
-      let context = chunk_signatures.(index);
+      let context = chunk_signatures[index];
       let entry =
-        if not chunk_static.(index) { {
+        if !chunk_static[index] { {
           dbg_dynamic += 1;
           let lines = render_chunk index;
           (message, chunk_height lines, lazy_from_val lines)
-        }
-        } else { {
+}
+        else { {
           let key =
             message_cache_id message + width_key + copy_state_of message
             + params_key;
           fingerprint = None;
-          if not (lazy_force windowed_heights) { {
+          if !(lazy_force windowed_heights) { {
             let lines =
               match cache_find message_cache key { /* RT-TODO: match arms/close */
-              Some entry
+              Some(entry)
                 when (entry.cached_message == message
                      || entry.cached_fingerprint = fingerprint_of message)
                      && entry.cached_theme == theme_value
@@ -794,17 +792,17 @@ let thinking_mode = option_value thinking ~default:Hide;
                     };
                   lines;
             (message, chunk_height lines, lazy_from_val lines)
-          }
-          } else { {
+}
+          else { {
             /* own fingerprint cell: the lazy lines may be forced
                after chunks_loop has moved to another message, so
                the shared per-iteration cell cannot be used here */
-            let mut fp = None;
+            let mut = |fp| None;
             let fingerprint_of () =
               match fp { /* RT-TODO: match arms/close */
-              Some value => value
+              Some(value) => value,
               None =>                   let value = digest_string (marshal_to_string message Vec::new());
-                  fp = Some value;
+                  fp = Some(value);
                   value;
             let render_and_cache () =
               dbg_miss += 1;
@@ -824,23 +822,23 @@ let thinking_mode = option_value thinking ~default:Hide;
               (lines, fingerprint);
             let line_entry () =
               match cache_find message_cache key { /* RT-TODO: match arms/close */
-              Some entry
+              Some(entry)
                 when (entry.cached_message == message
                      || entry.cached_fingerprint = fingerprint_of ())
                      && entry.cached_theme == theme_value
                      && entry.cached_params = params
                      && entry.cached_context = context
                      && entry.cached_metric = metric =>                   entry.cached_message = message;
-                  Some entry
+                  Some(entry)
               _ => None;
             /* lines from the line cache (or rendered and cached),
                with the fingerprint they were validated/stored under */
             let lines_now () =
               match line_entry () { /* RT-TODO: match arms/close */
-              Some entry => (entry.cached_lines, entry.cached_fingerprint)
+              Some(entry) => (entry.cached_lines, entry.cached_fingerprint),
               None => render_and_cache ();
             match cache_find height_cache key { /* RT-TODO: match arms/close */
-            Some entry
+            Some(entry)
               when (entry.h_message == message
                    || entry.h_fingerprint = fingerprint_of ())
                    && entry.h_theme == theme_value
@@ -861,7 +859,7 @@ let thinking_mode = option_value thinking ~default:Hide;
                     h_height = height;
                   };
                 (message, height, lazy_from_val lines)
-          }
+}
         };
       chunks_loop (index + 1) (entry  /* RT-TODO: cons */ +  acc) rest;
   /* Display order is the rows.ts projection order (see
@@ -874,7 +872,10 @@ let thinking_mode = option_value thinking ~default:Hide;
       list_fold_left
         (|(rest, pending) ((message, _, _) as chunk)|           if running_compaction_message message {
             (rest, chunk  /* RT-TODO: cons */ +  pending)
-          } else { (chunk  /* RT-TODO: cons */ +  rest, pending))
+          } else { (chunk  /* RT-TODO: cons */ +  rest, pending) }
         (Vec::new(), Vec::new()) chunks;
     list_rev_append rest (list_rev pending)
 }
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}

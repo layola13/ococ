@@ -183,11 +183,11 @@ pub fn elapsed_label_of_ms<R>(ms: i64) -> R {
         } else {
             if (ms < 3_600_000.0) {
                 let mut seconds = (((ms / 1000.0))) as i64;
-                format!("{}m {}s", ((seconds / 60)), (seconds(mod, 60)))
+                format!("{}m {}s", ((seconds / 60)), ((seconds % 60)))
             } else {
                 if (ms < 86_400_000.0) {
                     let mut minutes = (((ms / 60_000.0))) as i64;
-                    format!("{}h {}m", ((minutes / 60)), (minutes(mod, 60)))
+                    format!("{}h {}m", ((minutes / 60)), ((minutes % 60)))
                 } else {
                     let mut days = (((ms / 86_400_000.0))).floor();
                     let mut hours = ((((ms % 86_400_000.0) / 3_600_000.0))).floor();

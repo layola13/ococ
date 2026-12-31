@@ -34,22 +34,21 @@ pub fn azure_websocket_url(url) {
     string::length(url) >= string::length(prefix)
     && string::sub(url, 0, (string::length(prefix))) == prefix
   }
-  if !( (starts("https://")) }) None
-  else
-    let rest = string::sub(url, 8, (string::length(url, - 8)));
+  if !(starts("https://")) { None } else {
+    let rest = string::sub(url, 8, (string::length(url) - 8));
     match string::index_opt(rest, '/') {
       None => { None
     } Some(slash) => {
         let host = string::sub(rest, 0, slash);
         let path_query =
-          string::sub(rest, slash, (string::length(rest, - slash)))
+          string::sub(rest, slash, (string::length(rest) - slash))
         ;
         let (path, query) =
           match string::index_opt(path_query, '?') {
             Some(q) => {
               (string::sub(path_query, 0, q),
                 string::sub(path_query, (q + 1),
-                  (string::length(path_query, - q, - 1))))
+                  (string::length(path_query) - q - 1)))
           } None => { (path_query, "")
         } };
         let params =
@@ -58,7 +57,7 @@ pub fn azure_websocket_url(url) {
         fn ends(suffix, value) {
           string::length(value) >= string::length(suffix)
           && string::sub(value,
-               (string::length(value, - string::length, suffix)),
+               (string::length(value) - string::length(suffix)),
                (string::length(suffix)))
              == suffix
         }
@@ -77,8 +76,10 @@ pub fn azure_websocket_url(url) {
           ;
           Some(
             ("https://" + host + path
-            + if kept == vec![] { "" } else { "?" + string::concat("&", kept) }) } } })
-        else None
+            + if kept == vec![] { "" } else { "?" + string::concat("&", kept) }))
+        } else { None }
+    } }
+  }
 }
 
 pub fn to_websocket_url(url) {
@@ -90,11 +91,11 @@ pub fn to_websocket_url(url) {
       Some(
         (replacement
         + string::sub(url, (string::length(prefix)),
-            (string::length(url, - string::length, prefix)))))
+            (string::length(url) - string::length(prefix)))))
     } else { None
   } }
   match swap("https://", "wss://") {
-    Some(_) @ value => { value
+    value @ Some(_) => { value
   } None => { swap("http://", "ws://") } }
 }
 
@@ -109,8 +110,9 @@ pub fn channel_message(body) {
             !( (list::mem(name, vec!["stream", "stream_options", "background"])))),
           fields)
       ;
-      Ok((crate::json::Object((("type", crate::json::String("response.create"))::fields))) } })
-  | _ -> Error("Open Responses WebSocket body must be a JSON object")
+      Ok(crate::json::Object({ let mut __v = vec![("type", crate::json::String("response.create"))]; __v.extend(fields); __v })) }
+    _ => { Err("Open Responses WebSocket body must be a JSON object") }
+  }
 }
 
 pub fn field(name, __arg) {
@@ -150,7 +152,7 @@ pub fn canonical(__arg) {
 
 pub fn comparable(item) {
   match (string_field("type", item), string_field("role", item)) {
-  Some("message"), Some("assistant") => {
+  (Some("message"), Some("assistant")) => {
     let content =
       match field("content", item) {
         Some((crate::json::Array(parts))) => {
@@ -221,8 +223,9 @@ pub fn invariant(request) {
       ;
       crate::json::Object(
         (fields
-        + if has_budget { vec![("max_output_tokens", crate::json::Bool(true))] } else { vec![] }) } })
-  | other -> other
+        + if has_budget { vec![("max_output_tokens", crate::json::Bool(true))] } else { vec![] })) }
+    other => { other }
+  }
 }
 
 pub fn input_items(request) {
@@ -233,15 +236,14 @@ pub fn input_items(request) {
 
 pub fn incremental(request, checkpoint: Checkpoint) {
   match (input_items(request), input_items(checkpoint.request)) {
-  Some(input), Some(previous_input) => {
-  if canonical((invariant(request)))
-       == canonical((invariant(checkpoint.request)))
+  (Some(input), Some(previous_input))
+    if canonical(invariant(request)) == canonical(invariant(checkpoint.request)) => {
     let baseline = previous_input + checkpoint.output;
     if list::length(input) <= list::length(baseline) { None
     } else {
       fn prefix_matches(index, __arg) { match __arg {
           [] => { true
-        } item::rest => {
+        } [item, rest @ ..] => {
             canonical((comparable(item)))
             == canonical((comparable((list::nth(input, index)))))
             && prefix_matches((index + 1), rest)
@@ -383,7 +385,7 @@ pub fn observe(observer, frame) {
         } None => { None
       } };
       match (observer.response_id, response_id) {
-        Some(expected), Some(actual) if expected != actual => {
+        (Some(expected), Some(actual)) if expected != actual => {
           Provider_failure(
             (event_error(observer,
                (observer.name + " response ID changed during execution"),
@@ -423,10 +425,9 @@ pub fn observe(observer, frame) {
             observer.response_id = Some(id);
             Frame
     } } } else if
-      !(
-        (string::length(type_) >= 9 && string::sub(type_, 0, 9) == "response.") } })
+      !(string::length(type_) >= 9 && string::sub(type_, 0, 9) == "response.") {
          Frame
-    else if observer.response_id == None {
+    } else if observer.response_id == None {
       Provider_failure(
         (event_error(observer,
            (printf::sprintf("%s emitted %s before response.created",
@@ -439,7 +440,7 @@ pub fn observe(observer, frame) {
         } None => { None
       } };
       match (observer.response_id, response_id) {
-        Some(expected), Some(actual) if expected != actual => {
+        (Some(expected), Some(actual)) if expected != actual => {
           Provider_failure(
             (event_error(observer,
                (observer.name + " response ID changed during execution"),
@@ -468,7 +469,7 @@ pub fn observe(observer, frame) {
                     match field("response", event) {
                       Some(response) => { (
                         match field("output", response) {
-                          Some((crate::json::Array((_::_ @ items)))) => { items
+                          Some(crate::json::Array(items)) if !items.is_empty() => { items
                         } _ => { observer.output } })
                     } None => { observer.output
                   } };
@@ -485,7 +486,7 @@ pub fn observe(observer, frame) {
             observer.terminal = true;
             Incomplete
           }
-          } else { Frame } } } } } })
+          } else { Frame } } }) } } } }
 }
 
 // ---- sqrequest ws host pool ----
@@ -539,12 +540,12 @@ pub fn emit(session, type_, attributes) {
   hashtbl::replace(counters, type_,
     (option::value((hashtbl::find_opt(counters, type_)), 0) + 1));
   mutex::unlock(pool_mutex);
-  ({ /*try*/ *on_event(Event { type_: type_, session: session, attributes: attributes }) } /*catch*/ match __rt_exn { _ => { () } })
+  (match (|| -> Result<_, String> { Ok({ *on_event(Event { type_: type_, session: session, attributes: attributes }) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } })
 }
 
 pub fn metrics() {
   mutex::lock(pool_mutex);
-  let items = hashtbl::fold((|k, v, acc| (k, v)::acc), counters, vec![]);
+  let items = hashtbl::fold((|k, v, acc| { let mut __v = vec![(k, v)]; __v.extend(acc); __v }), counters, vec![]);
   mutex::unlock(pool_mutex);
   list::sort((|(a, _), (b, _)| string::compare(a, b)), items)
 }
@@ -581,14 +582,14 @@ pub fn write_line(fd, text) {
   let bytes = bytes::of_string((text + "\n"));
   fn go(offset) {
     if offset < bytes::length(bytes) {
-      go((offset + rt_stub_unix_write(fd, bytes, offset, (bytes::length(bytes, - offset)))))
+      go((offset + rt_stub_unix_write(fd, bytes, offset, (bytes::length(bytes) - offset))))
   } }
   go(0)
 }
 
 pub fn read_line(host, timeout_ms) {
   match host.pending {
-    line::rest => {
+    [line, rest @ ..] => {
       host.pending = rest;
       Some(line)
   } [] => {
@@ -599,7 +600,7 @@ pub fn read_line(host, timeout_ms) {
         let line = string::sub(host.buffer, 0, index);
         host.buffer =
           string::sub(host.buffer, (index + 1),
-            (string::length(host.buffer, - index, - 1)));
+            (string::length(host.buffer) - index - 1));
         Some(line)
     } None => {
         if crate::provider_transport::interrupted(()) {
@@ -610,7 +611,7 @@ pub fn read_line(host, timeout_ms) {
           match
             rt_stub_platform_process_select(vec![host.from_host], vec![], vec![], (min(remaining, 0.05)))
           {
-            [_], _, _ => {
+            ([_], _, _) => {
               let chunk = bytes::create(65536);
               (match rt_stub_unix_read(host.from_host, chunk, 0, (bytes::length(chunk))) {
                  0 => { None

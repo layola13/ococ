@@ -338,11 +338,7 @@ pub fn uuid() {
 
 { let bytes = vec![0u8; 16 as usize]; { let filled = match (|| -> Result<_, String> { Ok({ { 0[(16 as usize)..((16 + bytes) as usize)].copy_from_slice(&(crate::platform::process::random_bytes(16))[(0 as usize)..((0 + bytes) as usize)]);
                                 }; true }) })() { Ok(__v) => __v, Err(__e) => match __e { _ => { false } } } /*RT-TODO: try/exception*/;
-            { if (!filled) { { { let seed = (((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1_000_000.0)) as i64)(lxor,
-                                |__x| (std::process::id() as i64)); for i in (0)..=(15) { { bytes[i as usize] = ((((seed(lsr,
-                                ((i(mod_, 4) * 8))))(land, 0xff)) as u8)); }; } } }; }; { bytes[6 as usize] = ((((((bytes[6 as usize]) as i64))(lor,
-                                0x40)) as u8)); }; { bytes[8 as usize] = ((((((bytes[8 as usize]) as i64))(lor,
-                                0x80)) as u8)); }; { let mut hex = String::with_capacity(36 as usize);
+            { if (!filled) { { { let seed = ((((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1_000_000.0)) as i64) ^ |__x| (std::process::id() as i64)); for i in (0)..=(15) { { bytes[i as usize] = ((((((seed >> (((i % 4) * 8)))) & 0xff)) as u8)); }; } } }; }; { bytes[6 as usize] = (((((((bytes[6 as usize]) as i64)) | 0x40)) as u8)); }; { bytes[8 as usize] = (((((((bytes[8 as usize]) as i64)) | 0x80)) as u8)); }; { let mut hex = String::with_capacity(36 as usize);
                     { { for (__i, __b) in bytes.iter().enumerate() { ((|i: i64, byte| {  { if ((((i == 4) || (i == 6)) || (i == 8)) || (i == 10)) { { hex.push(b'-' as char);
                                 }; }; { hex.push_str(&(format!("{02x}", ((byte as i64))))); } } }))(__i as i64,
                                 *__b); } }; hex.clone() } } } } }
@@ -408,7 +404,7 @@ pub fn home_directory() {
 /* ---------- files.ts authorize / read / save ---------- */
 /* BrowserFiles.authorize, with the session directory standing in for
    both directory and project root: outside paths assert
-   external_directory (dirname + "/*") first, then read/edit assert with
+   external_directory (dirname + "/ *") first, then read/edit assert with
    workspace-relative resources inside, absolute outside. */
 pub fn authorize_files<T0, T1>(directory: String, action: T0, paths: T1) {
 
@@ -601,8 +597,7 @@ str_concat(&str_concat(&"workspace://", &session_id.to_ascii_lowercase()), &"/")
 pub fn percent_decode<T0>(s: T0) {
 
 { let hex = |c| {  if is_digit(c) { ((c as i64) - (b'0' as i64)) } else { if ((c >= b'a') && (c <= b'f')) { (((c as i64) - (b'a' as i64)) + 10) } else { if ((c >= b'A') && (c <= b'F')) { (((c as i64) - (b'A' as i64)) + 10) } else { (-1) } } } };
-        { let n = (s.len() as i64); { let mut buf = String::with_capacity(n as usize); { fn go(i: i64) {  if (i >= n) { Some((buf.clone())) } else { if (s.as_bytes()[i as usize] == b'%') { if ((((i + 2) < n) && (hex(s.as_bytes()[(i + 1) as usize]) >= 0)) && (hex(s.as_bytes()[(i + 2) as usize]) >= 0)) { { { { buf.push(((((hex(s.as_bytes()[(i + 1) as usize],
-                                lsl, 4))(lor, hex, s.as_bytes()[(i + 2) as usize])) as u8)) as char);
+        { let n = (s.len() as i64); { let mut buf = String::with_capacity(n as usize); { fn go(i: i64) {  if (i >= n) { Some((buf.clone())) } else { if (s.as_bytes()[i as usize] == b'%') { if ((((i + 2) < n) && (hex(s.as_bytes()[(i + 1) as usize]) >= 0)) && (hex(s.as_bytes()[(i + 2) as usize]) >= 0)) { { { { buf.push((((hex(s.as_bytes()[(i + 1) as usize]) << 4) | hex(s.as_bytes()[(i + 2) as usize])) as u8) as char);
                                 }; go(((i + 3))) } } } else { None } } else { { { { buf.push(s.as_bytes()[i as usize] as char);
                                 }; go(((i + 1))) } } } } } /*RT-TODO: recursive local fn captures*/ go(0) } } } }
 }

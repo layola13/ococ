@@ -67,8 +67,8 @@ pub struct Driver {
     pub driver_mutex: std::sync::Arc<std::sync::Mutex<()>>,
     pub driver_connection: Option<Connection>, // mutable in OCaml
     pub driver_instance: Option<String>, // mutable in OCaml
-    pub on_output: std::sync::Arc<dyn Fn((string -> string, String) -> Option<Unit)> + Send + Sync>, // mutable in OCaml
-    pub on_lost: std::sync::Arc<dyn Fn((string -> string) -> Option<Unit)> + Send + Sync>, // mutable in OCaml
+    pub on_output: Option<std::sync::Arc<dyn Fn(String, String, String) -> () + Send + Sync>>, // mutable in OCaml
+    pub on_lost: Option<std::sync::Arc<dyn Fn(String, String) -> () + Send + Sync>>, // mutable in OCaml
 }
 #[derive(Clone)]
 

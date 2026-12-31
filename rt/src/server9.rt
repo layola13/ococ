@@ -188,7 +188,7 @@ pub fn demote(g: &mut RaceGuard) {
     g.generation += 1;
 }
 
-pub fn may_run(g: &RaceGuard, gen: i64) -> bool {
+pub fn may_run(g: &RaceGuard, gen_: i64) -> bool {
     g.leading && gen == g.generation
 }
 
@@ -206,8 +206,8 @@ pub fn guard_leading(g: &RaceGuard) -> bool {
 pub fn stats_main_sql(from_ms: i64, to_ms: i64) -> String {
     format!(
         "SELECT COUNT(DISTINCT s.id), \
-         SUM(CASE WHEN m.type='user' THEN 1 ELSE 0 END), \
-         SUM(CASE WHEN m.type='assistant' THEN 1 ELSE 0 END) \
+         SUM(CASE WHEN m.type=RtAny' THEN 1 ELSE 0 END), \
+         SUM(CASE WHEN m.type=RtAny' THEN 1 ELSE 0 END) \
          FROM session_v2 s LEFT JOIN message_v2 m ON m.session_id=s.id \
          WHERE s.time_created >= {} AND s.time_created < {}",
         from_ms, to_ms
@@ -240,13 +240,13 @@ pub fn is_split_chunk_wasm(key: &str) -> bool {
     let bytes = key.as_bytes();
     let n = bytes.len() as i64;
     let is_name_char = |c: u8| {
-        (b'a' <= c && c <= b'z')
+        (bRtAny' <= c && c <= bRtAny')
             || (b'0' <= c && c <= b'9')
-            || c == b'_'
+            || c == bRtAny'
             || c == b'-'
     };
     let is_hex = |c: u8| {
-        (b'0' <= c && c <= b'9') || (b'a' <= c && c <= b'f')
+        (b'0' <= c && c <= b'9') || (bRtAny' <= c && c <= bRtAny')
     };
     // <hash12>.wasm suffix: dot + 12 hex + ".wasm" = 18 chars.
     if !(n > 18
@@ -267,7 +267,7 @@ pub fn is_split_chunk_wasm(key: &str) -> bool {
     let valid_segment = |segment: &str| {
         let sb = segment.as_bytes();
         !sb.is_empty()
-            && ((b'a' <= sb[0] && sb[0] <= b'z')
+            && ((bRtAny' <= sb[0] && sb[0] <= bRtAny')
                 || (b'0' <= sb[0] && sb[0] <= b'9'))
             && sb[1..].iter().all(|&c| is_name_char(c))
     };
@@ -374,13 +374,13 @@ pub fn asset_content_type(path: &str) -> &'static str {
 // oc-theme-preload-script inline script, when present.
 // OCaml ?(hash = "") optional argument.
 pub fn web_csp(hash: &str) -> String {
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'".to_string()
+    "default-src RtAny'; script-src RtAny' RtAny-unsafe-eval'".to_string()
         + &(if hash.is_empty() {
             String::new()
         } else {
-            format!(" 'sha256-{}'", hash)
+            format!(" RtAny-{}'", hash)
         })
-        + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src * data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:"
+        + "; style-src RtAny' RtAny-inline'; img-src RtAny' data: https: blob:; font-src RtAny' data:; media-src RtAny' data: blob:; connect-src * data: blob:; worker-src RtAny' blob:; frame-src RtAny' blob:; object-src RtAny' blob:"
 }
 
 pub fn theme_preload_script(html: &str) -> Option<String> {
@@ -450,7 +450,7 @@ pub fn if_none_match_matches(header: Option<&str>, etag: &str) -> bool {
     if trimmed == "*" {
         return true;
     }
-    fn strip_weak<'a>(tag: &'a str) -> &'a str {
+    fn strip_weak<RtAny>(tag: &'static str) -> &'static str {
         if tag.len() >= 2 && &tag[..2] == "W/" {
             &tag[2..]
         } else {

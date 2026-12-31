@@ -630,7 +630,7 @@ pub fn drive_impl(shared_state: super::RtRef<super::State>, on_render: impl Fn(s
                                                 crate::tui_screens::toast_make(
                                                 crate::tui_screens::Toast_info,
                                                 5000,
-                                                format!("{}{}", super::mid_turn_queued_label(action), " queued â runs when this turn finishes"),
+                                                format!("{}{}", super::mid_turn_queued_label(action), " queued — runs when this turn finishes"),
                                             ),
                                             )
                                         }

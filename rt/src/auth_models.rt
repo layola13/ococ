@@ -71,24 +71,24 @@ pub struct SharedGroup {
 
 pub fn connections(store: RtTodo, integration_id: RtTodo, env_names: RtTodo, getenv: RtTodo, shared: Option<RtTodo>) -> RtTodo {
     let shared = shared.unwrap_or_else(|| Vec::new());
-    let shared_connections = rt_concat_map((|group| rt_map((|entry| Credential_connection {
+    let shared_connections = rt_concat_map(|group| rt_map(|entry| Credential_connection {
         id: entry.id,
         label: entry.label,
         method_name: crate::credential::method_name(entry.value),
         status: (group.status_of)(entry.value),
         identity: Some(group.identity_name),
-    }), (crate::credential::list(store, group.shared_integration_id)).into_iter().rev().collect::<Vec<_>>())), shared);
-    let credentials = rt_map((|entry| Credential_connection {
+    }, (crate::credential::list(store, group.shared_integration_id)).into_iter().rev().collect::<Vec<_>>()), shared);
+    let credentials = rt_map(|entry| Credential_connection {
         id: entry.id,
         label: entry.label,
         method_name: crate::credential::method_name(entry.value),
         status: None,
         identity: None,
-    }), (crate::credential::list(store, integration_id)).into_iter().rev().collect::<Vec<_>>());
-    let env = rt_map((|name| Env_connection { name, status: None }), rt_filter((|name| match getenv(name) {
+    }, (crate::credential::list(store, integration_id)).into_iter().rev().collect::<Vec<_>>());
+    let env = rt_map(|name| Env_connection { name, status: None }, rt_filter(|name| match getenv(name) {
         Some(value) => value != "",
         None => false,
-    }), env_names));
+    }, env_names));
     rt_append(shared_connections, (rt_append(credentials, env)))
 }
 
@@ -201,7 +201,7 @@ pub fn terminal_text(text: RtTodo) -> RtTodo {
             None => {
                 let ends = rt_append({
                     if (pos < n) && ((text.as_bytes()[pos as usize] == b';') || (text.as_bytes()[pos as usize] == b':')) {
-                    rt_concat_map((|take| rep_ends(((pos + 1) + take))), descending(((4).min((digit_run((pos + 1))))), 0))
+                    rt_concat_map(|take| rep_ends(((pos + 1) + take)), descending(((4).min((digit_run((pos + 1))))), 0))
                 } else {
                     Vec::new()
                 }
@@ -216,7 +216,7 @@ pub fn terminal_text(text: RtTodo) -> RtTodo {
         if run == 0 {
             vec![pos]
         } else {
-            rt_append((rt_concat_map((|take| rep_ends((pos + take))), descending(((4).min(run)), 1))), vec![pos])
+            rt_append((rt_concat_map(|take| rep_ends((pos + take)), descending(((4).min(run)), 1))), vec![pos])
         }
     }
     fn ansi_end(i: RtTodo) -> RtTodo {
@@ -309,30 +309,30 @@ pub fn terminal_text(text: RtTodo) -> RtTodo {
 // "No authenticated integrations". JSON is the pretty-printed
 // [{id, name, connections}] array. Both end with a newline.
 pub fn auth_list_output(format: RtTodo, integrations: RtTodo) -> RtTodo {
-    let integrations = rt_filter((|integration| integration.connections != Vec::new()), integrations);
+    let integrations = rt_filter(|integration| integration.connections != Vec::new(), integrations);
     match format {
         Json => {
             format!(
                 "{}{}",
-                crate::json::to_string_pretty((Json::Array((rt_map((|integration| Json::Object(vec![(("id", Json::String(integration.id))), (("name", Json::String(integration.name))), (("connections", Json::Array((rt_map(connection_to_json, integration.connections)))))])), integrations))))),
+                crate::json::to_string_pretty((Json::Array((rt_map(|integration| Json::Object(vec![(("id", Json::String(integration.id))), (("name", Json::String(integration.name))), (("connections", Json::Array((rt_map(connection_to_json, integration.connections)))))]), integrations))))),
                 "\n"
             )
         }
         Default => {
             {
                 {
-                let rows = rt_concat_map((|integration| rt_map((|connection| {
+                let rows = rt_concat_map(|integration| rt_map(|connection| {
                     let (source, kind) = match connection {
                         Credential_connection { label, .. } => ((label, "stored")),
                         Env_connection { name, .. } => ((name, "environment")),
                     };
                     ((integration.name, source, kind))
-                }), integration.connections)), integrations);
+                }, integration.connections), integrations);
                 match rows {
                     [] => "No authenticated integrations\n",
                     _ => {
-                        let width = rt_fold_left((|acc, (name, _, _)| (acc).max((utf16_length(name)))), 0, rows) + 2;
-                        terminal_text((format!("{}{}", ((rt_map((|(name, source, kind)| format!("{}{}", pad_end(width, name), (format!("{}{}", pad_end(28, source), kind)))), rows))).join("\n"), "\n")))
+                        let width = rt_fold_left(|acc, (name, _, _)| (acc).max((utf16_length(name))), 0, rows) + 2;
+                        terminal_text((format!("{}{}", ((rt_map(|(name, source, kind)| format!("{}{}", pad_end(width, name), (format!("{}{}", pad_end(28, source), kind))), rows))).join("\n"), "\n")))
                     }
                 }
             }
@@ -351,7 +351,7 @@ pub struct Model {
 }
 
 pub fn models_output(models: RtTodo) -> RtTodo {
-    let lines = rt_sort(crate::fuzzy::locale_compare, rt_map((|model| format!("{}{}", model.provider_id, (format!("{}{}", "/", model.id)))), models));
+    let lines = rt_sort(crate::fuzzy::locale_compare, rt_map(|model| format!("{}{}", model.provider_id, (format!("{}{}", "/", model.id))), models));
     match lines {
         [] => "",
         _ => terminal_text((format!("{}{}", (lines).join("\n"), "\n"))),
@@ -411,7 +411,7 @@ pub fn serde_value_text(value: RtTodo) -> RtTodo {
             Json::Object(fields) => {
                 format!(
                     "{}{}", "{",
-                    (format!("{}{}", ((rt_map((|(key, item)| format!("{}{}", crate::json::to_string((Json::String(key))), (format!("{}{}", ":", go(item))))), fields))).join(","), "}"))
+                    (format!("{}{}", ((rt_map(|(key, item)| format!("{}{}", crate::json::to_string((Json::String(key))), (format!("{}{}", ":", go(item)))), fields))).join(","), "}"))
                 )
             }
         }
@@ -429,7 +429,7 @@ pub fn serde_value_text(value: RtTodo) -> RtTodo {
 pub fn models_output_of_json(rows: RtTodo) -> RtTodo {
     fn field(row: RtTodo, name: RtTodo) -> RtTodo {
         match row {
-            Json::Object(fields) => rt_fold_left((|found, (key, value)| if key == name { Some(value) } else { found }), None, fields),
+            Json::Object(fields) => rt_fold_left(|found, (key, value)| if key == name { Some(value) } else { found }, None, fields),
             _ => None,
         }
     }
@@ -441,7 +441,7 @@ pub fn models_output_of_json(rows: RtTodo) -> RtTodo {
         }
     }
     let lines = rt_sort(
-        crate::fuzzy::locale_compare, rt_map((|row| format!("{}{}", text(row, "providerID"), (format!("{}{}", "/", text(row, "id"))))), rows)
+        crate::fuzzy::locale_compare, rt_map(|row| format!("{}{}", text(row, "providerID"), (format!("{}{}", "/", text(row, "id")))), rows)
     );
     match lines {
         [] => "",

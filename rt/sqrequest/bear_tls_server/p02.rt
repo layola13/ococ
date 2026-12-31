@@ -1,8 +1,9 @@
-pub fn bn_bitlen(a: _) {
-  let go = |i| {  };
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn bn_bitlen(a: RtAny) {
+  pub fn go(i: RtAny) {  };
     if i < 0 { 0
-    } else { if a.(i) != 0 { {
-      let mut v = ref a.(i) and bits = ref 0;
+    } else { if a[i] != 0 { {
+      let mut v = ref a[i] and bits = ref 0;
       while *v > 0 {
         bits += 1;
         v = *v >> 1
@@ -12,38 +13,44 @@ pub fn bn_bitlen(a: _) {
   go (array::length a - 1)
 
 /* a - b in place; requires a >= b, same length */
-}
-pub fn bn_sub_inplace(a: _, b: _) {
-  let mut borrow = ref 0;
-  for i = 0 to array::length a - 1 {
-    let mut bv = if i < array::length b { b.(i) } else { 0;
-    let mut v = a.(i) - bv - *borrow;
+
+
+}}}
+pub fn bn_sub_inplace(a: RtAny, b: RtAny) {
+  let borrow = ref 0;
+  for i = 0 Vec<To>::length a - 1 {
+    let mut bv = if i < array::length b { b[i] } else { 0;
+    let mut v = a[i] - bv - *borrow;
     if v < 0 { {
-      a.(i) <- v + (limb_mask + 1);
+      a[i] <- v + (limb_mask + 1);
       borrow = 1
     } } else { {
-      a.(i) <- v;
+      a[i] <- v;
       borrow = 0
-}
+
   }
 
 /* (a + b) mod n, a,b < n */
-pub fn bn_addmod(a: _, b: _, n: _) {
-  let mut l = array::length n;
-  let mut out = array::make (l + 1) 0;
-  let mut carry = ref 0;
+
+}}}}
+pub fn bn_addmod(a: RtAny, b: RtAny, n: RtAny) {
+  let l = array::length n;
+  let out = array::make (l + 1) 0;
+  let carry = ref 0;
   for i = 0 to l - 1 {
-    let mut v = a.(i) + b.(i) + *carry;
-    out.(i) <- v & limb_mask;
+    let mut v = a[i] + b[i] + *carry;
+    out[i] <- v & limb_mask;
     carry = v >> 30
   };
-  out.(l) <- *carry;
+  out[l] <- *carry;
   if bn_cmp out n >= 0 { bn_sub_inplace out n;
   array::sub out 0 l
 
 /* (a - b) mod n, a,b < n */
-}
-pub fn bn_submod(a: _, b: _, n: _) {
+
+
+}}
+pub fn bn_submod(a: RtAny, b: RtAny, n: RtAny) {
   if bn_cmp a b >= 0 { {
     let mut t = array::copy a;
     bn_sub_inplace t b;
@@ -53,25 +60,26 @@ pub fn bn_submod(a: _, b: _, n: _) {
     let mut raw = array::make l 0;
     let mut carry = ref 0;
     for i = 0 to l - 1 {
-      let mut v = a.(i) + n.(i) + *carry;
-      raw.(i) <- v & limb_mask;
+      let mut v = a[i] + n[i] + *carry;
+      raw[i] <- v & limb_mask;
       carry = v >> 30
     };
     bn_sub_inplace raw b;
     raw
-}
 
+
+}}}
 pub struct Mont {
-    pub mn: bn,
+    pub mn: Bn,
     pub ml: i64,
-    pub mnprime: i64; /* -n^{-1} mod 2^30 */,
-    pub mr2: bn; /* R^2 mod n, R = 2^(30*l) */,
-}
+    pub mnprime: i64, /* -n^{-1} mod 2^30 */
+    pub mr2: Bn, /* R^2 mod n, R = 2^(30*l) */
 
-pub fn mont_create(n: bn, __arg1: _ /*RT-TODO: pattern :*/, mont: _) {
+}
+pub fn mont_create(n: Bn, __arg1: RtAny /*RT-TODO: pattern :*/, mont: RtAny) {
   /* trim to the modulus length */
-  let mut l = ref (array::length n);
-  while *l > 1 && n.(*l - 1) = 0 { l -= 1 };
+  let l = ref (array::length n);
+  while *l > 1 && n./*l - 1) = 0 { l -= 1 };
   let mut n = array::sub n 0 *l;
   let mut l = *l;
   /* Newton iteration for the inverse of n0 modulo 2^30 */
@@ -93,13 +101,13 @@ pub fn mont_create(n: bn, __arg1: _ /*RT-TODO: pattern :*/, mont: _) {
   { mn = n; ml = l; mnprime = nprime; mr2 = *r2 }
 
 }
-pub fn mont_of_bytes_be(bytes: _) {
+pub fn mont_of_bytes_be(bytes: RtAny) {
   let mut l = (String::length Vec<u8> * 8 + 29) / 30;
   mont_create (bn_of_bytes_be Vec<u8> (max l 1))
 
 /* Montgomery product a*b*R^{-1} mod n, a,b < n (CIOS). */
 }
-pub fn mont_mul(m: mont, a: bn, b: bn, __arg3: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn mont_mul(m: mont, a: bn, b: bn, __arg3: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut l = m.ml;
   let mut t = array::make (l + 2) 0;
   for i = 0 to l - 1 {
@@ -147,20 +155,20 @@ pub fn mont_mul(m: mont, a: bn, b: bn, __arg3: _ /*RT-TODO: pattern :*/, bn: _) 
   array::sub out 0 l
 
 }
-pub fn mont_to(m: mont, a: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn mont_to(m: mont, a: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
     mont_mul m a m.mr2
 }
-pub fn mont_from(m: mont, a: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn mont_from(m: mont, a: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
     mont_mul m a (bn_of_int 1 m.ml)
 
 /* plain (a*b) mod n via Montgomery */
 }
-pub fn bn_mulmod(m: mont, a: bn, b: bn, __arg3: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_mulmod(m: mont, a: bn, b: bn, __arg3: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   mont_from m (mont_mul m (mont_to m a) (mont_to m b))
 
 /* base^exp mod n; exp big-endian bytes, base < n */
 }
-pub fn bn_modexp(m: mont, base: bn, exp: string, __arg3: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_modexp(m: mont, base: bn, exp: String, __arg3: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut result = ref (mont_to m (bn_of_int 1 m.ml));
   let mut b = mont_to m base;
   let mut started = ref false;
@@ -177,7 +185,7 @@ pub fn bn_modexp(m: mont, base: bn, exp: string, __arg3: _ /*RT-TODO: pattern :*
   mont_from m *result
 
 /* a^{-1} mod prime p via Fermat */
-pub fn bn_inv_prime(m: mont, a: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_inv_prime(m: mont, a: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut p_minus_2 = array::copy m.mn;
   bn_sub_inplace p_minus_2 (bn_of_int 2 m.ml);
   let mut k = (bn_bitlen m.mn + 7) / 8;
@@ -185,7 +193,7 @@ pub fn bn_inv_prime(m: mont, a: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
 
 /* plain a*b (no reduction), for RSA CRT recombination */
 }
-pub fn bn_mul_plain(a: bn, b: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_mul_plain(a: bn, b: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut la = array::length a and lb = array::length b;
   let mut out = array::make (la + lb) 0;
   for i = 0 to la - 1 {
@@ -206,7 +214,7 @@ pub fn bn_mul_plain(a: bn, b: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
   };
   out
 
-pub fn bn_add_plain(a: bn, b: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_add_plain(a: bn, b: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut l = max (array::length a) (array::length b) + 1;
   let mut out = array::make l 0;
   let mut carry = ref 0;
@@ -221,11 +229,11 @@ pub fn bn_add_plain(a: bn, b: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
 
 /* reduce a (any length) modulo m (plain arrays), bitwise */
 }
-pub fn bn_reduce(a: bn, m: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_reduce(a: bn, m: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut l = array::length m;
   let mut rem = array::make (l + 1) 0;
   let mut m_ext = array::make (l + 1) 0;
-  array::blit m 0 m_ext 0 l;
+  pub array: :blit m 0 m_ext 0 l,
   for bit = bn_bitlen a - 1 downto 0 {
     let mut carry = ref 0;
     for i = 0 to l {
@@ -239,7 +247,7 @@ pub fn bn_reduce(a: bn, m: bn, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
   array::sub rem 0 l
 
 }
-pub fn bytes_of_hex(hex: _) {
+pub fn bytes_of_hex(hex: RtAny) {
   let mut n = String::length hex / 2;
   let digit = |c| {  };
     match c {
@@ -251,36 +259,36 @@ pub fn bytes_of_hex(hex: _) {
 
 /* field arithmetic in Montgomery form over a prime modulus */
 }
-pub fn f_add(m: _, a: _, b: _) {
+pub fn f_add(m: RtAny, a: RtAny, b: RtAny) {
     bn_addmod a b m.mn
 }
-pub fn f_sub(m: _, a: _, b: _) {
+pub fn f_sub(m: RtAny, a: RtAny, b: RtAny) {
     bn_submod a b m.mn
 }
-pub fn f_mul(m: _, a: _, b: _) {
+pub fn f_mul(m: RtAny, a: RtAny, b: RtAny) {
     mont_mul m a b
 }
-pub fn f_sqr(m: _, a: _) {
+pub fn f_sqr(m: RtAny, a: RtAny) {
     mont_mul m a a
 }
-pub fn f_one(m: _) {
+pub fn f_one(m: RtAny) {
     mont_to m (bn_of_int 1 m.ml)
 }
-pub fn f_zero(m: _) {
+pub fn f_zero(m: RtAny) {
     array::make m.ml 0
 }
-pub fn f_of_int(m: _, v: _) {
+pub fn f_of_int(m: RtAny, v: RtAny) {
     mont_to m (bn_of_int v m.ml)
 }
-pub fn f_of_bytes_be(m: _, bytes: _) {
+pub fn f_of_bytes_be(m: RtAny, bytes: RtAny) {
     mont_to m (bn_of_bytes_be Vec<u8> m.ml)
 
 }
-pub fn f_inv(m: _, a: _) {
+pub fn f_inv(m: RtAny, a: RtAny) {
     mont_to m (bn_inv_prime m (mont_from m a))
 
 }
-pub fn f_pow(m: _, a: _, exp_bytes: _) {
+pub fn f_pow(m: RtAny, a: RtAny, exp_bytes: RtAny) {
   mont_to m (bn_modexp m (mont_from m a) exp_bytes)
 
 }
@@ -295,7 +303,7 @@ pub fn p25519_mont() {
 /* ---- X25519 (RFC 7748) ---- */
 
 }
-pub fn x25519(scalar: _, u: _) {
+pub fn x25519(scalar: RtAny, u: RtAny) {
   let mut m = lazy_mod::force p25519_mont;
   let mut kb = Vec<u8>::of_string scalar;
   Vec<u8>::set kb 0 (u8::chr (u8::code (Vec<u8>::get kb 0) & 248));
@@ -350,14 +358,14 @@ pub fn x25519(scalar: _, u: _) {
 pub struct Curve {
     pub cname: String,
     pub cp: mont,
-    pub cb: bn; /* Montgomery form */,
+    pub cb: bn, /* Montgomery form */
     pub cgx: bn,
     pub cgy: bn,
-    pub cn: mont; /* group order */,
+    pub cn: mont, /* group order */
     pub cbytes: i64,
 }
 
-pub fn make_curve(cname: _, p_hex: _, b_hex: _, gx_hex: _, gy_hex: _, n_hex: _, cbytes: _) {
+pub fn make_curve(cname: RtAny, p_hex: RtAny, b_hex: RtAny, gx_hex: RtAny, gy_hex: RtAny, n_hex: RtAny, cbytes: RtAny) {
   let mut cp = mont_of_bytes_be (bytes_of_hex p_hex);
   { cname;
     cp;
@@ -392,14 +400,14 @@ pub fn curve_p384() {
 }
 pub type EcPoint = bn * bn * bn /* Jacobian, Montgomery form */;
 
-pub fn ec_infinity(c: _, __arg1: _ /*RT-TODO: pattern :*/, ec_point: _) {
+pub fn ec_infinity(c: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
     (f_one c.cp, f_one c.cp, f_zero c.cp)
 }
-pub fn ec_is_infinity(__arg0: _ /*RT-TODO: pattern (_, _, z)*/) {
+pub fn ec_is_infinity(__arg0: RtAny /*RT-TODO: pattern (_, _, z)*/) {
     bn_is_zero z
 
 }
-pub fn ec_double(c: _, __arg1: _ /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __arg2: _ /*RT-TODO: pattern :*/, ec_point: _) {
+pub fn ec_double(c: RtAny, __arg1: RtAny /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __arg2: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
   if ec_is_infinity (x, y, z) || bn_is_zero y { ec_infinity c
   } else { {
     let mut m = c.cp;
@@ -423,7 +431,7 @@ pub fn ec_double(c: _, __arg1: _ /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __
     (x', y', z')
 }
 
-pub fn ec_add(c: _, __arg1: _ /*RT-TODO: pattern ((x1, y1, z1) : ec_point)*/, __arg2: _ /*RT-TODO: pattern ((x2, y2, z2) : ec_point)*/, __arg3: _ /*RT-TODO: pattern :*/, ec_point: _) {
+pub fn ec_add(c: RtAny, __arg1: RtAny /*RT-TODO: pattern ((x1, y1, z1) : ec_point)*/, __arg2: RtAny /*RT-TODO: pattern ((x2, y2, z2) : ec_point)*/, __arg3: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
   if ec_is_infinity (x1, y1, z1) { (x2, y2, z2)
   } else { if ec_is_infinity (x2, y2, z2) { (x1, y1, z1)
   } else { {
@@ -456,7 +464,7 @@ pub fn ec_add(c: _, __arg1: _ /*RT-TODO: pattern ((x1, y1, z1) : ec_point)*/, __
 }
   }
 
-pub fn ec_mul(c: _, scalar: bn, pt: ec_point, __arg3: _ /*RT-TODO: pattern :*/, ec_point: _) {
+pub fn ec_mul(c: RtAny, scalar: bn, pt: ec_point, __arg3: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
   let mut result = ref (ec_infinity c);
   for i = bn_bitlen scalar - 1 downto 0 {
     result = ec_double c *result;
@@ -465,7 +473,7 @@ pub fn ec_mul(c: _, scalar: bn, pt: ec_point, __arg3: _ /*RT-TODO: pattern :*/, 
   *result
 
 }
-pub fn ec_to_affine(c: _, __arg1: _ /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __arg2: _ /*RT-TODO: pattern :*/, __arg3: _ /*RT-TODO: pattern (bn * bn)*/, option: _) {
+pub fn ec_to_affine(c: RtAny, __arg1: RtAny /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __arg2: RtAny /*RT-TODO: pattern :*/, __arg3: RtAny /*RT-TODO: pattern (bn * bn)*/, option: RtAny) {
   if ec_is_infinity (x, y, z) { None
   } else { {
     let mut m = c.cp;
@@ -476,11 +484,11 @@ pub fn ec_to_affine(c: _, __arg1: _ /*RT-TODO: pattern ((x, y, z) : ec_point)*/,
     Some (ax, ay)
 }
 
-pub fn ec_generator(c: _, __arg1: _ /*RT-TODO: pattern :*/, ec_point: _) {
+pub fn ec_generator(c: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
     (c.cgx, c.cgy, f_one c.cp)
 
 }
-pub fn ec_pub_of_priv(c: _, d_bytes: _) {
+pub fn ec_pub_of_priv(c: RtAny, d_bytes: RtAny) {
   let mut d = bn_of_bytes_be d_bytes c.cn.ml;
   match ec_to_affine c (ec_mul c d (ec_generator c)) {
   None => None
@@ -489,7 +497,7 @@ pub fn ec_pub_of_priv(c: _, d_bytes: _) {
         ("\x04" + bn_to_bytes_be x c.cbytes + bn_to_bytes_be y c.cbytes)
 
 }
-pub fn ec_parse_pub(c: _, point: _) {
+pub fn ec_parse_pub(c: RtAny, point: RtAny) {
   if String::length point != (2 * c.cbytes) + 1 || point[0] != '\x04' {
     None
   } else { {
@@ -512,7 +520,7 @@ pub fn ec_parse_pub(c: _, point: _) {
 }
   }
 
-pub fn ec_z_of_hash(c: _, hash: _) {
+pub fn ec_z_of_hash(c: RtAny, hash: RtAny) {
   /* leftmost bitlen(n) bits of the hash */
   let mut nbits = bn_bitlen c.cn.mn;
   let mut hbits = String::length hash * 8;
@@ -537,7 +545,7 @@ pub fn ec_z_of_hash(c: _, hash: _) {
 }
   }
 
-pub fn der_encode_int(bytes: _) {
+pub fn der_encode_int(bytes: RtAny) {
   let strip = |i| {  };
     if i < String::length Vec<u8> - 1 && Vec<u8>[i] = '\000' { strip (i + 1)
     } else { i
@@ -547,7 +555,7 @@ pub fn der_encode_int(bytes: _) {
   "\x02" + String::make 1 (u8::chr (String::length body)) + body
 
 }
-pub fn ecdsa_sign(c: _, d_bytes: _, hash_code: _, msg: _, rng: _) {
+pub fn ecdsa_sign(c: RtAny, d_bytes: RtAny, hash_code: RtAny, msg: RtAny, rng: RtAny) {
   let mut hash = (hash_of_code hash_code) msg;
   let mut z = ec_z_of_hash c hash;
   let mut d = bn_of_bytes_be d_bytes c.cn.ml;
@@ -614,7 +622,7 @@ pub fn ed_i() {
 }
 pub type EdPoint = bn * bn * bn * bn /* x, y, z, t in Montgomery form */;
 
-pub fn ed_base(__arg0: _ /*RT-TODO: pattern :*/, ed_point: _) {
+pub fn ed_base(__arg0: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny) {
   let mut m = lazy_mod::force p25519_mont;
   let mut x = 
     f_of_bytes_be m
@@ -627,7 +635,7 @@ pub fn ed_base(__arg0: _ /*RT-TODO: pattern :*/, ed_point: _) {
   (x, y, f_one m, f_mul m x y)
 
 }
-pub fn ed_add(__arg0: _ /*RT-TODO: pattern ((x1, y1, z1, t1) : ed_point)*/, __arg1: _ /*RT-TODO: pattern ((x2, y2, z2, t2) : ed_point)*/, __arg2: _ /*RT-TODO: pattern :*/, ed_point: _) {
+pub fn ed_add(__arg0: RtAny /*RT-TODO: pattern ((x1, y1, z1, t1) : ed_point)*/, __arg1: RtAny /*RT-TODO: pattern ((x2, y2, z2, t2) : ed_point)*/, __arg2: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny) {
   let mut m = lazy_mod::force p25519_mont;
   let mut d = lazy_mod::force ed_d;
   let mut a_ = f_mul m (f_sub m y1 x1) (f_sub m y2 x2);
@@ -645,7 +653,7 @@ pub fn ed_add(__arg0: _ /*RT-TODO: pattern ((x1, y1, z1, t1) : ed_point)*/, __ar
   (f_mul m e f, f_mul m g h, f_mul m f g, f_mul m e h)
 
 }
-pub fn ed_mul(scalar: bn, pt: ed_point, __arg2: _ /*RT-TODO: pattern :*/, ed_point: _) {
+pub fn ed_mul(scalar: bn, pt: ed_point, __arg2: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny) {
   let mut m = lazy_mod::force p25519_mont;
   let mut result = 
     ref (f_zero m, f_one m, f_one m, f_zero m)
@@ -656,7 +664,7 @@ pub fn ed_mul(scalar: bn, pt: ed_point, __arg2: _ /*RT-TODO: pattern :*/, ed_poi
   *result
 
 }
-pub fn ed_encode(__arg0: _ /*RT-TODO: pattern ((x, y, z, _) : ed_point)*/, __arg1: _ /*RT-TODO: pattern :*/, string: _) {
+pub fn ed_encode(__arg0: RtAny /*RT-TODO: pattern ((x, y, z, _) : ed_point)*/, __arg1: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
   let mut m = lazy_mod::force p25519_mont;
   let mut zinv = f_inv m z;
   let mut xa = mont_from m (f_mul m x zinv);
@@ -667,7 +675,7 @@ pub fn ed_encode(__arg0: _ /*RT-TODO: pattern ((x, y, z, _) : ed_point)*/, __arg
   Vec<u8>::to_string b
 
 }
-pub fn ed_decode(bytes: string, __arg1: _ /*RT-TODO: pattern :*/, ed_point: _, option: _) {
+pub fn ed_decode(bytes: String, __arg1: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny, option: RtAny) {
   if String::length Vec<u8> != 32 { None
   } else { {
     let mut m = lazy_mod::force p25519_mont;
@@ -689,14 +697,14 @@ pub fn ed_decode(bytes: string, __arg1: _ /*RT-TODO: pattern :*/, ed_point: _, o
           "0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe"
       let mut x0 = f_pow m xx exp;
       let mut x = 
-        if bn_cmp (f_sqr m x0) xx = 0 { Some x0
+        if bn_cmp (f_sqr m x0) xx = 0 { Some(x0)
         } else { {
           let mut x1 = f_mul m x0 (lazy_mod::force ed_i);
-          if bn_cmp (f_sqr m x1) xx = 0 { Some x1 } else { None
+          if bn_cmp (f_sqr m x1) xx = 0 { Some(x1) } else { None
 }
       match x {
       None => None
-      Some x => 
+      Some(x) => 
           let mut x_plain = mont_from m x;
           if bn_is_zero x_plain && sign = 1 { None
           } else { {
@@ -708,3 +716,12 @@ pub fn ed_decode(bytes: string, __arg1: _ /*RT-TODO: pattern :*/, ed_point: _, o
     }
   }
 
+
+}
+}
+}
+}
+}
+}
+}
+}

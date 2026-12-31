@@ -7,33 +7,35 @@
 // form of the original's async install/write/privateDirectory.
 
 pub fn sha256<T0>(bytes: T0) {
- crate::provider_bedrock::sha256_hex bytes
+ crate::provider_bedrock::sha256_hex(bytes)
 }
 
 pub fn mkdir_p<T0, T1>(mode: T0, path: T1) {
   let /*RT-TODO rec*/ go path =
-    if path = "" || path = "." || path = "/" { /*RT-TODO if-then*/ ()
-    } else { /*RT-TODO else*/ if crate::sys::file_exists path { /*RT-TODO if-then*/ ()
-    } else { /*RT-TODO else*/ (
-      go (crate::filename::dirname path);
-      /*RT-TODO try*/ crate::unix::mkdir path mode /*RT-TODO with*/ crate::unix::unix_error (crate::unix::e_e_x_i_s_t, _, _) -> ())
+    if path = "" || path = "." || path = "/" { ()
+    } else { if crate::sys::file_exists(path) { ()
+    } else { (
+      go (crate::filename::dirname(path));
+      /*RT-TODO try*/ crate::unix::mkdir(path, mode) /*RT-TODO with*/ crate::unix::unix_error((crate::unix::e_e_x_i_s_t, _, _)) -> ())
   ;
   go path
 }
 
+}}
 pub fn private_directory<T0, T1>(directory: T0, name: T1) {
   mkdir_p 0o700 directory;
-  let info = crate::unix::lstat directory ;
-  if info.crate::unix::st_kind != crate::unix::s__d_i_r { /*RT-TODO if-then*/
-    panic! (crate::printf::sprintf "Unsafe {} directory: {}" name directory);
+  let info = crate::unix::lstat(directory) ;
+  if info.crate::unix::st_kind != crate::unix::s__d_i_r {
+    panic! (crate::printf::sprintf("Unsafe {} directory: {}", name, directory));
   // lstat does not follow symlinks: a symlink reports S_LNK above.
-  let uid = crate::unix::getuid () ;
-  if info.crate::unix::st_uid != uid { /*RT-TODO if-then*/
+  let uid = crate::unix::getuid(()) ;
+  if info.crate::unix::st_uid != uid {
     panic!
-      (crate::printf::sprintf "{} directory is owned by another user: {}" name directory);
-  crate::unix::chmod directory 0o700
+      (crate::printf::sprintf("{} directory is owned by another user: {}", name, directory));
+  crate::unix::chmod(directory, 0)o700
 }
 
+}}
 pub fn read_file<T0>(path: T0) {
   let channel = open_in_bin path ;
   let length = in_channel_length channel ;
@@ -43,25 +45,26 @@ pub fn read_file<T0>(path: T0) {
 }
 
 pub fn validate<T0, T1, T2>(file: T0, expected: T1, name: T2) {
-  let info = crate::unix::lstat file ;
-  if info.crate::unix::st_kind != crate::unix::s__r_e_g { /*RT-TODO if-then*/
-    panic! (crate::printf::sprintf "Unsafe {} executable: {}" name file);
-  let uid = crate::unix::getuid () ;
-  if info.crate::unix::st_uid != uid { /*RT-TODO if-then*/
-    panic! (crate::printf::sprintf "{} executable is owned by another user: {}" name file);
-  if sha256 (read_file file) != expected { /*RT-TODO if-then*/
-    panic! (crate::printf::sprintf "Cached {} checksum mismatch: {}" name file);
-  crate::unix::chmod file 0o755;
+  let info = crate::unix::lstat(file) ;
+  if info.crate::unix::st_kind != crate::unix::s__r_e_g {
+    panic! (crate::printf::sprintf("Unsafe {} executable: {}", name, file));
+  let uid = crate::unix::getuid(()) ;
+  if info.crate::unix::st_uid != uid {
+    panic! (crate::printf::sprintf("{} executable is owned by another user: {}", name, file));
+  if sha256 (read_file file) != expected {
+    panic! (crate::printf::sprintf("Cached {} checksum mismatch: {}", name, file));
+  crate::unix::chmod(file, 0)o755;
   file
 }
 
+}}}
 pub fn validate_if_present<T0, T1, T2>(file: T0, expected: T1, name: T2) {
   /*RT-TODO try*/
     let _ = (validate file expected name);
     true
   /*RT-TODO with*/
-  crate::unix::unix_error (crate::unix::e_n_o_e_n_t, _, _) => false
-  Sys_error _ if /*RT-TODO guard*/ !(crate::sys::file_exists file) => false
+  crate::unix::unix_error((crate::unix::e_n_o_e_n_t, _, _)) => false
+  Sys_error _ if /*RT-TODO guard*/ !(crate::sys::file_exists(file)) => false
 }
 
 pub fn counter() {
@@ -71,63 +74,64 @@ pub fn counter() {
 // rename, so no one runs a partly written copy.
 } // RT-TODO: value binding, call-site shape
 
-pub fn write<T0, T1, T2, T3, T4>(directory: T0, destination: T1, name: T2, bytes: T3, arg4: T4 /*RT-TODO pattern ~sha256:expected*/) {
+pub fn write<T0, T1, T2, T3, T4>(directory: T0, destination: T1, name: T2, bytes: T3, arg4: T4 /*RT-TODO pattern expected*/) {
   counter += 1;
   let temporary =
-    crate::filename::concat directory
-      (crate::printf::sprintf "{}.{}.{}-{}.tmp" name (crate::unix::getpid ()) counter
-         (int_of_float (crate::unix::gettimeofday () * 1_000_000.) & 0xFFFFFF))
+    crate::filename::concat(directory)
+      (crate::printf::sprintf("{}.{}.{}-{}.tmp", name, (crate::unix::getpid(())), counter)
+         (int_of_float (crate::unix::gettimeofday(()) * 1_000_000.) & 0xFFFFFF))
   ;
   (/*RT-TODO try*/
      let fd =
-       crate::unix::openfile temporary [ crate::unix::o__c_l_o_e_x_e_c; crate::unix::o__w_r_o_n_l_y; crate::unix::o__c_r_e_a_t; crate::unix::o__e_x_c_l ] 0o700
+       crate::unix::openfile(temporary, [ crate::unix::o__c_l_o_e_x_e_c, crate::unix::o__w_r_o_n_l_y, crate::unix::o__c_r_e_a_t, crate::unix::o__e_x_c_l ], 0)o700
      ;
      (/*RT-TODO try*/
         let /*RT-TODO rec*/ write_all offset =
-          if offset < crate::string::length bytes { /*RT-TODO if-then*/
+          if offset < crate::string::length(bytes) {
             let written =
-              crate::unix::write_substring fd bytes offset (crate::string::length bytes - offset)
+              crate::unix::write_substring(fd, bytes, offset, (crate::string::length(bytes) - offset))
             ;
             write_all (offset + written)
         ;
         write_all 0;
-        crate::unix::fsync fd
+        crate::unix::fsync(fd)
       /*RT-TODO with*/ exn ->
-        crate::unix::close fd;
+        crate::unix::close(fd);
         panic! /*RT-TODO raise*/ exn);
-     crate::unix::close fd;
-     crate::unix::chmod temporary 0o755;
-     (/*RT-TODO try*/ crate::unix::rename temporary destination
+     crate::unix::close(fd);
+     crate::unix::chmod(temporary, 0)o755;
+     (/*RT-TODO try*/ crate::unix::rename(temporary, destination)
       /*RT-TODO with*/ exn ->
-        if !(validate_if_present destination expected name) { /*RT-TODO if-then*/ panic! /*RT-TODO raise*/ exn)
+        if !(validate_if_present destination expected name) { panic! /*RT-TODO raise*/ exn)
    /*RT-TODO with*/ exn ->
-     (/*RT-TODO try*/ crate::sys::remove temporary /*RT-TODO with*/ Sys_error _ -> ());
+     (/*RT-TODO try*/ crate::sys::remove(temporary) /*RT-TODO with*/ Sys_error _ -> ());
      panic! /*RT-TODO raise*/ exn);
-  (/*RT-TODO try*/ crate::sys::remove temporary /*RT-TODO with*/ Sys_error _ -> ());
+  (/*RT-TODO try*/ crate::sys::remove(temporary) /*RT-TODO with*/ Sys_error _ -> ());
   validate destination expected name
 }
 
-pub fn install<T0, T1, T2, T3, T4, T5, T6>(arg0: T0 /*RT-TODO pattern ?(platform = Platform.node_platform)*/, arg1: T1 /*RT-TODO pattern ?(replace_invalid = false)*/, root: T2, name: T3, version: T4, arg5: T5 /*RT-TODO pattern ~sha256:expected*/, read: T6) {
+}}
+pub fn install<T0, T1, T2, T3, T4, T5, T6>(arg0: T0 /*RT-TODO pattern ?(platform = Platform.node_platform)*/, arg1: T1 /*RT-TODO pattern ?(replace_invalid = false)*/, root: T2, name: T3, version: T4, arg5: T5 /*RT-TODO pattern expected*/, read: T6) {
   private_directory root name;
   let directory =
-    crate::filename::concat root
-      (crate::printf::sprintf "{}-{}" version
-         (crate::string::sub expected 0 (min 16 (crate::string::length expected))))
+    crate::filename::concat(root)
+      (crate::printf::sprintf("{}-{}", version)
+         (crate::string::sub(expected, 0, (min 16 (crate::string::length(expected))))))
   ;
   private_directory directory name;
   // Windows only launches executables with their extension.
   let destination =
-    crate::filename::concat directory (if platform = "win32" { /*RT-TODO if-then*/ name  /*RT-TODO concat*/ +  ".exe" } else { /*RT-TODO else*/ name)
+    crate::filename::concat(directory, (if platform = "win32" { name  /*RT-TODO concat*/ +  ".exe" } else { name))
   ;
   let present =
-    if replace_invalid { /*RT-TODO if-then*/
+    if replace_invalid {
       /*RT-TODO try*/ validate_if_present destination expected name /*RT-TODO with*/ _ -> false
-    } else { /*RT-TODO else*/ validate_if_present destination expected name
+    } else { validate_if_present destination expected name
   ;
-  if present { /*RT-TODO if-then*/ destination
-  } else { /*RT-TODO else*/
+  if present { destination
+  } else {
     let bytes = read () ;
-    if sha256 bytes != expected { /*RT-TODO if-then*/
-      panic! (crate::printf::sprintf "Embedded {} checksum mismatch" name);
-    write directory destination name bytes /*RT-TODO label*/ sha256: expected
-}
+    if sha256 bytes != expected {
+      panic! (crate::printf::sprintf("Embedded {} checksum mismatch", name));
+    write directory destination name bytes , expected
+}}}}}

@@ -45,9 +45,9 @@ pub fn tool_hooks_of(ctx: RtAny, session: RtAny, agent: RtAny, emit: RtAny, run_
    codemode fetch opencode:// session.prompt (fetch.ts), so an
    admitted prompt actually runs its turn. */
 
-/* Inbox items admitted while their session's turn is running:
+/* Inbox items admitted while their sessionRtAny turn is running:
    promoted (session.inbox.delivered) by the next drain. */
-pub fn wake_pending_inbox(arg0: RtAny /* pattern: string, string list */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn wake_pending_inbox(arg0: RtAny /* pattern: String, Vec<String> */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 16
 }
 
@@ -60,18 +60,18 @@ pub fn wake_mutex() -> RtAny {
    below, so a session.compact admitted through fetch inside a
    TUI/run turn wakes the same executor serve uses, not only a
    serve-registered one. */
-pub fn compaction_wake_hook(arg0: RtAny /* pattern: string -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn compaction_wake_hook(arg0: RtAny /* hook type: RtAny /* pattern: String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
-pub fn compaction_wake_ctx_hook(arg0: RtAny /* pattern: context -> string -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn compaction_wake_ctx_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* session/title.ts: beside the first turn of an untitled root
    session, the title agent names it (small model preferred,
    primary fallback); a rename meanwhile wins. */
-pub fn title_in_flight(arg0: RtAny /* pattern: string, unit */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn title_in_flight(arg0: RtAny /* pattern: String, unit */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 16
 }
 
@@ -86,8 +86,8 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
       let first_user =
         crate::session::history session
         |> rt_list_find_map (function
-             | Message.User _ as message ->
-                 Some (crate::message::id message, crate::message::text_of message)
+             | crate::message::User _ as message ->
+                 Some ( crate_::message::id message, crate_::message::text_of message)
              | _ -> None)
       ;
       match (session.crate::session::parentID, untitled || regenerate, first_user) with
@@ -107,7 +107,7 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                       let primary = model ;
                       let preferred =
                         match agent.crate::agent::model with
-                        | Some (ref : crate::model_ref::t) ->
+                        | Some ( ref_: crate::model_ref::t) ->
                             Some
                               {
                                 crate::message::id = ref.model_id;
@@ -151,16 +151,16 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                             let recent =
                               crate::session::history session
                               |> rt_list_filter_map (function
-                                   | Message.User _ as message
+                                   | crate::message::User _ as message
                                      when crate::message::id message != first_id ->
                                        Some
                                          ("User: "
                                          + rt_string_trim
-                                             (crate::message::text_of message))
-                                   | Message.Assistant _ as message ->
+                                             ( crate_::message::text_of message))
+                                   | crate::message::Assistant _ as message ->
                                        let text =
                                          rt_string_trim
-                                           (crate::message::text_of message)
+                                           ( crate_::message::text_of message)
                                        ;
                                        if text = "" then None
                                        else Some ("Assistant: " + text)
@@ -210,7 +210,7 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                         match
                           crate::runner_routing::stream
                             on_event: (function
-                              | Turn.Text_delta { text = delta; _ } ->
+                              | crate::turn::Text_delta { text = delta; _ } ->
                                   rt_buffer_add_string text delta
                               | _ -> ())
                             (runner_config tools: [] kind: "title" ctx) request
@@ -224,8 +224,8 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                       ;
                       let once () =
                         match preferred with
-                        | Some ref when ref != primary -> (
-                            match attempt ref with
+                        | RtRef<Some> RtRef<when> != primary -> (
+                            match RtRef<attempt> with
                             | Some _ as title -> title
                             | None -> attempt primary)
                         | _ -> attempt primary
@@ -235,7 +235,7 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                          a failed title attempt retries after the turn
                          settles instead of giving up untitled. */
                       /* Total-duration cap: each attempt is up to two
-                         provider calls, so the delay list alone does
+                         provider calls, so the Vec<delay> alone does
                          not bound how long the title thread lives. */
                       let deadline = rt_unix_gettimeofday () + 60. ;
                       let retry delays =
@@ -290,7 +290,7 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
 /* Serve SSE producer (set by serve_with_events): the whole serve
    turn publishes through it (execution/status/step/text/reasoning/
    tool events on the SSE bus, publish-stream-event.ts). */
-pub fn serve_event_producer(erver_events: RtAny, t: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn serve_event_producer(erver_events: RtAny, t: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -299,20 +299,20 @@ pub fn serve_event_producer(erver_events: RtAny, t: RtAny, option: RtAny, ref: R
    half is delivered by Plugin_wiring itself. */
 // RT-TODO: compile-loop fix: closure, match arms/application
 // RT-TODO: pattern binding
-let () =
-  crate::plugin_wiring::set_tui_event_publisher (fun json ->
-      match *serve_event_producer with
-      | Some producer -> crate::server_events::publish_tui_event producer json
-      | None -> ())
+// RT-TODO init: let () =
+// RT-TODO init:   crate::plugin_wiring::set_tui_event_publisher (fun json ->
+// RT-TODO init:       match *serve_event_producer with
+// RT-TODO init:       | Some producer -> crate::server_events::publish_tui_event producer json
+// RT-TODO init:       | None -> ())
 
 
-/* stream_turn's result is a bare message for its many surfaces;
+/* stream_turnRtAny result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
    here per session for the surface that settles the turn: serve
    wake records it on the idle marker, run puts it in the json
    error line, TUI/mini settle the assistant message with it,
    ACP reports it as service-failure data. */
-pub fn last_turn_errors(arg0: RtAny /* pattern: string, Message.error */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn last_turn_errors(arg0: RtAny /* pattern: String, Message.error */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 8
 }
 
@@ -346,7 +346,7 @@ pub fn take_turn_error(session_id: RtAny, message: RtAny) -> RtAny {
    every policy decision, proposed or not, and may refuse it,
    flip it, or override the delay. Shared by step retries and
    compaction deliver() retries (compaction.ts policy input:
-   agent/model are the session context's). */
+   agent/model are the session contextRtAny). */
 /* Snowflake force-refresh failure is fatal in the original: it
    settles the turn with the refresh message instead of retrying.
    A dedicated exception, caught at both call sites, keeps it out
@@ -355,7 +355,7 @@ pub struct Retry_refresh_failed(pub String); // RT-STUB: OCaml exception
 
 // RT-TODO: compile-loop fix: extern, labelled arguments, list append, match arms/application
 pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model: RtAny, attempt: RtAny, error: RtAny, body: RtAny, retry: RtAny, delay_ms: RtAny, _unit: ()) -> RtAny {
-      /* Built-in provider retry hooks (plugin/provider/*.ts), applied
+      /* Built-in provider retry hooks (plugin/provider/* .ts), applied
          before external session.retry plugins as in the original
          registration order: Claude Agent never replays a turn;
          ChatGPT token-sharing refusal codes in the response body are
@@ -363,7 +363,7 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
          retries at 2s/4s; Google/Snowflake 401 at the first retry
          force-refreshes the saved OAuth credential and replays once
          immediately (Snowflake refresh failure is fatal in the
-         original, so it propagates; Google's is swallowed). */
+         original, so it propagates; GoogleRtAny is swallowed). */
       let contains haystack needle =
         let h = rt_string_length haystack and n = rt_string_length needle ;
         let go i = i + n <= h && (rt_string_sub haystack i n = needle || go (i + 1)) ;
@@ -371,7 +371,7 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
       ;
       let active_oauth integration_id method_id =
         match crate::credential::active_entry ctx.credentials integration_id with
-        | Some ({ crate::credential::value = Credential.OAuth { method_id = actual; _ }; _ } as entry)
+        | Some ({ crate::credential::value = crate::credential::OAuth { method_id = actual; _ }; _ } as entry)
           when actual = method_id ->
             Some entry
         | _ -> None
@@ -381,7 +381,7 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
         | Some build, Some entry -> (
             let rejected =
               match entry.crate::credential::value with
-              | Credential.OAuth { access; _ } -> Some access
+              | crate::credential::OAuth { access; _ } -> Some access
               | _ -> None
             ;
             /* Stale check: another process/turn may already have
@@ -389,7 +389,7 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
             match crate::credential::get ctx.credentials entry.id with
             | Some current
               when (match current.crate::credential::value with
-                    | Credential.OAuth { access; _ } -> Some access != rejected
+                    | crate::credential::OAuth { access; _ } -> Some access != rejected
                     | _ -> false) ->
                 true
             | _ -> (
@@ -408,16 +408,16 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
                         with
                         | Ok _ ->
                             ignore
-                              (crate::credential::update ctx.credentials entry.id ~value
+                              ( crate_::credential::update ctx.credentials entry.id ~value
                                  ());
                             true
                         | Error error ->
                             if fatal then
-                              raise (Retry_refresh_failed (crate::store_wiring::error_to_string error))
+                              raise (Retry_refresh_failed ( crate_::store_wiring::error_to_string error))
                             else false)
                     | None ->
                         ignore
-                          (crate::credential::update ctx.credentials entry.id ~value ());
+                          ( crate_::credential::update ctx.credentials entry.id ~value ());
                         true)
                 | Some (Error message) ->
                     if fatal then raise (Retry_refresh_failed message) else false
@@ -472,36 +472,36 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
         when crate::plugin_wiring::has_hook_point wiring domain: "session"
                name: "retry" -> (
           let event =
-            Json.Object
+            crate::json::Object
               [
-                ("sessionID", Json.String session_id);
-                ("agent", Json.String agent_id);
+                ("sessionID", crate::json::String session_id);
+                ("agent", crate::json::String agent_id);
                 ( "model",
                   crate::session_cmd::json_of_message_json
-                    (crate::message_json::model_ref_to_json model) );
+                    ( crate_::message_json::model_ref_to_json model) );
                 ( "error",
                   let base =
                     crate::session_cmd::json_of_message_json
-                      (crate::message_json::error_to_json (session_error error))
+                      ( crate_::message_json::error_to_json (session_error error))
                   ;
                   match (base, body) with
-                  | Json.Object fields, Some body ->
-                      Json.Object
+                  | crate::json::Object fields, Some body ->
+                      crate::json::Object
                         (fields
                         @ [
                             ( "response",
-                              Json.Object [ ("body", Json.String body) ] );
+                              crate::json::Object [ ("body", crate::json::String body) ] );
                           ])
                   | _ -> base );
-                ("attempt", Json.Number (string_of_int attempt));
+                ("attempt", crate::json::Number (string_of_int attempt));
                 ( "decision",
                   if retry then
-                    Json.Object
+                    crate::json::Object
                       [
-                        ("retry", Json.Bool true);
-                        ("delay", Json.Number (string_of_int delay_ms));
+                        ("retry", crate::json::Bool true);
+                        ("delay", crate::json::Number (string_of_int delay_ms));
                       ]
-                  else Json.Object [ ("retry", Json.Bool false) ] );
+                  else crate::json::Object [ ("retry", crate::json::Bool false) ] );
               ]
           ;
           match
@@ -512,12 +512,12 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
               match crate::json::find "decision" edited with
               | Some decision -> (
                   match crate::json::find "retry" decision with
-                  | Some (Json.Bool false) -> None
-                  | Some (Json.Bool true) ->
+                  | Some (crate::json::Bool false) -> None
+                  | Some (crate::json::Bool true) ->
                       crate::session_runner::apply_retry_hook ~delay_ms
                         (Some
                            (match crate::json::find "delay" decision with
-                            | Some (Json.Number text) ->
+                            | Some (crate::json::Number text) ->
                                 rt_option_value (float_of_string_opt text)
                                   default: (float_of_int delay_ms)
                             | _ -> float_of_int delay_ms))
@@ -528,7 +528,7 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
 
 /* Copilot Auto model resolution (github-copilot.ts
    experimental.model.resolve + route): the Auto pseudo-model is
-   replaced by the router's pick for this session, cached until the
+   replaced by the routerRtAny pick for this session, cached until the
    session token nears expiry, compaction, a tier change or an
    account change. Without discovery the model is left alone. */
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, list append, match arms/application
@@ -555,7 +555,7 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                 ;
                 let usable =
                   rt_option_bind cached
-                    (crate::subscription_models::copilot_auto::usable ~now_ms
+                    ( crate_::subscription_models::copilot_auto::usable ~now_ms
                        account: token ~tier)
                 ;
                 let route_result =
@@ -566,7 +566,7 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                         crate::session::history session
                         |> rt_list_rev
                         |> rt_list_find_map (function
-                             | Message.User _ as message -> Some message
+                             | crate::message::User _ as message -> Some message
                              | _ -> None)
                       ;
                       let prompt =
@@ -574,13 +574,13 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                       ;
                       let has_image =
                         match last_user with
-                        | Some (Message.User user) ->
+                        | Some (crate::message::User user) ->
                             rt_option_value user.files default: []
                             |> rt_list_exists (fun file ->
                                    match file with
-                                   | Message.Object fields -> (
+                                   | crate::message::Object fields -> (
                                        match rt_list_assoc_opt "mime" fields with
-                                       | Some (Message.String mime) ->
+                                       | Some (crate::message::String mime) ->
                                            rt_string_length mime >= 6
                                            && rt_string_sub mime 0 6 = "image/"
                                        | _ -> false)
@@ -612,7 +612,7 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                         match
                           crate::http_engine::request method_: "POST"
                             url: (root + "/auto") ~headers
-                            body: (Some (crate::json::to_string body)) redirects: 0
+                            body: (Some ( crate_::json::to_string body)) redirects: 0
                             ~curl_argv
                             deadline: (rt_unix_gettimeofday () + 5.0)
                             ()
@@ -621,8 +621,8 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                         | Ok collected -> (
                             let text =
                               match collected.engine with
-                              | Sqrequest.Curl -> collected.raw
-                              | Sqrequest.Sqrequest _ -> (
+                              | crate::sqrequest::Curl -> collected.raw
+                              | crate::sqrequest::Sqrequest _ -> (
                                   match crate::http_engine::split_head collected.raw with
                                   | Some (code, _headers, body)
                                     when code >= 200 && code < 300 ->
@@ -630,10 +630,10 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                                   | _ -> "")
                             ;
                             match collected.status with
-                            | Unix.WEXITED 0 -> (
+                            | crate::unix::WEXITED 0 -> (
                                 match crate::json::parse text with
                                 | Ok json ->
-                                    Subscription_models.Copilot_auto
+                                    crate::subscription_models::Copilot_auto
                                     .decode_picked json
                                 | Error _ -> None)
                             | _ -> None)
@@ -660,7 +660,7 @@ pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref)
                       })
 }
 
-/* Plugin-registered tools for this context's model surface
+/* Plugin-registered tools for this contextRtAny model surface
    (tool.ts transform): empty when no plugin registers tools, so
    the surface and prompt shape stay plugin-free identical. */
 // RT-TODO: compile-loop fix: match arms/application
@@ -676,7 +676,7 @@ pub fn plugin_surface_tools(ctx: RtAny) -> RtAny {
    the wire like the probe/compaction side calls (tool-gated
    upstreams refuse plain chat); prompt_tool_names:[] keeps
    the system prompt shape unchanged. Same system
-   prefix as the session's normal turn, like the model probe
+   prefix as the sessionRtAny normal turn, like the model probe
    and compaction summary -- and the same "compaction"
    request kind, so a hand-typed custom model that is not
    in the catalog routes exactly as it did in the probe
@@ -702,12 +702,12 @@ pub fn priten_generate(ctx: RtAny, session: Session, agent_id: RtAny, provider: 
       let turns =
         crate::session::history session
         |> rt_list_filter_map (function
-             | Message.User { text; _ } -> Some ("user", text)
-             | Message.Assistant _ as message ->
+             | crate::message::User { text; _ } -> Some ("user", text)
+             | crate::message::Assistant _ as message ->
                  let text = crate::message::text_of message ;
                  if rt_string_trim text = "" then None
                  else Some ("assistant", text)
-             | Message.Synthetic { text; _ } -> Some ("system", text)
+             | crate::message::Synthetic { text; _ } -> Some ("system", text)
              | _ -> None)
       ;
       let turns =
@@ -728,7 +728,7 @@ pub fn priten_generate(ctx: RtAny, session: Session, agent_id: RtAny, provider: 
             system_parts_for directory: (session_directory session)
               ~session ctx (agent_info ctx agent_id);
           history =
-            [ crate::message::user (crate::priten_auto::generation_prompt ~context) ];
+            [ crate::message::user ( crate_::priten_auto::generation_prompt ~context) ];
         }
       ;
       let text = rt_buffer_create 256 ;
@@ -742,17 +742,17 @@ pub fn priten_generate(ctx: RtAny, session: Session, agent_id: RtAny, provider: 
                try
                  crate::runner_routing::stream
                    on_event: (function
-                     | Turn.Text_delta { text = delta; _ } ->
+                     | crate::turn::Text_delta { text = delta; _ } ->
                          rt_buffer_add_string text delta
                      | _ -> ())
                    (runner_config ~session
-                      tools: (crate::runner_provider::agent_shape_tools ())
+                      tools: ( crate_::runner_provider::agent_shape_tools ())
                       prompt_tool_names: [] kind: "compaction"
                       output_cap: 256 ctx)
                    request
                with exn ->
                  Error
-                   (crate::session_runner::provider_error
+                   ( crate_::session_runner::provider_error
                       {
                         crate::message::type_ = "priten.generate.failed";
                         message = crate::printexc::to_string exn;

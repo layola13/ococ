@@ -4,6 +4,17 @@
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
 
+// RT-TODO: stitch prefix for run fragment (part 10 of 14): dummy
+// constructs recreating the delimiter stack at this split point so
+// the fragment parses as items; remove when run is reassembled
+// into callable parts. Original fragment text follows verbatim.
+pub fn run_part10_stitch() {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { match rt_stitch { _ => { { { { { { { { { { { { { { { { { { { { {
+{ { { { match rt_stitch { _ => { { { rt_stitch( match rt_stitch { _ => {
+
                                             }, 3 => { { edit_rate("Output price", price.base.output, ((| mut v: String /* RT-TODO: param type */ | {
                                             crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
                                             base: crate::ai_loop::Meter /* RT-TODO: record type inferred (ambiguous) */ {
@@ -151,7 +162,7 @@ use super::*;
                                             }
                                             }
                                             /* RT-TODO: try/with arms: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() /* deref * /,
+                                               crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Failed to save OpenRouter prices: ",
                                                printexc_to_string(exn)))))) */
@@ -216,7 +227,7 @@ use super::*;
                                             }
                                             }
                                             /* RT-TODO: try/with arms: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() /* deref * /,
+                                               crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Failed to save token prices: ",
                                                printexc_to_string(exn)))))) */
@@ -236,7 +247,7 @@ use super::*;
                                             }
                                             }
                                             /* RT-TODO: try/with arms: exn -> state =
-                                               crate::tui_app::show_toast((state).clone() /* deref * /,
+                                               crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Failed to clear token price: ",
                                                printexc_to_string(exn)))))) */
@@ -708,3 +719,12 @@ use super::*;
                                                its stop-the-world pause never lands on a keypress or a
                                                streaming frame */
                                             ref_new((unix_gettimeofday())); {
+// RT-TODO: stitch suffix: closers for the delimiter stack open
+// at this split point (see prefix note); remove on reassembly.
+}; }; }; }; }; }; }; }, ), ), ); }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }
+} // RT-TODO: stitch wrapper close (run_part10_stitch)

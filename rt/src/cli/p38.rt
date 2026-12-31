@@ -23,7 +23,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
         Some
           (fun payload ->
             match json_string_field payload "query" with
-            | None -> Error Server_gap.Websearch_provider_required
+            | None -> Error crate::server_gap::Websearch_provider_required
             | Some query -> (
                 let service = websearch_service_of ctx ;
                 match
@@ -33,31 +33,31 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                 with
                 | Ok response ->
                     Ok
-                      (Json.Object
+                      (crate::json::Object
                          [
-                           ("providerID", Json.String response.provider_id);
+                           ("providerID", crate::json::String response.provider_id);
                            ( "results",
-                             Json.Array
+                             crate::json::Array
                                (rt_list_map
-                                  (fun (result : crate::tool_web::websearch::search_result) ->
-                                    Json.Object
-                                      ([ ("url", Json.String result.url) ]
+                                  (fun ( result_: crate::tool_web::websearch::search_result) ->
+                                    crate::json::Object
+                                      ([ ("url", crate::json::String result.url) ]
                                       @ (match result.title with
                                          | Some title ->
-                                             [ ("title", Json.String title) ]
+                                             [ ("title", crate::json::String title) ]
                                          | None -> [])
                                       @ (match result.content with
                                          | Some content ->
-                                             [ ("content", Json.String content) ]
+                                             [ ("content", crate::json::String content) ]
                                          | None -> [])
                                       @ [
                                           ( "time",
-                                            Json.Object
+                                            crate::json::Object
                                               (match result.published with
                                               | Some published ->
                                                   [
                                                     ( "published",
-                                                      Json.Number
+                                                      crate::json::Number
                                                         (format! "%g"
                                                            published) );
                                                   ]
@@ -68,28 +68,28 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                 | Error error ->
                     Error
                       (match error with
-                       | Tool_web.Websearch.Provider_required ->
-                           Server_gap.Websearch_provider_required
-                       | Tool_web.Websearch.Provider_not_found id ->
-                           Server_gap.Websearch_provider_not_found id
-                       | Tool_web.Websearch.Disabled ->
-                           Server_gap.Websearch_disabled
-                       | Tool_web.Websearch.Request { provider_id; _ } ->
-                           Server_gap.Websearch_request_failed provider_id)));
+                       | crate::tool_web::Websearch.Provider_required ->
+                           crate::server_gap::Websearch_provider_required
+                       | crate::tool_web::Websearch.Provider_not_found id ->
+                           crate::server_gap::Websearch_provider_not_found id
+                       | crate::tool_web::Websearch.Disabled ->
+                           crate::server_gap::Websearch_disabled
+                       | crate::tool_web::Websearch.Request { provider_id; _ } ->
+                           crate::server_gap::Websearch_request_failed provider_id)));
       crate::server_gap::seed crate::server_gap::default_state "websearch"
         (rt_list_map
            (fun (provider : crate::tool_hooks::websearch::provider) ->
-             Json.Object
+             crate::json::Object
                [
-                 ("id", Json.String provider.id);
-                 ("name", Json.String provider.name);
+                 ("id", crate::json::String provider.id);
+                 ("name", crate::json::String provider.name);
                ])
            crate::tool_hooks::websearch::providers_sorted);
       /* plugin-browser (opencode.browser, connection.ts): grant/revoke
          write the ACCESS allow rules into session.permissions
          (machine.ts reconcileBrowserPermissions), recording the grant
          owner in plugin storage first / forgetting it after revoke so a
-         crash's stale grant is reconciled at startup; refuse reads
+         crashRtAny stale grant is reconciled at startup; refuse reads
          config/agent/session rules minus the grant, deny only, never
          prompts. */
       let browser_storage_namespace =
@@ -110,12 +110,12 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
         | None -> ()
       ;
       let browser_owner_json =
-        Json.Object
+        crate::json::Object
           [
-            ("host", Json.String (rt_unix_gethostname ()));
-            ("pid", Json.Number (string_of_int (rt_unix_getpid ())));
+            ("host", crate::json::String (rt_unix_gethostname ()));
+            ("pid", crate::json::Number (string_of_int (rt_unix_getpid ())));
             ( "location",
-              Json.Object [ ("directory", Json.String directory) ] );
+              crate::json::Object [ ("directory", crate::json::String directory) ] );
           ]
       ;
       let browser_write_permissions session_id allow =
@@ -126,7 +126,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
               match session.crate::session::permissions with
               | None -> None
               | Some _ ->
-                  Some (crate::permission::rules_of_json session.crate::session::permissions)
+                  Some ( crate_::permission::rules_of_json session.crate::session::permissions)
             ;
             match
               crate::browser_connection::reconcile_browser_permissions current allow
@@ -135,16 +135,16 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
             | Some rules ->
                 session.crate::session::permissions <-
                   Some
-                    (Json.Array
+                    (crate::json::Array
                        (rt_list_map
                           (fun (rule : crate::permission::rule) ->
-                            Json.Object
+                            crate::json::Object
                               [
-                                ("action", Json.String rule.action);
-                                ("resource", Json.String rule.resource);
+                                ("action", crate::json::String rule.action);
+                                ("resource", crate::json::String rule.resource);
                                 ( "effect",
-                                  Json.String
-                                    (crate::permission::effect_to_string rule.effect) );
+                                  crate::json::String
+                                    ( crate_::permission::effect_to_string rule.effect) );
                               ])
                           rules));
                 persist_session ctx session;
@@ -152,7 +152,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
       ;
       /* reconcileStaleGrants: a crash or SIGKILL skips the revokes, so a
          session keeps its grant with no attachment behind it. Revoke
-         this location's recorded grants except those of a process that
+         this locationRtAny recorded grants except those of a process that
          still runs (several servers can share one database). Runs
          before the RPC registers, so no attach here can race it. */
       let browser_reconcile_stale_grants () =
@@ -164,23 +164,19 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
               (fun (entry : crate::kv::entry) ->
                 let owner =
                   match
-                    ( crate::json::find "host" entry.value,
-                      crate::json::find "pid" entry.value,
-                      crate::json::find "location" entry.value )
+                    ( crate_::json::find "host" entry.value, crate_::json::find "pid" entry.value, crate_::json::find "location" entry.value )
                   with
-                  | Some (Json.String host), Some pid, Some location -> (
+                  | Some (crate::json::String host), Some pid, Some location -> (
                       match
-                        ( crate::json::as_int pid,
-                          crate::json::find "directory" location,
-                          crate::json::find "workspaceID" location )
+                        ( crate_::json::as_int pid, crate_::json::find "directory" location, crate_::json::find "workspaceID" location )
                       with
-                      | Some pid, Some (Json.String owner_directory), workspace ->
+                      | Some pid, Some (crate::json::String owner_directory), workspace ->
                           Some
                             ( host,
                               pid,
                               owner_directory,
                               match workspace with
-                              | Some (Json.String id) -> Some id
+                              | Some (crate::json::String id) -> Some id
                               | _ -> None )
                       | _ -> None)
                   | _ -> None
@@ -192,10 +188,10 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                       if host != rt_unix_gethostname () then true
                       else
                         try
-                          crate::platform::process::kill pid Platform.Process.Probe;
+                          crate::platform::process::kill pid crate::platform::Process.Probe;
                           true
-                        with Unix.Unix_error (Unix.EPERM, _, _) -> true
-                        | Unix.Unix_error _ -> false
+                        with crate::unix::Unix_error (crate::unix::EPERM, _, _) -> true
+                        | crate::unix::Unix_error _ -> false
                     ;
                     if
                       owner_directory = directory && workspace_id = None
@@ -208,7 +204,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                       ignore (browser_write_permissions session_id false);
                       browser_storage_remove entry.key
                     })
-              (crate::kv::scan_all db prefix)
+              ( crate_::kv::scan_all db prefix)
       ;
       browser_reconcile_stale_grants ();
       crate::browser_tools::grant_hook =
@@ -234,7 +230,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
             match crate::session_store::get ctx.store session_id with
             | None -> Some ("Session not found: " + session_id)
             | Some session ->
-                /* rulesFor: the agent's configured rules (an agent core
+                /* rulesFor: the agentRtAny configured rules (an agent core
                    cannot resolve is denied everything), then the
                    session's own rules minus the grant. The ACCESS deny
                    appended for listing is not part of this read. */
@@ -248,7 +244,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                             {
                               crate::permission::action = "*";
                               resource = "*";
-                              effect = Permission.Deny;
+                              effect = crate::permission::Deny;
                             };
                           ])
                   | None ->
@@ -257,7 +253,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                 let session_rules =
                   crate::permission::rules_of_json session.crate::session::permissions
                   |> rt_list_filter (fun rule ->
-                         not (crate::browser_connection::is_grant_rule rule))
+                         not ( crate_::browser_connection::is_grant_rule rule))
                 ;
                 crate::browser_connection::denial (configured @ session_rules)
                   operations);
@@ -273,15 +269,15 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
       crate::browser_tools::prompt_hook =
         Some
           (fun ~session_id ->
-            /* A child copies its parent's permissions, grant included,
+            /* A child copies its parentRtAny permissions, grant included,
                but not the attachment: revoke while its prompt is
                admitted, unless it has an attachment of its own. */
             match crate::session_store::get ctx.store session_id with
             | Some session
               when session.crate::session::parentID != None
                    && rt_list_exists crate::browser_connection::is_grant_rule
-                        (crate::permission::rules_of_json session.crate::session::permissions)
-                   && not (crate::browser_tools::has_session session_id) ->
+                        ( crate_::permission::rules_of_json session.crate::session::permissions)
+                   && not ( crate_::browser_tools::has_session session_id) ->
                 ignore (browser_write_permissions session_id false)
             | _ -> ());
       crate::browser_tools::stream_enabled_hook =
@@ -307,7 +303,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                         try
                           socket.crate::server_gap::send_binary data;
                           Ok ()
-                        with exn -> Error (crate::printexc::to_string exn));
+                        with exn -> Error ( crate_::printexc::to_string exn));
                     buffered_amount = socket.crate::server_gap::buffered_amount;
                     ready_state = socket.crate::server_gap::ready_state;
                     ping = socket.crate::server_gap::ping;
@@ -349,7 +345,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
             if rpc_id = crate::goal::plugin_id && method_ = "get" then
               match
                 rt_option_bind input (fun input ->
-                    rt_option_bind (crate::json::find "sessionID" input) crate::json::as_string)
+                    rt_option_bind ( crate_::json::find "sessionID" input) crate::json::as_string)
               with
               | Some session_id -> (
                   match goal_of ctx with
@@ -358,7 +354,7 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
                         (Some
                            (match crate::goal_wire::rpc_get goal session_id with
                             | Some state -> crate::goal::state_to_json state
-                            | None -> Json.Null))
+                            | None -> crate::json::Null))
                   | None ->
                       Error
                         ( "rpc.unavailable",
@@ -377,9 +373,9 @@ pub fn configure_server_hooks(ctx: RtAny, directory: RtAny, mcp_registry: RtAny)
             | Some host -> (
                 match
                   crate::plugin_js::rpc_call host ~rpc_id method_name: method_
-                    input: (rt_option_value input default: Json.Null)
+                    input: (rt_option_value input default: crate::json::Null)
                 with
-                | Ok Json.Null -> Ok None
+                | Ok crate::json::Null -> Ok None
                 | Ok output -> Ok (Some output)
                 | Error failure ->
                     Error (failure.type_, failure.message, failure.data))
@@ -469,7 +465,7 @@ pub fn serve_command(args: RtAny) -> RtAny {
                      crate::server_gap::configure ~directory
                        project_id: (project_id_of directory)
                        machine_relays: 
-                         (crate::cli_wire::machine_relays_of_entries
+                         ( crate_::cli_wire::machine_relays_of_entries
                             ctx.config_entries)
                        ~pty_handoff ();
                      /* V1Migration.layer fork + goal plugin load
@@ -510,7 +506,7 @@ pub fn serve_command(args: RtAny) -> RtAny {
                          tmp: paths.tmp ~worktree deep: ctx.deep ~models
                          ~providers ~all_providers ?default_model
                          agents: 
-                           (rt_list_map server_agent_json (crate::agent::list ctx.agents))
+                           (rt_list_map server_agent_json ( crate_::agent::list ctx.agents))
                          compaction_wake: (fun session_id ->
                            /* Original execution.wake is async: the
                               compact response returns with the item
@@ -555,12 +551,12 @@ pub fn serve_command(args: RtAny) -> RtAny {
                                  crate::server_events::publish producer
                                    type_: "session.skill.activated"
                                    data: 
-                                     (Json.Object
+                                     (crate::json::Object
                                         [
-                                          ("sessionID", Json.String session_id);
-                                          ("id", Json.String id);
-                                          ("name", Json.String name);
-                                          ("text", Json.String text);
+                                          ("sessionID", crate::json::String session_id);
+                                          ("id", crate::json::String id);
+                                          ("name", crate::json::String name);
+                                          ("text", crate::json::String text);
                                         ]))
                                *serve_event_producer)
                          skill_registry: (fun ~directory -> skills_of ~directory ctx)
@@ -583,7 +579,7 @@ pub fn serve_command(args: RtAny) -> RtAny {
                                 (rt_list_find_opt
                                    (fun (skill : crate::instructions::skill) ->
                                      skill.id = resolved)
-                                   (crate::mcp_skill::skills registry)))))
+                                   ( crate_::mcp_skill::skills registry)))))
                          prompt_hook: (fun session_id: _ message_id: _ ~event ->
                            match ctx.plugin_wiring with
                            | None -> event
@@ -595,21 +591,21 @@ pub fn serve_command(args: RtAny) -> RtAny {
                                | Ok edited -> edited
                                | Error _ -> event))
                          config_entries: 
-                           (crate::server_seed::entries_json ctx.config_entries)
+                           ( crate_::server_seed::entries_json ctx.config_entries)
                          config_defect: *serve_config_defect
                          persist_session: (persist_session ctx)
                          remove_session: (fun session_id ->
-                           let result =
+                           let result_ =
                              match ctx.wired with
                              | Some wired ->
                                  crate::result::map_error crate::store_wiring::error_to_string
-                                   (crate::store_wiring::remove_session wired session_id)
+                                   ( crate_::store_wiring::remove_session wired session_id)
                              | None -> (
                                  match
                                    crate::session_store::remove ctx.store session_id
                                  with
                                  | Ok () -> Ok ()
-                                 | Error (Session_store.Not_found id) ->
+                                 | Error (crate::session_store::Not_found id) ->
                                      Error ("Session not found: " + id))
                            in
                            (match result with
@@ -634,17 +630,17 @@ pub fn serve_command(args: RtAny) -> RtAny {
                         experimental.flag.get serve. */
                      let sync_server_config () =
                        crate::server_handlers::set_config_entries server_ctx
-                         (crate::server_seed::entries_json ctx.config_entries);
+                         ( crate_::server_seed::entries_json ctx.config_entries);
                        crate::server_gap::set_flags crate::server_gap::default_state
-                         (Json.Object
+                         (crate::json::Object
                             (rt_list_map
                                (fun (key, flag_state) ->
                                  ( key,
-                                   Json.Bool flag_state.crate::server_seed::enabled ))
-                               (crate::server_seed::resolve_flags
+                                   crate::json::Bool flag_state.crate::server_seed::enabled ))
+                               ( crate_::server_seed::resolve_flags
                                   channel: app_channel ctx.config_entries)
                             @ [ ( "automations",
-                                  Json.Bool
+                                  crate::json::Bool
                                     (rt_option_value ctx.config.crate::config::automations
                                        default: true) ) ]))
                      ;
@@ -652,7 +648,7 @@ pub fn serve_command(args: RtAny) -> RtAny {
                      crate::server_gap::set_config_reload crate::server_gap::default_state
                        (fun () ->
                          ignore (reload_config_now ctx ~paths ~directory));
-                     let result =
+                     let result_ =
                        serve_with_events paths options server_ctx
                      ;
                      close_context ctx;
@@ -674,7 +670,7 @@ pub fn mcp_list_command(args: RtAny) -> RtAny {
       else if has_version args then print_version ()
       else
         match
-          parse_spec command: "opencode mcp list" value_flags: [] bool_flags: []
+          parse_spec command: "opencode Vec<mcp>" value_flags: [] bool_flags: []
             args
         with
         | Error message -> error_exit mcp_list_help message
@@ -689,7 +685,7 @@ pub fn mcp_list_command(args: RtAny) -> RtAny {
             | Ok (Some endpoint) -> (
                 match remote_data endpoint method_: "GET" "/api/mcp" None with
                 | Error message -> prerr_endline message; 1
-                | Ok (Json.Array rows) ->
+                | Ok (crate::json::Array rows) ->
                     let servers =
                       rt_list_filter_map
                         (fun row ->
@@ -698,24 +694,24 @@ pub fn mcp_list_command(args: RtAny) -> RtAny {
                           | Some name ->
                               let status =
                                 match crate::json::find "status" row with
-                                | Some (Json.Object _ as st) -> (
+                                | Some (crate::json::Object _ as st) -> (
                                     match remote_string st "status" with
-                                    | Some "connected" -> Mcp.Connected
-                                    | Some "disabled" -> Mcp.Disabled
+                                    | Some "connected" -> crate::mcp::Connected
+                                    | Some "disabled" -> crate::mcp::Disabled
                                     | Some "failed" ->
-                                        Mcp.Failed
+                                        crate::mcp::Failed
                                           (rt_option_value
                                              (remote_string st "error")
                                              default: "")
                                     | Some "needs_auth" ->
-                                        Mcp.Needs_auth
+                                        crate::mcp::Needs_auth
                                           (rt_option_value
                                              (remote_string st "error")
                                              default: "")
-                                    | _ -> Mcp.Pending)
-                                | Some (Json.String "connected") -> Mcp.Connected
-                                | Some (Json.String "disabled") -> Mcp.Disabled
-                                | _ -> Mcp.Pending
+                                    | _ -> crate::mcp::Pending)
+                                | Some (crate::json::String "connected") -> crate::mcp::Connected
+                                | Some (crate::json::String "disabled") -> crate::mcp::Disabled
+                                | _ -> crate::mcp::Pending
                               ;
                               Some
                                 {
@@ -725,7 +721,7 @@ pub fn mcp_list_command(args: RtAny) -> RtAny {
                                 })
                         rows
                     ;
-                    print_string (crate::mcp::render_list servers);
+                    print_string ( crate_::mcp::render_list servers);
                     0
                 | Ok _ -> prerr_endline "Invalid response from server"; 1)
             | Ok None ->
@@ -737,13 +733,13 @@ pub fn mcp_list_command(args: RtAny) -> RtAny {
                   {
                     crate::mcp::name;
                     status =
-                      (if crate::mcp::server_disabled server then Mcp.Disabled
-                       else Mcp.Pending);
+                      (if crate::mcp::server_disabled server then crate::mcp::Disabled
+                       else crate::mcp::Pending);
                     title = None;
                   })
                 config.servers
             ;
-            print_string (crate::mcp::render_list servers);
+            print_string ( crate_::mcp::render_list servers);
             close_context ctx;
             0
 }
@@ -819,7 +815,7 @@ pub fn mcp_add_command(args: RtAny) -> RtAny {
                                (/$bunfs/root/chunk-8zpbk6kj.js:2:352)" ])
                  | Ok server ->
                      let directory =
-                       if input.global then (crate::platform::paths::current ()).config
+                       if input.global then ( crate_::platform::paths::current ()).config
                        else rt_sys_getcwd ()
                      in
                      let config_path = crate::mcp::resolve_config_path directory in
@@ -840,9 +836,9 @@ pub fn mcp_add_command(args: RtAny) -> RtAny {
                      (try
                         let channel = open_out_bin config_path ;
                         output_string channel
-                          (crate::mcp::add_to_config_text existing name server);
+                          ( crate_::mcp::add_to_config_text existing name server);
                         close_out channel;
-                        print_string (crate::mcp::added_message name config_path);
+                        print_string ( crate_::mcp::added_message name config_path);
                         0
                       with Sys_error message ->
                         prerr_endline message;
@@ -872,15 +868,15 @@ pub fn clack_log(symbol: RtAny, message: RtAny) -> RtAny {
 pub fn mcp_registry(ctx: RtAny) -> RtAny {
       crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
         directory: (rt_sys_getcwd ()) ~version
-        managed: (crate::managed_policy::statements_of_entries ctx.config_entries)
+        managed: ( crate_::managed_policy::statements_of_entries ctx.config_entries)
         apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
         kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
         workspace_id: None /* local location: workspaceID undefined */
         credentials: ctx.credentials
         identity_service: (identity_service_of ctx)
         identities: 
-          (crate::identity_wire::configured
-             (crate::cli_wire::entries_configs ctx.config_entries))
+          ( crate_::identity_wire::configured
+             ( crate_::cli_wire::entries_configs ctx.config_entries))
         ctx.config
 }
 
@@ -894,7 +890,7 @@ pub fn sync_credentials(ctx: RtAny, before: RtAny) -> RtAny {
       | None -> Ok ()
       | Some wired ->
           let after = crate::credential::all ctx.credentials ;
-          let result = ref (Ok ()) ;
+          let result_ = ref (Ok ()) ;
           let run operation =
             match *result with
             | Error _ -> ()

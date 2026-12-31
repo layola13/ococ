@@ -1,100 +1,99 @@
 // Ported from lib/subscription_models.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 module Google_quota = struct
-  let plan = "Google AI Ultra"
+  pub const plan: &str = "Google AI Ultra";
   let name = plan + " plan"
-  let guide_url = "https://ai.dev/connect"
-  let plans_url = "https://ai.dev/ultra"
-  let burst = "Google is limiting requests right now. Retrying shortly."
-
-  let unavailable =
+  pub const guide_url: &str = "https://ai.dev/connect";
+  pub const plans_url: &str = "https://ai.dev/ultra";
+  pub const burst: &str = "Google is limiting requests right now. Retrying shortly.";
+  pub const unavailable: &str =
     "This model or feature isn't available on the " + name
     + ". Switch to another Gemini model or use a Gemini API key."
 
   /* http.request: /interactions -> /interactions:createPerUserQuota,
      x-goog-api-key becomes a bearer token, plain harness UA. */
-  let rewrite_url url =
+  let rewrite_url = |url|
     let suffix = "/interactions";
-    let n = string_length url and m = string_length suffix;
-    if n >= m && string_sub url (n - m) m = suffix {
+    let n = string_length url; let m = string_length suffix;
+    if n >= m && string_sub url (n - m) m == suffix {
       string_sub url 0 (n - m) + "/interactions:createPerUserQuota"
     } else { url
 
-  let user_agent version =
+  let user_agent = |version|
     let semver =
       let parts = string_split_on_char '.' version;
       match parts { /* RT-TODO: match arms/close */
-      a  /* RT-TODO: cons */ +  b  /* RT-TODO: cons */ +  c  /* RT-TODO: cons */ +  _ =>           let digits s =
+      a  /* RT-TODO: cons */ +  b  /* RT-TODO: cons */ +  c  /* RT-TODO: cons */ +  _ =>           let digits = |s|
             s != ""
             && string_for_all (|ch| ch >= '0' && ch <= '9') s;
           digits a && digits b
           && digits
                (let /* RT-TODO: local rec fn */ take i =
-                  if i < string_length c && c.[i] >= '0' && c.[i] <= '9' { take (i + 1)
+                  if i < string_length c && c[i] >= '0' && c[i] <= '9' { take (i + 1)
                   } else { string_sub c 0 i;
                 take 0)
       _ => false;
     "opencode/" + if semver { version } else { "0.0.0"
 
-  let contains_ci haystack needle =
+  let contains_ci = |haystack, needle|
     let haystack = string_lowercase_ascii haystack;
     let needle = string_lowercase_ascii needle;
-    let n = string_length haystack and m = string_length needle;
+    let n = string_length haystack; let m = string_length needle;
     let /* RT-TODO: local rec fn */ go i = i + m <= n && (string_sub haystack i m = needle || go (i + 1));
     m = 0 || go 0
 
-  let retry_in text =
+  let retry_in = |text|
     /* "19104s" (RetryInfo) or "Please retry in 5h18m24s". */
     let lower = string_lowercase_ascii (string_trim text);
     let start =
       let marker = "retry in ";
-      let n = string_length lower and m = string_length marker;
+      let n = string_length lower; let m = string_length marker;
       let /* RT-TODO: local rec fn */ find i =
         if i + m > n { None
-        } } else { if string_sub lower i m = marker { Some (i + m)
+        } else { if string_sub lower i m = marker { Some (i + m)
         } else { find (i + 1);
-      match find 0 { /* RT-TODO: match arms/close */ Some i => i | None => 0;
-    let mut total = 0. and i = ref start and ok = ref false;
+      match find 0 { /* RT-TODO: match arms/close */ Some(i) => i | None => 0;
+    let mut = |total| 0.; let i = ref start and ok = std::sync::Arc::new(std::sync::Mutex::new(false));
     while i < string_length lower {
-      let mut j = i;
+      let mut = |j| i;
       while
         j < string_length lower
-        && ((lower.[j] >= '0' && lower.[j] <= '9') || lower.[j] = '.')
-      do
+        && ((lower[j] >= '0' && lower[j] <= '9') || lower[j] = '.')
+      {
         j += 1
       };
       if j > i && j < string_length lower { {
         let unit =
-          match lower.[j] { /* RT-TODO: match arms/close */
-          'h' => Some 3600.
-          'm' => Some 60.
-          's' => Some 1.
+          match lower[j] { /* RT-TODO: match arms/close */
+          'h' => Some(3600).,
+          'm' => Some(60).,
+          's' => Some(1).,
           _ => None;
-        match (unit, float_of_string_opt (string_sub lower i (j - i))) { /* RT-TODO: match arms/close */
-        Some unit, Some value =>             total = total + (value * unit);
+        match ((), float_of_string_opt (string_sub lower i (j - i))) { /* RT-TODO: match arms/close */
+        Some(()), Some(value) =>             total = total + (value * unit);
             ok = true;
             i = j + 1
         _ => i = string_length lower
-      }
-      } else { i: string_length lower
+}
+      else { i: string_length lower
     };
     if ok { total } else { 0.
 
-  let duration seconds =
+  let duration = |seconds|
     let total = max 1 (int_of_float (float_round (seconds / 60.)));
     if total >= 1440 {
       printf_sprintf "%dd %dh" (total / 1440) (total % 1440 / 60)
-    } } else { if total >= 60 { printf_sprintf "%dh %dm" (total / 60) (total % 60)
+    } else { if total >= 60 { printf_sprintf "%dh %dm" (total / 60) (total % 60)
     } else { printf_sprintf "%dm" total
 
-  type violation = { quota_id : string option; quota_value : string option }
+  type violation = { quota_id : Option<String>, quota_value : Option<String> }
 
   let allowance_id = match _arg { /* RT-TODO: function arms/close */
-    None => false
-    Some id =>         list_exists (contains_ci id) [ "Month"; "Per30Days"; "Week"; "PerDay" ]
+    None => false,
+    Some(id) =>         list_exists (contains_ci id) [ "Month", "Per30Days", "Week", "PerDay" ]
 
   /* describeLimit: Google's three 429s. */
-  let describe_limit ~message ~violations ~wait =
+  let describe_limit = |message, violations, wait|
     let allowance =
       contains_ci message "reached your monthly"
       || contains_ci message "reached today's";
@@ -106,26 +105,26 @@ module Google_quota = struct
       && (contains_ci message "per month)" || contains_ci message "per day)");
     let violation =
       match list_find_opt (|v| allowance_id v.quota_id) violations { /* RT-TODO: match arms/close */
-      Some _ as found => found
-      None => ( match violations { /* RT-TODO: match arms/close */ v  /* RT-TODO: cons */ +  _ => Some v | Vec::new() => None);
+      Some _ as found => found,
+      None => ( match violations { /* RT-TODO: match arms/close */ v  /* RT-TODO: cons */ +  _ => Some(v) | Vec::new() => None);
     let upgrade_only =
       contains_ci message "please upgrade your tier"
-      && not (contains_ci message "please retry in")
+      && !(contains_ci message "please retry in")
       && wait <= 0.;
     if
       sanitized_zero
-      || ((not allowance)
+      || ((!allowance)
           && ((match violation { /* RT-TODO: match arms/close */
-               Some { quota_value: Some "0"; _ } => true
+               Some { quota_value: Some("0"), _ } => true,
                _ => false)
               || upgrade_only))
-    then unavailable
-    } } else { if
-      (not allowance) && (not sanitized)
-      && not (allowance_id (option_bind violation (|v| v.quota_id)))
+    { unavailable }
+    else { if
+      (!allowance) && (!sanitized)
+      && !(allowance_id (option_bind violation (|v| v.quota_id)))
       && wait < 300.
-    then burst
-    } else {
+    { burst }
+    else {
       let reset =
         if wait >= 300. { " It resets in " + duration wait + "." } else { "";
       "You've reached your monthly " + plan
@@ -133,27 +132,27 @@ module Google_quota = struct
       + " Switch to a Gemini API key (https://aistudio.google.com/apikey) or \
          wait for it to reset. Learn more: " + guide_url
 
-  let describe ~status ~message ~body =
-    if status = 400 {
+  let describe = |status, message, body|
+    if status == 400 {
       if
         contains_ci message "not supported for per-user quota"
         || contains_ci message "isn't supported for this request"
         || contains_ci message "aren't supported for this request"
-      then Some unavailable
-      } } else { if
+      { Some(unavailable) }
+      else { if
         contains_ci message "location is not supported"
         || contains_ci message "not available in your current location"
-      then
+      {
         Some
           "Gemini API access isn't available in your region. See \
            https://ai.google.dev/gemini-api/docs/available-regions."
       } else { None
-    } } else { if
+    } else { if
       list_exists (contains_ci body)
-        [ "scope"; "SERVICE_DISABLED"; "serviceusage";
+        [ "scope", "SERVICE_DISABLED", "serviceusage",
           "oauth client is not authorized" ]
-    then None
-    } else {
+    { None }
+    else {
       Some
         ("Your Google account doesn't have an eligible " + name + ". Upgrade to "
        + plan + " at " + plans_url + " or use a Gemini API key.")
@@ -162,124 +161,126 @@ module Google_quota = struct
      rewritten; burst keeps 429 + Retry-After (default 15s), the rest
      become 402 quota errors shown once. Returns (status, message,
      retry_after_s option). */
-  let rewrite_error ~status ~body ~retry_after_header =
-    if not (list_mem status [ 400; 402; 403; 429 ]) { None
+  let rewrite_error = |status, body, retry_after_header|
+    if !(list_mem status [ 400, 402, 403, 429 ]) { None
     } else {
       match crate::json::parse body { /* RT-TODO: match arms/close */
-      Err _ => None
-      Ok json => (
+      Err(_) => None,
+      Ok(json) => (
           match field "error" json { /* RT-TODO: match arms/close */
-          None => None
+          None => None,
           Some (crate::json::String message) =>               let wait =
                 match retry_after_header { /* RT-TODO: match arms/close */
-                Some seconds => seconds
+                Some(seconds) => seconds,
                 None => retry_in message;
               let copy =
-                if status = 429 {
-                  Some (describe_limit ~message ~violations:Vec::new() ~wait)
-                } else { describe ~status ~message ~body;
+                if status == 429 {
+                  Some (describe_limit message Vec::new() wait)
+                } else { describe status message body;
               option_map
                 (|copy|                   if copy = burst {
                     (429, copy, Some (max wait 15.  /* RT-TODO: pipe */  ceil))
-                  } else { (402, copy, None))
+                  } else { (402, copy, None) }
                 copy
-          Some error =>               let message =
-                option_value (fstring "message" error) ~default:"";
+          Some(error) =>               let message =
+                option_value (fstring "message" error) "";
               let details = farray "details" error;
               let violations =
                 details
-                > list_filter (|detail|                        match fstring "@type" detail { /* RT-TODO: match arms/close */
-                       Some type_ =>                            let suffix = "google.rpc.QuotaFailure";
+                list_filter (|detail|                        match fstring "@type" detail { /* RT-TODO: match arms/close */
+                       Some(type_) =>                            let suffix = "google.rpc.QuotaFailure";
                            string_length type_ >= string_length suffix
                            && string_sub type_
                                 (string_length type_ - string_length suffix)
                                 (string_length suffix)
                               = suffix
                        None => false)
-                > list_concat_map (|detail|                        farray "violations" detail
-                       > list_map (|violation|                               {
+                list_concat_map (|detail|                        farray "violations" detail
+                       list_map (|violation|                               {
                                 quota_id = fstring "quotaId" violation;
                                 quota_value =
                                   (match field "quotaValue" violation { /* RT-TODO: match arms/close */
-                                   Some (crate::json::String value) => Some value
-                                   Some (crate::json::Number value) => Some value
+                                   Some (crate::json::String value) => Some(value),
+                                   Some (crate::json::Number value) => Some(value),
                                    _ => None);
                               }));
               let retry_delay =
                 details
-                > list_find_map (|detail|                        match fstring "@type" detail { /* RT-TODO: match arms/close */
-                       Some type_
-                         when contains_ci type_ "google.rpc.RetryInfo" =>                            fstring "retryDelay" detail
+                list_find_map (|detail|                        match fstring "@type" detail { /* RT-TODO: match arms/close */
+                       Some(type_)
+                         if contains_ci type_ "google.rpc.RetryInfo" =>                            fstring "retryDelay" detail,
                        _ => None)
-                > option_value ~default:"";
+                option_value "";
               let wait =
                 match retry_after_header { /* RT-TODO: match arms/close */
-                Some seconds when seconds > 0. => seconds
+                Some(seconds) if seconds > 0. => seconds,
                 _ =>                     let from_info = retry_in retry_delay;
                     if from_info > 0. { from_info } else { retry_in message;
               let copy =
-                if status = 429 {
-                  Some (describe_limit ~message ~violations ~wait)
-                } else { describe ~status ~message ~body;
+                if status == 429 {
+                  Some (describe_limit message violations wait)
+                } else { describe status message body;
               option_map
                 (|copy|                   if copy = burst {
-                    (429, copy, Some (ceil (if wait > 0. { wait } else { 15.)))
-                  } else { (402, copy, None))
+                    (429, copy, Some (ceil (if wait > 0. { wait } else { 15.)) }
+                  else { (402, copy, None) }
                 copy)
 }
 
 /* ---------- GitLab workflow discovery (gitlab.ts + SDK) ---------- */
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}
 pub mod gitlab_discovery {
   /* Only stored logins drive discovery; ambient GITLAB_TOKEN and
      configured apiKey are not probed. OAuth pins its instance. */
-  let instance_url ~credential_instance ~provider_instance ~env_instance =
+  let instance_url = |credential_instance, provider_instance, env_instance|
     match credential_instance { /* RT-TODO: match arms/close */
-    Some url when url != "" => url
+    Some(url) if url != "" => url,
     _ => (
         match provider_instance { /* RT-TODO: match arms/close */
-        Some url when url != "" => url
+        Some(url) if url != "" => url,
         _ => (
             match env_instance { /* RT-TODO: match arms/close */
-            Some url when url != "" => url
+            Some(url) if url != "" => url,
             _ => "https://gitlab.com"))
 
   let headers = match _arg { /* RT-TODO: function arms/close */
-    `Oauth access => [ ("Authorization", "Bearer " + access) ]
+    `Oauth access => [ ("Authorization", "Bearer " + access) ],
     `Key key => [ ("PRIVATE-TOKEN", key) ]
 
   /* aiChatAvailableModels (GitLab 18.4+): selectable + default +
      pinned models for a root namespace. */
-  let query =
+  pub const query: &str =
     "query($rootNamespaceId: ID!) { aiChatAvailableModels(rootNamespaceId: \
      $rootNamespaceId) { defaultModel { name ref } selectableModels { name \
-     ref } pinnedModel { name ref } } }"
+     ref } pinnedModel { name ref } } }";
 
-  let slug_of_ref ref =
+  let slug_of_ref = ||
     /* duo-workflow-<ref with _ and / as ->, lowercased */
     let buffer = buffer_create (string_length ref);
     string_iter
       (|ch|         buffer_add_char buffer
           (match ch { /* RT-TODO: match arms/close */
-           '_' | '/' | '.' => '-'
+           '_' | '/' | '.' => '-',
            ch => char_lowercase_ascii ch))
       ref;
     buffer_contents buffer
 
-  let decode json =
-    let data = option_value (field "data" json) ~default:crate::json::Null;
+  let decode = |json|
+    let data = option_value (field "data" json) crate::json::Null;
     let available = field "aiChatAvailableModels" data;
     match available { /* RT-TODO: match arms/close */
-    None => Vec::new()
-    Some available =>         let model json =
+    None => Vec::new(),
+    Some(available) =>         let model = |json|
           match (fstring "name" json, fstring "ref" json) { /* RT-TODO: match arms/close */
-          Some name, Some ref when ref != "" =>               Some
+          Some(name), Some(ref) if ref != "" =>               Some
                 {
                   id = "duo-workflow-" + slug_of_ref ref;
                   name;
                   ref;
                   context = 200_000;
                   output = 64_000;
-                }
+}
           _ => None;
         let selectable =
           farray "selectableModels" available  /* RT-TODO: pipe */  list_filter_map model;
@@ -291,19 +292,21 @@ pub mod gitlab_discovery {
            effective (pinned > default) ref. */
         let effective =
           match (pinned, default) { /* RT-TODO: match arms/close */
-          Some model, _ => Some model
+          Some(model), _ => Some(model),
           None, found => found;
         let default_entry =
           match effective { /* RT-TODO: match arms/close */
-          Some model =>               [
+          Some(model) =>               [
                 {
-                  id = "duo-workflow-default";
-                  name = "Default";
-                  ref = model.ref;
-                  context = 200_000;
-                  output = 64_000;
-                };
+                  id = "duo-workflow-default",
+                  name = "Default",
+                  ref = model.ref,
+                  context = 200_000,
+                  output = 64_000,
+                },
               ]
           None => Vec::new();
         selectable + default_entry
 }
+
+}}}}}}}}}

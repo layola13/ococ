@@ -417,7 +417,7 @@ pub fn idle_pass(t: &mut GoalWire, session_id: &str, background: RtTodo) { // RT
         crate::goal::idle_gate /*goal*/ (read(t, session_id)) /*boot*/ t.ops.boot session_id
           background
       with
-      | Some(crate)::goal::Goal::Idle_none -> false
+      | Some(crate::goal::Goal::Idle_none -> false
       | Some (crate::goal::Goal::Idle_settle((status, reason))) -> (
           match read(t, session_id) {
           Some(goal) => { 
@@ -614,7 +614,7 @@ pub fn sweep(t: &mut GoalWire) { // RT-TODO: signature types for sweep
 
 // ---- /goal command execute ----
 
-pub const is_root_fallback = crate::session::is_exact_root_fallback;
+pub use crate::session::is_exact_root_fallback as is_root_fallback;
 
 // Ok true = a kickoff/resume synthetic (or attached prompt) was
 //   admitted and drives a turn; Ok false = pause/clear wrote state
@@ -668,9 +668,13 @@ pub fn execute(t: &mut GoalWire, session_id: &str, input: RtTodo) { // RT-TODO: 
 
 // Command registration shape for the server command list the TUI
 //   completes from (ctx.command.transform editor.add). 
-pub const command_registration: crate::tui_slash::ServerCommand = /*record*/ {
-    crate::tui_slash::server_name == crate::goal::command_name, server_description: Some(crate)::goal::command_description,
-  };
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn command_registration() -> crate::tui_slash::ServerCommand {
+    crate::tui_slash::ServerCommand {
+        server_name: crate::goal::command_name().to_string(),
+        server_description: Some(crate::goal::command_description().to_string()),
+    }
+}
 
 // session.command invocation for /goal (session/command.ts:
 //   prompt {text, files?, agents?, skills?}, delivery default

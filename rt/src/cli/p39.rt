@@ -9,18 +9,18 @@ pub fn http_json(method_name: RtAny, url: RtAny, headers: RtAny, body: RtAny) ->
         crate::mcp_remote::http_request ~method_name ~url ~headers ~body
           timeout_ms: 30_000 ()
       with
-      | Error error -> Error (crate::mcp_remote::error_to_string error)
+      | Error error -> Error ( crate_::mcp_remote::error_to_string error)
       | Ok response -> Ok response
 }
 
-/* Discovery fetches go through oauth_headers: the server's
+/* Discovery fetches go through oauth_headers: the serverRtAny
    configured headers ride only to its own origin. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn fetch_json(server_url: RtAny, configured: RtAny, url: RtAny) -> RtAny {
       match
         http_json method_name: "GET" ~url
           headers: 
-            (crate::mcp_remote::oauth_headers ~server_url ~configured ~url
+            ( crate_::mcp_remote::oauth_headers ~server_url ~configured ~url
                [ ("Accept", "application/json") ])
           body: ""
       with
@@ -38,12 +38,12 @@ pub fn fetch_json(server_url: RtAny, configured: RtAny, url: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
 pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
       match plan.server.config with
-      | Mcp.Remote { identity = Some identity_id; _ } -> (
+      | crate::mcp::Remote { identity = Some identity_id; _ } -> (
           let entries = crate::cli_wire::entries_configs ctx.config_entries ;
           match
-            rt_list_assoc_opt identity_id (crate::identity_wire::configured entries)
+            rt_list_assoc_opt identity_id ( crate_::identity_wire::configured entries)
           with
-          | Some (Identity.Oidc identity) -> (
+          | Some (crate::identity::Oidc identity) -> (
               match
                 crate::identity::authorize (oauth_env ctx) id: identity_id ~identity
               with
@@ -52,22 +52,22 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                   print! "Sign in: %s\n%!" authorization.url;
                   let poll () =
                     match authorization.poll () with
-                    | Some (Oauth_exec.Settled (_, value)) -> Ok value
-                    | Some (Oauth_exec.Failed message) -> Error message
+                    | Some (crate::oauth_exec::Settled (_, value)) -> Ok value
+                    | Some (crate::oauth_exec::Failed message) -> Error message
                     | None ->
                         rt_unix_sleepf 0.5;
                         poll ()
                   ;
                   poll ())
-          | _ -> Error (crate::mcp_remote::auth_not_oauth_capable plan.server.name))
+          | _ -> Error ( crate_::mcp_remote::auth_not_oauth_capable plan.server.name))
       | _ -> (
           match plan.server.config with
-      | Mcp.Local _ -> Error (crate::mcp_remote::auth_not_oauth_capable plan.server.name)
-      | Mcp.Remote remote ->
+      | crate::mcp::Local _ -> Error ( crate_::mcp_remote::auth_not_oauth_capable plan.server.name)
+      | crate::mcp::Remote remote ->
           let oauth =
             match remote.oauth with
-            | Mcp.Oauth_config config -> config
-            | Mcp.Oauth_default | Mcp.Oauth_disabled ->
+            | crate::mcp::Oauth_config config -> config
+            | crate::mcp::Oauth_default | crate::mcp::Oauth_disabled ->
                 {
                   crate::mcp::client_id = None;
                   client_secret = None;
@@ -114,7 +114,7 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                             Some first
                         | _ -> (
                             match crate::mcp_remote::parse_url remote.url with
-                            | Some parts -> Some (crate::mcp_remote::origin_of parts)
+                            | Some parts -> Some ( crate_::mcp_remote::origin_of parts)
                             | None -> None))
                   ;
                   let metadata_urls =
@@ -141,7 +141,7 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                            "Could not discover OAuth authorization server for %s"
                            plan.server.name)
                   | Some expected, Some metadata -> (
-                      /* RFC 8414 section 3.3, with Entra's
+                      /* RFC 8414 section 3.3, with EntraRtAny
                          {tenantid} template forgiven. */
                       match
                         crate::mcp_remote::validate_metadata_issuer ~expected metadata
@@ -180,7 +180,7 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                           crate::mcp_remote::client_id = rt_option_get oauth.client_id;
                           client_secret = oauth.client_secret;
                           redirect_uris = Some [ redirect_uri ];
-                          raw = Json.Object [];
+                          raw = crate::json::Object [];
                         }
                   | Poly::Cimd ->
                       Ok
@@ -188,7 +188,7 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                           crate::mcp_remote::client_id = crate::mcp_remote::client_metadata_url;
                           client_secret = None;
                           redirect_uris = None;
-                          raw = Json.Object [];
+                          raw = crate::json::Object [];
                         }
                   | Poly::Dynamic -> (
                       let endpoint =
@@ -204,9 +204,9 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                       | Some endpoint -> (
                           let body =
                             crate::json::to_string
-                              (crate::mcp_remote::client_metadata
+                              ( crate_::mcp_remote::client_metadata
                                  redirect_uris: 
-                                   (crate::mcp_remote::loopback_redirects ~port
+                                   ( crate_::mcp_remote::loopback_redirects ~port
                                       path: "/callback")
                                  scope: oauth.scope
                                  has_secret: (oauth.client_secret != None))
@@ -238,15 +238,15 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                   | Some parts
                     when rt_string_starts_with prefix: "127.0.0.1" parts.authority
                          || rt_string_starts_with prefix: "localhost" parts.authority ->
-                      let sock = rt_unix_socket Unix.PF_INET Unix.SOCK_STREAM 0 ;
+                      let sock = rt_unix_socket crate::unix::PF_INET crate::unix::SOCK_STREAM 0 ;
                       rt_unix_set_close_on_exec sock;
-                      rt_unix_setsockopt sock Unix.SO_REUSEADDR true;
+                      rt_unix_setsockopt sock crate::unix::SO_REUSEADDR true;
                       rt_unix_bind sock
-                        (Unix.ADDR_INET (rt_unix_inet_addr_loopback, port));
+                        (crate::unix::ADDR_INET (rt_unix_inet_addr_loopback, port));
                       rt_unix_listen sock 4;
                       listener = Some sock
                   | _ -> ());
-                  clack_log "◇" (crate::mcp_remote::authorize_instructions plan.server.name);
+                  clack_log "◇" ( crate_::mcp_remote::authorize_instructions plan.server.name);
                   print! "│  %s\n%!" url;
                   ignore
                     (match crate::platform::open::argv url with
@@ -269,7 +269,7 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                       | _ ->
                           let client, _ = rt_unix_accept cloexec: true sock ;
                           let buf = crate::bytes::create 8192 ;
-                          let count = rt_unix_read client buf 0 (crate::bytes::length buf) ;
+                          let count = rt_unix_read client buf 0 ( crate_::bytes::length buf) ;
                           let request = crate::bytes::sub_string buf 0 count ;
                           let target =
                             match rt_string_split_on_char ' ' request with
@@ -285,11 +285,11 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                               (rt_string_length html) html
                           ;
                           ignore
-                            (rt_unix_write client (crate::bytes::of_string response) 0
+                            (rt_unix_write client ( crate_::bytes::of_string response) 0
                                (rt_string_length response));
                           rt_unix_close client;
                           Ok
-                            (crate::mcp_remote::parse_callback ~state
+                            ( crate_::mcp_remote::parse_callback ~state
                                host: (Some "127.0.0.1")
                                ("http://127.0.0.1" + target))));
               exchange =
@@ -328,7 +328,7 @@ pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
                       | Error _ -> Error "OAuth token response was not JSON"));
             }
           ;
-          let result =
+          let result_ =
             crate::mcp_remote::run_authorize name: plan.server.name server_url: remote.url
               method_id: plan.method_id scope: oauth.scope ~redirect_uri ~state
               ~verifier
@@ -444,7 +444,7 @@ pub fn mcp_auth_command(args: RtAny) -> RtAny {
                 crate::mcp_wiring::start_auth ~interactive registry name
               with
               | Error message -> fail message
-              | Ok (Mcp_wiring.Auth_no_servers message) ->
+              | Ok (crate::mcp_wiring::Auth_no_servers message) ->
                   clack_log "▲" crate::mcp_remote::auth_no_servers;
                   clack_log "●"
                     (rt_string_sub message
@@ -453,8 +453,8 @@ pub fn mcp_auth_command(args: RtAny) -> RtAny {
                        - rt_string_length crate::mcp_remote::auth_no_servers - 1));
                   clack_outro "Done";
                   finish 0
-              | Ok (Mcp_wiring.Auth_plan plan) -> run_plan plan
-              | Ok (Mcp_wiring.Auth_pick choices) -> (
+              | Ok (crate::mcp_wiring::Auth_plan plan) -> run_plan plan
+              | Ok (crate::mcp_wiring::Auth_pick choices) -> (
                   match pick_mcp_server choices with
                   | Error _ ->
                       clack_outro "Cancelled";
@@ -487,7 +487,7 @@ pub fn mcp_logout_command(args: RtAny) -> RtAny {
                 let ctx = load_context () ;
                 let before = crate::credential::all ctx.credentials ;
                 let registry = mcp_registry ctx ;
-                let result = crate::mcp_wiring::logout registry name ;
+                let result_ = crate::mcp_wiring::logout registry name ;
                 let synced = sync_credentials ctx before ;
                 close_context ctx;
                 (match (result, synced) with
@@ -526,19 +526,19 @@ pub fn mcp_command(args: RtAny) -> RtAny {
 
 /* cli/src/config/config.ts Config.get, plugins field only:
    OPENCODE_CLI_CONFIG_CONTENT is parsed as a record and deep-merged
-   over cli.json (mergeRecords), so its plugins array replaces the
-   file's array wholesale (arrays are not records; an empty array
-   clears the file list, a missing key keeps it). Content that
+   over cli.json (mergeRecords), so its Vec<plugins> replaces the
+   file'Vec<s> wholesale (arrays are not records; an Vec<empty>
+   clears the Vec<file>, a missing key keeps it). Content that
    fails the whole Info decode (any field, not just plugins) is
-   ignored entirely, keeping the file list. An invalid cli.json
-   fails the load and get() returns the service's last-good
+   ignored entirely, keeping the Vec<file>. An invalid cli.json
+   fails the load and get() returns the serviceRtAny last-good
    value (config.ts `last`, starting as merge(content)): within
    one process a file edited into invalidity keeps the plugins
    from the last successful load instead of dropping to the env
    content alone; a missing file loads as merge(content) and
    replaces last-good. No {env:} substitution happens on this
    path, unlike server config. */
-pub fn cli_config_plugins_last(arg0: RtAny /* pattern: string * Json.t list */, list: RtAny, ref: RtAny) -> RtAny {
+pub fn cli_config_plugins_last(arg0: RtAny /* pattern: String * Vec<Json> */, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
@@ -550,14 +550,14 @@ pub fn cli_config_plugins(path: RtAny) -> RtAny {
          its plugins included. */
       let plugins_field fields =
         match rt_list_assoc_opt "plugins" fields with
-        | Some (Json.Array entries) -> Some (Some entries)
+        | Some (crate::json::Array entries) -> Some (Some entries)
         | _ -> Some None
       ;
       let of_text text =
         match crate::json::parse text with
         | Ok json -> (
             match crate::tui_effects::decode_cli_config json with
-            | Some (Json.Object fields) -> plugins_field fields
+            | Some (crate::json::Object fields) -> plugins_field fields
             | _ -> None)
         | Error _ -> None
       ;
@@ -595,10 +595,10 @@ pub fn cli_config_plugins(path: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn plugin_entry_target() -> RtAny {
      function
-      | Json.String target -> Some target
-      | Json.Object fields -> (
+      | crate::json::String target -> Some target
+      | crate::json::Object fields -> (
           match rt_list_assoc_opt "package" fields with
-          | Some (Json.String target) -> Some target
+          | Some (crate::json::String target) -> Some target
           | _ -> None)
       | _ -> None
 }
@@ -644,9 +644,9 @@ pub fn plugin_target_kind(spec: RtAny) -> RtAny {
           when name != ""
                && rt_string_for_all
                     (fun c ->
-                      (c >= 'a' && c <= 'z')
+                      (c >= RtAny' && c <= RtAny')
                       || (c >= '0' && c <= '9')
-                      || c = '-' || c = '.' || c = '_' || c = '~' || c = '@'
+                      || c = '-' || c = '.' || c = RtAny' || c = '~' || c = '@'
                       || c = '/')
                     name ->
             Poly::Registry name
@@ -694,7 +694,7 @@ pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
       let config_path = rt_filename_concat paths.crate::platform::paths::config "cli.json" ;
       cli_config_plugins config_path
       |> rt_list_filter_map plugin_entry_target
-      |> rt_list_filter (fun target -> not (crate::plugin::is_skipped_target target))
+      |> rt_list_filter (fun target -> not ( crate_::plugin::is_skipped_target target))
       |> dedup_targets
       |> rt_list_filter_map (fun target ->
              let local =
@@ -712,7 +712,7 @@ pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
                  let directory = crate::plugin::normalize_path directory ;
                  if
                    is_directory directory
-                   && (crate::plugin::resolve_entrypoints directory).crate::plugin::tui != None
+                   && ( crate_::plugin::resolve_entrypoints directory).crate::plugin::tui != None
                  then
                    Some
                      { crate::plugin::target = directory; version = Some "local" }
@@ -732,7 +732,7 @@ pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
                      ;
                      if
                        not (is_directory directory)
-                       || (crate::plugin::resolve_entrypoints ~name directory).crate::plugin::tui
+                       || ( crate_::plugin::resolve_entrypoints ~name directory).crate::plugin::tui
                           = None
                      then None
                      else
@@ -748,7 +748,7 @@ pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
                              match crate::json::parse text with
                              | Ok json -> (
                                  match crate::json::find "version" json with
-                                 | Some (Json.String version) -> Some version
+                                 | Some (crate::json::String version) -> Some version
                                  | _ -> None)
                              | Error _ -> None)
                          | None -> None
@@ -765,7 +765,7 @@ pub fn plugin_list_command(args: RtAny) -> RtAny {
       else if has_version args then print_version ()
       else
         match
-          parse_spec command: "opencode plugin list" value_flags: []
+          parse_spec command: "opencode Vec<plugin>" value_flags: []
             bool_flags: [ "--builtin" ] args
         with
         | Error message -> error_exit plugin_list_help message
@@ -780,7 +780,7 @@ pub fn plugin_list_command(args: RtAny) -> RtAny {
             | Ok (Some endpoint) -> (
                 match remote_data endpoint method_: "GET" "/api/plugin" None with
                 | Error message -> prerr_endline message; 1
-                | Ok (Json.Array rows) ->
+                | Ok (crate::json::Array rows) ->
                     let builtin = has_bool parsed "--builtin" ;
                     let plugins =
                       rt_list_map
@@ -790,7 +790,7 @@ pub fn plugin_list_command(args: RtAny) -> RtAny {
                             | Some source -> (
                                 match remote_string source "type" with
                                 | Some "package" ->
-                                    Plugin.Package
+                                    crate::plugin::Package
                                       {
                                         target =
                                           rt_option_value
@@ -801,36 +801,36 @@ pub fn plugin_list_command(args: RtAny) -> RtAny {
                                         updating = false;
                                       }
                                 | Some "local" ->
-                                    Plugin.Local
+                                    crate::plugin::Local
                                       (rt_option_value
                                          (remote_string source "path")
                                          default: "-")
-                                | Some "sdk" -> Plugin.Sdk
-                                | _ -> Plugin.Builtin)
-                            | None -> Plugin.Builtin
+                                | Some "sdk" -> crate::plugin::Sdk
+                                | _ -> crate::plugin::Builtin)
+                            | None -> crate::plugin::Builtin
                           ;
                           {
                             crate::plugin::id = remote_string row "id";
                             source;
                             features = crate::plugin::no_features;
-                            state = Plugin.Active;
+                            state = crate::plugin::Active;
                           })
                         rows
                     ;
-                    print_endline (crate::plugin::list_output ~builtin plugins []);
+                    print_endline ( crate_::plugin::list_output ~builtin plugins []);
                     0
                 | Ok _ -> prerr_endline "Invalid response from server"; 1)
             | Ok None ->
             let ctx = load_context () ;
             let plugins = plugins_of_ctx ctx ;
             print_endline
-              (crate::plugin::list_output builtin: (has_bool parsed "--builtin") plugins
-                 (tui_plugin_rows (crate::platform::paths::current ())));
+              ( crate_::plugin::list_output builtin: (has_bool parsed "--builtin") plugins
+                 (tui_plugin_rows ( crate_::platform::paths::current ())));
             close_context ctx;
             0
 }
 
-/* --- plugin add/check/update/remove (handlers/plugin/*.ts) --- */
+/* --- plugin add/check/update/remove (handlers/plugin/* .ts) --- */
 
 // RT-TODO: compile-loop fix: exception handling
 pub fn mkdir_p(path: RtAny) -> RtAny {
@@ -838,7 +838,7 @@ pub fn mkdir_p(path: RtAny) -> RtAny {
         if dir = "" || dir = "." || rt_sys_file_exists dir then ()
         else {
           go (rt_filename_dirname dir);
-          try rt_unix_mkdir dir 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+          try rt_unix_mkdir dir 0o755 with crate::unix::Unix_error (crate::unix::EEXIST, _, _) -> ()
         }
       ;
       go path
@@ -856,18 +856,18 @@ pub fn write_file_atomic(path: RtAny, text: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: exception handling
 pub fn run_capture(argv: RtAny) -> RtAny {
       let out_path = rt_filename_temp_file "opencode-plugin-" ".log" ;
-      let fd = rt_unix_openfile out_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 ;
+      let fd = rt_unix_openfile out_path [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY ] 0o600 ;
       let status =
         try
-          let devnull = crate::platform::process::open_devnull [ Unix.O_RDONLY ] ;
+          let devnull = crate::platform::process::open_devnull [ crate::unix::O_RDONLY ] ;
           let pid =
             crate::platform::process::create_process_env argv.(0) argv
-              (crate::platform::process::noninteractive_env (rt_unix_environment ()))
+              ( crate_::platform::process::noninteractive_env (rt_unix_environment ()))
               devnull fd fd
           ;
           rt_unix_close devnull;
           snd (rt_unix_waitpid [] pid)
-        with Unix.Unix_error _ -> Unix.WEXITED 127
+        with crate::unix::Unix_error _ -> crate::unix::WEXITED 127
       ;
       rt_unix_close fd;
       let output = try read_file out_path with Sys_error _ -> "" ;

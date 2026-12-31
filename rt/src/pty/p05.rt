@@ -4,48 +4,53 @@
 // RT-TODO: continuation of oversized declaration above
              None => crate::json::null );
            ( "command",
-             crate::json::array (crate::list::map (|arg| crate::json::string arg) pipe.pipe_command)
+             crate::json::array((crate::list::map((|arg| crate::json::string(arg)), pipe.pipe_command)))
            );
-           ("cwd", crate::json::string pipe.pipe_cwd);
-           ("group_id", crate::json::string pipe.group_id);
+           ("cwd", crate::json::string(pipe.pipe_cwd));
+           ("group_id", crate::json::string(pipe.group_id));
            ( "lifecycle",
              crate::json::object
-               (match pipe.lifecycle /*RT-TODO with*/
+               (match pipe.lifecycle {
                 "exited" =>
                     [
-                      ("status", crate::json::string "exited");
+                      ("status", crate::json::string("exited")),
                       ( "exit_code",
-                        match pipe.pipe_exit_code /*RT-TODO with*/
-                        Some code => jnum code
-                        None => crate::json::null );
+                        match pipe.pipe_exit_code {
+                        Some(code) => jnum code,
+                        None => crate::json::null ),
+                        }
                     ]
-                    /*RT-TODO append*/ + (match pipe.pipe_signal /*RT-TODO with*/
-                       Some signal => [ ("signal", crate::json::string signal) ]
-                       None => Vec::new())
+                    /*RT-TODO append*/ + (match pipe.pipe_signal {
+                       Some(signal) => [ ("signal", crate::json::string(signal)) ],
+                       None => Vec::new()),
+                    },
                 "failed" =>
                     [
-                      ("status", crate::json::string "failed");
+                      ("status", crate::json::string("failed")),
                       ( "message",
                         crate::json::string
-                          (crate::option::value pipe.fail_message /*RT-TODO label*/ default: "") );
-                    ]
-                _: > [ ("status", crate::json::string "running") ]) );
+                          (crate::option::value(pipe.fail_message) , "") ),
+                    ],
+                _ => [ ("status", crate::json::string("running")) ]) );
+               }
            ("output_head", jnum 0);
            ("output_tail", jnum pipe.output_tail);
            ("started_at", jnum pipe.pipe_started_at);
            ( "exited_at",
-             match pipe.pipe_exited_at /*RT-TODO with*/
-             Some at => jnum at
+             match pipe.pipe_exited_at {
+             Some(at) => jnum at,
              None => crate::json::null );
+             }
            ( "pipe",
              crate::json::object
                ([
-                  ("output_path", crate::json::string pipe.output_path);
-                  ("output_lines", jnum pipe.output_lines);
+                  ("output_path", crate::json::string(pipe.output_path)),
+                  ("output_lines", jnum pipe.output_lines),
                 ]
-               /*RT-TODO append*/ + (match pipe.output_error /*RT-TODO with*/
-                  Some error => [ ("output_error", crate::json::string error) ]
-                  None => Vec::new())
+               /*RT-TODO append*/ + (match pipe.output_error {
+                  Some(error) => [ ("output_error", crate::json::string(error)) ],
+                  None => Vec::new()),
+               }
                /*RT-TODO append*/ + [ ("metadata", pipe.metadata) ]) );
          ])
     }
@@ -54,86 +59,94 @@
       let _ = registry;
       crate::json::object
         [
-          ("id", jnum terminal.numeric_id);
-          ("mode", crate::json::string "pty");
-          ("pid", jnum terminal.proc.pid);
+          ("id", jnum terminal.numeric_id),
+          ("mode", crate::json::string("pty")),
+          ("pid", jnum terminal.proc.pid),
           ( "command",
             crate::json::array
               (crate::list::map
-                 (|arg| crate::json::string arg)
-                 (terminal.command /*RT-TODO cons*/ :: terminal.args)) );
-          ("cwd", crate::json::string terminal.cwd);
-          ("group_id", crate::json::string terminal.session_id);
+                 (|arg| crate::json::string(arg))
+                 (terminal.command /*RT-TODO cons*/ :: terminal.args)) ),
+          ("cwd", crate::json::string(terminal.cwd)),
+          ("group_id", crate::json::string(terminal.session_id)),
           ( "lifecycle",
             crate::json::object
-              (match terminal.proc.exit_code /*RT-TODO with*/
-               Some code =>
+              (match terminal.proc.exit_code {
+               Some(code) =>
                    [
-                     ("status", crate::json::string "exited");
-                     ("exit_code", jnum code);
-                   ]
-               None => [ ("status", crate::json::string "running") ]) );
+                     ("status", crate::json::string("exited")),
+                     ("exit_code", jnum code),
+                   ],
+               None => [ ("status", crate::json::string("running")) ]) ),
+              }
           ( "output_head",
-            jnum (terminal.proc.cursor - crate::string::length terminal.proc.buffer) );
-          ("output_tail", jnum terminal.proc.cursor);
-          ("started_at", jnum terminal.started_at);
+            jnum (terminal.proc.cursor - crate::string::length(terminal.proc.buffer)) ),
+          ("output_tail", jnum terminal.proc.cursor),
+          ("started_at", jnum terminal.started_at),
           ( "exited_at",
-            match terminal.exited_at /*RT-TODO with*/
-            Some at => jnum at
-            None => crate::json::null );
+            match terminal.exited_at {
+            Some(at) => jnum at,
+            None => crate::json::null ),
+            }
           ( "pty",
             crate::json::object
               [
-                ("title", crate::json::string (title_of terminal));
+                ("title", crate::json::string((title_of terminal))),
                 ( "user_title",
-                  match terminal.user_title /*RT-TODO with*/
-                  Some title => crate::json::string title
-                  None => crate::json::null );
+                  match terminal.user_title {
+                  Some(title) => crate::json::string(title),
+                  None => crate::json::null ),
+                  }
                 ( "foreground_process",
-                  match foreground_process terminal /*RT-TODO with*/
-                  Some name => crate::json::string name
-                  None => crate::json::null );
-                ("cols", jnum terminal.cols);
-                ("rows", jnum terminal.rows);
-              ] );
+                  match foreground_process terminal {
+                  Some(name) => crate::json::string(name),
+                  None => crate::json::null ),
+                  }
+                ("cols", jnum terminal.cols),
+                ("rows", jnum terminal.rows),
+              ] ),
         ]
     }
 
     pub fn exited_json_of_pipe(pipe: pipe_process) {
       crate::json::object
         ([
-           ("type", crate::json::string "exited");
+           ("type_", crate::json::string("exited")),
            ( "exit_code",
-             match pipe.pipe_exit_code /*RT-TODO with*/
-             Some code => jnum code
-             None => crate::json::null );
+             match pipe.pipe_exit_code {
+             Some(code) => jnum code,
+             None => crate::json::null ),
+             }
          ]
-        /*RT-TODO append*/ + (match pipe.pipe_signal /*RT-TODO with*/
-           Some signal => [ ("signal", crate::json::string signal) ]
-           None => Vec::new())
+        /*RT-TODO append*/ + (match pipe.pipe_signal {
+           Some(signal) => [ ("signal", crate::json::string(signal)) ],
+           None => Vec::new()),
+        }
         /*RT-TODO append*/ + [
-            ("final_offset", jnum pipe.output_tail);
-            ("output_lines", jnum pipe.output_lines);
+            ("final_offset", jnum pipe.output_tail),
+            ("output_lines", jnum pipe.output_lines),
           ]
-        /*RT-TODO append*/ + (match pipe.output_error /*RT-TODO with*/
-           Some error => [ ("output_error", crate::json::string error) ]
-           None => Vec::new())
+        /*RT-TODO append*/ + (match pipe.output_error {
+           Some(error) => [ ("output_error", crate::json::string(error)) ],
+           None => Vec::new()),
+        }
         /*RT-TODO append*/ + [
             ( "exited_at",
-              jnum (crate::option::value pipe.pipe_exited_at /*RT-TODO label*/ default: (now_ms ())) );
+              jnum (crate::option::value(pipe.pipe_exited_at) , (now_ms ())) ),
           ])
 
     // --- public registry: daemon-backed or in-process ---
     }
 
     pub fn make<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(on_event = fun _ _ -> ())*/, root: T1, handoff: T2, arg3: T3 /*RT-TODO pattern ?(daemon = true)*/) {
-      if !daemon { /*RT-TODO if-then*/ make_local on_event ()
-      } else { /*RT-TODO else*/ {
+      if !daemon { make_local on_event ()
+      } else { {
         let root =
-          match root /*RT-TODO with*/
-          Some root => root
+          match root {
+          Some(root) => root,
           None =>
-              crate::filename::concat (crate::platform::paths::current ()).crate::platform::paths::state "pty"
+              crate::filename::concat((crate::platform::paths::current(()))).crate::platform::paths::state("pty"),
+          }
         ;
         let transport =
           {
@@ -141,46 +154,46 @@
             dir_id:  random_uuid ();
             registration:  None;
             owner:  None;
-            owner_mutex:  crate::mutex::create ();
-            startup_mutex:  crate::mutex::create ();
+            owner_mutex:  crate::mutex::create(());
+            startup_mutex:  crate::mutex::create(());
             closed:  false;
             incompatible:  None;
           }
         ;
         let registry =
           {
-            terminals:  Vec::new();
-            pipes:  Vec::new();
-            next_id:  1;
-            current:  crate::hashtbl::create 16;
+            terminals:  Vec::new(),
+            pipes:  Vec::new(),
+            next_id:  1,
+            current:  crate::hashtbl::create(16),
             on_event;
-            daemon:  Some transport;
+            daemon:  Some(transport);
             handoff_expires_at:  0;
           }
         ;
         // A replacement must own its inherited daemon before the server
 // becomes ready. Terminals are best-effort: any failure abandons
 // the old daemon so the restart itself always succeeds.
-        (match handoff /*RT-TODO with*/
-         None => ()
-         Some handoff =>
+        (match handoff {
+         None => (),
+         Some(handoff) =>
              let found = None ;
              (/*RT-TODO try*/
                 let expires_at =
-                  crate::option::value (jint handoff "expiresAt") /*RT-TODO label*/ default: 0
+                  crate::option::value((jint handoff "expiresAt")) , 0
                 ;
-                if expires_at <= now_ms () { /*RT-TODO if-then*/
+                if expires_at <= now_ms () {
                   panic! /*RT-TODO raise*/
                     (daemon_error "registration" "PTY restart handoff expired");
                 let directory =
-                  crate::option::value (jstr handoff "directory") /*RT-TODO label*/ default: ""
+                  crate::option::value((jstr handoff "directory")) , ""
                 ;
-                transport.dir_id = crate::filename::basename directory;
+                transport.dir_id = crate::filename::basename(directory);
                 let registration = discover_in directory ;
-                found:  Some registration;
+                found:  Some(registration);
                 if
                   Some registration.instance_id != jstr handoff "instanceID"
-                { /*RT-TODO if-then*/
+                {
                   panic! /*RT-TODO raise*/
                     (daemon_error "registration" "PTY restart daemon changed");
                 claim transport registration (jstr handoff "ticket")
@@ -188,287 +201,301 @@
                 crate::printf::eprintf
                   "Discarding PTY restart handoff; persistent terminals \
                  will start fresh: {}\n%!"
-                  (match exn /*RT-TODO with*/
+                  (match exn {
                    Daemon_error error => error.message
-                   exn: > crate::printexc::to_string exn);
-                (match found /*RT-TODO with*/
-                 Some registration =>
+                   exn: > crate::printexc::to_string(exn));
+                  }
+                (match found {
+                 Some(registration) =>
                      (/*RT-TODO try*/
                         let _ = (one_shot registration
-                             (crate::json::object [ ("op", crate::json::string "shutdown") ]))
-                      /*RT-TODO with*/ _ -> ())
+                             (crate::json::object [ ("op", crate::json::string("shutdown")) ]))
+                      /*RT-TODO with*/ _ -> ()),
                  None => ());
+                }
                 abandon transport));
+        }
         registry
-      }
-    }
+}}
 
     pub fn poll<T0>(registry: T0) {
-      match registry.daemon /*RT-TODO with*/
-      Some _ => ()
+      match registry.daemon {
+      Some(_) => (),
       None =>
           poll_local registry;
-          poll_pipes registry
-    }
+          poll_pipes registry,
+}}
 
     pub fn daemon_lookup<T0, T1>(transport: T0, numeric_id: T1) {
       /*RT-TODO try*/
         match
           request_if_running transport
-            (crate::json::object [ ("op", crate::json::string "get"); ("id", jnum numeric_id) ])
+            (crate::json::object [ ("op", crate::json::string("get")), ("id", jnum numeric_id) ])
         /*RT-TODO with*/
         None => None
-        Some response =>
-            if jstr response "type" = Some "process" { /*RT-TODO if-then*/
-              crate::json::find "process" response
-            } else { /*RT-TODO else*/ None
+        Some(response) =>
+            if jstr response "type_" = Some "process" {
+              crate::json::find("process", response)
+            } else { None
       /*RT-TODO with*/ Daemon_error error if /*RT-TODO guard*/ error.kind = "request" -> None
     }
 
-    pub fn list<T0, T1>(registry: T0, session_id: T1) {
-      match registry.daemon /*RT-TODO with*/
-      None => list_local registry session_id
-      Some transport => (
+    pub fn list_<T0, T1>(registry: T0, session_id: T1) {
+      match registry.daemon {
+      None => list_local registry session_id,
+      Some(transport) => (
           /*RT-TODO try*/
             match
               request_if_running transport
                 (crate::json::object
-                   [ ("op", crate::json::string "list"); ("mode", crate::json::string "pty") ])
+                   [ ("op", crate::json::string("list_")), ("mode", crate::json::string("pty")) ])
             /*RT-TODO with*/
             None => Vec::new()
-            Some response => (
-                match crate::json::find "processes" response /*RT-TODO with*/
-                Some (crate::json::array processes) =>
+            Some(response) => (
+                match crate::json::find("processes", response) {
+                Some(crate::json::array(processes)) =>
                     processes
-                    |> crate::list::filter (|process|
+                    |> crate::list::filter((|process|)
                            jstr process "mode" = Some "pty"
                            &&
-                           match session_id /*RT-TODO with*/
-                           None => true
-                           Some session_id =>
-                               jstr process "group_id" = Some session_id)
-                    |> crate::list::map info_of_process
-                _: > Vec::new())
-          /*RT-TODO with*/ Daemon_error _ -> Vec::new())
-    }
+                           match session_id {
+                           None => true,
+                           Some(session_id) =>
+                               jstr process "group_id" = Some(session_id)),
+                           }
+                    |> crate::list::map(info_of_process),
+                _ => Vec::new()),
+                }
+          /*RT-TODO with*/ Daemon_error _ -> Vec::new()),
+}}
 
     pub fn get<T0, T1>(registry: T0, id: T1) {
-      match registry.daemon /*RT-TODO with*/
-      None => get_local registry id
-      Some transport => (
-          match parse_numeric_id id /*RT-TODO with*/
-          None => None
-          Some numeric_id => (
+      match registry.daemon {
+      None => get_local registry id,
+      Some(transport) => (
+          match parse_numeric_id id {
+          None => None,
+          Some(numeric_id) => (
               match
                 /*RT-TODO try*/ daemon_lookup transport numeric_id
                 /*RT-TODO with*/ Daemon_error _ -> None
               /*RT-TODO with*/
-              Some process if /*RT-TODO guard*/ jstr process "mode" = Some "pty" =>
-                  Some (info_of_process process)
-              _: > None))
-    }
+              Some(process) if /*RT-TODO guard*/ jstr process "mode" = Some "pty" =>
+                  Some(info_of_process process)
+              _ => None)),
+          },
+}}
 
     pub fn env_json<T0>(env: T0) {
-      crate::json::object (crate::list::map (|key,, value| (key, crate::json::string value)) env)
+      crate::json::object((crate::list::map((|(key, value)| (key, crate::json::string(value))), env)))
     }
 
     pub fn create<T0, T1>(registry: T0, session_id: T1, input: create_input) {
-      match registry.daemon /*RT-TODO with*/
-      None => create_local registry session_id input
-      Some transport =>
+      match registry.daemon {
+      None => create_local registry session_id input,
+      Some(transport) =>
           let cwd =
-            match input.cwd /*RT-TODO with*/
-            Some cwd if /*RT-TODO guard*/ cwd != "" =>
-                if crate::filename::is_relative cwd { /*RT-TODO if-then*/
-                  crate::filename::concat (crate::sys::getcwd ()) cwd
-                } else { /*RT-TODO else*/ cwd
-            _: > if crate::platform::is_windows { /*RT-TODO if-then*/ crate::sys::getcwd () } else { /*RT-TODO else*/ "/"
+            match input.cwd {
+            Some(cwd) if cwd != "" =>
+                if crate::filename::is_relative(cwd) {
+                  crate::filename::concat((crate::sys::getcwd(())), cwd)
+                } else { cwd,
+            _ => if crate::platform::is_windows { crate::sys::getcwd(()) } else { "/",
+            }
           ;
           // opencode-pty's PTY library silently falls back to $HOME when
 // the cwd is not a directory.
-          let is_directory = /*RT-TODO try*/ crate::sys::is_directory cwd /*RT-TODO with*/ _ -> false ;
-          if !is_directory { /*RT-TODO if-then*/
-            Err (`Invalid_cwd (cwd, "cwd is not a directory: "  /*RT-TODO concat*/ +  cwd))
-          } else { /*RT-TODO else*/
+          let is_directory = /*RT-TODO try*/ crate::sys::is_directory(cwd) /*RT-TODO with*/ _ -> false ;
+          if !is_directory {
+            Err(Invalid_cwd (cwd, "cwd is not a directory: "  /*RT-TODO concat*/ +  cwd))
+          } else {
             /*RT-TODO try*/
               let response =
-                request_daemon transport /*RT-TODO label*/ start: true
+                request_daemon transport , true
                   (crate::json::object
                      [
-                       ("op", crate::json::string "create_pty");
+                       ("op", crate::json::string("create_pty")),
                        ( "program",
                          crate::json::string
-                           (match input.command /*RT-TODO with*/
-                            Some command if /*RT-TODO guard*/ command != "" => command
-                            _: > default_command ()) );
+                           (match input.command {
+                            Some(command) if command != "" => command,
+                            _ => default_command ()) ),
+                           }
                        ( "args",
                          crate::json::array
-                           (crate::list::map (|arg| crate::json::string arg) input.args) );
-                       ("cwd", crate::json::string cwd);
-                       ("title", crate::json::string input.title);
-                       ("group_id", crate::json::string session_id);
-                       ("env", env_json input.env);
-                       ("cols", jnum (crate::option::value input.cols /*RT-TODO label*/ default: 80));
-                       ("rows", jnum (crate::option::value input.rows /*RT-TODO label*/ default: 24));
+                           (crate::list::map((|arg| crate::json::string(arg)), input.args)) ),
+                       ("cwd", crate::json::string(cwd)),
+                       ("title", crate::json::string(input.title)),
+                       ("group_id", crate::json::string(session_id)),
+                       ("env", env_json input.env),
+                       ("cols", jnum (crate::option::value(input.cols) , 80)),
+                       ("rows", jnum (crate::option::value(input.rows) , 24)),
                      ])
               ;
-              if jstr response "type" != Some "created" { /*RT-TODO if-then*/
+              if jstr response "type_" != Some "created" {
                 Err
-                  (`Unavailable
-                     (crate::printf::sprintf "unexpected opencode-pty response: {}"
-                        (crate::option::value (jstr response "type") /*RT-TODO label*/ default: "")))
-              } else { /*RT-TODO else*/
-                match crate::json::find "process" response /*RT-TODO with*/
-                Some process =>
+                  (Unavailable
+                     (crate::printf::sprintf("unexpected opencode-pty response: {}")
+                        (crate::option::value((jstr response "type_")) , "")))
+              } else {
+                match crate::json::find("process", response) {
+                Some(process) =>
                     let info = info_of_process process ;
                     registry.on_event "persistent-pty.added"
                       (crate::json::object
                          [
-                           ("sessionID", crate::json::string session_id);
-                           ("terminal", info);
+                           ("sessionID", crate::json::string(session_id)),
+                           ("terminal", info),
                          ]);
-                    Ok info
-                None => Err (`Unavailable "unexpected opencode-pty response")
-            /*RT-TODO with*/ Daemon_error error -> Err (`Unavailable error.message)
+                    Ok(info),
+                None => Err(Unavailable "unexpected opencode-pty response"),
+                }
+            /*RT-TODO with*/ Daemon_error error -> Err(Unavailable error.message)
 
     // Sends a terminal command that answers "ok" and marks the terminal
 // as its session's current one.
-    }
+}}
 
     pub fn daemon_command<T0, T1, T2, T3, T4>(registry: T0, transport: T1, id: T2, op: T3, body: T4) {
-      match get registry id /*RT-TODO with*/
-      None => false
-      Some info => (
-          match parse_numeric_id id /*RT-TODO with*/
-          None => false
-          Some numeric_id => (
+      match get registry id {
+      None => false,
+      Some(info) => (
+          match parse_numeric_id id {
+          None => false,
+          Some(numeric_id) => (
               /*RT-TODO try*/
                 let response =
                   request_daemon transport
                     (crate::json::object
-                       (("op", crate::json::string op) /*RT-TODO cons*/ :: ("id", jnum numeric_id) /*RT-TODO cons*/ :: body))
+                       (("op", crate::json::string(op)) /*RT-TODO cons*/ :: ("id", jnum numeric_id) /*RT-TODO cons*/ :: body))
                 ;
-                if jstr response "type" != Some "ok" { /*RT-TODO if-then*/ false
-                } else { /*RT-TODO else*/ {
-                  (match jstr info "sessionID" /*RT-TODO with*/
-                   Some session_id =>
-                       crate::hashtbl::replace registry.current session_id id
+                if jstr response "type_" != Some "ok" { false
+                } else { {
+                  (match jstr info "sessionID" {
+                   Some(session_id) =>
+                       crate::hashtbl::replace(registry.current, session_id, id),
                    None => ());
+                  }
                   true
                 }
-              /*RT-TODO with*/ Daemon_error _ -> false))
-    }
+              /*RT-TODO with*/ Daemon_error _ -> false)),
+          },
+}}
 
     pub fn resize<T0, T1, T2, T3, T4>(registry: T0, id: T1, cols: T2, rows: T3, attachment_id: T4) {
-      match registry.daemon /*RT-TODO with*/
-      None => resize_local registry id cols rows attachment_id
-      Some transport =>
+      match registry.daemon {
+      None => resize_local registry id cols rows attachment_id,
+      Some(transport) =>
           daemon_command registry transport id "resize"
             [
               ( "attachment_id",
-                match attachment_id /*RT-TODO with*/
-                Some attachment_id => crate::json::string attachment_id
-                None => crate::json::null );
-              ("cols", jnum cols);
-              ("rows", jnum rows);
-            ]
-    }
+                match attachment_id {
+                Some(attachment_id) => crate::json::string(attachment_id),
+                None => crate::json::null ),
+                }
+              ("cols", jnum cols),
+              ("rows", jnum rows),
+            ],
+}}
 
     pub fn control<T0, T1, T2, T3, T4>(registry: T0, id: T1, attachment_id: T2, cols: T3, rows: T4) {
-      match registry.daemon /*RT-TODO with*/
-      None => control_local registry id attachment_id cols rows
-      Some transport =>
+      match registry.daemon {
+      None => control_local registry id attachment_id cols rows,
+      Some(transport) =>
           daemon_command registry transport id "control"
             [
-              ("attachment_id", crate::json::string attachment_id);
-              ("cols", jnum cols);
-              ("rows", jnum rows);
-            ]
-    }
+              ("attachment_id", crate::json::string(attachment_id)),
+              ("cols", jnum cols),
+              ("rows", jnum rows),
+            ],
+}}
 
     pub fn input<T0, T1, T2, T3, T4, T5>(registry: T0, id: T1, attachment_id: T2, cols: T3, rows: T4, data: T5) {
-      match registry.daemon /*RT-TODO with*/
-      None => input_local registry id attachment_id cols rows data
-      Some transport =>
+      match registry.daemon {
+      None => input_local registry id attachment_id cols rows data,
+      Some(transport) =>
           daemon_command registry transport id "input"
             [
-              ("attachment_id", crate::json::string attachment_id);
-              ("cols", jnum cols);
-              ("rows", jnum rows);
-              ("data_base64", crate::json::string (crate::websocket::base64_encode data));
-            ]
-    }
+              ("attachment_id", crate::json::string(attachment_id)),
+              ("cols", jnum cols),
+              ("rows", jnum rows),
+              ("data_base64", crate::json::string((crate::websocket::base64_encode(data)))),
+            ],
+}}
 
     pub fn rename<T0, T1, T2>(registry: T0, id: T1, title: T2) {
-      match registry.daemon /*RT-TODO with*/
-      None => rename_local registry id title
-      Some transport => (
-          match (get registry id, parse_numeric_id id) /*RT-TODO with*/
-          Some before, Some numeric_id => (
+      match registry.daemon {
+      None => rename_local registry id title,
+      Some(transport) => (
+          match (get registry id, parse_numeric_id id) {
+          (Some(before), Some(numeric_id)) => (
               /*RT-TODO try*/
                 let response =
                   request_daemon transport
                     (crate::json::object
                        [
-                         ("op", crate::json::string "rename");
-                         ("id", jnum numeric_id);
+                         ("op", crate::json::string("rename")),
+                         ("id", jnum numeric_id),
                          ( "title",
-                           match title /*RT-TODO with*/
-                           Some title => crate::json::string title
-                           None => crate::json::null );
+                           match title {
+                           Some(title) => crate::json::string(title),
+                           None => crate::json::null ),
+                           }
                        ])
                 ;
-                if jstr response "type" != Some "ok" { /*RT-TODO if-then*/ None
-                } else { /*RT-TODO else*/
-                  match get registry id /*RT-TODO with*/
-                  Some info =>
+                if jstr response "type_" != Some "ok" { None
+                } else {
+                  match get registry id {
+                  Some(info) =>
                       registry.on_event "persistent-pty.updated"
                         (crate::json::object
                            [
                              ( "sessionID",
                                crate::json::string
-                                 (crate::option::value (jstr before "sessionID")
-                                    /*RT-TODO label*/ default: "") );
-                             ("terminal", info);
+                                 (crate::option::value((jstr before "sessionID"))
+                                    , "") ),
+                             ("terminal", info),
                            ]);
-                      Some info
-                  None => None
-              /*RT-TODO with*/ Daemon_error _ -> None)
-          _: > None)
-    }
+                      Some(info),
+                  None => None,
+                  }
+              /*RT-TODO with*/ Daemon_error _ -> None),
+          _ => None),
+          },
+}}
 
     pub fn snapshot<T0, T1>(registry: T0, id: T1) {
-      match registry.daemon /*RT-TODO with*/
-      None => snapshot_local registry id
-      Some transport => (
-          match (get registry id, parse_numeric_id id) /*RT-TODO with*/
-          Some _, Some numeric_id => (
+      match registry.daemon {
+      None => snapshot_local registry id,
+      Some(transport) => (
+          match (get registry id, parse_numeric_id id) {
+          (Some(_), Some(numeric_id)) => (
               /*RT-TODO try*/
                 let response =
                   request_daemon transport
                     (crate::json::object
                        [
-                         ("op", crate::json::string "snapshot");
-                         ("id", jnum numeric_id);
+                         ("op", crate::json::string("snapshot")),
+                         ("id", jnum numeric_id),
                        ])
                 ;
-                if jstr response "type" != Some "snapshot" { /*RT-TODO if-then*/ None
-                } else { /*RT-TODO else*/
-                  match crate::json::find "process" response /*RT-TODO with*/
-                  Some process =>
+                if jstr response "type_" != Some "snapshot" { None
+                } else {
+                  match crate::json::find("process", response) {
+                  Some(process) =>
                       Some
                         (crate::json::object
                            [
-                             ("info", info_of_process process);
+                             ("info", info_of_process process),
                              ( "text",
                                crate::json::string
-                                 (crate::option::value (jstr response "text")
-                                    /*RT-TODO label*/ default: "") );
+                                 (crate::option::value((jstr response "text"))
+                                    , "") ),
                              ( "checkpoint",
                                crate::json::string
                                  (crate::option::value
                                     (jstr response "checkpoint_base64")
-                                    /*RT-TODO label*/ default: "") );
+                                    , "") ),
                              ( "cursor",
                                crate::json::object
                                  [
@@ -476,88 +503,93 @@
                                      jnum
                                        (crate::option::value
                                           (jint response "cursor_x")
-                                          /*RT-TODO label*/ default: 0) );
+                                          , 0) ),
                                    ( "y",
                                      jnum
                                        (crate::option::value
                                           (jint response "cursor_y")
-                                          /*RT-TODO label*/ default: 0) );
-                                 ] );
-                           ])
-                  None => None
-              /*RT-TODO with*/ Daemon_error _ -> None)
-          _: > None)
-    }
+                                          , 0) ),
+                                 ] ),
+                           ]),
+                  None => None,
+                  }
+              /*RT-TODO with*/ Daemon_error _ -> None),
+          _ => None),
+          },
+}}
 
     pub fn read<T0, T1, T2>(registry: T0, session_id: T1, lines: T2) {
-      match registry.daemon /*RT-TODO with*/
-      None => read_local registry session_id lines
-      Some transport => (
-          match crate::hashtbl::find_opt registry.current session_id /*RT-TODO with*/
-          None => None
-          Some id => (
-              match (get registry id, parse_numeric_id id) /*RT-TODO with*/
-              | Some info, Some numeric_id
+      match registry.daemon {
+      None => read_local registry session_id lines,
+      Some(transport) => (
+          match crate::hashtbl::find_opt(registry.current, session_id) {
+          None => None,
+          Some(id) => (
+              match (get registry id, parse_numeric_id id) {
+              | Some(info), Some(numeric_id)
                 if /*RT-TODO guard*/ jstr info "sessionID" = Some session_id -> (
                   /*RT-TODO try*/
                     let response =
                       request_daemon transport
                         (crate::json::object
                            ([
-                              ("op", crate::json::string "read_rows");
-                              ("id", jnum numeric_id);
+                              ("op", crate::json::string("read_rows")),
+                              ("id", jnum numeric_id),
                             ]
-                           /*RT-TODO append*/ +                        match lines /*RT-TODO with*/
-                           Some lines => [ ("rows", jnum lines) ]
-                           None => Vec::new()))
+                           /*RT-TODO append*/ +                        match lines {
+                           Some(lines) => [ ("rows", jnum lines) ],
+                           None => Vec::new())),
+                           }
                     ;
-                    if jstr response "type" != Some "rows" { /*RT-TODO if-then*/ None
-                    } else { /*RT-TODO else*/
-                      match crate::json::find "process" response /*RT-TODO with*/
-                      Some process =>
+                    if jstr response "type_" != Some "rows" { None
+                    } else {
+                      match crate::json::find("process", response) {
+                      Some(process) =>
                           let info = info_of_process process ;
                           let size =
-                            crate::option::value (crate::json::find "size" info)
-                              /*RT-TODO label*/ default: crate::json::null
+                            crate::option::value((crate::json::find("size", info)))
+                              , crate::json::null
                           ;
                           let rows =
-                            match crate::json::find "lines" response /*RT-TODO with*/
-                            Some (crate::json::array items) =>
+                            match crate::json::find("lines", response) {
+                            Some(crate::json::array(items)) =>
                                 crate::list::filter_map
-                                  (match /*RT-TODO function*/ crate::json::string s -> Some s | _ -> None)
-                                  items
-                            _: > Vec::new()
+                                  (match /*RT-TODO function*/ crate::json::string(s) -> Some s | _ -> None)
+                                  items,
+                            _ => Vec::new(),
+                            }
                           ;
                           Some
                             (crate::json::object
                                [
-                                 ("ptyID", crate::json::string id);
+                                 ("ptyID", crate::json::string(id)),
                                  ( "title",
                                    crate::json::string
-                                     (crate::option::value (jstr info "title")
-                                        /*RT-TODO label*/ default: "") );
+                                     (crate::option::value((jstr info "title"))
+                                        , "") ),
                                  ( "cwd",
                                    crate::json::string
-                                     (crate::option::value (jstr info "cwd") /*RT-TODO label*/ default: "")
-                                 );
+                                     (crate::option::value((jstr info "cwd")) , "")
+                                 ),
                                  ( "foregroundProcess",
-                                   match crate::json::find "foregroundProcess" info /*RT-TODO with*/
-                                   Some value => value
-                                   None => crate::json::null );
+                                   match crate::json::find("foregroundProcess", info) {
+                                   Some(value) => value,
+                                   None => crate::json::null ),
+                                   }
                                  ( "screen",
                                    crate::json::object
                                      [
                                        ( "text",
                                          crate::json::string
-                                           (crate::string::concat "\n" rows) );
+                                           (crate::string::concat("\n", rows)) ),
                                        ( "cols",
                                          jnum
-                                           (crate::option::value (jint size "cols")
-                                              /*RT-TODO label*/ default: 80) );
+                                           (crate::option::value((jint size "cols"))
+                                              , 80) ),
                                        ( "rows",
                                          jnum
-                                           (crate::option::value (jint size "rows")
-                                              /*RT-TODO label*/ default: 24) );
+                                           (crate::option::value((jint size "rows"))
+                                              , 24) ),
                                        ( "cursor",
                                          crate::json::object
                                            [
@@ -565,124 +597,131 @@
                                                jnum
                                                  (crate::option::value
                                                     (jint response "cursor_x")
-                                                    /*RT-TODO label*/ default: 0) );
+                                                    , 0) ),
                                              ( "y",
                                                jnum
                                                  (crate::option::value
                                                     (jint response "cursor_y")
-                                                    /*RT-TODO label*/ default: 0) );
-                                           ] );
-                                     ] );
-                               ])
-                      None => None
+                                                    , 0) ),
+                                           ] ),
+                                     ] ),
+                               ]),
+                      None => None,
+                      }
                   /*RT-TODO with*/ Daemon_error _ -> None)
-              _: >
-                  if crate::hashtbl::find_opt registry.current session_id = Some id { /*RT-TODO if-then*/
-                    crate::hashtbl::remove registry.current session_id;
-                  None))
-    }
+              _ =>
+                  if crate::hashtbl::find_opt(registry.current, session_id) == Some id {
+                    crate::hashtbl::remove(registry.current, session_id);
+                  None)),
+              },
+          },
+}}
 
     pub fn remove<T0, T1>(registry: T0, id: T1) {
-      match registry.daemon /*RT-TODO with*/
-      None => remove_local registry id
-      Some transport => (
-          match (get registry id, parse_numeric_id id) /*RT-TODO with*/
-          Some info, Some numeric_id => (
+      match registry.daemon {
+      None => remove_local registry id,
+      Some(transport) => (
+          match (get registry id, parse_numeric_id id) {
+          (Some(info), Some(numeric_id)) => (
               /*RT-TODO try*/
                 let response =
                   request_daemon transport
                     (crate::json::object
                        [
-                         ("op", crate::json::string "terminate");
-                         ("id", jnum numeric_id);
+                         ("op", crate::json::string("terminate")),
+                         ("id", jnum numeric_id),
                        ])
                 ;
-                if jstr response "type" != Some "ok" { /*RT-TODO if-then*/ false
-                } else { /*RT-TODO else*/ {
+                if jstr response "type_" != Some "ok" { false
+                } else { {
                   let session_id =
-                    crate::option::value (jstr info "sessionID") /*RT-TODO label*/ default: ""
+                    crate::option::value((jstr info "sessionID")) , ""
                   ;
-                  if crate::hashtbl::find_opt registry.current session_id = Some id { /*RT-TODO if-then*/
-                    crate::hashtbl::remove registry.current session_id;
+                  if crate::hashtbl::find_opt(registry.current, session_id) == Some id {
+                    crate::hashtbl::remove(registry.current, session_id);
                   registry.on_event "persistent-pty.removed"
                     (crate::json::object
                        [
-                         ("sessionID", crate::json::string session_id);
-                         ("ptyID", crate::json::string id);
+                         ("sessionID", crate::json::string(session_id)),
+                         ("ptyID", crate::json::string(id)),
                        ]);
                   true
                 }
-              /*RT-TODO with*/ Daemon_error _ -> false)
-          _: > false)
-    }
+              /*RT-TODO with*/ Daemon_error _ -> false),
+          _ => false),
+          },
+}}
 
     pub fn shutdown<T0>(registry: T0) {
       registry.handoff_expires_at = 0;
-      match registry.daemon /*RT-TODO with*/
-      None => shutdown_local registry
-      Some transport =>
+      match registry.daemon {
+      None => shutdown_local registry,
+      Some(transport) =>
           (/*RT-TODO try*/ let _ = (transport_shutdown transport) /*RT-TODO with*/ Daemon_error _ -> ());
-          crate::hashtbl::clear registry.current
+          crate::hashtbl::clear(registry.current)
 
     // Whether a handoff to the next server is prepared and its ticket
 // still valid: this server is being replaced, so the daemon's
 // processes should be left running for the next one. A shutdown
 // clears it.
-    }
+}}
 
     pub fn handoff_prepared<T0>(registry: T0) {
      now_ms () < registry.handoff_expires_at
     }
 
     pub fn handoff<T0>(registry: T0) {
-      match registry.daemon /*RT-TODO with*/
-      None => None
-      Some transport =>
+      match registry.daemon {
+      None => None,
+      Some(transport) =>
           let prepared = transport_handoff transport ;
-          (match prepared /*RT-TODO with*/
-           Some handoff =>
+          (match prepared {
+           Some(handoff) =>
                registry.handoff_expires_at =
-                 crate::option::value (jint handoff "expiresAt") /*RT-TODO label*/ default: 0
+                 crate::option::value((jint handoff "expiresAt")) , 0,
            None => ());
+          }
           prepared
 
     // Owner scope close without shutting the daemon down: the daemon
 // exits on owner loss unless a handoff ticket is outstanding.
-    }
+}}
 
     pub fn detach_daemon<T0>(registry: T0) {
-      match registry.daemon /*RT-TODO with*/
-      None => ()
-      Some transport =>
+      match registry.daemon {
+      None => (),
+      Some(transport) =>
           transport.closed = true;
-          (match transport.owner /*RT-TODO with*/
-           Some fd => (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ())
+          (match transport.owner {
+           Some(fd) => (/*RT-TODO try*/ crate::unix::close(fd) /*RT-TODO with*/ _ -> ()),
            None => ());
+          }
           transport.owner = None;
-          transport.registration = None
-    }
+          transport.registration = None,
+}}
 
     pub fn remove_session<T0, T1>(registry: T0, session_id: T1) {
-      match registry.daemon /*RT-TODO with*/
-      None => remove_session_local registry session_id
-      Some _ =>
-          list registry (Some session_id)
-          |> crate::list::iter (|info|
-                 match jstr info "id" /*RT-TODO with*/
-                 Some id => let _ = (remove registry id)
+      match registry.daemon {
+      None => remove_session_local registry session_id,
+      Some(_) =>
+          list_ registry (Some(session_id))
+          |> crate::list::iter((|info|)
+                 match jstr info "id" {
+                 Some(id) => let _ = (remove registry id),
                  None => ());
-          crate::hashtbl::remove registry.current session_id
-    }
+                 }
+          crate::hashtbl::remove(registry.current, session_id),
+}}
 
     pub fn attach<T0, T1, T2, T3, T4, T5, T6, T7>(registry: T0, id: T1, cursor: T2, attachment_id: T3, role: T4, takeover: T5, on_event: T6, on_end: T7) {
-      match registry.daemon /*RT-TODO with*/
+      match registry.daemon {
       None =>
           attach_local registry id cursor attachment_id role takeover
-            on_event on_end
-      Some transport => (
-          match (get registry id, parse_numeric_id id) /*RT-TODO with*/
-          None, _ | _, None => Err `Not_found
-          Some _, Some numeric_id => (
+            on_event on_end,
+      Some(transport) => (
+          match (get registry id, parse_numeric_id id) {
+          None, _ | _, None => Err Not_found,
+          (Some(_), Some(numeric_id)) => (
               /*RT-TODO try*/
                 let registration = connect_transport transport false ;
                 let fd =
@@ -695,61 +734,63 @@
                       (encode_envelope registration.token
                          (crate::json::object
                             [
-                              ("op", crate::json::string "subscribe");
-                              ("id", jnum numeric_id);
-                              ("offset", jnum cursor);
-                              ("attachment_id", crate::json::string attachment_id);
-                              ("role", crate::json::string (role_string role));
-                              ("takeover", crate::json::bool takeover);
+                              ("op", crate::json::string("subscribe")),
+                              ("id", jnum numeric_id),
+                              ("offset", jnum cursor),
+                              ("attachment_id", crate::json::string(attachment_id)),
+                              ("role", crate::json::string((role_string role))),
+                              ("takeover", crate::json::bool(takeover)),
                             ]));
                     let initial =
-                      match read_frame fd /*RT-TODO with*/
+                      match read_frame fd {
                       None =>
                           panic! /*RT-TODO raise*/
                             (daemon_error "connect"
-                               "opencode-pty closed before attachment")
-                      Some payload => check_response (decode_response payload)
+                               "opencode-pty closed before attachment"),
+                      Some(payload) => check_response (decode_response payload),
+                      }
                     ;
-                    if jstr initial "type" != Some "attached" { /*RT-TODO if-then*/
+                    if jstr initial "type_" != Some "attached" {
                       panic! /*RT-TODO raise*/
                         (daemon_error "response"
-                           (crate::printf::sprintf "unexpected opencode-pty response: {}"
-                              (crate::option::value (jstr initial "type") /*RT-TODO label*/ default: "")));
-                    Ok initial
-                  /*RT-TODO with*/ exn -> Err exn
+                           (crate::printf::sprintf("unexpected opencode-pty response: {}")
+                              (crate::option::value((jstr initial "type_")) , "")));
+                    Ok(initial)
+                  /*RT-TODO with*/ exn -> Err(exn)
                 ;
-                match result /*RT-TODO with*/
-                Err exn =>
-                    (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ());
-                    panic! /*RT-TODO raise*/ exn
-                Ok initial =>
-                    (/*RT-TODO try*/ crate::platform::process::set_sockopt_timeout fd crate::unix::s_o__r_c_v_t_i_m_e_o 0.0
+                match result {
+                Err(exn) =>
+                    (/*RT-TODO try*/ crate::unix::close(fd) /*RT-TODO with*/ _ -> ());
+                    panic! /*RT-TODO raise*/ exn,
+                Ok(initial) =>
+                    (/*RT-TODO try*/ crate::platform::process::set_sockopt_timeout(fd, crate)::unix::s_o__r_c_v_t_i_m_e_o 0.0
                      /*RT-TODO with*/ _ -> ());
                     let process =
-                      crate::option::value (crate::json::find "process" initial)
-                        /*RT-TODO label*/ default: crate::json::null
+                      crate::option::value((crate::json::find("process", initial)))
+                        , crate::json::null
                     ;
                     let info = info_of_process process ;
                     let granted =
-                      if jstr initial "role" = Some "controller" { /*RT-TODO if-then*/ Controller
-                      } else { /*RT-TODO else*/ Observer
+                      if jstr initial "role" = Some "controller" { Controller
+                      } else { Observer
                     ;
-                    if granted = Controller { /*RT-TODO if-then*/
-                      (match jstr info "sessionID" /*RT-TODO with*/
-                       Some session_id =>
-                           crate::hashtbl::replace registry.current session_id id
+                    if granted == Controller {
+                      (match jstr info "sessionID" {
+                       Some(session_id) =>
+                           crate::hashtbl::replace(registry.current, session_id, id),
                        None => ());
+                      }
                     let detached = false ;
                     let activated = false ;
                     let pump () =
                       (/*RT-TODO try*/
                          let /*RT-TODO rec*/ go () =
-                           match read_frame fd /*RT-TODO with*/
-                           None => ()
-                           Some frame =>
-                               if crate::string::length frame > 0 && frame.[0] = '\000'
-                               { /*RT-TODO if-then*/ {
-                                 if crate::string::length frame < 17 { /*RT-TODO if-then*/
+                           match read_frame fd {
+                           None => (),
+                           Some(frame) =>
+                               if crate::string::length(frame) > 0 && frame.[0] = '\000'
+                               { {
+                                 if crate::string::length(frame) < 17 {
                                    panic! /*RT-TODO raise*/
                                      (daemon_error "response"
                                         "invalid opencode-pty output frame");
@@ -758,47 +799,47 @@
                                    for i = 0 to 7 { /*RT-TODO do*/
                                      value: 
                                        (value << 8)
-                                       | crate::char::code frame.[offset + i]
+                                       | crate::char::code(frame).[offset + i]
                                    };
                                    value
                                  ;
                                  on_event
                                    (Output
                                       {
-                                        start:  u64 1;
-                                        end_:  u64 9;
+                                        start:  u64 1,
+                                        end_:  u64 9,
                                         data: 
-                                          crate::string::sub frame 17
-                                            (crate::string::length frame - 17);
+                                          crate::string::sub(frame, 17)
+                                            (crate::string::length(frame) - 17);
                                       })
                                }
-                               } else { /*RT-TODO else*/ {
+                               } else { {
                                  let event = decode_response frame ;
-                                 (match jstr event "type" /*RT-TODO with*/
-                                  Some "resized" =>
+                                 (match jstr event "type_" {
+                                  Some("resized") =>
                                       on_event
                                         (Resized
                                            {
                                              cols: 
                                                crate::option::value
-                                                 (jint event "cols") /*RT-TODO label*/ default: 0;
+                                                 (jint event "cols") , 0;
                                              rows: 
                                                crate::option::value
-                                                 (jint event "rows") /*RT-TODO label*/ default: 0;
+                                                 (jint event "rows") , 0;
                                              generation: 
                                                crate::option::value
                                                  (jint event "generation")
-                                                 /*RT-TODO label*/ default: 0;
+                                                 , 0;
                                              checkpoint: 
                                                crate::option::value
                                                  (crate::machine_link::base64_decode
                                                     (crate::option::value
                                                        (jstr event
                                                           "checkpoint_base64")
-                                                       /*RT-TODO label*/ default: ""))
-                                                 /*RT-TODO label*/ default: "";
-                                           })
-                                  Some "controller_changed" =>
+                                                       , ""))
+                                                 , "";
+                                           }),
+                                  Some("controller_changed") =>
                                       on_event
                                         (Controller_changed
                                            {
@@ -807,18 +848,18 @@
                                              generation: 
                                                crate::option::value
                                                  (jint event "generation")
-                                                 /*RT-TODO label*/ default: 0;
-                                           })
-                                  Some "title_changed" =>
+                                                 , 0;
+                                           }),
+                                  Some("title_changed") =>
                                       on_event
                                         (Title_changed
-                                           (crate::option::value (jstr event "title")
-                                              /*RT-TODO label*/ default: ""))
-                                  Some "foreground_process_changed" =>
+                                           (crate::option::value((jstr event "title"))
+                                              , "")),
+                                  Some("foreground_process_changed") =>
                                       on_event
                                         (Foreground_changed
-                                           (jstr event "process"))
-                                  Some "exited" =>
+                                           (jstr event "process")),
+                                  Some("exited") =>
                                       // A visible exit removes the
 // terminal.
                                       let _ = (crate::thread::create
@@ -832,53 +873,59 @@
                                              final_offset: 
                                                crate::option::value
                                                  (jint event "final_offset")
-                                                 /*RT-TODO label*/ default: 0;
-                                           })
-                                  _: > ())
+                                                 , 0;
+                                           }),
+                                  _ => ()),
+                                 }
                                };
-                               go ()
+                               go (),
+                           }
                          ;
                          go ()
                        /*RT-TODO with*/ _ -> ());
-                      if !detached { /*RT-TODO if-then*/ /*RT-TODO try*/ on_end () /*RT-TODO with*/ _ -> ()
+                      if !detached { /*RT-TODO try*/ on_end () /*RT-TODO with*/ _ -> ()
                     ;
                     Ok
                       {
                         info;
                         role:  granted;
                         generation: 
-                          crate::option::value (jint initial "generation") /*RT-TODO label*/ default: 0;
+                          crate::option::value((jint initial "generation")) , 0;
                         replay_requested: 
-                          crate::option::value (jint initial "requested_offset")
-                            /*RT-TODO label*/ default: cursor;
+                          crate::option::value((jint initial "requested_offset"))
+                            , cursor;
                         replay_available: 
-                          crate::option::value (jint initial "available_offset")
-                            /*RT-TODO label*/ default: 0;
+                          crate::option::value((jint initial "available_offset"))
+                            , 0;
                         replay_end: 
-                          crate::option::value (jint initial "end_offset") /*RT-TODO label*/ default: 0;
+                          crate::option::value((jint initial "end_offset")) , 0;
                         replay_truncated: 
-                          (match crate::json::find "truncated" initial /*RT-TODO with*/
-                           Some (crate::json::bool value) => value
-                           _: > false);
+                          (match crate::json::find("truncated", initial) {
+                           Some(crate::json::bool(value)) => value,
+                           _ => false);
+                          }
                         replay_data: 
                           crate::option::value
                             (crate::machine_link::base64_decode
-                               (crate::option::value (jstr initial "replay_base64")
-                                  /*RT-TODO label*/ default: ""))
-                            /*RT-TODO label*/ default: "";
+                               (crate::option::value((jstr initial "replay_base64"))
+                                  , ""))
+                            , "";
                         activate: 
                           (||
-                            if !activated && !detached { /*RT-TODO if-then*/ {
-                              activated:  true;
-                              let _ = (crate::thread::create pump ())
+                            if !activated && !detached { {
+                              activated:  true,
+                              let _ = (crate::thread::create(pump, ()))
                             });
                         detach: 
                           (||
-                            if !detached { /*RT-TODO if-then*/ {
-                              detached:  true;
-                              /*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ()
+                            if !detached { {
+                              detached:  true,
+                              /*RT-TODO try*/ crate::unix::close(fd) /*RT-TODO with*/ _ -> ()
                             });
-                      }
-              /*RT-TODO with*/ Daemon_error _ -> Err `Not_found))
+                      },
+                }
+              /*RT-TODO with*/ Daemon_error _ -> Err Not_found))
 
-    // Pipe processes over the daemon (index.ts createPipe et al.). Only
+    // Pipe processes over the daemon (index.ts createPipe et al.). Only,
+          },
+      }

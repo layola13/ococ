@@ -7,6 +7,9 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p36_fragment() {
+{
            let hit = if x < strip_layout.tabs_width {
                crate::tui_sidebar::tab_at_vertical(
                    /*height=*/ h,
@@ -964,3 +967,16 @@ click activates (session-tabs.tsx) */
                        (state, Continue)
                        }
                        }
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}

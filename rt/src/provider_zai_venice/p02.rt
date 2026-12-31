@@ -8,11 +8,11 @@ pub fn decorate_finish(parser: RtAny, events: RtAny) -> RtAny {
       rt_list_concat_map
         (fun event ->
           match event with
-          | Turn.Reasoning_end r ->
+          | crate::turn::Reasoning_end r ->
               let delta =
                 if parser.pending != "" then
                   [
-                    Turn.Reasoning_delta
+                    crate::turn::Reasoning_delta
                       { id = r.id; text = parser.pending; native = None };
                   ]
                 else []
@@ -20,32 +20,32 @@ pub fn decorate_finish(parser: RtAny, events: RtAny) -> RtAny {
               parser.pending <- "";
               delta
               @ [
-                  Turn.Reasoning_end
+                  crate::turn::Reasoning_end
                     {
                       r with
                       native =
                         venice_native parser reasoning_end: true r.native;
                     };
                 ]
-          | Turn.Text_end t ->
-              [ Turn.Text_end { t with native = venice_native parser t.native } ]
-          | Turn.Tool_call c ->
+          | crate::turn::Text_end t ->
+              [ crate::turn::Text_end { t with native = venice_native parser t.native } ]
+          | crate::turn::Tool_call c ->
               [
-                Turn.Tool_call
+                crate::turn::Tool_call
                   {
                     c with
                     native = venice_native parser tool_id: c.id c.native;
                   };
               ]
-          | Turn.Tool_input_end t ->
+          | crate::turn::Tool_input_end t ->
               [
-                Turn.Tool_input_end
+                crate::turn::Tool_input_end
                   {
                     t with
                     native = venice_native parser tool_id: t.id t.native;
                   };
               ]
-          | Turn.Finish f ->
+          | crate::turn::Finish f ->
               let native =
                 match parser.usage_native with
                 | Some usage ->
@@ -55,7 +55,7 @@ pub fn decorate_finish(parser: RtAny, events: RtAny) -> RtAny {
                        :: rt_list_filter (fun (k, _) -> k != "venice") existing)
                 | None -> f.native
               ;
-              [ Turn.Finish { f with native } ]
+              [ crate::turn::Finish { f with native } ]
           | other -> [ other ])
         events
 }
@@ -66,7 +66,7 @@ pub fn venice_finish_events(parser: RtAny) -> RtAny {
       let prefix =
         if parser.encrypted && not parser.shared.reasoning_open then {
           parser.shared.reasoning_open <- true;
-          [ Turn.Reasoning_start { id = "reasoning-0"; native = None } ]
+          [ crate::turn::Reasoning_start { id = "reasoning-0"; native = None } ]
         }
         else []
       ;
@@ -78,7 +78,7 @@ pub fn venice_finish_events(parser: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn capture_details(parser: RtAny, delta: RtAny) -> RtAny {
       match field "reasoning_details" delta with
-      | Some (Message.Array items) ->
+      | Some (crate::message::Array items) ->
           rt_list_iter
             (fun item ->
               if string_field "type" item = Some "reasoning.text" then {
@@ -115,20 +115,20 @@ pub fn venice_step_inner(parser: RtAny, payload: RtAny) -> RtAny {
               }
         | Some json -> (
             match field "error" json with
-            | Some (Message.String message) ->
+            | Some (crate::message::String message) ->
                 let issues =
                   match field "issues" json with
-                  | Some (Message.Array items) ->
+                  | Some (crate::message::Array items) ->
                       rt_list_map
                         (fun item ->
                           let path =
                             match field "path" item with
-                            | Some (Message.Array parts) ->
+                            | Some (crate::message::Array parts) ->
                                 rt_string_concat "."
                                   (rt_list_map
                                      (function
-                                       | Message.String s -> s
-                                       | Message.Int i -> string_of_int i
+                                       | crate::message::String s -> s
+                                       | crate::message::Int i -> string_of_int i
                                        | _ -> "")
                                      parts)
                             | _ -> ""
@@ -141,18 +141,18 @@ pub fn venice_step_inner(parser: RtAny, payload: RtAny) -> RtAny {
                   | _ -> []
                 ;
                 Error
-                  (crate::provider_openai::classify
+                  ( crate_::provider_openai::classify
                      message: (rt_string_concat "; " (message :: issues))
                      raw_body: payload ())
             | _ ->
                 let choice =
                   match field "choices" json with
-                  | Some (Message.Array (first :: _)) -> Some first
+                  | Some (crate::message::Array (first :: _)) -> Some first
                   | _ -> None
                 ;
                 let delta =
                   rt_option_bind choice (fun c -> field "delta" c)
-                  |> rt_option_value default: (Message.Object [])
+                  |> rt_option_value default: (crate::message::Object [])
                 ;
                 capture_details parser delta;
                 (match string_field "thought_signature" delta with
@@ -202,9 +202,9 @@ pub fn venice_step_inner(parser: RtAny, payload: RtAny) -> RtAny {
                   | Some c ->
                       let choices =
                         match field "choices" json with
-                        | Some (Message.Array (_ :: rest)) ->
-                            Message.Array (set_field "delta" delta' c :: rest)
-                        | other -> rt_option_value other default: (Message.Array [])
+                        | Some (crate::message::Array (_ :: rest)) ->
+                            crate::message::Array (set_field "delta" delta' c :: rest)
+                        | other -> rt_option_value other default: (crate::message::Array [])
                       ;
                       set_field "choices" choices json
                   | None -> json
@@ -233,7 +233,7 @@ pub fn venice_step_inner(parser: RtAny, payload: RtAny) -> RtAny {
                      /* Capture tool signatures after the shared step so
                         index-only deltas resolve to known tool ids. */
                      (match field "tool_calls" delta with
-                      | Some (Message.Array calls) ->
+                      | Some (crate::message::Array calls) ->
                           rt_list_iter
                             (fun call ->
                               match string_field "thought_signature" call with

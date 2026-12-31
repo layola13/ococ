@@ -12,3 +12,7 @@ pub mod p05;
 pub use p05::*;
 pub mod p06;
 pub use p06::*;
+// RT-TODO: placeholder for unresolved signature/record/poly-variant shapes in
+// p01..p06 (generic R returns, RtRecord literals, rt_pipe/rt_cons/rt_ref/rt_try
+// helpers); replace with real types and helpers in the type/semantics round.
+pub type RtTodo = i64;

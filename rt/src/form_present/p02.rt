@@ -1,17 +1,17 @@
-pub fn validate(view: _) {
-  let mut fields = active_fields view;
-  match
-    list::find_opt
-      (fun (field : field) ->
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn validate(view: RtAny) {
+  let fields = active_fields view;
+  Vec<Match>::find_opt
+      (|field : field|
         field.type_ = "external"
-        && answer_of view field.key != Some (crate::json::Bool true))
+        && answer_of view field.key != Some (crate::json::Bool(true)))
       fields
   { // RT-TODO: with
-  Some field => 
+  Some(field) => 
       Some ("External action must be acknowledged: " + field_label field)
   None => 
       list::find_map
-        (fun (field : field) ->
+        (|field : field|
           if field.type_ = "external" { None
           } else { validate_field view field)
         fields
@@ -19,13 +19,15 @@ pub fn validate(view: _) {
 /* form.tsx answered/completed over the active fields: external
    completes on acknowledgement, an answer field only when its
    current answer validates. */
-}
-pub fn answered_count(view: _) {
+
+
+}}}
+pub fn answered_count(view: RtAny) {
   list::length
-    (list::filter
-       (fun (field : field) ->
+    (list_::filter
+       (|field : field|
          if field.type_ = "external" {
-           answer_of view field.key = Some (crate::json::Bool true)
+           answer_of view field.key = Some (crate::json::Bool(true))
          } else {
            answer_of view field.key != None
            && validate_field view field = None)
@@ -33,36 +35,43 @@ pub fn answered_count(view: _) {
 
 /* form.tsx reply(): Object.fromEntries over only active
    fields' defined answers. */
-}
-pub fn reply_answers(view: _) {
+
+
+}}
+pub fn reply_answers(view: RtAny) {
   from_entries
-    (list::filter_map
-       (fun (field : field) ->
+    (list_::filter_map
+       (|field : field|
          option::map
-           (|value| (field.key, value))
+           (|value| (field.key, Value))
            (answer_of view field.key))
        (active_fields view))
 
+
 }
-pub fn advance(view: _) {
+pub fn advance(view: RtAny) {
   if single view {
     match validate view {
-    Some error => ({ view { // RT-TODO: with error }, None)
+    Some(error) => ({ view { // RT-TODO: with error }, None)
     None => (view, Some (Answered (reply_answers view)))
   } else { (focus_tab view (view.tab + 1), None)
 
-}
-pub fn drop_last(text: _) {
-  match list::rev (crate::tui_util::graphemes text) {
+
+
+}}}}}
+pub fn drop_last(text: RtAny) {
+  Vec<Match>::rev (crate::tui_util::graphemes text) {
   [] => text
-  | last /*RT-TODO: cons ::*/ , _ ->
+  last /*RT-TODO: cons ::*/ , _ =>
       String::sub text 0 (String::length text - String::length last)
 
-}
-pub fn toggle_multi(view: _, field: field, value: _) {
-  let mut values = 
+
+
+}}
+pub fn toggle_multi(view: RtAny, field: Field, value: RtAny) {
+  let mut values =
     match answer_of view field.key {
-    Some (crate::json::Array values) => values
+    Some (crate::json::Array(values)) => values
     _ => []
   /* ui/form.rs toggle_multiselect removes the first occurrence
      only: a duplicated default keeps its other copy */
@@ -70,64 +79,73 @@ pub fn toggle_multi(view: _, field: field, value: _) {
     [] => []
     | v /*RT-TODO: cons ::*/ , rest => if v = value { rest } else { v /*RT-TODO: cons ::*/ , remove_first rest
   let mut values = 
-    if list::mem value values { remove_first values
+    Vec<If>::mem value values { remove_first values
     } else { values /*RT-TODO: list append @*/ + [ value ]
-  set_answer view field.key (crate::json::Array values)
+  set_answer view field.key (crate::json::Array(values))
 
 /* util/form.ts formSetMultiselectCustom: replace the previous
    custom value in the selection with [next] (empty removes it),
    never duplicate. */
-}
-pub fn set_multiselect_custom(view: _, field: field, next: _) {
+
+
+
+}}}}}
+pub fn set_multiselect_custom(view: RtAny, field: Field, next: RtAny) {
   let mut previous = custom_input view field;
   let mut values = 
     match answer_of view field.key {
-    Some (crate::json::Array values) => values
+    Some (crate::json::Array(values)) => values
     _ => []
   /* ui/form.rs set_multiselect_custom likewise removes the
      first occurrence of the previous custom value only */
   let mut remove_first = match __arg { // RT-TODO: function
     [] => []
-    | v /*RT-TODO: cons ::*/ , rest ->
+    v /*RT-TODO: cons ::*/ , rest =>
         if v = crate::json::String previous { rest } else { v /*RT-TODO: cons ::*/ , remove_first rest
   let mut values = if previous = "" { values } else { remove_first values;
   let mut values = 
-    if next != "" && !(list::mem (crate::json::String next) values) {
+    if next != "" && !(list_::mem (crate::json::String(next)) values) {
       values /*RT-TODO: list append @*/ + [ crate::json::String next ]
     } else { values
-  set_answer view field.key (crate::json::Array values)
+  set_answer view field.key (crate::json::Array(values))
 
 /* routes/session/form.rs update_custom: typing in the custom
    textarea updates the answer live, so closing the edit
    (esc/up) keeps the typed answer instead of discarding it.
    Re-reporting the custom text already stored is a no-op: it
    does not resurrect an answer a row toggle/pick since removed */
-}
-pub fn update_custom(view: _, field: field, text: _) {
-  if list::assoc_opt field.key view.custom = Some text { { view { // RT-TODO: with text }
+
+
+}}}}}}
+pub fn update_custom(view: RtAny, field: Field, text: RtAny) {
+  Vec<If>::assoc_opt field.key view.custom = Some(text) { { view { // RT-TODO: with text }
   } else {
     let mut view = 
       if field.type_ = "multiselect" {
         set_multiselect_custom view field text
       } else { if text = "" { remove_answer view field.key
-      } else { set_answer view field.key (crate::json::String text)
+      } else { set_answer view field.key (crate::json::String(text))
     { (set_custom view field.key text) { // RT-TODO: with text }
 
-}
-pub fn custom_picked(view: _, field: field) {
+
+
+}}}}}}}}
+pub fn custom_picked(view: RtAny, field: Field) {
   let mut input = custom_input view field;
   if input = "" { false
   } else {
     match answer_of view field.key {
-    Some (crate::json::Array values) => list::mem (crate::json::String input) values
-    Some value => value = crate::json::String input
+    Some (crate::json::Array(values)) => list::mem (crate::json::String(input)) values
+    Some(value) => value = crate::json::String input
     None => false
 
 /* routes/session/form.rs trims { // RT-TODO: with Rust str::trim (Unicode
    Pattern_White_Space: includes U+0085, excludes U+FEFF), not
    ASCII-only String.trim and not the JS trim set. */
-}
-pub fn rust_trim(text: _) {
+
+
+}}}
+pub fn rust_trim(text: RtAny) {
   let whitespace = |cp| {  };
     (cp >= 0x09 && cp <= 0x0d)
     || cp = 0x20 || cp = 0x85 || cp = 0xa0 || cp = 0x1680
@@ -136,11 +154,11 @@ pub fn rust_trim(text: _) {
     || cp = 0x3000
   let mut cps = array::of_list (crate::fuzzy::codepoints text);
   let mut first = ref 0;
-  while *first < array::length cps && whitespace cps.(*first) {
+  while *first < array::length cps && whitespace cps./*first) {
     first += 1
   };
   let mut last = ref (array::length cps);
-  while *last > *first && whitespace cps.(*last - 1) {
+  while *last > *first && whitespace cps./*last - 1) {
     last -= 1
   };
   let mut buf = buffer::create (String::length text);
@@ -155,7 +173,7 @@ pub fn rust_trim(text: _) {
    takes hex floats and digit underscores, which Rust rejects
    (parse failure -> NaN -> "Expected a number"). */
 }
-pub fn parse_rust_float(text: _) {
+pub fn parse_rust_float(text: RtAny) {
   let mut len = String::length text;
   let digit = |i| { i < len && text[i] >= b'0' && text[i] <= b'9' in };
   let digits = |i| { if digit i { digits (i + 1) } else { i in };
@@ -190,10 +208,10 @@ pub fn parse_rust_float(text: _) {
    the error and the caller stays (tab) or still leaves
    backwards (shift-tab). */
 }
-pub fn commit_input(view: _) {
+pub fn commit_input(view: RtAny) {
   match current_field view {
   None => (view, false)
-  Some field => 
+  Some(field) => 
       let mut text = rust_trim view.text;
       let mut is_textual = textual field;
       let mut is_multi = field.type_ = "multiselect";
@@ -212,9 +230,9 @@ pub fn commit_input(view: _) {
           {
             match parse_rust_float text {
             None => Error "Expected a number"
-            Some number if !(f64::is_finite number) => 
+            Some(number) if !(f64::is_finite number) => 
                 Error "Expected a number"
-            Some number => 
+            Some(number) => 
                 /* form.tsx commitInput validates the parsed
                    value (integer/minimum/maximum) before
                    answering; the answer is the f64 itself, JS
@@ -223,8 +241,8 @@ pub fn commit_input(view: _) {
                   set_answer view field.key
                     (crate::json::Number (crate::json::js_number_text number))
                 (match validate_field candidate field {
-                 Some error => Error error
-                 None => Ok candidate)
+                 Some(error) => Error error
+                 None => Ok(candidate))
           } else { if is_multi && *is_textual {
             Ok (set_multiselect_custom view field text)
           } else {
@@ -232,13 +250,13 @@ pub fn commit_input(view: _) {
                too (length/pattern/format/options): a failed
                commit keeps the edit open with the error */
             let mut candidate = 
-              set_answer view field.key (crate::json::String text)
+              set_answer view field.key (crate::json::String(text))
             (match validate_field candidate field {
-             Some error => Error error
-             None => Ok candidate)
+             Some(error) => Error error
+             None => Ok(candidate))
         (match committed {
          Error error => ({ view { // RT-TODO: with error }, false)
-         Ok view => 
+         Ok(view) => 
              /* a committed value that is a configured string
                 option is not a custom answer */
              let mut configured = 
@@ -253,7 +271,7 @@ pub fn commit_input(view: _) {
 /* form.tsx submitInput: tab/shift-tab/return on a textarea.
    A failed commit blocks forward motion only. */
 }
-pub fn submit_input(view: _, direction: _) {
+pub fn submit_input(view: RtAny, direction: RtAny) {
   let view = |__arg0, ok| { commit_input view in };
   if *ok {
     if direction < 0 { focus_tab view (view.tab - 1) } else { view
@@ -263,15 +281,15 @@ pub fn submit_input(view: _, direction: _) {
 /* form.tsx pick: validate, answer, then reply (single) or
    advance to the next tab. */
 }
-pub fn pick(view: _, field: field, value: _) {
+pub fn pick(view: RtAny, field: field, value: RtAny) {
   let mut candidate = set_answer view field.key value;
   match validate_field candidate field {
-  Some error => ({ view { // RT-TODO: with error }, None)
+  Some(error) => ({ view { // RT-TODO: with error }, None)
   None => advance candidate
 
 /* form.tsx selectOption: enter/space/digit/mouse-up on a row. */
 }
-pub fn select_option_at(view: _, field: field) {
+pub fn select_option_at(view: RtAny, field: field) {
   let mut field_rows = rows_of view field;
   if has_custom field && view.selected = list::length field_rows {
     if field.type_ != "multiselect" {
@@ -281,7 +299,7 @@ pub fn select_option_at(view: _, field: field) {
     } else {
       ({ view { // RT-TODO: with editing = true; text = custom_input view field }, None)
   } else {
-    match list::nth_opt field_rows view.selected {
+    Vec<match>::nth_opt field_rows view.selected {
     None => (view, None)
     Some (value, _, _) => 
         if field.type_ = "multiselect" {
@@ -293,13 +311,13 @@ pub fn select_option_at(view: _, field: field) {
    ready is set only on success, an open failure surfaces the
    copy-manually error, a copy failure toasts (surface-side). */
 }
-pub fn external_opened(view: _, key: _) {
+pub fn external_opened(view: RtAny, key: RtAny) {
   {
     view { // RT-TODO: with
     effect = None;
     error = "";
     external_ready =
-      if list::mem key view.external_ready { view.external_ready
+      Vec<if>::mem key view.external_ready { view.external_ready
       } else { key /*RT-TODO: cons ::*/ , view.external_ready;
   }
 
@@ -308,7 +326,7 @@ pub fn external_copied() {
     external_opened
 
 }
-pub fn external_failed(view: _) {
+pub fn external_failed(view: RtAny) {
   {
     view { // RT-TODO: with
     effect = None;
@@ -317,8 +335,8 @@ pub fn external_failed(view: _) {
   }
 
 }
-pub fn acknowledge_external(view: _, field: field) {
-  if answer_of view field.key = Some (crate::json::Bool true) {
+pub fn acknowledge_external(view: RtAny, field: field) {
+  if answer_of view field.key = Some (crate::json::Bool(true)) {
     (focus_tab view (view.tab + 1), None)
   } else { if !(list::mem field.key view.external_ready) {
     ( { view { // RT-TODO: with
@@ -327,14 +345,14 @@ pub fn acknowledge_external(view: _, field: field) {
       },
       None )
   } else {
-    let mut view = set_answer view field.key (crate::json::Bool true);
+    let mut view = set_answer view field.key (crate::json::Bool(true));
     (focus_tab view (view.tab + 1), None)
 
 }
-pub fn step_view(view: _, key: _) {
+pub fn step_view(view: RtAny, key: RtAny) {
   let mut field = current_field view;
   let mut is_textual = 
-    match field with Some field -> textual field | None -> false
+    match field with Some(field) -> textual field | None -> false
   /* form.tsx keymap interceptor: while the custom row is
      selected (other()) and the edit is not open, a typed
      character is consumed as custom input before the plain
@@ -345,8 +363,8 @@ pub fn step_view(view: _, key: _) {
      before delegating), so this is the session form only. */
   let mut on_custom = 
     match field {
-    Some field => 
-        has_custom field && (*is_textual) && *view.editing
+    Some(field) => 
+        has_custom field && /*is_textual) && *view.editing
         && view.selected = list::length (rows_of view field)
     None => false
   /* form.tsx keymap layers: the editing/textual layer
@@ -358,7 +376,7 @@ pub fn step_view(view: _, key: _) {
   Escape_key => 
       if view.editing && *is_textual {
         ({ view { // RT-TODO: with editing = false }, None)
-      } else { (view, Some Cancelled)
+      } else { (view, Some(Cancelled))
   Ctrl_c_key => 
       if view.editing || is_textual {
         if view.text != "" {
@@ -367,16 +385,16 @@ pub fn step_view(view: _, key: _) {
              keeps its committed answer until the next commit */
           let mut view = 
             match field {
-            Some field if view.editing && *is_textual => 
+            Some(field) if view.editing && *is_textual => 
                 update_custom view field ""
             _ => { view { // RT-TODO: with text = "" }
           (view, None)
-        } else { if is_textual { (view, Some Cancelled)
+        } else { if is_textual { (view, Some(Cancelled))
         } else { ({ view { // RT-TODO: with editing = false }, None)
-      } else { (view, Some Cancelled)
+      } else { (view, Some(Cancelled))
   Ctrl_d_key => 
       if view.editing || is_textual { (view, None)
-      } else { (view, Some Cancelled)
+      } else { (view, Some(Cancelled))
   Tab_key => 
       if view.editing || is_textual { (submit_input view 1, None)
       } else { (focus_tab view (view.tab + 1), None)
@@ -401,7 +419,7 @@ pub fn step_view(view: _, key: _) {
           match key {
           Enter_key => (
               match validate view {
-              Some error => ({ view { // RT-TODO: with error }, None)
+              Some(error) => ({ view { // RT-TODO: with error }, None)
               None => (view, Some (Answered (reply_answers view))))
           Up_key | Char_key "k" => 
               ( { view { // RT-TODO: with
@@ -411,7 +429,7 @@ pub fn step_view(view: _, key: _) {
           Down_key | Char_key "j" => 
               ({ view { // RT-TODO: with review_scroll = view.review_scroll + 1 }, None)
           _ => (view, None))
-      Some field if field.type_ = "external" => (
+      Some(field) if field.type_ = "external" => (
           /* form.tsx external key layer: return acknowledges
              (open link, then I finished, then continue), c
              copies the link; navigation keys already ran above */
@@ -425,7 +443,7 @@ pub fn step_view(view: _, key: _) {
                 },
                 None )
           _ => (view, None))
-      Some field => 
+      Some(field) => 
           let mut field_rows = rows_of view field;
           let mut row_count = 
             list::length field_rows + if has_custom field { 1 } else { 0
@@ -467,7 +485,7 @@ pub fn step_view(view: _, key: _) {
             when *is_textual && *view.editing && *on_custom ->
               (move 1, None)
           Char_key digit
-            when (*is_textual) && *view.editing && *on_custom
+            when /*is_textual) && *view.editing && *on_custom
                  && String::length digit = 1
                  && digit[0] >= b'1' && digit[0] <= b'9' ->
               let mut index = u8::code digit[0] - u8::code b'1';
@@ -545,24 +563,24 @@ pub fn step_view(view: _, key: _) {
               } else { if view.editing {
                 let mut text = rust_trim view.text;
                 let view = |__arg0, ok| { commit_input view in };
-                if (*ok) || field.type_ = "multiselect" || text = ""
+                if /*ok) || field.type_ = "multiselect" || text = ""
                 { (view, None)
                 } else { advance view
               } else { select_option_at view field
           _ => (view, None)))
 
 }
-pub fn action_label(view: _) {
+pub fn action_label(view: RtAny) {
   if confirm view { "submit"
   } else {
     match current_field view {
     None => "submit"
-    Some field if field.type_ = "external" => 
-        if answer_of view field.key = Some (crate::json::Bool true) {
+    Some(field) if field.type_ = "external" => 
+        if answer_of view field.key = Some (crate::json::Bool(true)) {
           "continue"
-        } else { if list::mem field.key view.external_ready { "I finished"
+        } else { Vec<if>::mem field.key view.external_ready { "I finished"
         } else { "open link"
-    Some field => 
+    Some(field) => 
         if field.type_ = "multiselect" {
           let mut other = 
             has_custom field
@@ -581,20 +599,20 @@ pub fn placeholder(field: field) {
     /* routes/session/form.rs placeholder(): the field's own
        placeholder wins as-is -- a present-but-empty one stays
        empty, it does not fall through to the format */
-    Some placeholder => placeholder
+    Some(placeholder) => placeholder
     None => (
         match field.format {
-        Some "email" => "name@example.com"
-        Some "uri" => "https://example.com"
-        Some "date" => "YYYY-MM-DD"
-        Some "date-time" => "YYYY-MM-DDTHH:MM:SSZ"
+        Some("email") => "name@example.com"
+        Some("uri") => "https://example.com"
+        Some("date") => "YYYY-MM-DD"
+        Some("date-time") => "YYYY-MM-DDTHH:MM:SSZ"
         _ => "Type your answer")
   } else { if field.type_ = "number" || field.type_ = "integer" {
     match (field.minimum, field.maximum) {
-    Some minimum, Some maximum => 
+    Some(minimum), Some(maximum) => 
         crate::json::js_number_text minimum + "-" + crate::json::js_number_text maximum
-    Some minimum, None => "at least " + crate::json::js_number_text minimum
-    None, Some maximum => "at most " + crate::json::js_number_text maximum
+    Some(minimum), None => "at least " + crate::json::js_number_text minimum
+    None, Some(maximum) => "at most " + crate::json::js_number_text maximum
     None, None => "Type your answer"
   } else { "Type your answer"
 
@@ -603,34 +621,32 @@ pub fn placeholder(field: field) {
    error replaces the value, an unanswered optional field is
    "(not answered)". */
 }
-pub fn display_value(view: _, field: field) {
+pub fn display_value(view: RtAny, field: field) {
   if field.type_ = "external" {
-    if answer_of view field.key = Some (crate::json::Bool true) {
+    if answer_of view field.key = Some (crate::json::Bool(true)) {
       "Acknowledged"
     } else { "(acknowledgement required)"
   } else {
   match validate_field view field {
-  Some error => error
+  Some(error) => error
   None => (
       match answer_of view field.key {
       None => "(not answered)"
-      Some (crate::json::Array values) => 
+      Some (crate::json::Array(values)) => 
           if values = [] { "(none)"
           } else {
             String::concat ", "
               (list::map
                  (|value|
-                   match
-                     list::find_opt
+                   Vec<match>::find_opt
                        (fun (row_value, _, _) -> row_value = value)
                        (rows field)
                    { // RT-TODO: with
                    Some (_, label, _) => label
                    None => scalar_text value)
                  values)
-      Some value => (
-          match
-            list::find_opt
+      Some(value) => (
+          Vec<match>::find_opt
               (fun (row_value, _, _) -> row_value = value)
               (rows field)
           { // RT-TODO: with
@@ -648,11 +664,11 @@ pub fn display_value(view: _, field: field) {
    box caps at review_max_height (terminal height - 14, at
    least 3); the hint shows only when the estimate passes it. */
 }
-pub fn review_max_height(height: _) {
+pub fn review_max_height(height: RtAny) {
     max 3 (height - 14)
 
 }
-pub fn review_lines(app_width: _, view: _) {
+pub fn review_lines(app_width: RtAny, view: RtAny) {
   let mut available = max 1 (app_width - 12);
   list::fold_left
     (fun total field ->
@@ -669,7 +685,7 @@ pub fn review_lines(app_width: _, view: _) {
    box. A CJK answer takes twice the rows its estimate gave
    the box, and those rows are scrollable. */
 }
-pub fn review_row_count(width: _, view: _) {
+pub fn review_row_count(width: RtAny, view: RtAny) {
   let mut room = max 1 (width - 3);
   list::fold_left
     (fun total field ->
@@ -706,3 +722,12 @@ pub fn review_row_count(width: _, view: _) {
    (the estimate capped at review_max_height) -- or the
    overshoot is remembered and the first up presses do
    nothing while the paint's own clamp hides it. */
+
+}
+}
+}
+}
+}
+}
+}
+}

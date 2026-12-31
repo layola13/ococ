@@ -22,7 +22,7 @@ pub struct Error {
     pub retryable: bool,
 }
 
-pub fn make_error(tag: _, message: _, _unit: (), problem: _, scope: _, timeout_ms: _, retryable: _) {
+pub fn make_error<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5>(tag: Tg0, message: Tg1, _unit: (), problem: Tg2, scope: Tg3, timeout_ms: Tg4, retryable: Tg5) {
     let retryable = retryable.unwrap_or(false);
     Error { tag, message, problem, scope, timeout_ms, retryable }
 }
@@ -46,7 +46,7 @@ pub struct Running {
     pub preview_urls: Option<Vec<String>>,
 }
 
-pub fn running(_unit: (), progress: _, window: _, total_windows: _, rendered_seconds: _, eta_seconds: _, queue_position: _, queue_wait_seconds: _, phase: _, step: _, total_steps: _, refine_step: _, refine_total: _, preview_urls: _) {
+pub fn running<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6, Tg7, Tg8, Tg9, Tg10, Tg11, Tg12>(_unit: (), progress: Tg0, window: Tg1, total_windows: Tg2, rendered_seconds: Tg3, eta_seconds: Tg4, queue_position: Tg5, queue_wait_seconds: Tg6, phase: Tg7, step: Tg8, total_steps: Tg9, refine_step: Tg10, refine_total: Tg11, preview_urls: Tg12) {
     Running { progress, window, total_windows, rendered_seconds, eta_seconds, queue_position, queue_wait_seconds, phase, step, total_steps, refine_step, refine_total, preview_urls }
 }
 
@@ -59,14 +59,14 @@ pub enum Status {
     Expired,
 }
 
-pub fn is_terminal(__arg: _) {
+pub fn is_terminal<Tg0>(__arg: Tg0) {
     match __arg {
         Running(_) => false,
         _ => true,
     }
 }
 
-pub fn status_name(__arg: _) {
+pub fn status_name<Tg0>(__arg: Tg0) {
     match __arg {
         Running(_) => "running",
         Completed => "completed",
@@ -99,7 +99,7 @@ pub struct Started<A> {
 
 /* --- durations (Effect Duration.Input: a number is milliseconds,
    strings are "<n> <unit>") ---  */
-pub fn duration_of_string(input: _) {
+pub fn duration_of_string<Tg0>(input: Tg0) {
     {
         let input = input.trim().to_string();
         match input.split(b' ' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| ((|a, b| (a != b))(""))(x.clone())).collect::<Vec<_>>() {
@@ -127,16 +127,16 @@ pub fn duration_of_string(input: _) {
 }
 
 // Duration.format, the spellings the timeout message can carry.
-pub fn format_duration(ms: _) {
+pub fn format_duration<Tg0>(ms: Tg0) {
     {
-        fn trim(value: _) {
+        fn trim<Tg0>(value: Tg0) {
             if (value).fract() == 0.0 {
                 ((value as i64)).to_string()
             } else {
                 {
                     let text = format!("{:.3}", value);
                     {
-                        fn strip(i: _) {
+                        fn strip<Tg0>(i: Tg0) {
                             if ((i > 0) && (text[((i - 1)) as usize] == b'0')) {
                                 (strip)((i - 1))
                             } else {
@@ -188,9 +188,9 @@ pub fn default_polling() {
 
 /* polling(): parse options.poll before submission; an unparsable
    duration fails as an invalid request naming the field.  */
-pub fn polling(_unit: (), interval: _, timeout: _) {
+pub fn polling<Tg0, Tg1>(_unit: (), interval: Tg0, timeout: Tg1) {
     {
-        fn parse(name: _, __arg: _) {
+        fn parse<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
             match __arg {
                 None => Ok(None),
                 Some(input) => match (duration_of_string)(input) {
@@ -206,7 +206,7 @@ pub fn polling(_unit: (), interval: _, timeout: _) {
     }
 }
 
-pub fn timeout_error(id: _, timeout_ms: _) {
+pub fn timeout_error<Tg0, Tg1>(id: Tg0, timeout_ms: Tg1) {
     (make_error)("Timeout", format!("Generation {} did not finish within {}", id, (format_duration)(timeout_ms)), "poll", ((std::cmp::max(0.0, timeout_ms)).ceil() as i64), false, ())
 }
 
@@ -226,13 +226,13 @@ pub struct Observation {
     pub preview_urls: Option<Vec<String>>,
 }
 
-pub fn observation(id: _, running: Running) {
+pub fn observation<Tg0>(id: Tg0, running: Running) {
     Observation { id, progress: running.progress, window: running.window, total_windows: running.total_windows, rendered_seconds: running.rendered_seconds, eta_seconds: running.eta_seconds, phase: running.phase, refine_step: running.refine_step, refine_total: running.refine_total, preview_urls: running.preview_urls }
 }
 
-pub fn observation_json(observation: _) {
+pub fn observation_json<Tg0>(observation: Tg0) {
     {
-        fn number(name: _, __arg: _) {
+        fn number<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
             match __arg {
                 Some(value) => vec![(name, crate::json::Json::Number(format!("{}", value)))],
                 None => Vec::new(),
@@ -260,7 +260,7 @@ pub const cancel_timeout_ms: f64 = 5000.0;
 /* Shared virtual-clock driver for wait/resultEvents. [emit] sees
    each running poll (resultEvents); [take] closes the stream after
    that many emitted observations.  */
-pub fn drive(emit: _, started: _, poll: _, interrupt_at_ms: _, take: _) {
+pub fn drive<Tg0, Tg1, Tg2, Tg3, Tg4>(emit: Tg0, started: Tg1, poll: Tg2, interrupt_at_ms: Tg3, take: Tg4) {
     let poll = poll.unwrap_or(default_polling);
     {
         let mut now = Box::new(0.0);
@@ -284,7 +284,7 @@ pub fn drive(emit: _, started: _, poll: _, interrupt_at_ms: _, take: _) {
                             /* Sleep until [until]; an interruption inside the sleep (or a
      hanging operation it bounds) wins over reaching it. Returns
      [Some outcome] when the wait ends during the sleep.  */
-                            fn sleep_until(until: _) {
+                            fn sleep_until<Tg0>(until: Tg0) {
                                 match interrupt_at_ms {
                                     Some(at) if ((at > (*now)) && (at <= until)) => {
                                         { *now = at; };
@@ -319,7 +319,7 @@ pub fn drive(emit: _, started: _, poll: _, interrupt_at_ms: _, take: _) {
                                     (fetch_result)(())
                                 } else {
                                     {
-                                        fn loop_(first: _) {
+                                        fn loop_<Tg0>(first: Tg0) {
                                             if (!first) {
                                                 match (sleep_until)(std::cmp::min(((*now) + poll.interval_ms), deadline)) {
                                                     /* Spaced schedule, delay capped at the deadline so a long
@@ -386,13 +386,13 @@ pub fn drive(emit: _, started: _, poll: _, interrupt_at_ms: _, take: _) {
 /* wait: poll until terminal, then fetch the result through the
    route (non-completed terminal states surface their failure body
    that way).  */
-pub fn wait(started: _, poll: _, interrupt_at_ms: _) {
+pub fn wait<Tg0, Tg1, Tg2>(started: Tg0, poll: Tg1, interrupt_at_ms: Tg2) {
     (drive)(poll, interrupt_at_ms, |_| (), started)
 }
 
 /* resultEvents: one progress observation per running poll, then
    the expanded result. [take] models a consumer closing early.  */
-pub fn result_events(started: _, expand: _, poll: _, interrupt_at_ms: _, take: _) {
+pub fn result_events<Tg0, Tg1, Tg2, Tg3, Tg4>(started: Tg0, expand: Tg1, poll: Tg2, interrupt_at_ms: Tg3, take: Tg4) {
     {
         let mut observations = Box::new(Vec::new());
         match (drive)(poll, interrupt_at_ms, take, |observation| { *observations = { let mut v = vec![observation]; v.extend((*observations)); v }; }, started) {

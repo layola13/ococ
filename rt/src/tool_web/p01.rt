@@ -191,19 +191,19 @@ pub fn decode_entities(mut s: String /* RT-TODO: param type */) {
                         let mut body = string_sub(s, ((i + 1)), (((j - i) - 1)));
                         let mut decoded = {
                             let mut numeric = |mut digits: String /* RT-TODO: param type */, mut base: String /* RT-TODO: param type */| {
-                                let mut valid = ((digits != "") && string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                                let mut valid = ((digits != "") && string_for_all(|mut c: String /* RT-TODO: param type */| {
                                     ((((c >= '0') && (c <= '9'))) || (((base == 16) && (((((c >= 'a') && (c <= 'f'))) || (((c >= 'A') && (c <= 'F'))))))))
-                                })), digits));
+                                }, digits));
                                 if (!valid) { None }
                                 else {
-                                    let mut cp = string_fold_left(((|mut acc: String /* RT-TODO: param type */, mut c: String /* RT-TODO: param type */| {
+                                    let mut cp = string_fold_left(|mut acc: String /* RT-TODO: param type */, mut c: String /* RT-TODO: param type */| {
                                         let mut digit = if (c <= '9') { (char_code(c) - char_code('0')) }
                                         else {
                                             if (c <= 'F') { ((char_code(c) - char_code('A')) + 10) }
                                             else { ((char_code(c) - char_code('a')) + 10) }
                                         };
                                         min_generic(0x110000, ((((acc * base)) + digit)))
-                                    })), 0, digits);
+                                    }, 0, digits);
                                     Some((utf8_of_codepoint((if (((cp == 0) || (cp > 0x10ffff)) || (((cp >= 0xd800) && (cp <= 0xdfff)))) {
                                         0xfffd
                                     }
@@ -625,9 +625,9 @@ pub fn html_events(mut html: String) {
                                         }
                                         /* RT-TODO: local rec captures */;
                                         go(0);
-                                        list_iter(((|mut name: String| {
+                                        list_iter(|mut name: String| {
                                             push((Close_tag(name)))
-                                        })), (open_stack).clone() /* deref */);
+                                        }, (open_stack).clone() /* deref */);
                                         list_rev((events).clone() /* deref */)
                                     }
                                 }

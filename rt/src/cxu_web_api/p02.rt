@@ -1,16 +1,19 @@
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn settings_slugs() {
   [ "codex-cli"; "claude-cli"; "codebuddy-cli"; "agy-cli";
     "auggie-cli"; "cline-cli"; "command-code-cli"; "grok-cli";
     "muse-cli"; "pi-cli"; "opencode-cli"; "opencode-v2-cli";
     "kilo-cli"; "kiro-cli"; "copilot-cli" ]
 
+
 }
-pub fn starts_with(prefix: _, text: _) {
+pub fn starts_with(prefix: RtAny, text: RtAny) {
   String::length text >= String::length prefix
   && String::sub text 0 (String::length prefix) = prefix
 
+
 }
-pub fn ends_with_suffix(text: _, suffix: _) {
+pub fn ends_with_suffix(text: RtAny, suffix: RtAny) {
   String::length text >= String::length suffix
   && String::sub text
        (String::length text - String::length suffix)
@@ -19,9 +22,10 @@ pub fn ends_with_suffix(text: _, suffix: _) {
 
 /* Root paths the cxu front-end owns. Anything else falls
    through to native routing untouched. */
+
 }
-pub fn is_cxu_http_path(method_: _, path: _) {
-  match (method_, path) {
+pub fn is_cxu_http_path(method_: RtAny, path: RtAny) {
+  match (method_, Path) {
   "GET", "/api/session" => true
   "POST", "/api/engine/start" => true
   "GET", "/api/providers" => true
@@ -90,20 +94,22 @@ pub fn is_cxu_http_path(method_: _, path: _) {
       true
   _ => false
 
-}
+
+
+}}
 pub fn relays_directory_json() {
   /* composer relay selector projection of the same store */
   match crate::cxu_web::providers_json_public () {
-  crate::json::Array providers => 
+  crate::json::Array(providers) => 
       crate::json::Array
-        (list::filter_map
+        (list_::filter_map
            (|provider|
              match str_field "id" provider {
              None => None
-             Some provider_id => 
+             Some(provider_id) => 
                  let mut groups = 
                    match crate::json::find "groups" provider {
-                   Some (crate::json::Array groups) => 
+                   Some (crate::json::Array(groups)) => 
                        list::map
                          (|group|
                            obj
@@ -116,17 +122,17 @@ pub fn relays_directory_json() {
                                          group)
                                       group) );
                                ("kind", s "text");
-                               ("enabled", crate::json::Bool true);
+                               ("enabled", crate::json::Bool(true));
                                ( "groupRatio",
-                                 option::value
+                                 option_::value
                                    (crate::json::find "groupRatio" group)
                                    /*~*/default: (crate::json::Number "1") );
                                ( "models",
-                                 option::value
+                                 option_::value
                                    (crate::json::find "models" group)
                                    /*~*/default: (crate::json::Array []) );
                                ( "supportedEndpointTypes",
-                                 crate::json::Array [] );
+                                 crate::json::Array [] ),
                                ( "responseProtocol",
                                  s
                                    (str_field_default
@@ -149,13 +155,13 @@ pub fn relays_directory_json() {
                                "responsesRelay" provider) );
                         ( "defaultModel",
                           match str_field "defaultModel" provider {
-                          Some model => s model
+                          Some(model) => s model
                           None => crate::json::Null );
                         ( "models",
-                          option::value
+                          option_::value
                             (crate::json::find "nativeModels" provider)
                             /*~*/default: (crate::json::Array []) );
-                        ("groups", crate::json::Array groups) ]))
+                        ("groups", crate::json::Array(groups)) ]))
            providers)
   _ => crate::json::Array []
 
@@ -164,7 +170,9 @@ pub fn relays_directory_json() {
    ococ serve is the user's own machine; there is no member
    database. Session always carries the full admin AuthUser
    shape so the front-end never falls into member login. */
-}
+
+
+}}}}}
 pub fn admin_user() {
   obj
     [ ("id", s "admin");
@@ -174,23 +182,24 @@ pub fn admin_user() {
       ("status", s "active");
       ("balance", crate::json::Number "0");
       ("concurrency", crate::json::Number "0");
-      ("totpEnabled", crate::json::Bool false);
+      ("totpEnabled", crate::json::Bool(false));
       ("allowedProviderIds", crate::json::Array []);
       ("maxPermission", s "dangerBypass");
-      ("allowWrite", crate::json::Bool true);
-      ("allowNetwork", crate::json::Bool true);
-      ("allowDangerBypass", crate::json::Bool true);
+      ("allowWrite", crate::json::Bool(true));
+      ("allowNetwork", crate::json::Bool(true));
+      ("allowDangerBypass", crate::json::Bool(true));
       ("workspaceRoot", s (sys::getcwd ())) ]
+
 
 }
 pub fn session_json() {
-  let mut token = 
+  let mut token =
     option::value (crate::cxu_web::ensure_token ()) /*~*/default: ""
   obj
-    [ ("authenticated", crate::json::Bool true);
+    [ ("authenticated", crate::json::Bool(true));
       ("token", s token);
       ("user", admin_user ());
-      ("loginRequired", crate::json::Bool false);
+      ("loginRequired", crate::json::Bool(false));
       ( "websocket",
         obj
           [ ("profile", s "ococ");
@@ -202,10 +211,10 @@ pub fn session_json() {
             ("reconnectMaxDelayMs", crate::json::Number "15000") ] );
       ( "legalConsent",
         obj
-          [ ("required", crate::json::Bool false);
+          [ ("required", crate::json::Bool(false));
             ("version", s "");
             ("minReadSeconds", crate::json::Number "0") ] );
-      ("desktopTrustedLocal", crate::json::Bool true) ]
+      ("desktopTrustedLocal", crate::json::Bool(true)) ]
 
 /* --- workspace file routes (Create Full Auto Chat flow,
    user 2026-12-31 real-device 404): the copied front-end
@@ -948,3 +957,12 @@ let handle_http dispatch ~method_ ~path ~query ~body =
             (Json.Array (Cxu_web.relay_settings_list ~trashed:true)) )
   | "POST", "/api/codex/relay-settings" -> (
       let json = ws_body body in
+
+}
+}}
+}}
+}
+}
+}
+}
+}

@@ -3,11 +3,11 @@
 pub type RtAny = String;
 
 /* config/plugin/observers.ts + entry-observer.ts: built-in
-   single-key config observers. Each reads the domain's entries
+   single-key config observers. Each reads the domainRtAny entries
    once, applies the selected key to its editor, and reapplies on
    config.updated (the domain reload replays transform editors).
    Effect fibers/subscriptions are expressed as registered
-   callbacks; the decisions are the original's. */
+   callbacks; the decisions are the originalRtAny. */
 
 pub enum Entry {
     Document(Config),
@@ -111,9 +111,9 @@ pub fn is_directory_source(entries: RtAny, file: RtAny, names: RtAny) -> RtAny {
 /* observeSources with the 100ms debounce expressed as a manual
    flush: notify marks pending, flush reloads once. */
 pub struct Sources {
-    pub loaded_documents: Vec<String> ref,
+    pub loaded_documents: RtRef<Vec<String>>,
     pub pending: bool,
-    pub reload_sources: () -> (),
+    pub reload_sources: fn(()) -> (),
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
@@ -194,9 +194,9 @@ pub fn apply_tool_output(output: RtAny, loaded: RtAny) -> RtAny {
           | Some configured ->
               crate::tool_output::configure
                 max_lines: 
-                  (rt_option_bind (crate::json::find "max_lines" configured) crate::json::as_int)
+                  (rt_option_bind ( crate_::json::find "max_lines" configured) crate::json::as_int)
                 max_bytes: 
-                  (rt_option_bind (crate::json::find "max_bytes" configured) crate::json::as_int)
+                  (rt_option_bind ( crate_::json::find "max_bytes" configured) crate::json::as_int)
                 limits)
 }
 
@@ -218,10 +218,10 @@ pub enum WebsearchSelection {
 }
 
 pub struct Websearch {
-    pub providers: (String * String) list,
+    pub providers: Vec<(String, String)>,
     pub selection: Option<websearch_selection>,
-    pub transforms: (websearch -> ()) list,
-    pub stored: () -> Option<websearch_selection>,
+    pub transforms: Vec<fn(websearch) -> ()>,
+    pub stored: fn(()) -> Option<websearch_selection>,
 }
 
 // RT-TODO: compile-loop fix: closure
@@ -265,7 +265,7 @@ pub fn websearch_selection(ws: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn websearch_default(ws: RtAny) -> RtAny {
       match websearch_selection ws with
-      | Some Disabled -> Error "WebSearch.Disabled"
+      | Some Disabled -> Error "crate::websearch::Disabled"
       | Some Random -> Ok (rt_list_nth_opt ws.providers 0)
       | Some (Provider id) ->
           Ok (rt_list_find_opt (fun (provider, _) -> provider = id) ws.providers)
@@ -280,10 +280,10 @@ pub fn websearch_available(ws: RtAny) -> RtAny {
 pub fn apply_websearch(ws: RtAny, loaded: RtAny) -> RtAny {
       websearch_transform ws (fun editor ->
           match latest (extra "websearch") loaded.entries with
-          | Some (Json.Bool false) -> editor.selection <- Some Disabled
+          | Some (crate::json::Bool false) -> editor.selection <- Some Disabled
           | Some configured -> (
               match
-                rt_option_bind (crate::json::find "provider" configured) crate::json::as_string
+                rt_option_bind ( crate_::json::find "provider" configured) crate::json::as_string
               with
               | Some "random" -> editor.selection <- Some Random
               | Some provider -> editor.selection <- Some (Provider provider)
@@ -309,7 +309,7 @@ pub fn apply_image(limits: RtAny, loaded: RtAny) -> RtAny {
               | None -> ()
               | Some configured ->
                   let set field assign =
-                    rt_option_iter assign (crate::json::find field configured)
+                    rt_option_iter assign ( crate_::json::find field configured)
                   ;
                   set "auto_resize" (fun v ->
                       limits.auto_resize <- crate::json::as_bool v);
@@ -335,7 +335,7 @@ pub fn apply_compaction(settings: RtAny, loaded: RtAny) -> RtAny {
           | None -> ()
           | Some configured ->
               let set field assign =
-                rt_option_iter assign (crate::json::find field configured)
+                rt_option_iter assign ( crate_::json::find field configured)
               ;
               set "auto" (fun v -> settings.auto <- crate::json::as_bool v);
               set "background" (fun v -> settings.background <- crate::json::as_bool v);
@@ -344,7 +344,7 @@ pub fn apply_compaction(settings: RtAny, loaded: RtAny) -> RtAny {
               | Some keep ->
                   rt_option_iter
                     (fun v -> settings.keep <- crate::json::as_int v)
-                    (crate::json::find "tokens" keep)
+                    ( crate_::json::find "tokens" keep)
               | None -> ()))
         (layers loaded.entries "compaction")
 }
@@ -357,7 +357,7 @@ pub fn apply_location_watcher(ignore: RtAny, loaded: RtAny) -> RtAny {
           | None -> ()
           | Some watcher -> (
               match crate::json::find "ignore" watcher with
-              | Some (Json.Array items) ->
+              | Some (crate::json::Array items) ->
                   ignore
                     (rt_list_filter_map crate::json::as_string items)
               | _ -> ()))
@@ -372,7 +372,7 @@ pub fn apply_worktree(home: RtAny, project_canonical: RtAny, configure: RtAny, l
           | None -> ()
           | Some worktree -> (
               match
-                rt_option_bind (crate::json::find "directory" worktree) crate::json::as_string
+                rt_option_bind ( crate_::json::find "directory" worktree) crate::json::as_string
               with
               | None -> ()
               | Some directory ->

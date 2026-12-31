@@ -57,7 +57,7 @@ pub struct Command {
 }
 
 // only registered when its condition holds
-pub fn cmd(context: _, id: _, title: _, group: _, name: _, description: _, aliases: _, arguments: _, conditional: _) {
+pub fn cmd<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6, Tg7, Tg8>(context: Tg0, id: Tg1, title: Tg2, group: Tg3, name: Tg4, description: Tg5, aliases: Tg6, arguments: Tg7, conditional: Tg8) {
     let aliases = aliases.unwrap_or(Vec::new());
     let arguments = arguments.unwrap_or(false);
     let conditional = conditional.unwrap_or(false);
@@ -82,15 +82,15 @@ pub fn registry() {
        /kill-currentsession; stop the other terminal driving
        this session so this one can continue  */
 // Render-time translation of a registry entry.
-pub fn localized(c: _) {
+pub fn localized<Tg0>(c: Tg0) {
     { title: crate::i18n::tr(c.title), description: c.description.map(crate::i18n::tr), group: crate::i18n::tr(c.group), ..c.clone() }
 }
 
-pub fn resolve(name: _) {
+pub fn resolve<Tg0>(name: Tg0) {
     registry.iter().cloned().find(|x| (|c| ((c.name == name) || c.aliases.contains(&name)))(x.clone()))
 }
 
-pub fn is_slash_name(name: _) {
+pub fn is_slash_name<Tg0>(name: Tg0) {
     ((resolve)(name) != None)
 }
 
@@ -98,7 +98,7 @@ pub fn is_slash_name(name: _) {
    route; the home prompt's autocomplete must not offer them
    (they otherwise crowd /mo ranking: timeline/rename/compact
    ahead of automation/btw/review).  */
-pub fn is_session_command_name(name: _) {
+pub fn is_session_command_name<Tg0>(name: Tg0) {
     match (resolve)(name) {
         Some(c) => (c.context == Session),
         None => false,
@@ -141,11 +141,11 @@ pub fn builtin_server_commands() {
     vec![("goal", "keep working until an objective is met [pause|resume|clear]"), ("automation", "create an automation, or list, update, pause, resume and delete this project's automations"), ("review", "review changes [commit|branch|pr], defaults to uncommitted"), ("init", "guided AGENTS.md setup")]
 }
 
-pub fn is_builtin_server_command(name: _) {
+pub fn is_builtin_server_command<Tg0>(name: Tg0) {
     builtin_server_commands.iter().any(|(k, _)| *k == name)
 }
 
-pub fn completion_options(_unit: (), server: _, plugin: _, in_session: _, goal_enabled: _, automation_enabled: _, highlights: _, update: _, restart: _, find: _, redo: _, terminal: _) -> Vec<crate::tui_input::CompletionOption> {
+pub fn completion_options<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6, Tg7, Tg8, Tg9, Tg10>(_unit: (), server: Tg0, plugin: Tg1, in_session: Tg2, goal_enabled: Tg3, automation_enabled: Tg4, highlights: Tg5, update: Tg6, restart: Tg7, find: Tg8, redo: Tg9, terminal: Tg10) -> Vec<crate::tui_input::CompletionOption> {
     let server = server.unwrap_or(Vec::new());
     let plugin = plugin.unwrap_or(Vec::new());
     let in_session = in_session.unwrap_or(true);
@@ -158,7 +158,7 @@ pub fn completion_options(_unit: (), server: _, plugin: _, in_session: _, goal_e
     let redo = redo.unwrap_or(false);
     let terminal = terminal.unwrap_or(true);
     {
-        fn enabled(c: _) {
+        fn enabled<Tg0>(c: Tg0) {
             (((c.context != Session) || in_session) && match c.name {
                 "highlights" => highlights,
                 "update" => update,
@@ -215,7 +215,7 @@ pub fn mini_builtins() {
     vec![("editor", "compose in your external editor"), ("settings", "configure Mini transcript output"), ("new", "start a new session"), ("compact", "compact older session context to free space"), ("memory", "global memory on|off|status"), ("fps", "show FPS on|off|status"), ("exit", "close OpenCode"), ("quit", "close OpenCode"), ("q", "close OpenCode")]
 }
 
-pub fn mini_options(_unit: (), server: _) {
+pub fn mini_options<Tg0>(_unit: (), server: Tg0) {
     let server = server.unwrap_or(Vec::new());
     {
         let hidden = mini_builtins.iter().cloned().map(fst).collect::<Vec<_>>();

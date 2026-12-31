@@ -4,19 +4,19 @@
    with opencode packages/core/src/oauth/page.ts. Fully
    self-contained, no external assets. The visual language mirrors
    the OpenCode app (OC-2 semantic tokens, logo geometry). */
-pub fn escape_html(value: _) {
+pub fn escape_html<T0>(value: T0) {
 let buf = buffer_create (string_length value);
   string_iter
     (match _arg { /* RT-TODO: function arms/close */
-      '&' => buffer_add_string buf "&amp;"
-      '<' => buffer_add_string buf "&lt;"
+      '&' => buffer_add_string buf "&amp;",
+      '<' => buffer_add_string buf "&lt;",
       '>' => buffer_add_string buf "&gt;"
       '"' => buffer_add_string buf "&quot;"
       '\'' => buffer_add_string buf "&#39;"
       c => buffer_add_char buf c)
     value;
   buffer_contents buf
-}
+}}
 pub fn light_vars() {
 "\n    --oc-bg: #f8f8f8;\n    --oc-card: #fcfcfc;\n    --oc-text-strong: #171717;\n    --oc-text-base: #6f6f6f;\n    --oc-text-weak: #8f8f8f;\n    --oc-border-weak: #e5e5e5;\n    --oc-icon-strong: #171717;\n    --oc-icon-base: #8f8f8f;\n    --oc-icon-weak: #dbdbdb;\n    --oc-success: #2dba26;\n    --oc-error: #ed4831;\n    --oc-detail-bg: #fff8f6;\n    --oc-detail-border: #fdc3b7;\n    --oc-shadow: 0 16px 48px -6px rgba(0,0,0,.10), 0 6px 12px -2px rgba(0,0,0,.05), 0 1px 2px rgba(0,0,0,.06);"
 }
@@ -25,7 +25,7 @@ pub fn dark_vars() {
 }
 pub fn styles() {
 "\n  :root { color-scheme: light dark;" + light_vars + "\n    --oc-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n    --oc-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  }\n  @media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) {" + dark_vars + " } }\n  :root[data-theme=\"dark\"] {" + dark_vars + " }\n  :root[data-theme=\"light\"] {" + light_vars + " }\n\n  * { box-sizing: border-box; }\n  html, body { margin: 0; height: 100%; }\n  body {\n    min-height: 100vh;\n    display: grid;\n    place-items: center;\n    padding: 24px;\n    background: var(--oc-bg);\n    color: var(--oc-text-base);\n    font-family: var(--oc-font-sans);\n    line-height: 1.5;\n    -webkit-font-smoothing: antialiased;\n    text-rendering: optimizeLegibility;\n  }\n  .card {\n    width: min(100%, 28rem);\n    padding: 2.25rem 2rem 1.75rem;\n    background: var(--oc-card);\n    border: 1px solid var(--oc-border-weak);\n    border-radius: 14px;\n    box-shadow: var(--oc-shadow);\n    text-align: center;\n  }\n  .brand { display: flex; justify-content: center; margin-bottom: 1.75rem; }\n  .brand svg { height: 19px; width: auto; }\n  .status { display: flex; justify-content: center; margin-bottom: 1.125rem; }\n  .icon { display: none; line-height: 0; }\n  .icon svg { display: block; }\n  .card[data-status=\"pending\"] .icon-pending,\n  .card[data-status=\"success\"] .icon-success,\n  .card[data-status=\"error\"] .icon-error,\n  .card[data-status=\"cancelled\"] .icon-cancelled { display: block; }\n  .icon-success { color: var(--oc-success); }\n  .icon-error { color: var(--oc-error); }\n  .icon-pending { color: var(--oc-text-weak); }\n  .icon-cancelled { color: var(--oc-icon-base); }\n  .headline { margin: 0; font-size: 1.1875rem; font-weight: 500; line-height: 1.3; letter-spacing: -0.012em; color: var(--oc-text-strong); }\n  .message { margin: 0.5rem 0 0; font-size: 0.9375rem; color: var(--oc-text-base); }\n  .detail {\n    margin: 1.25rem 0 0;\n    padding: 0.75rem 0.875rem;\n    text-align: left;\n    font-family: var(--oc-font-mono);\n    font-size: 0.8125rem;\n    line-height: 1.55;\n    color: var(--oc-text-strong);\n    background: var(--oc-detail-bg);\n    border: 1px solid var(--oc-detail-border);\n    border-radius: 8px;\n    white-space: pre-wrap;\n    word-break: break-word;\n    max-height: 9.5rem;\n    overflow: auto;\n  }\n  .detail[hidden] { display: none; }\n  .footnote { margin: 1.5rem 0 0; font-size: 0.8125rem; color: var(--oc-text-weak); }\n  .spinner { animation: oc-spin 0.8s linear infinite; transform-origin: center; }\n  @keyframes oc-spin { to { transform: rotate(360deg); } }\n"
-}
+}}}
 pub fn wordmark() {
 "<svg class=\"wordmark\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 234 42\" fill=\"none\" aria-label=\"OpenCode\" role=\"img\">\n        <path d=\"M18 30H6V18H18V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M18 12H6V30H18V12ZM24 36H0V6H24V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M48 30H36V18H48V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M84 24V30H66V24H84Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M84 24H66V30H84V36H60V6H84V24ZM66 18H78V12H66V18Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M108 36H96V18H108V36Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M108 12H96V36H90V6H108V12ZM114 36H108V12H114V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M144 30H126V18H144V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M144 12H126V30H144V36H120V6H144V12Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M168 30H156V18H168V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M168 12H156V30H168V12ZM174 36H150V6H174V36Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M198 30H186V18H198V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M198 12H186V30H198V12ZM204 36H180V6H198V0H204V36Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M234 24V30H216V24H234Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M216 12V18H228V12H216ZM234 24H216V30H234V36H210V6H234V24Z\" fill=\"var(--oc-icon-strong)\" />\n      </svg>"
 }
@@ -41,28 +41,28 @@ pub fn icon_dash() {
 pub fn icon_spinner() {
 "<svg class=\"spinner\" viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" opacity=\"0.2\" /><path d=\"M21 12a9 9 0 0 0-9-9\" /></svg>"
 }
-pub fn render_card(status: _, headline: _, message: _, detail: _, footnote: _) /* RT-TODO: labelled/optional params */ {
+pub fn render_card<T0, T1, T2, T3, T4>(status: T0, headline: T1, message: T2, detail: T3, footnote: T4) /* RT-TODO: labelled/optional params */ {
 let detail =
     match detail { /* RT-TODO: match arms/close */
-    Some detail =>         let trimmed =
+    Some(detail) =>         let trimmed =
           let len = string_length detail;
-          let mut start = 0 and stop = ref len;
+          let mut = |start| 0; let stop = ref len;
           while
             start < len
-            && (detail.[start] = ' ' || detail.[start] = '\t'
-               || detail.[start] = '\n' || detail.[start] = '\r')
-          do
+            && (detail[start] = ' ' || detail[start] = '\t'
+               || detail[start] = '\n' || detail[start] = '\r')
+          {
             start += 1
           };
           while
             stop > start
-            && (detail.[stop - 1] = ' ' || detail.[stop - 1] = '\t'
-               || detail.[stop - 1] = '\n' || detail.[stop - 1] = '\r')
-          do
+            && (detail[stop - 1] = ' ' || detail[stop - 1] = '\t'
+               || detail[stop - 1] = '\n' || detail[stop - 1] = '\r')
+          {
             stop -= 1
           };
           string_sub detail start (stop - start);
-        if trimmed = "" { None } else { Some trimmed
+        if trimmed == "" { None } else { Some(trimmed) }
     None => None;
   printf_sprintf
     r#"<main class="card" id="oc-card" data-status="%s" role="status" aria-live="polite">
@@ -80,11 +80,12 @@ let detail =
     </main>"#
     status wordmark icon_spinner icon_check icon_cross icon_dash
     (escape_html headline) message
-    (match detail { /* RT-TODO: match arms/close */ Some _ => "" | None => " hidden")
-    (match detail { /* RT-TODO: match arms/close */ Some detail => escape_html detail | None => "")
+    (match detail { /* RT-TODO: match arms/close */ Some(_) => "" | None => " hidden"),
+    (match detail { /* RT-TODO: match arms/close */ Some(detail) => escape_html detail | None => "")
     (escape_html footnote)
-}
-pub fn render_document(title: _, body: _, script: _) /* RT-TODO: labelled/optional params */ {
+}}
+}}
+pub fn render_document<T0, T1, T2>(title: T0, body: T1, script: T2) /* RT-TODO: labelled/optional params */ {
 printf_sprintf
     r#"<!doctype html>
 <html lang="en">
@@ -101,58 +102,58 @@ printf_sprintf
 </html>"#
     (escape_html title) styles body
     (match script { /* RT-TODO: match arms/close */
-     Some script => "\n    <script>" + script + "</script>"
+     Some(script) => "\n    <script>" + script + "</script>",
      None => "")
-}
+}}
 pub fn auto_close_script() {
 "setTimeout(function(){try{window.close()}catch(e){}},2500)"
 }
-pub fn success(provider: _, auto_close: _, true: _) /* RT-TODO: labelled/optional params */ {
-render_document ~title:"Authorization successful"
-    ~body:
-      (render_card ~status:"success" ~headline:"Authorization successful"
-         ~message:
+pub fn success<T0, T1, T2>(provider: T0, auto_close: T1, true_arg2: T2) /* RT-TODO: labelled/optional params */ {
+render_document "Authorization successful"
+    
+      (render_card "success" "Authorization successful"
+         
            (match provider { /* RT-TODO: match arms/close */
-            Some provider =>                 "OpenCode is now connected to " + escape_html provider + "."
+            Some(provider) =>                 "OpenCode is now connected to " + escape_html provider + ".",
             None => "OpenCode is now authorized.")
-         ~footnote:"You can close this window." ())
-    ?script:(if auto_close { Some auto_close_script } else { None)
+         "You can close this window." ())
+    (if auto_close { Some(auto_close_script) } else { None }
     ()
-}
-pub fn error(provider: _, detail: _) /* RT-TODO: labelled/optional params */ {
-render_document ~title:"Authorization failed"
-    ~body:
-      (render_card ~status:"error" ~headline:"Authorization failed"
-         ~message:
+}}
+pub fn error<T0, T1>(provider: T0, detail: T1) /* RT-TODO: labelled/optional params */ {
+render_document "Authorization failed"
+    
+      (render_card "error" "Authorization failed"
+         
            (match provider { /* RT-TODO: match arms/close */
-            Some provider =>                 "OpenCode couldn't finish connecting to "
+            Some(provider) =>                 "OpenCode couldn't finish connecting to "
                 + escape_html provider + "."
             None => "OpenCode couldn't complete authorization.")
-         ~detail ~footnote:"Close this window and try again from OpenCode."
+         detail "Close this window and try again from OpenCode."
          ())
     ()
-}
-pub fn cancelled(provider: _) /* RT-TODO: labelled/optional params */ {
-render_document ~title:"Authorization cancelled"
-    ~body:
-      (render_card ~status:"cancelled" ~headline:"Authorization cancelled"
-         ~message:
+}}
+pub fn cancelled<T0>(provider: T0) /* RT-TODO: labelled/optional params */ {
+render_document "Authorization cancelled"
+    
+      (render_card "cancelled" "Authorization cancelled"
+         
            (match provider { /* RT-TODO: match arms/close */
-            Some provider =>                 "You didn't connect OpenCode to " + escape_html provider + "."
+            Some(provider) =>                 "You didn't connect OpenCode to " + escape_html provider + ".",
             None => "OpenCode wasn't connected.")
-         ~footnote:"You can close this window." ())
+         "You can close this window." ())
     ()
-}
-pub fn script_string(value: _) {
+}}
+pub fn script_string<T0>(value: T0) {
 let json = crate::json::to_string (crate::json::String value);
   let buf = buffer_create (string_length json);
   string_iter
     (|c|       if c = '<' { buffer_add_string buf "\\u003c"
-      } else { buffer_add_char buf c)
+      } else { buffer_add_char buf c }
     json;
   buffer_contents buf
 }
-pub fn bootstrap_script(token_path: _, provider: _) /* RT-TODO: labelled/optional params */ {
+pub fn bootstrap_script<T0, T1>(token_path: T0, provider: T1) /* RT-TODO: labelled/optional params */ {
 printf_sprintf
     r#"var PROVIDER=%s;
 var TOKEN_URL=new URL(%s,window.location.origin).href;
@@ -173,7 +174,7 @@ var TOKEN_URL=new URL(%s,window.location.origin).href;
     }).catch(function(e){fail(String(e&&e.message?e.message:e))});
   }catch(e){fail(String(e&&e.message?e.message:e))}
 })()"#
-    (script_string (option_value provider ~default:""))
+    (script_string (option_value provider ""))
     (script_string token_path)
 
 /* For flows where the credential arrives in the URL fragment
@@ -182,15 +183,17 @@ var TOKEN_URL=new URL(%s,window.location.origin).href;
    fragment, POSTs it to [token_path], then resolves to the success
    or error state in place. */
 }
-pub fn bootstrap(token_path: _, provider: _) /* RT-TODO: labelled/optional params */ {
-render_document ~title:"Finishing sign-in"
-    ~body:
-      (render_card ~status:"pending" ~headline:"Finishing sign-in"
-         ~message:
+pub fn bootstrap<T0, T1>(token_path: T0, provider: T1) /* RT-TODO: labelled/optional params */ {
+render_document "Finishing sign-in"
+    
+      (render_card "pending" "Finishing sign-in"
+         
            (match provider { /* RT-TODO: match arms/close */
-            Some provider =>                 "Completing your " + escape_html provider + " authorization."
+            Some(provider) =>                 "Completing your " + escape_html provider + " authorization.",
             None => "Completing authorization.")
-         ~footnote:"You can close this window once sign-in finishes." ())
-    ~script:(bootstrap_script ~token_path ~provider)
+         "You can close this window once sign-in finishes." ())
+    (bootstrap_script token_path provider)
     ()
+}
+
 }

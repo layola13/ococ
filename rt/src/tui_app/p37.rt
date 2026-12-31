@@ -7,6 +7,16 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p37_fragment() {
+match () {
+{
+{
+{
+{
+{
+{
+{
                   _ => (state, Continue),
                   }
                   }
@@ -960,3 +970,15 @@ is onBack and its footer actions are clickable */
                   Some(Dismiss)
                   }
                   _ => {
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}

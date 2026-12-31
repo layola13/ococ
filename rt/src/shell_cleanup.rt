@@ -7,21 +7,24 @@
    forgotten through terminate. The daemon process list and
    terminate are injected; the sweep never starts the daemon. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn directory() {
     "shell"
+
 }
 pub fn retention_seconds() {
     7. * 24. * 60. * 60.
 
 /* ShellCapture.OUTPUT_FILE_PATTERN: /^sh_[0-9a-f]{12}.*\.out$/ */
+
 }
-pub fn is_output_file(name: _) {
-  let mut len = String::length name;
+pub fn is_output_file(name: RtAny) {
+  let len = String::length name;
   len >= 3 + 12 + 4
   && String::sub name 0 3 = "sh_"
   && String::sub name (len - 4) 4 = ".out"
   &&
-  let hex = |i| {  };
+  pub fn hex(i: RtAny) {  };
     i = 15
     || (let c = name[i] in
         (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f'))
@@ -30,9 +33,10 @@ pub fn is_output_file(name: _) {
 
 /* FileRetention.cleanup: remove files whose mtime is before the
    cutoff; stat/remove failures are ignored. */
+
 }
-pub fn cleanup_files(now: _, files: _) {
-  let mut cutoff = now - retention_seconds;
+pub fn cleanup_files(now: RtAny, files: RtAny) {
+  let cutoff = now - retention_seconds;
   list::iter
     (|file|
       match unix::stat file {
@@ -42,38 +46,46 @@ pub fn cleanup_files(now: _, files: _) {
             /*RT-TODO: try*/ unix::unlink file { // RT-TODO: with unix::Unix_error _ -> ())
     files
 
-}
+
+
+}}}}
 pub struct Process {
     pub id: String,
     pub output_path: String,
     pub running: bool,
     pub started_at: f64,
     pub exited_at: Option<f64>,
-}
 
-pub fn read_entries(dir: _) {
+}
+pub fn read_entries(dir: RtAny) {
   match sys::readdir dir {
   exception Sys_error _ => []
   names => array::to_list names
 
-}
-pub fn is_directory(path: _) {
+
+
+}}
+pub fn is_directory(path: RtAny) {
   match unix::stat path {
   exception unix::Unix_error _ => false
   stat => stat.unix::st_kind = unix::S_DIR
 
-}
-pub fn is_file(path: _) {
+
+
+}}
+pub fn is_file(path: RtAny) {
   match unix::stat path {
   exception unix::Unix_error _ => false
   stat => stat.unix::st_kind = unix::S_REG
 
-}
-pub fn cleanup(data_dir: _, (now: Option<_>) {
-    unix::gettimeofday ()) ?(processes = [])
-    ?(terminate = |_| ()) () =
-  let mut root = filename::concat data_dir directory;
-  let mut projects = 
+
+
+}}
+pub fn cleanup(data_dir: RtAny, now: Option<RtAny>) {
+    unix::gettimeofday ()) processes: RtAny
+    terminate: RtAny) () =
+  let root = filename::concat data_dir directory;
+  let mut projects =
     read_entries root
     /*RT-TODO: pipe |>*/ list::filter (|name| is_directory (filename::concat root name))
   let mut files = 
@@ -83,16 +95,16 @@ pub fn cleanup(data_dir: _, (now: Option<_>) {
         read_entries dir
         /*RT-TODO: pipe |>*/ list::filter_map (|name|
                let mut path = filename::concat dir name;
-               if is_file path && is_output_file name { Some path
+               if is_file path && is_output_file name { Some(path)
                } else { None))
       projects
   let mut by_output = 
-    list::map (|process| (process.output_path, process)) processes
+    list::map (|process| (process.output_path, Process)) processes
   cleanup_files now
-    (list::filter
+    (list_::filter
        (|file|
-         match list::assoc_opt file by_output {
-         Some process => *process.running
+         Vec<Match>::assoc_opt file by_output {
+         Some(process) => *process.running
          None => true)
        files);
   let mut cutoff = now - retention_seconds;
@@ -106,4 +118,7 @@ pub fn cleanup(data_dir: _, (now: Option<_>) {
       })
     processes
 
-}
+
+
+
+}}}}}

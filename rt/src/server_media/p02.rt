@@ -1,39 +1,41 @@
 // Ported from lib/server_media.ml (ococ 0.1.249)
 // part 02 of server_media
 
-pub fn gen_error_response() {
- match /*RT-TODO function*/
-  Model_not_found { provider; model; message } =>
+pub fn gen_error_response<T0>(arg0: T0) { match arg0 {
+  Model_not_found { provider, model, message } =>
       error "ModelNotFoundError"
         [
-          ("providerID", crate::json::string provider);
-          ("modelID", crate::json::string model);
+          ("providerID", crate::json::string(provider)),
+          ("modelID", crate::json::string(model)),
         ]
-        message
-  Unsupported_model { provider; model; capability; message } =>
+        message,
+  Unsupported_model { provider, model, capability, message } =>
       error "UnsupportedModelError"
         [
-          ("providerID", crate::json::string provider);
-          ("modelID", crate::json::string model);
-          ("capability", crate::json::string capability);
+          ("providerID", crate::json::string(provider)),
+          ("modelID", crate::json::string(model)),
+          ("capability", crate::json::string(capability)),
         ]
-        message
-  Invalid_request { message; field } => invalid ?field message
-  Provider_request { provider; reason; message; status; retry_after_ms } =>
+        message,
+  Invalid_request { message, field } => invalid ?field message,
+  Provider_request { provider, reason, message, status, retry_after_ms } =>
       error "ProviderRequestError"
-        ([ ("providerID", crate::json::string provider); ("reason", crate::json::string reason) ]
-        /*RT-TODO append*/ + (match status /*RT-TODO with*/
-           Some status => [ ("status", crate::json::number (string_of_int status)) ]
-           None => Vec::new())
-        /*RT-TODO append*/ +         match retry_after_ms /*RT-TODO with*/
-        Some ms => [ ("retryAfterMs", crate::json::number (string_of_int ms)) ]
-        None => Vec::new())
-        message
-  Unavailable { message; service } => unavailable ?service message
-  Video_not_found { id; message } =>
-      error "VideoNotFoundError" [ ("videoID", crate::json::string id) ] message
+        ([ ("providerID", crate::json::string(provider)), ("reason", crate::json::string(reason)) ]
+        /*RT-TODO append*/ + (match status {
+           Some(status) => [ ("status", crate::json::number((string_of_int status))) ],
+           None => Vec::new()),
+        }
+        /*RT-TODO append*/ +         match retry_after_ms {
+        Some(ms) => [ ("retryAfterMs", crate::json::number((string_of_int ms))) ],
+        None => Vec::new()),
+        }
+        message,
+  Unavailable { message, service } => unavailable ?service message,
+  Video_not_found { id, message } =>
+      error "VideoNotFoundError" [ ("videoID", crate::json::string(id)) ] message
 
 // Model.Ref { id, providerID, variant? }
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -44,32 +46,33 @@ pub struct ModelRef {
 }
 
 
-pub fn model_ref_of_json() {
- match /*RT-TODO function*/
-  crate::json::object _ as value => (
-      match (string_field value "providerID", string_field value "id") /*RT-TODO with*/
-      Some provider, Some id if /*RT-TODO guard*/ provider != "" && id != "" =>
-          Some { provider; id; variant:  string_field value "variant" }
-      _: > None)
-  _: > None
+pub fn model_ref_of_json<T0>(arg0: T0) { match arg0 {
+  crate::json::object(_) as value => (
+      match (string_field value "providerID", string_field value "id") {
+      Some(provider), Some id if provider != "" && id != "" =>
+          Some { provider; id; variant:  string_field value "variant" },
+      _ => None),
+      }
+  _ => None,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn model_ref<T0>(payload: T0) {
-  match crate::json::find "model" payload /*RT-TODO with*/
-  Some value => model_ref_of_json value
-  None => None
-}
+  match crate::json::find("model", payload) {
+  Some(value) => model_ref_of_json value,
+  None => None,
+}}
 
 
 pub struct GenerateOps {
-    pub text: prompt:String -Option<> model:model_ref> -> Result<String, gen_error>,
-    pub image: crate::json::Json -> Result<crate::json::Json, gen_error>,
-    pub decisions: crate::json::Json -> Result<crate::json::Json, gen_error>,
-    pub transcription: crate::json::Json -> Result<crate::json::Json, gen_error>,
-    pub speech: crate::json::Json -> Result<String ,  String, gen_error>,
-    pub video_create: crate::json::Json -> Result<crate::json::Json, gen_error>,
-    pub video_get: String -> Result<crate::json::Json, gen_error>,
+    pub text: Box<dyn Fn(String, Option<ModelRef>) -> Result<String, gen_error>>,
+    pub image: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
+    pub decisions: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
+    pub transcription: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
+    pub speech: Box<dyn Fn(crate::json::Json) -> Result<String ,  String, gen_error>>,
+    pub video_create: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
+    pub video_get: Box<dyn Fn(String) -> Result<crate::json::Json, gen_error>>,
 }
 
 
@@ -82,7 +85,7 @@ pub fn unavailable_ops() {
   {
     text: 
       (|/*RT-TODO, label*/, prompt:, _, model|
-        match model /*RT-TODO with*/
+        match model {
         None =>
             Err
               (Unavailable
@@ -90,8 +93,9 @@ pub fn unavailable_ops() {
                    message: 
                      "No model specified and no supported model is available";
                    service:  None;
-                 })
-        Some _ => unavailable ());
+                 }),
+        Some(_) => unavailable ());
+        }
     image:  unavailable;
     decisions:  unavailable;
     transcription:  unavailable;
@@ -101,198 +105,223 @@ pub fn unavailable_ops() {
       (|id|
         Err
           (Video_not_found
-             { id; message:  crate::printf::sprintf "Video not found: {}" id }));
+             { id; message:  crate::printf::sprintf("Video not found: {}", id) }));
   }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn valid_aspect<T0>(aspect: T0) {
-  match crate::string::split_on_char ':' aspect /*RT-TODO with*/
-  [ w; h ] =>
+  match crate::string::split_on_char(':', aspect) {
+  [ w, h ] =>
       let number s =
         s != ""
-        && crate::string::for_all (|c| (c >= '0' && c <= '9') || c = '.') s
+        && crate::string::for_all((|c| (c >= '0' && c <= '9') || c = '.'), s)
       ;
-      number w && number h
-  _: > false
-}
+      number w && number h,
+  _ => false,
+}}
 
 
 pub fn valid_file<T0, T1>(arg0: T0 /*RT-TODO pattern ?(image = false)*/, value: T1) {
-  match (string_field value "data", string_field value "mime") /*RT-TODO with*/
-  Some _, Some mime =>
+  match (string_field value "data", string_field value "mime") {
+  (Some(_), Some(mime)) =>
       (!image)
-      || (crate::string::length mime >= 6
-          && crate::string::lowercase_ascii (crate::string::sub mime 0 6) = "image/")
-  _: > false
-}
+      || (crate::string::length(mime) >= 6
+          && crate::string::lowercase_ascii((crate::string::sub(mime, 0, 6))) = "image/"),
+  _ => false,
+}}
 
 
 pub fn generate_handler<T0, T1, T2, T3>(ops: T0, operation: T1, request: T2, params: T3) {
   let with_payload validate run =
-    match parse_body request /*RT-TODO with*/
-    Err response => Some response
-    Ok payload => (
-        match validate payload /*RT-TODO with*/
-        Some response => Some response
-        None => run payload)
+    match parse_body request {
+    Err(response) => Some(response),
+    Ok(payload) => (
+        match validate payload {
+        Some(response) => Some(response),
+        None => run payload),
+        },
+    }
   ;
   let require_model payload =
-    match model_ref payload /*RT-TODO with*/
-    Some _ => None
-    None => Some (invalid /*RT-TODO label*/ field: "model" "model is required")
+    match model_ref payload {
+    Some(_) => None,
+    None => Some(invalid , "model" "model is required"),
+    }
   ;
-  match operation /*RT-TODO with*/
+  match operation {
   "generate.text" | "generate.textLegacy" =>
       with_payload
         (|payload|
-          match string_field payload "prompt" /*RT-TODO with*/
-          Some _ => None
-          None => Some (invalid /*RT-TODO label*/ field: "prompt" "prompt is required"))
+          match string_field payload "prompt" {
+          Some(_) => None,
+          None => Some(invalid , "prompt" "prompt is required")),
+          }
         (|payload|
-          let prompt = crate::option::get (string_field payload "prompt") ;
+          let prompt = crate::option::get((string_field payload "prompt")) ;
           Some
-            (match ops.text prompt /*RT-TODO label*/ model: (model_ref payload) /*RT-TODO with*/
-             Ok text =>
-                 data (crate::json::object [ ("text", crate::json::string text) ])
-             Err e => gen_error_response e))
+            (match ops.text prompt , (model_ref payload) {
+             Ok(text) =>
+                 data (crate::json::object [ ("text", crate::json::string(text)) ]),
+             Err(e) => gen_error_response e)),
+            },
   "generate.image" =>
       with_payload
         (|payload|
-          match require_model payload /*RT-TODO with*/
-          Some _ as response => response
+          match require_model payload {
+          Some _ as response => response,
           None => (
-              match string_field payload "prompt" /*RT-TODO with*/
-              None => Some (invalid /*RT-TODO label*/ field: "prompt" "prompt is required")
-              Some _ => (
-                  match string_field payload "aspect" /*RT-TODO with*/
-                  Some aspect if /*RT-TODO guard*/ !(valid_aspect aspect) =>
-                      Some (invalid /*RT-TODO label*/ field: "aspect" "Invalid aspect ratio")
-                  _: > (
-                      match crate::json::find "images" payload /*RT-TODO with*/
-                      | Some (crate::json::array images)
-                        if /*RT-TODO guard*/ !(crate::list::for_all valid_file images) ->
+              match string_field payload "prompt" {
+              None => Some(invalid , "prompt" "prompt is required"),
+              Some(_) => (
+                  match string_field payload "aspect" {
+                  Some(aspect) if !(valid_aspect aspect) =>
+                      Some(invalid , "aspect" "Invalid aspect ratio"),
+                  _ => (
+                      match crate::json::find("images", payload) {
+                      | Some(crate::json::array(images))
+                        if /*RT-TODO guard*/ !(crate::list::for_all(valid_file, images)) ->
                           Some
-                            (invalid /*RT-TODO label*/ field: "images" "Invalid image file")
-                      _: > None))))
+                            (invalid , "images" "Invalid image file")
+                      _ => None)))),
+                      },
+                  },
+              },
+          }
         (|payload|
           Some
-            (match ops.image payload /*RT-TODO with*/
-             Ok result => data result
-             Err e => gen_error_response e))
+            (match ops.image payload {
+             Ok(result) => data result,
+             Err(e) => gen_error_response e)),
+            },
   "generate.decisions" =>
       with_payload
         (|payload|
-          match require_model payload /*RT-TODO with*/
-          Some _ as response => response
+          match require_model payload {
+          Some _ as response => response,
           None => (
-              match crate::json::find "questions" payload /*RT-TODO with*/
-              Some (crate::json::array questions) if /*RT-TODO guard*/ questions != Vec::new() =>
+              match crate::json::find("questions", payload) {
+              Some(crate::json::array(questions)) if questions != Vec::new() =>
                   let names =
                     crate::list::filter_map
                       (|q| string_field q "name")
                       questions
                   ;
-                  if crate::list::length names != crate::list::length questions { /*RT-TODO if-then*/
+                  if crate::list::length(names) != crate::list::length(questions) {
                     Some
-                      (invalid /*RT-TODO label*/ field: "questions"
+                      (invalid , "questions"
                          "Decision questions require a name")
-                  } else { /*RT-TODO else*/ if repeated names { /*RT-TODO if-then*/
+                  } else { if repeated names {
                     // handlers/generate.ts decisions guard
                     Some
-                      (invalid /*RT-TODO label*/ field: "questions"
+                      (invalid , "questions"
                          "Decision question names must be unique")
-                  } else { /*RT-TODO else*/ None
-              _: >
+                  } else { None,
+              _ =>
                   Some
-                    (invalid /*RT-TODO label*/ field: "questions"
-                       "questions must hold at least 1 question")))
+                    (invalid , "questions"
+                       "questions must hold at least 1 question"))),
+              },
+          }
         (|payload|
           Some
-            (match ops.decisions payload /*RT-TODO with*/
-             Ok result => data result
-             Err e => gen_error_response e))
+            (match ops.decisions payload {
+             Ok(result) => data result,
+             Err(e) => gen_error_response e)),
+            },
   "generate.transcription" =>
       with_payload
         (|payload|
-          match require_model payload /*RT-TODO with*/
-          Some _ as response => response
+          match require_model payload {
+          Some _ as response => response,
           None => (
-              match crate::json::find "audio" payload /*RT-TODO with*/
-              Some audio if /*RT-TODO guard*/ valid_file audio => None
-              _: > Some (invalid /*RT-TODO label*/ field: "audio" "audio is required")))
+              match crate::json::find("audio", payload) {
+              Some(audio) if valid_file audio => None,
+              _ => Some(invalid , "audio" "audio is required"))),
+              },
+          }
         (|payload|
           Some
-            (match ops.transcription payload /*RT-TODO with*/
-             Ok result => data result
-             Err e => gen_error_response e))
+            (match ops.transcription payload {
+             Ok(result) => data result,
+             Err(e) => gen_error_response e)),
+            },
   "generate.speech" =>
       with_payload
         (|payload|
-          match require_model payload /*RT-TODO with*/
-          Some _ as response => response
+          match require_model payload {
+          Some _ as response => response,
           None => (
-              match string_field payload "text" /*RT-TODO with*/
-              Some text if /*RT-TODO guard*/ text != "" => None
-              _: >
-                  Some (invalid /*RT-TODO label*/ field: "text" "text must not be empty")))
+              match string_field payload "text" {
+              Some(text) if text != "" => None,
+              _ =>
+                  Some(invalid , "text" "text must not be empty"))),
+              },
+          }
         (|payload|
           Some
-            (match ops.speech payload /*RT-TODO with*/
-             Ok (mime, bytes) =>
+            (match ops.speech payload {
+             Ok((mime, bytes)) =>
                  {
                    crate::http_server::status = 200;
                    headers: 
                      [
-                       ("content-type", mime);
-                       ("cache-control", "no-store");
+                       ("content-type_", mime),
+                       ("cache-control", "no-store"),
                      ];
                    body:  bytes;
-                 }
-             Err e => gen_error_response e))
+                 },
+             Err(e) => gen_error_response e)),
+            },
   "generate.video.create" =>
       with_payload
         (|payload|
-          match require_model payload /*RT-TODO with*/
-          Some _ as response => response
+          match require_model payload {
+          Some _ as response => response,
           None => (
-              match string_field payload "prompt" /*RT-TODO with*/
-              None => Some (invalid /*RT-TODO label*/ field: "prompt" "prompt is required")
-              Some _ => (
-                  match string_field payload "aspect" /*RT-TODO with*/
-                  | Some aspect
+              match string_field payload "prompt" {
+              None => Some(invalid , "prompt" "prompt is required"),
+              Some(_) => (
+                  match string_field payload "aspect" {
+                  | Some(aspect)
                     if /*RT-TODO guard*/ aspect != "auto" && !(valid_aspect aspect) ->
-                      Some (invalid /*RT-TODO label*/ field: "aspect" "Invalid aspect ratio")
-                  _: > None)))
+                      Some(invalid , "aspect" "Invalid aspect ratio")
+                  _ => None))),
+                  },
+              },
+          }
         (|payload|
           Some
-            (match ops.video_create payload /*RT-TODO with*/
-             Ok result => data result
-             Err e => gen_error_response e))
+            (match ops.video_create payload {
+             Ok(result) => data result,
+             Err(e) => gen_error_response e)),
+            },
   "generate.video.get" =>
-      let id = crate::option::value (crate::list::assoc_opt "id" params) /*RT-TODO label*/ default: "" ;
+      let id = crate::option::value((crate::list::assoc_opt("id", params))) , "" ;
       Some
-        (match ops.video_get id /*RT-TODO with*/
-         Ok result => data result
-         Err e => gen_error_response e)
-  _: > None
+        (match ops.video_get id {
+         Ok(result) => data result,
+         Err(e) => gen_error_response e),
+        },
+  _ => None
 
 // speechTypes (core/generate.ts)
-}
+}}
 
 
+}}
 pub fn speech_mime<T0>(format: T0) {
-  match format /*RT-TODO with*/
-  Some "wav" => "audio/wav"
-  Some "pcm" => "audio/pcm"
-  Some "opus" => "audio/ogg"
-  Some "aac" => "audio/aac"
-  Some "flac" => "audio/flac"
-  Some "mp3" | None => "audio/mpeg"
-  Some _ => "application/octet-stream"
+  match format {
+  Some("wav") => "audio/wav",
+  Some("pcm") => "audio/pcm",
+  Some("opus") => "audio/ogg",
+  Some("aac") => "audio/aac",
+  Some("flac") => "audio/flac",
+  Some "mp3" | None => "audio/mpeg",
+  Some(_) => "application/octet-stream"
 
 // ================= voice (handlers/voice.ts + realtime.ts) =================
-}
+}}
 
 
 pub struct VoiceEngine {
@@ -306,47 +335,47 @@ pub struct VoiceEngine {
 pub fn voice_engines() {
   [
     {
-      engine_id:  "openai-live";
-      provider:  "openai";
-      api:  "live";
-      transports:  [ "webrtc" ];
-    };
+      engine_id:  "openai-live",
+      provider:  "openai",
+      api:  "live",
+      transports:  [ "webrtc" ],
+    },
     {
-      engine_id:  "openai-realtime";
-      provider:  "openai";
-      api:  "realtime";
-      transports:  [ "webrtc"; "websocket" ];
-    };
+      engine_id:  "openai-realtime",
+      provider:  "openai",
+      api:  "realtime",
+      transports:  [ "webrtc", "websocket" ],
+    },
     {
-      engine_id:  "xai-realtime";
-      provider:  "xai";
-      api:  "realtime";
-      transports:  [ "websocket" ];
-    };
+      engine_id:  "xai-realtime",
+      provider:  "xai",
+      api:  "realtime",
+      transports:  [ "websocket" ],
+    },
     {
-      engine_id:  "gemini-live";
-      provider:  "google";
-      api:  "bidi-generate-content";
-      transports:  [ "websocket" ];
-    };
+      engine_id:  "gemini-live",
+      provider:  "google",
+      api:  "bidi-generate-content",
+      transports:  [ "websocket" ],
+    },
   ]
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn missing_key_message() {
- match /*RT-TODO function*/
+pub fn missing_key_message<T0>(arg0: T0) { match arg0 {
   "openai" =>
       "Voice needs an OpenAI API key on the server (a stored key or \
-       OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions."
+       OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions.",
   "xai" =>
       "Voice needs an xAI API key on the server (a stored key or \
-       XAI_API_KEY)."
+       XAI_API_KEY).",
   "google" =>
       "Voice needs a Google API key on the server (a stored key, \
        GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, or GOOGLE_API_KEY)."
   provider: >
-      crate::printf::sprintf "Voice needs an API key on the server for provider {}."
-        provider
+      crate::printf::sprintf("Voice needs an API key on the server for provider {}.")
+        provider,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -360,7 +389,7 @@ pub fn missing_live_key_message() {
 pub struct VoiceModel {
     pub model: String,
     pub name: String,
-    pub engine: voice_engine,
+    pub engine: VoiceEngine,
     pub provider: String,
     pub transports: Vec<String>,
     pub available: bool,
@@ -368,49 +397,50 @@ pub struct VoiceModel {
 
 
 pub struct VoiceOps {
-    pub models: () -Vec<> voice_model>,
-    pub connect: voice_model -> session:crate::json::Option<t> -> transport:crate::json::Json -> Result<crate::json::Json, gen_error>,
+    pub models: Box<dyn Fn(()) -> Vec<VoiceModel>>,
+    pub connect: Box<dyn Fn(VoiceModel, Option<crate::json::Json>, crate::json::Json) -> Result<crate::json::Json, gen_error>>,
 }
 
 
 pub fn voice_model_json(model: voice_model) {
   crate::json::object
     [
-      ("model", crate::json::string model.model);
-      ("name", crate::json::string model.name);
-      ("engine", crate::json::string model.engine.engine_id);
-      ("provider", crate::json::string model.provider);
+      ("model", crate::json::string(model.model)),
+      ("name", crate::json::string(model.name)),
+      ("engine", crate::json::string(model.engine.engine_id)),
+      ("provider", crate::json::string(model.provider)),
       ( "transports",
-        crate::json::array (crate::list::map (|t| crate::json::string t) model.transports) );
-      ("available", crate::json::bool model.available);
+        crate::json::array((crate::list::map((|t| crate::json::string(t)), model.transports))) ),
+      ("available", crate::json::bool(model.available)),
     ]
 }
 
 
 pub fn voice_handler<T0, T1, T2>(ops: T0, operation: T1, request: T2) {
-  match operation /*RT-TODO with*/
+  match operation {
   "voice.models" =>
       let models = ops.models () ;
       let default =
-        crate::list::find_opt (|model| model.available) models
-        |> crate::option::map (|model| model.model)
+        crate::list::find_opt((|model| model.available), models)
+        |> crate::option::map((|model| model.model))
       ;
       Some
         (data
            (crate::json::object
-              ([ ("models", crate::json::array (crate::list::map voice_model_json models)) ]
-              /*RT-TODO append*/ +               match default /*RT-TODO with*/
-              Some default => [ ("default", crate::json::string default) ]
-              None => Vec::new())))
+              ([ ("models", crate::json::array((crate::list::map(voice_model_json, models)))) ]
+              /*RT-TODO append*/ +               match default {
+              Some(default) => [ ("default", crate::json::string(default)) ],
+              None => Vec::new()))),
+              },
   "voice.session" => (
-      match parse_body request /*RT-TODO with*/
-      Err response => Some response
-      Ok payload => (
-          match (string_field payload "model", crate::json::find "transport" payload)
+      match parse_body request {
+      Err(response) => Some(response),
+      Ok(payload) => (
+          match (string_field payload "model", crate::json::find("transport", payload))
           /*RT-TODO with*/
-          Some model, Some transport => (
+          (Some(model), Some(transport)) => (
               let models = ops.models () ;
-              match crate::list::find_opt (|m| m.model = model) models /*RT-TODO with*/
+              match crate::list::find_opt((|m| m.model = model), models) {
               None =>
                   Some
                     (invalid
@@ -418,68 +448,73 @@ pub fn voice_handler<T0, T1, T2>(ops: T0, operation: T1, request: T2) {
                           "Unsupported voice model: {}. This server lists \
                            {}."
                           model
-                          (match models /*RT-TODO with*/
-                           Vec::new() => "none"
-                           _: >
-                               crate::string::concat ", "
-                                 (crate::list::map (|m| m.model) models))))
-              Some offer => (
-                  let transport_type = string_field transport "type" ;
-                  match transport_type /*RT-TODO with*/
-                  | Some type_
-                    if /*RT-TODO guard*/ !(crate::list::mem type_ offer.transports) ->
+                          (match models {
+                           Vec::new() => "none",
+                           _ =>
+                               crate::string::concat(", ")
+                                 (crate::list::map((|m| m.model), models))))),
+                          },
+              Some(offer) => (
+                  let transport_type = string_field transport "type_" ;
+                  match transport_type {
+                  | Some(type_)
+                    if /*RT-TODO guard*/ !(crate::list::mem(type_, offer.transports)) ->
                       Some
                         (invalid
-                           (crate::printf::sprintf "{} only supports {} transport"
+                           (crate::printf::sprintf("{} only supports {} transport")
                               model
-                              (crate::string::concat ", " offer.transports)))
-                  Some ("webrtc" | "websocket") =>
+                              (crate::string::concat(", ", offer.transports))))
+                  Some("webrtc" | "websocket") =>
                       if
                         transport_type:  Some "webrtc"
                         && string_field transport "sdp" = None
-                      { /*RT-TODO if-then*/
+                      {
                         Some
-                          (invalid /*RT-TODO label*/ field: "transport.sdp"
+                          (invalid , "transport.sdp"
                              "sdp is required for webrtc transport")
-                      } else { /*RT-TODO else*/
+                      } else {
                         Some
                           (match
                              ops.connect offer
-                               /*RT-TODO label*/ session: (crate::json::find "session" payload)
+                               , (crate::json::find("session", payload))
                                transport
                            /*RT-TODO with*/
-                           Ok transport =>
+                           Ok(transport) =>
                                data
                                  (crate::json::object
                                     [ ("transport", transport) ])
-                           Err e => gen_error_response e)
-                  _: >
+                           Err(e) => gen_error_response e),
+                  _ =>
                       Some
-                        (invalid /*RT-TODO label*/ field: "transport.type"
-                           "transport type must be webrtc or websocket")))
-          _: >
+                        (invalid , "transport.type"
+                           "transport type_ must be webrtc or websocket"))),
+                  },
+              }
+          _ =>
               Some
-                (invalid /*RT-TODO label*/ field: "model" "model and transport are required")))
-  _: > None
+                (invalid , "model" "model and transport are required"))),
+      },
+  _ => None
 
 // Default voice ops: no catalog/credentials fed yet, so no models
 // are offered (core/voice.ts offered() with an empty catalog).
+}}
+
+
 }
-
-
 pub fn unavailable_voice_ops() {
   {
-    models:  (|| Vec::new());
+    models:  (|| Vec::new()),
     connect: 
       (|offer, /*RT-TODO, label*/, session:, _, /*RT-TODO, label*/, transport:, _|
         Err
           (Unavailable
              {
                message: 
-                 (if offer.engine.engine_id = "openai-live" { /*RT-TODO if-then*/
+                 (if offer.engine.engine_id = "openai-live" {
                     missing_live_key_message
-                  } else { /*RT-TODO else*/ missing_key_message offer.engine.provider);
-               service:  Some offer.engine.provider;
+                  } else { missing_key_message offer.engine.provider);
+               service:  Some(offer.engine.provider);
              }));
   }
 
@@ -487,20 +522,20 @@ pub fn unavailable_voice_ops() {
 } // RT-TODO: value binding, call-site shape
 
 
+}
 pub struct State {
-    pub space: space_state,
-    pub generate_ops: generate_ops,
-    pub voice_ops: voice_ops,
+    pub space: SpaceState,
+    pub generate_ops: GenerateOps,
+    pub voice_ops: VoiceOps,
 }
 
 
 pub fn make_state() {
   {
-    space:  make_space_state ();
-    generate_ops:  unavailable_ops;
-    voice_ops:  unavailable_voice_ops;
-  }
-}
+    space:  make_space_state (),
+    generate_ops:  unavailable_ops,
+    voice_ops:  unavailable_voice_ops,
+}}
 
 
 pub fn default_state() {
@@ -514,17 +549,18 @@ pub fn attach_db<T0, T1>(state: T0, db: T1) {
 
 
 pub fn configure<T0, T1, T2>(generate_ops: T0, voice_ops: T1, db: T2) {
-  (match db /*RT-TODO with*/ Some db -> attach_db default_state db | None -> ());
-  (match generate_ops /*RT-TODO with*/
-   Some ops => default_state.generate_ops = ops
+  (match db { Some(db) => attach_db default_state db, None => () });
+  (match generate_ops {
+   Some(ops) => default_state.generate_ops = ops,
    None => ());
-  match voice_ops /*RT-TODO with*/
-  Some ops => default_state.voice_ops = ops
+  }
+  match voice_ops {
+  Some(ops) => default_state.voice_ops = ops,
   None => ()
 
 // SSE extension seam: attach every event stream to the space
 // store (Server_sse.extension shape, kept dependency-free).
-}
+}}
 
 
 pub fn extension_open<T0, T1, T2>(state: T0, stream: T1, send: T2) {
@@ -534,398 +570,422 @@ pub fn extension_open<T0, T1, T2>(state: T0, stream: T1, send: T2) {
 // --- payload schema validation (Effect HttpApi decode wording) ---
 // Field-level decode failures answer before the handler runs (except
 // session-location middleware routes, gated by the caller):
-// {"_tag":"InvalidRequestError","message":"Expected <type>\n  at
+// {"_tag":"InvalidRequestError","message":"Expected <type_>\n  at
 // [\"field\"]","kind":"Payload"} / "Missing key\n  at [\"field\"]".
-// Schema.optional fields accept null and report "<type> | null" on a
-// type mismatch (an enum's wrong string reports just "<type>");
-// optional() helper fields reject null and report plain "<type>".
+// Schema.optional fields accept null and report "<type_> | null" on a
+// type_ mismatch (an enum's wrong string_ reports just "<type_>");
+// optional() helper fields reject null and report plain "<type_>".
 // Verified against the v2.5.1 serve binary endpoint by endpoint.
 }
 
 
 pub fn pv_segs<T0>(segs: T0) {
- crate::string::concat "" (crate::list::map (|s| "["  /*RT-TODO concat*/ +  s  /*RT-TODO concat*/ +  "]") segs)
+ crate::string::concat("", (crate::list::map((|s| "["  /*RT-TODO concat*/ +  s  /*RT-TODO concat*/ +  "]"), segs)))
 }
 
 
 pub fn pv_k<T0>(name: T0) {
- crate::printf::sprintf "%S" name
+ crate::printf::sprintf("%S", name)
 }
 
 
 pub fn pv_expected<T0, T1>(expected: T0, segs: T1) {
   Some
     (payload_error
-       (crate::printf::sprintf "Expected {}\n  at {}" expected (pv_segs segs)))
+       (crate::printf::sprintf("Expected {}\n  at {}", expected, (pv_segs segs))))
 }
 
 
 pub fn pv_missing<T0>(segs: T0) {
-  Some (payload_error ("Missing key\n  at "  /*RT-TODO concat*/ +  pv_segs segs))
+  Some(payload_error ("Missing key\n  at "  /*RT-TODO concat*/ +  pv_segs segs))
 }
 
 
 pub fn pv_first<T0>(checks: T0) {
- crate::list::find_map (|check| check) checks
+ crate::list::find_map((|check| check), checks)
 }
 
 
 pub fn pv_suffix<T0, T1>(null_ok: T0, expected: T1) {
-  if null_ok { /*RT-TODO if-then*/ expected  /*RT-TODO concat*/ +  " | null" } else { /*RT-TODO else*/ expected
+  if null_ok { expected  /*RT-TODO concat*/ +  " | null" } else { expected
 }
 
 
-pub fn pv_req_string<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(expected = "string")*/, arg1: T1 /*RT-TODO pattern ?(prefix = [])*/, payload: T2, name: T3) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => pv_missing (prefix /*RT-TODO append*/ + [ pv_k name ])
-  Some (crate::json::string _) => None
-  Some _ => pv_expected expected (prefix /*RT-TODO append*/ + [ pv_k name ])
 }
+pub fn pv_req_string<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(expected = "string_")*/, arg1: T1 /*RT-TODO pattern ?(prefix = [])*/, payload: T2, name: T3) {
+  match crate::json::find(name, payload) {
+  None => pv_missing (prefix /*RT-TODO append*/ + [ pv_k name ]),
+  Some(crate::json::string(_)) => None,
+  Some(_) => pv_expected expected (prefix /*RT-TODO append*/ + [ pv_k name ]),
+}}
 
 
-pub fn pv_opt_string<T0, T1, T2, T3, T4, T5>(arg0: T0 /*RT-TODO pattern ?(expected = "string")*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, arg2: T2 /*RT-TODO pattern ?(prefix = [])*/, starts_with: T3, payload: T4, name: T5) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::string value) => (
-      match starts_with /*RT-TODO with*/
-      | Some start
-        if /*RT-TODO guard*/ !(crate::string::length value >= crate::string::length start
-               && crate::string::sub value 0 (crate::string::length start) = start) ->
+pub fn pv_opt_string<T0, T1, T2, T3, T4, T5>(arg0: T0 /*RT-TODO pattern ?(expected = "string_")*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, arg2: T2 /*RT-TODO pattern ?(prefix = [])*/, starts_with: T3, payload: T4, name: T5) {
+  match crate::json::find(name, payload) {
+  None => None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::string(value)) => (
+      match starts_with {
+      | Some(start)
+        if /*RT-TODO guard*/ !(crate::string::length(value) >= crate::string::length(start)
+               && crate::string::sub(value, 0, (crate::string::length(start))) = start) ->
           pv_expected
-            (crate::printf::sprintf "a string starting with %S" start)
+            (crate::printf::sprintf("a string_ starting with %S", start))
             (prefix /*RT-TODO append*/ + [ pv_k name ])
-      _: > None)
-  Some _ => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
-}
+      _ => None),
+      },
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ]),
+}}
 
 
 pub fn pv_req_bool<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(expected = "boolean")*/, payload: T1, name: T2) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => pv_missing [ pv_k name ]
-  Some (crate::json::bool _) => None
-  Some _ => pv_expected expected [ pv_k name ]
-}
+  match crate::json::find(name, payload) {
+  None => pv_missing [ pv_k name ],
+  Some(crate::json::bool(_)) => None,
+  Some(_) => pv_expected expected [ pv_k name ],
+}}
 
 
 pub fn pv_opt_bool<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(expected = "boolean")*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, arg2: T2 /*RT-TODO pattern ?(prefix = [])*/, payload: T3, name: T4) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::bool _) => None
-  Some _ => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
-}
+  match crate::json::find(name, payload) {
+  None => None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::bool(_)) => None,
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ]),
+}}
 
 
 pub fn pv_req_number<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(expected = "number")*/, arg1: T1 /*RT-TODO pattern ?(prefix = [])*/, payload: T2, name: T3) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => pv_missing (prefix /*RT-TODO append*/ + [ pv_k name ])
-  Some (crate::json::number _) => None
-  Some _ => pv_expected expected (prefix /*RT-TODO append*/ + [ pv_k name ])
-}
+  match crate::json::find(name, payload) {
+  None => pv_missing (prefix /*RT-TODO append*/ + [ pv_k name ]),
+  Some(crate::json::number(_)) => None,
+  Some(_) => pv_expected expected (prefix /*RT-TODO append*/ + [ pv_k name ]),
+}}
 
 
 pub fn pv_opt_number<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(expected = "number")*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, payload: T2, name: T3) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::number _) => None
-  Some _ => pv_expected (pv_suffix null_ok expected) [ pv_k name ]
-}
+  match crate::json::find(name, payload) {
+  None => None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::number(_)) => None,
+  Some(_) => pv_expected (pv_suffix null_ok expected) [ pv_k name ],
+}}
 
 
 pub fn pv_req_enum<T0, T1, T2, T3>(expected: T0, values: T1, payload: T2, name: T3) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => pv_missing [ pv_k name ]
-  Some (crate::json::string value) if /*RT-TODO guard*/ crate::list::mem value values => None
-  Some _ => pv_expected expected [ pv_k name ]
-}
+  match crate::json::find(name, payload) {
+  None => pv_missing [ pv_k name ],
+  Some(crate::json::string(value)) if crate::list::mem(value, values) => None,
+  Some(_) => pv_expected expected [ pv_k name ],
+}}
 
 
 pub fn pv_opt_enum<T0, T1, T2, T3, T4, T5>(expected: T0, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, arg2: T2 /*RT-TODO pattern ?(prefix = [])*/, values: T3, payload: T4, name: T5) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::string value) if /*RT-TODO guard*/ crate::list::mem value values => None
-  Some (crate::json::string _) => pv_expected expected (prefix /*RT-TODO append*/ + [ pv_k name ])
-  Some _ => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
-}
+  match crate::json::find(name, payload) {
+  None => None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::string(value)) if crate::list::mem(value, values) => None,
+  Some(crate::json::string(_)) => pv_expected expected (prefix /*RT-TODO append*/ + [ pv_k name ]),
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ]),
+}}
 
 
 pub fn pv_req_object<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(expected = "object")*/, payload: T1, name: T2) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => pv_missing [ pv_k name ]
-  Some (crate::json::object _) => None
-  Some _ => pv_expected expected [ pv_k name ]
-}
+  match crate::json::find(name, payload) {
+  None => pv_missing [ pv_k name ],
+  Some(crate::json::object(_)) => None,
+  Some(_) => pv_expected expected [ pv_k name ],
+}}
 
 
 pub fn pv_opt_object<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(expected = "object")*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, arg2: T2 /*RT-TODO pattern ?(prefix = [])*/, payload: T3, name: T4) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::object _) => None
-  Some _ => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
+  match crate::json::find(name, payload) {
+  None => None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::object(_)) => None,
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
 
 // Array field; [elem] names the element schema for non-object
-// elements, [elem_string] requires string elements.
-}
+// elements, [elem_string] requires string_ elements.
+}}
 
 
 pub fn pv_array<T0, T1, T2, T3, T4, T5, T6, T7>(arg0: T0 /*RT-TODO pattern ?(expected = "array")*/, elem: T1, arg2: T2 /*RT-TODO pattern ?(elem_string = false)*/, arg3: T3 /*RT-TODO pattern ?(required = false)*/, arg4: T4 /*RT-TODO pattern ?(null_ok = false)*/, arg5: T5 /*RT-TODO pattern ?(prefix = [])*/, payload: T6, name: T7) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => if required { /*RT-TODO if-then*/ pv_missing (prefix /*RT-TODO append*/ + [ pv_k name ]) } else { /*RT-TODO else*/ None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::array items) =>
+  match crate::json::find(name, payload) {
+  None => if required { pv_missing (prefix /*RT-TODO append*/ + [ pv_k name ]) } else { None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::array(items)) =>
       crate::list::find_map
-        (|index,, item|
-          let at = prefix /*RT-TODO append*/ + [ pv_k name; string_of_int index ] ;
-          if elem_string { /*RT-TODO if-then*/
-            match item /*RT-TODO with*/
-            crate::json::string _ => None
-            _: > pv_expected "string" at
-          } else { /*RT-TODO else*/
-            match (elem, item) /*RT-TODO with*/
-            Some elem, crate::json::object _ => (
-                match elem /*RT-TODO with*/
+        (|(index, item)|
+          let at = prefix /*RT-TODO append*/ + [ pv_k name, string_of_int index ] ;
+          if elem_string {
+            match item {
+            crate::json::string(_) => None,
+            _ => pv_expected "string_" at,
+            }
+          } else {
+            match (elem, item) {
+            Some(elem), crate::json::object(_) => (
+                match elem {
                 "PromptInput.FileAttachment" => (
-                    match crate::json::find "uri" item /*RT-TODO with*/
-                    None => pv_missing (at /*RT-TODO append*/ + [ pv_k "uri" ])
-                    Some (crate::json::string _) => None
-                    Some _ => pv_expected "string" (at /*RT-TODO append*/ + [ pv_k "uri" ]))
+                    match crate::json::find("uri", item) {
+                    None => pv_missing (at /*RT-TODO append*/ + [ pv_k "uri" ]),
+                    Some(crate::json::string(_)) => None,
+                    Some(_) => pv_expected "string_" (at /*RT-TODO append*/ + [ pv_k "uri" ])),
+                    },
                 "Form.Field" => (
-                    match (crate::json::find "key" item, crate::json::find "type" item) /*RT-TODO with*/
-                    | Some (crate::json::string _), Some (crate::json::string type_)
-                      if /*RT-TODO guard*/ crate::list::mem type_
-                             [ "string"; "number"; "integer"; "boolean";
-                               "multiselect"; "external" ] ->
+                    match (crate::json::find("key", item), crate::json::find("type_", item)) {
+                    | Some(crate::json::string(_)), Some(crate::json::string(type_))
+                      if /*RT-TODO guard*/ crate::list::mem(type_)
+                             [ "string_", "number", "integer", "boolean",
+                               "multiselect", "external" ] ->
                         None
-                    _: > pv_expected elem at)
+                    _ => pv_expected elem at),
+                    },
                 "Generate.File" =>
                     pv_first
-                      [ pv_req_string /*RT-TODO label*/ prefix: at item "data";
-                        pv_req_string /*RT-TODO label*/ prefix: at item "mime";
-                        pv_opt_string /*RT-TODO label*/ prefix: at item "name" ]
+                      [ pv_req_string , at item "data",
+                        pv_req_string , at item "mime",
+                        pv_opt_string , at item "name" ],
                 "Permission.Rule" =>
                     pv_first
-                      [ pv_req_string /*RT-TODO label*/ prefix: at item "action";
-                        pv_req_string /*RT-TODO label*/ prefix: at item "resource";
-                        pv_opt_enum /*RT-TODO label*/ expected: "Permission.Effect" /*RT-TODO label*/ prefix: at
-                          [ "allow"; "deny"; "ask" ] item "effect";
-                        (match crate::json::find "effect" item /*RT-TODO with*/
-                         None => pv_missing (at /*RT-TODO append*/ + [ pv_k "effect" ])
-                         Some _ => None) ]
-                _: > None)
-            Some elem, _ => pv_expected elem at
-            None, _ => None)
-        (crate::list::mapi (|index, item| (index, item)) items)
-  Some _ => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
+                      [ pv_req_string , at item "action",
+                        pv_req_string , at item "resource",
+                        pv_opt_enum , "Permission.Effect" , at
+                          [ "allow", "deny", "ask" ] item "effect",
+                        (match crate::json::find("effect", item) {
+                         None => pv_missing (at /*RT-TODO append*/ + [ pv_k "effect" ]),
+                         Some(_) => None) ],
+                        },
+                _ => None),
+                },
+            (Some(elem), _) => pv_expected elem at,
+            None, _ => None),
+            }
+        (crate::list::mapi((|index, item| (index, item)), items)),
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix /*RT-TODO append*/ + [ pv_k name ])
 
-// Record<string,string> field (environment variables, pty env).
-}
+// Record<string_,string_> field (environment variables, pty env).
+}}
 
 
+}}
 pub fn pv_record<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(required = false)*/, payload: T1, name: T2) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => if required { /*RT-TODO if-then*/ pv_missing [ pv_k name ] } else { /*RT-TODO else*/ None
-  Some (crate::json::object fields) =>
+  match crate::json::find(name, payload) {
+  None => if required { pv_missing [ pv_k name ] } else { None,
+  Some(crate::json::object(fields)) =>
       crate::list::find_map
-        (|key,, value|
-          match value /*RT-TODO with*/
-          crate::json::string _ => None
-          _: > pv_expected "string" [ pv_k name; pv_k key ])
-        fields
-  Some _ => pv_expected "object" [ pv_k name ]
+        (|(key, value)|
+          match value {
+          crate::json::string(_) => None,
+          _ => pv_expected "string_" [ pv_k name, pv_k key ]),
+          }
+        fields,
+  Some(_) => pv_expected "object" [ pv_k name ]
 
 // Model.Ref: {id, providerID, variant?}, all plain strings nested.
+}}
+
+
 }
-
-
 pub fn pv_model<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(required = false)*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, payload: T2, name: T3) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => if required { /*RT-TODO if-then*/ pv_missing [ pv_k name ] } else { /*RT-TODO else*/ None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::object _ as model) =>
+  match crate::json::find(name, payload) {
+  None => if required { pv_missing [ pv_k name ] } else { None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::object(_) as model) =>
       pv_first
-        [ pv_req_string /*RT-TODO label*/ prefix: [ pv_k name ] model "id";
-          pv_req_string /*RT-TODO label*/ expected: "Provider.ID" /*RT-TODO label*/ prefix: [ pv_k name ] model
-            "providerID";
-          pv_opt_string /*RT-TODO label*/ prefix: [ pv_k name ] model "variant" ]
-  Some _ =>
+        [ pv_req_string , [ pv_k name ] model "id",
+          pv_req_string , "Provider.ID" , [ pv_k name ] model
+            "providerID",
+          pv_opt_string , [ pv_k name ] model "variant" ],
+  Some(_) =>
       pv_expected (pv_suffix null_ok "Model.Ref") [ pv_k name ]
 
 // Location.PublicRef: {directory: AbsolutePath, ...}.
+}}
+
+
 }
-
-
 pub fn pv_location<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(required = false)*/, arg1: T1 /*RT-TODO pattern ?(null_ok = false)*/, payload: T2, name: T3) {
-  match crate::json::find name payload /*RT-TODO with*/
-  None => if required { /*RT-TODO if-then*/ pv_missing [ pv_k name ] } else { /*RT-TODO else*/ None
-  Some crate::json::null if /*RT-TODO guard*/ null_ok => None
-  Some (crate::json::object _ as location) =>
-      pv_req_string /*RT-TODO label*/ expected: "AbsolutePath" /*RT-TODO label*/ prefix: [ pv_k name ] location
-        "directory"
-  Some _ =>
-      pv_expected (pv_suffix null_ok "Location.PublicRef") [ pv_k name ]
+  match crate::json::find(name, payload) {
+  None => if required { pv_missing [ pv_k name ] } else { None,
+  Some crate::json::null(if, null_ok) => None,
+  Some(crate::json::object(_) as location) =>
+      pv_req_string , "AbsolutePath" , [ pv_k name ] location
+        "directory",
+  Some(_) =>
+      pv_expected (pv_suffix null_ok "Location.PublicRef") [ pv_k name ],
+}}
+
+
 }
-
-
 pub fn pv_delivery<T0, T1>(arg0: T0 /*RT-TODO pattern ?(required = false)*/, payload: T1) {
-  if required { /*RT-TODO if-then*/
-    pv_req_enum /*RT-TODO label*/ expected: "Session.Inbox.Delivery" [ "steer"; "queue" ]
+  if required {
+    pv_req_enum , "Session.Inbox.Delivery" [ "steer", "queue" ]
       payload "delivery"
-  } else { /*RT-TODO else*/
-    pv_opt_enum /*RT-TODO label*/ expected: "Session.Inbox.Delivery" /*RT-TODO label*/ null_ok: true
-      [ "steer"; "queue" ] payload "delivery"
+  } else {
+    pv_opt_enum , "Session.Inbox.Delivery" , true
+      [ "steer", "queue" ] payload "delivery"
 
 // Parse the request body for validation; [None] payload means the
 // body itself failed decode and the response is ready.
 }
 
 
+}
 pub fn pv_payload(request: crate::http_server::Request) {
-  if crate::http_server::trim request.body = "" { /*RT-TODO if-then*/
-    (None, Some (payload_error "Expected object"))
-  } else { /*RT-TODO else*/
-  match parse_body request /*RT-TODO with*/
-  Ok payload => (Some payload, None)
-  Err response => (None, Some response)
+  if crate::http_server::trim(request.body) = "" {
+    (None, Some(payload_error "Expected object"))
+  } else {
+  match parse_body request {
+  Ok(payload) => (Some(payload), None),
+  Err(response) => (None, Some(response))
 
 // Payload decode table for generate / voice / space operations, in
 // schema field order. Speech and transcription are live routes
 // in v2.6.6 (protocol groups/generate.ts + handlers/generate.ts
 // handle both), so they decode against their schemas like the
 // rest (46051850).
+}}
+
+
 }
-
-
 pub fn pv_validate<T0>(operation: T0, request: crate::http_server::Request) {
   let with_payload checks =
-    match pv_payload request /*RT-TODO with*/
-    None, error => error
-    Some payload, _ => pv_first (checks payload)
+    match pv_payload request {
+    None, error => error,
+    (Some(payload), _) => pv_first (checks payload),
+    }
   ;
   // Generate.File: {data, mime, name?}
   let pv_file payload name =
-    match crate::json::find name payload /*RT-TODO with*/
-    None => pv_missing [ pv_k name ]
-    Some (crate::json::object _ as file) =>
+    match crate::json::find(name, payload) {
+    None => pv_missing [ pv_k name ],
+    Some(crate::json::object(_) as file) =>
         pv_first
-          [ pv_req_string /*RT-TODO label*/ prefix: [ pv_k name ] file "data";
-            pv_req_string /*RT-TODO label*/ prefix: [ pv_k name ] file "mime";
-            pv_opt_string /*RT-TODO label*/ prefix: [ pv_k name ] file "name" ]
-    Some _ => pv_expected "Generate.File" [ pv_k name ]
+          [ pv_req_string , [ pv_k name ] file "data",
+            pv_req_string , [ pv_k name ] file "mime",
+            pv_opt_string , [ pv_k name ] file "name" ],
+    Some(_) => pv_expected "Generate.File" [ pv_k name ],
+    }
   ;
-  match operation /*RT-TODO with*/
+  match operation {
   "generate.transcription" =>
       with_payload (|p|
-          [ pv_model /*RT-TODO label*/ required: true p "model"; pv_file p "audio";
-            pv_opt_string p "language"; pv_opt_string p "prompt";
-            pv_opt_enum /*RT-TODO label*/ expected: "\"segment\" | \"word\""
-              [ "segment"; "word" ] p "timestamps";
-            pv_array /*RT-TODO label*/ elem: "Generate.File" p "images" ])
+          [ pv_model , true p "model", pv_file p "audio",
+            pv_opt_string p "language", pv_opt_string p "prompt",
+            pv_opt_enum , "\"segment\" | \"word\""
+              [ "segment", "word" ] p "timestamps",
+            pv_array , "Generate.File" p "images" ]),
   "generate.speech" =>
       with_payload (|p|
-          [ pv_model /*RT-TODO label*/ required: true p "model";
-            pv_req_string p "text"; pv_opt_string p "voice";
-            pv_opt_string p "format"; pv_opt_number p "speed";
-            pv_opt_string p "language";
-            pv_opt_string p "instructions" ])
+          [ pv_model , true p "model",
+            pv_req_string p "text", pv_opt_string p "voice",
+            pv_opt_string p "format", pv_opt_number p "speed",
+            pv_opt_string p "language",
+            pv_opt_string p "instructions" ]),
   "generate.text" | "generate.textLegacy" =>
       with_payload (|p|
-          [ pv_req_string p "prompt"; pv_model /*RT-TODO label*/ null_ok: true p "model" ])
+          [ pv_req_string p "prompt", pv_model , true p "model" ]),
   "generate.image" =>
       with_payload (|p|
-          [ pv_model /*RT-TODO label*/ required: true p "model"; pv_req_string p "prompt";
-            pv_opt_string p "aspect"; pv_array p "images";
-            pv_opt_number p "n" ])
+          [ pv_model , true p "model", pv_req_string p "prompt",
+            pv_opt_string p "aspect", pv_array p "images",
+            pv_opt_number p "n" ]),
   "generate.video.create" =>
       with_payload (|p|
-          [ pv_model /*RT-TODO label*/ required: true p "model"; pv_req_string p "prompt";
-            (match crate::json::find "aspect" p /*RT-TODO with*/
+          [ pv_model , true p "model", pv_req_string p "prompt",
+            (match crate::json::find("aspect", p) {
              None => None
-             | Some (crate::json::string aspect)
+             | Some(crate::json::string(aspect))
                if /*RT-TODO guard*/ aspect = "auto"
-                    || (match crate::string::split_on_char ':' aspect /*RT-TODO with*/
-                        [ w; h ] =>
+                    || (match crate::string::split_on_char(':', aspect) {
+                        [ w, h ] =>
                             w != "" && h != ""
                             && crate::string::for_all
                                  (|c| c >= '0' && c <= '9')
-                                 (w  /*RT-TODO concat*/ +  h)
-                        _: > false) ->
-                 None
-             Some _ =>
-                 pv_expected "Generate.VideoAspect" [ pv_k "aspect" ]) ])
+                                 (w  /*RT-TODO concat*/ +  h),
+                        _ => false) ->,
+                    }
+                 None,
+             Some(_) =>
+                 pv_expected "Generate.VideoAspect" [ pv_k "aspect" ]) ]),
+            },
   "generate.decisions" =>
       with_payload (|p|
-          [ pv_model /*RT-TODO label*/ required: true p "model";
-            pv_array /*RT-TODO label*/ required: true p "input";
-            pv_array /*RT-TODO label*/ required: true p "questions" ])
+          [ pv_model , true p "model",
+            pv_array , true p "input",
+            pv_array , true p "questions" ]),
   "voice.session" =>
       with_payload (|p|
-          [ pv_req_string p "model";
-            (match crate::json::find "transport" p /*RT-TODO with*/
-             None => pv_missing [ pv_k "transport" ]
-             Some (crate::json::object _ as transport) => (
-                 match crate::json::find "type" transport /*RT-TODO with*/
-                 Some (crate::json::string "websocket") => None
-                 | Some (crate::json::string "webrtc")
-                   if /*RT-TODO guard*/ (match crate::json::find "sdp" transport /*RT-TODO with*/
-                         Some (crate::json::string _) => true
-                         _: > false) ->
-                     None
-                 _: >
-                     pv_expected "VoiceTransportInput" [ pv_k "transport" ])
-             Some _ =>
-                 pv_expected "VoiceTransportInput" [ pv_k "transport" ]) ])
+          [ pv_req_string p "model",
+            (match crate::json::find("transport", p) {
+             None => pv_missing [ pv_k "transport" ],
+             Some(crate::json::object(_) as transport) => (
+                 match crate::json::find("type_", transport) {
+                 Some(crate::json::string("websocket")) => None,
+                 }
+                 | Some(crate::json::string("webrtc"))
+                   if /*RT-TODO guard*/ (match crate::json::find("sdp", transport) {
+                         Some(crate::json::string(_)) => true,
+                         _ => false) ->
+                     None,
+                   }
+                 _ =>
+                     pv_expected "VoiceTransportInput" [ pv_k "transport" ]),
+             Some(_) =>
+                 pv_expected "VoiceTransportInput" [ pv_k "transport" ]) ]),
+            },
   "space.write" =>
       with_payload (|p|
-          [ pv_array /*RT-TODO label*/ required: true /*RT-TODO label*/ elem: "Space.Change" p "changes" ])
+          [ pv_array , true , "Space.Change" p "changes" ]),
   "space.sync" =>
       with_payload (|p|
-          [ pv_array /*RT-TODO label*/ required: true /*RT-TODO label*/ elem: "object" p "spaces" ])
+          [ pv_array , true , "object" p "spaces" ]),
   "space.subscribe" =>
       with_payload (|p|
-          [ pv_req_string p "stream";
-            pv_array /*RT-TODO label*/ required: true /*RT-TODO label*/ elem: "object" p "spaces" ])
+          [ pv_req_string p "stream",
+            pv_array , true , "object" p "spaces" ]),
   "space.unsubscribe" =>
       with_payload (|p|
-          [ pv_req_string p "stream";
-            pv_array /*RT-TODO label*/ required: true /*RT-TODO label*/ elem_string: true p "spaces" ])
-  _: > None
-}
+          [ pv_req_string p "stream",
+            pv_array , true , true p "spaces" ]),
+  _ => None,
+}}
 
 
 pub fn handler<T0, T1, T3>(state: T0, request: T1, route: crate::protocol::Route, params: T3) {
   let operation =
     let prefix = "experimental." ;
     if
-      crate::string::length route.operation > crate::string::length prefix
-      && crate::string::sub route.operation 0 (crate::string::length prefix) = prefix
-    { /*RT-TODO if-then*/
-      crate::string::sub route.operation (crate::string::length prefix)
-        (crate::string::length route.operation - crate::string::length prefix)
-    } else { /*RT-TODO else*/ route.operation
+      crate::string::length(route.operation) > crate::string::length(prefix)
+      && crate::string::sub(route.operation, 0, (crate::string::length(prefix))) = prefix
+    {
+      crate::string::sub(route.operation, (crate::string::length(prefix)))
+        (crate::string::length(route.operation) - crate::string::length(prefix))
+    } else { route.operation
   ;
-  match pv_validate operation request /*RT-TODO with*/
-  Some response => Some response
-  None =>
+  match pv_validate operation request {
+  Some(response) => Some(response),
+  None =>,
+  }
   if
-    crate::string::length operation >= 6
-    && crate::string::sub operation 0 6 = "space."
-  { /*RT-TODO if-then*/ space_handler state.space operation request
-  } else { /*RT-TODO else*/ if
-    crate::string::length operation >= 9
-    && crate::string::sub operation 0 9 = "generate."
-  { /*RT-TODO if-then*/ generate_handler state.generate_ops operation request params
-  } else { /*RT-TODO else*/ if
-    crate::string::length operation >= 6
-    && crate::string::sub operation 0 6 = "voice."
-  { /*RT-TODO if-then*/ voice_handler state.voice_ops operation request
-  } else { /*RT-TODO else*/ None
+    crate::string::length(operation) >= 6
+    && crate::string::sub(operation, 0, 6) = "space."
+  { space_handler state.space operation request
+  } else { if
+    crate::string::length(operation) >= 9
+    && crate::string::sub(operation, 0, 9) = "generate."
+  { generate_handler state.generate_ops operation request params
+  } else { if
+    crate::string::length(operation) >= 6
+    && crate::string::sub(operation, 0, 6) = "voice."
+  { voice_handler state.voice_ops operation request
+  } else { None
 }
 
 
+}}}}
 pub fn default_handler<T0, T1, T2>(request: T0, route: T1, params: T2) {
   handler default_state request route params
 }

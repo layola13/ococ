@@ -1,24 +1,24 @@
 // Ported from lib/tui_dialog.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn remember(state: _) {
+pub fn remember<T0>(state: T0) {
 match selected_option state { /* RT-TODO: match arms/close */
-  Some item =>       {
+  Some(item) =>       {
         state with
         selection_memory =
           Some (item.value, item.category, item.model_identity);
-      }
-  None => state
 }
-pub fn move(state: _) {
+  None => state
+}}
+pub fn move<T0>(state: T0) {
 let count = list_length (visible_options state);
-  if state.locked || count = 0 { state
+  if state.locked || count == 0 { state
   } else {
     /* select-controller.ts moveSelection wrap: past either end
        jumps to the opposite end, not modulo (page keys) */
     let raw = state.selected + delta;
-    let next = if raw < 0 { count - 1 } } else { if raw >= count { 0 } else { raw;
+    let next = if raw < 0 { count - 1 } else { if raw >= count { 0 } else { raw;
     remember
-      { state with selected = next; navigated: true; move_fired: true; scroll_reveal: true; scroll_center: true }
+      { state with selected = next, navigated: true, move_fired: true, scroll_reveal: true, scroll_center: true }
 
 /* dialog-select.tsx moveSection: jump to the first row of the
    next/previous category section, wrapping around; sections are
@@ -26,8 +26,8 @@ let count = list_length (visible_options state);
    flattened list (flat && filtering) is one unnamed section, and
    a missing selection counts as section -1, exactly as the
    original's findIndex arithmetic. */
-}
-pub fn move_section(state: _) {
+}}}}
+pub fn move_section<T0>(state: T0) {
 if state.locked { state
   } else {
   let options = visible_options state;
@@ -36,13 +36,13 @@ if state.locked { state
       match options { /* RT-TODO: match arms/close */ Vec::new() => Vec::new() | _ => [ ("", 0) ]
     } else {
       list_fold_left
-        (|acc (index, (item : item))|           let category = option_value item.category ~default:"";
-          if list_exists (|(name, _)| name = category) acc { acc
-          } else { acc + [ (category, index) ])
+        (|acc (index, (item : item))|           let category = option_value item.category "";
+          if list_exists (|(name, _)| name == category) acc { acc
+          } else { acc + [ (category, index) ] }
         Vec::new()
         (list_mapi (|index item| (index, item)) options);
   match sections { /* RT-TODO: match arms/close */
-  Vec::new() => state
+  Vec::new() => state,
   _ =>       let count = list_length sections;
       let current_index =
         /* ui/select.rs move_section: the selected row's category
@@ -57,25 +57,25 @@ if state.locked { state
           if state.selected < 0 { None
           } else { list_nth_opt options state.selected
         with
-        None => -1
-        Some item =>             let category = option_value item.category ~default:"";
+        None => -1,
+        Some(item) =>             let category = option_value item.category "";
             let /* RT-TODO: local rec fn */ find index = match _arg { /* RT-TODO: function arms/close */
-              Vec::new() => -1
+              Vec::new() => -1,
               (name, _)  /* RT-TODO: cons */ +  rest =>                   if name = category { index } else { find (index + 1) rest;
             find 0 sections;
       let next =
         list_nth sections
           (((current_index + direction) % count + count) % count);
       remember
-        { state with selected = snd next; navigated: true; move_fired: true; scroll_reveal: true; scroll_center: true }
+        { state with selected = snd next, navigated: true, move_fired: true, scroll_reveal: true, scroll_center: true }
 
 /* Delete one grapheme cluster, not one code point: combining
    marks / ZWJ emoji / flags must not split (2.6.1 non-ASCII
    input class). */
-}
-pub fn drop_last_char(s: _) {
+}}}}}}}}
+pub fn drop_last_char<T0>(s: T0) {
 match list_rev (crate::tui_util::graphemes s) { /* RT-TODO: match arms/close */
-  Vec::new() => s
+  Vec::new() => s,
   last  /* RT-TODO: cons */ +  _ => string_sub s 0 (string_length s - string_length last)
 
 /* dialog-select.tsx filter effect: a nonempty filter selects
@@ -83,10 +83,10 @@ match list_rev (crate::tui_util::graphemes s) { /* RT-TODO: match arms/close */
    unless focusCurrent is false (sessions, manage accounts),
    where the selection stays. Backspace on an already-empty
    filter changes nothing and must not jump to the top. */
-}
-pub fn with_filter(state: _) {
-if filter = state.filter { state
-  } } else { if filter != "" {
+}}
+pub fn with_filter<T0>(state: T0) {
+if filter == state.filter { state
+  } else { if filter != "" {
     /* ui/select.rs filter_changed: a nonempty filter moves to
        the first row only when a row matches; with no match the
        selected index stands, so clearing the filter reconciles
@@ -100,15 +100,15 @@ if filter = state.filter { state
       if matched { state
       } else {
         match selected_option state { /* RT-TODO: match arms/close */
-        Some item =>             {
+        Some(item) =>             {
               state with
               selection_memory =
                 Some (item.value, item.category, item.model_identity);
-            }
+}
         None => state;
     remember
-      { state with filter; selected; navigated: true; move_fired: matched; scroll_offset: 0; scroll_reveal: true; scroll_center: true }
-  } else {
+      { state with filter, selected, navigated: true, move_fired: matched, scroll_offset: 0, scroll_reveal: true, scroll_center: true }
+  else {
     /* ui/select.rs filter_changed(""): options_changed first
        (preserveSelection keeps the row by value), then the
        focusTarget/current row is reselected when focusCurrent.
@@ -116,23 +116,23 @@ if filter = state.filter { state
     let target =
       if state.focus_current {
         match state.focus_target { /* RT-TODO: match arms/close */
-        Some _ as value => value
+        Some _ as value => value,
         None => state.current
       } else { None;
     /* the current model row is reselected by its pair when the
        pair is known (dialogs/model.rs current: Option<Model>);
        a focus target still wins over it */
     let target_identity =
-      if state.focus_current && state.focus_target = None {
+      if state.focus_current && state.focus_target == None {
         state.current_identity
       } else { None;
-    let find_matching matches =
+    let find_matching = |matches|
       let options = visible_options { state with filter = "" };
       let /* RT-TODO: local rec fn */ find index = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => None
-        (item : item)  /* RT-TODO: cons */ +  rest =>             if matches item { Some index } else { find (index + 1) rest;
+        Vec::new() => None,
+        (item : item)  /* RT-TODO: cons */ +  rest =>             if matches item { Some(index) } else { find (index + 1) rest;
       find 0 options;
-    let find_value value =
+    let find_value = |value|
       find_matching (|item| item.value = value);
     /* ui/select.rs options_changed: the remembered row is kept
        by value unless preserveSelection is off AND there is no
@@ -154,53 +154,53 @@ if filter = state.filter { state
           (|(index, (item : item))|             if
               item.value = value
               && (identity = None || item.model_identity = identity)
-            then Some (index, item)
-            } else { None)
+            { Some (index, item) }
+            else { None }
           (list_mapi (|index item| (index, item)) options);
       match list_find_opt (|(_, item)| item.category = category) copies { /* RT-TODO: match arms/close */
-      Some (index, _) => Some index
+      Some (index, _) => Some(index),
       None => (
-          match copies { /* RT-TODO: match arms/close */ (index, _)  /* RT-TODO: cons */ +  _ => Some index | Vec::new() => None);
+          match copies { /* RT-TODO: match arms/close */ (index, _)  /* RT-TODO: cons */ +  _ => Some(index) | Vec::new() => None);
     /* the remembered row: the one the filter shows, or, after a
        no-match filter showed nothing, the one it last showed */
     let previous =
       match selected_option state { /* RT-TODO: match arms/close */
-      Some item =>           Some (item.value, item.category, item.model_identity)
+      Some(item) =>           Some (item.value, item.category, item.model_identity),
       None => state.selection_memory;
     let preserved =
       if
         state.preserve_selection || target != None
         || target_identity != None
-      then
+      {
         match previous { /* RT-TODO: match arms/close */
-        Some previous => (
+        Some(previous) => (
             match find_in_category previous { /* RT-TODO: match arms/close */
-            Some index => index
-            None => clamped)
+            Some(index) => index,
+            None => clamped),
         None => clamped
       } else { clamped;
-    let keep state =
+    let keep = |state|
       if
         state.preserve_selection || target != None
         || target_identity != None
-      then remember state
-      } else { state;
+      { remember state }
+      else { state;
     let target_index =
       match target_identity { /* RT-TODO: match arms/close */
-      Some identity =>           find_matching (|item| item.model_identity = Some identity)
+      Some(identity) =>           find_matching (|item| item.model_identity = Some(identity)),
       None => (
           match target { /* RT-TODO: match arms/close */
-          Some value => find_value value
+          Some(value) => find_value value,
           None => None);
     match (target, target_identity) { /* RT-TODO: match arms/close */
-    Some _, _ | _, Some _ => (
+    Some(_), _ | _, Some(_) => (
         match target_index { /* RT-TODO: match arms/close */
-        Some index =>             remember
-              { state with filter; selected: index; navigated: false; move_fired: true; scroll_offset: 0; scroll_reveal: true; scroll_center: true }
+        Some(index) =>             remember
+              { state with filter, selected: index, navigated: false, move_fired: true, scroll_offset: 0, scroll_reveal: true, scroll_center: true }
         None =>             keep
-              { state with filter; selected: preserved; move_fired: false; scroll_center: false; scroll_reveal: true })
+              { state with filter, selected: preserved, move_fired: false, scroll_center: false, scroll_reveal: true })
     None, None =>         keep
-          { state with filter; selected: preserved; move_fired: false; scroll_center: false; scroll_reveal: true }
+          { state with filter, selected: preserved, move_fired: false, scroll_center: false, scroll_reveal: true }
 
 
 /* --- prompt cursor editing (hide_list + render_filter) ---
@@ -208,37 +208,38 @@ if filter = state.filter { state
    kept on grapheme boundaries. Left/Right/Home/End and
    Ctrl-A/E/U/W/K/Delete/Backspace edit at the cursor instead
    of only appending. */
-}
-pub fn with_filter_cursor(state: _) {
+}}}}}}}}}}}}}}}}}}}}
+}}}
+pub fn with_filter_cursor<T0>(state: T0) {
 let state = with_filter state filter;
   { state with filter_cursor = string_length state.filter }
 }
-pub fn prompt_mode(state: _) {
-state.hide_list && state.render_filter && not state.locked
+pub fn prompt_mode<T0>(state: T0) {
+state.hide_list && state.render_filter && !state.locked
 }
-pub fn body_mode(state: _) {
-state.hide_list && not state.render_filter
+pub fn body_mode<T0>(state: T0) {
+state.hide_list && !state.render_filter
 }
-pub fn grapheme_offsets(text: _) {
+pub fn grapheme_offsets<T0>(text: T0) {
 let /* RT-TODO: local rec fn */ go offset = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => [ offset ]
+    Vec::new() => [ offset ],
     g  /* RT-TODO: cons */ +  rest => offset  /* RT-TODO: cons */ +  go (offset + string_length g) rest;
   go 0 (crate::tui_util::graphemes text)
-}
-pub fn clamp_cursor(state: _) {
+}}
+pub fn clamp_cursor<T0>(state: T0) {
 let len = string_length state.filter;
   let cursor = max 0 (min len state.filter_cursor);
   /* snap back to a grapheme boundary */
   let offsets = grapheme_offsets state.filter;
   list_fold_left
-    (|acc offset| if offset <= cursor { offset } else { acc)
+    (|acc offset| if offset <= cursor { offset } else { acc }
     0 offsets
 }
-pub fn with_cursor(state: _) {
-let state = { state with filter; filter_cursor: cursor };
+pub fn with_cursor<T0>(state: T0) {
+let state = { state with filter, filter_cursor: cursor };
   { state with filter_cursor = clamp_cursor state }
 }
-pub fn prompt_edit(state: _) {
+pub fn prompt_edit<T0>(state: T0) {
 let text = state.filter;
   let cursor = clamp_cursor state;
   let before = string_sub text 0 cursor;
@@ -247,24 +248,24 @@ let text = state.filter;
   let offsets = grapheme_offsets text;
   let prev_offset =
     list_fold_left
-      (|acc offset| if offset < cursor { offset } else { acc)
+      (|acc offset| if offset < cursor { offset } else { acc }
       0 offsets;
   let next_offset =
     match list_find_opt (|offset| offset > cursor) offsets { /* RT-TODO: match arms/close */
-    Some offset => offset
+    Some(offset) => offset,
     None => string_length text;
   match key { /* RT-TODO: match arms/close */
-  Left => Some { state with filter_cursor = prev_offset }
-  Right => Some { state with filter_cursor = next_offset }
-  Home | Ctrl_a => Some { state with filter_cursor = 0 }
-  End | Ctrl_e =>       Some { state with filter_cursor = string_length text }
-  Backspace =>       if cursor = 0 { Some state
+  Left => Some { state with filter_cursor = prev_offset },
+  Right => Some { state with filter_cursor = next_offset },
+  Home | Ctrl_a => Some { state with filter_cursor = 0 },
+  End | Ctrl_e =>       Some { state with filter_cursor = string_length text },
+  Backspace =>       if cursor = 0 { Some(state)
       } else {
         Some
           (with_cursor state
              (string_sub text 0 prev_offset + after)
              prev_offset)
-  Delete =>       if cursor >= string_length text { Some state
+  Delete =>       if cursor >= string_length text { Some(state)
       } else {
         Some
           (with_cursor state
@@ -272,27 +273,27 @@ let text = state.filter;
               + string_sub text next_offset
                   (string_length text - next_offset))
              cursor)
-  Ctrl_u => Some (with_cursor state after 0)
-  Ctrl_k => Some (with_cursor state before cursor)
+  Ctrl_u => Some (with_cursor state after 0),
+  Ctrl_k => Some (with_cursor state before cursor),
   Ctrl_w =>       /* delete word before cursor: trailing spaces, then the
          word itself (grapheme-safe via offsets) */
       let graphemes = crate::tui_util::graphemes before;
       let /* RT-TODO: local rec fn */ drop_spaces = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => Vec::new()
-        g  /* RT-TODO: cons */ +  rest when string_trim g = "" => drop_spaces rest
+        Vec::new() => Vec::new(),
+        g  /* RT-TODO: cons */ +  rest if string_trim g = "" => drop_spaces rest,
         kept => kept;
       let /* RT-TODO: local rec fn */ drop_word = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => Vec::new()
-        g  /* RT-TODO: cons */ +  rest when string_trim g != "" => drop_word rest
+        Vec::new() => Vec::new(),
+        g  /* RT-TODO: cons */ +  rest if string_trim g != "" => drop_word rest,
         kept => kept;
       let kept =
         graphemes  /* RT-TODO: pipe */  list_rev  /* RT-TODO: pipe */  drop_spaces  /* RT-TODO: pipe */  drop_word
-        > list_rev;
+        list_rev;
       let kept_text = string_concat "" kept;
       Some
         (with_cursor state (kept_text + after)
            (string_length kept_text))
-  Char inserted =>       Some
+  Char(inserted) =>       Some
         (with_cursor state (before + inserted + after)
            (cursor + string_length inserted))
   _ => None
@@ -301,16 +302,16 @@ let text = state.filter;
    prompt (Left/Right/Ctrl-A/E/U/W/K/Delete/Backspace/Char
    at the cursor), Home/End stay list navigation. A filter
    change reconciles the selection like typing always did. */
-}
-pub fn filter_edit(state: _) {
-if state.hide_list || not state.render_filter || state.locked { None
+}}}}}}}
+pub fn filter_edit<T0>(state: T0) {
+if state.hide_list || !state.render_filter || state.locked { None
   } else {
     match key { /* RT-TODO: match arms/close */
     Left | Right | Ctrl_a | Ctrl_e | Ctrl_u | Ctrl_w | Ctrl_k
-    Delete | Backspace | Char _ => (
+    Delete | Backspace | Char(_) => (
         match prompt_edit state key { /* RT-TODO: match arms/close */
-        None => None
-        Some edited =>             if edited.filter = state.filter { Some edited
+        None => None,
+        Some(edited) =>             if edited.filter = state.filter { Some(edited)
             } else {
               Some
                 {
@@ -321,114 +322,117 @@ if state.hide_list || not state.render_filter || state.locked { None
 
 /* alert/confirm body scrolling: Up/Down line, PageUp/Down
    page, Home/End ends; clamped at render/layout */
-}
-pub fn body_scroll_step(state: _) {
+}}}}}
+pub fn body_scroll_step<T0>(state: T0) {
 let page = 10;
   match key { /* RT-TODO: match arms/close */
-  Up | Ctrl_p =>       Some { state with body_scroll = max 0 (state.body_scroll - 1) }
-  Down | Ctrl_n =>       Some { state with body_scroll = state.body_scroll + 1 }
+  Up | Ctrl_p =>       Some { state with body_scroll = max 0 (state.body_scroll - 1) },
+  Down | Ctrl_n =>       Some { state with body_scroll = state.body_scroll + 1 },
   Page_up =>       Some
         { state with body_scroll = max 0 (state.body_scroll - page) }
-  Page_down =>       Some { state with body_scroll = state.body_scroll + page }
-  Home => Some { state with body_scroll = 0 }
-  End => Some { state with body_scroll = max_int / 2 }
+  Page_down =>       Some { state with body_scroll = state.body_scroll + page },
+  Home => Some { state with body_scroll = 0 },
+  End => Some { state with body_scroll = max_int / 2 },
   _ => None
 
 /* dialog-select.tsx keymap: navigation/submit resolve through
    the dialog.select.* keybind registry; escape/ctrl+c close,
    backspace/typing filter. [key_string] is the canonical
    config/keybind.ts notation for the event. */
-}
-pub fn step_bound(bindings: _, key_string: _, state: _) {
+}}
+pub fn step_bound<T0, T1, T2>(bindings: T0, key_string: T1, state: T2) {
 let state = { state with move_fired = false };
   let preempt =
     if prompt_mode state { prompt_edit state key
-    } } else { if body_mode state { body_scroll_step state key
+    } else { if body_mode state { body_scroll_step state key
     } else { filter_edit state key;
   match preempt { /* RT-TODO: match arms/close */
-  Some state => (state, Continue)
-  None =>   let bound name =
+  Some(state) => (state, Continue),
+  None =>   let bound = |name|
     match key_string { /* RT-TODO: match arms/close */
-    Some ks => crate::tui_keybind::matches bindings name ks
+    Some(ks) => crate::tui_keybind::matches bindings name ks,
     None => false;
-  if state.section_navigation && key_string = Some "alt+up" {
+  if state.section_navigation && key_string == Some("alt+up") {
     (move_section state (-1), Continue)
-  } } else { if state.section_navigation && key_string = Some "alt+down" {
+  } else { if state.section_navigation && key_string = Some("alt+down") {
     (move_section state 1, Continue)
-  } } else { if bound "dialog.select.prev" { (move state (-1), Continue)
-  } } else { if bound "dialog.select.next" { (move state 1, Continue)
-  } } else { if bound "dialog.select.page_up" { (move state (-10), Continue)
-  } } else { if bound "dialog.select.page_down" { (move state 10, Continue)
-  } } else { if bound "dialog.select.home" {
+  } else { if bound "dialog.select.prev" { (move state (-1), Continue)
+  } else { if bound "dialog.select.next" { (move state 1, Continue)
+  } else { if bound "dialog.select.page_up" { (move state (-10), Continue)
+  } else { if bound "dialog.select.page_down" { (move state 10, Continue)
+  } else { if bound "dialog.select.home" {
     if state.locked { (state, Continue)
     } else {
-      (remember { state with selected = 0; navigated: true; move_fired: visible_options state != Vec::new(); scroll_reveal: true; scroll_center: false }, Continue)
-  } } else { if bound "dialog.select.end" {
+      (remember { state with selected = 0, navigated: true, move_fired: visible_options state != Vec::new(), scroll_reveal: true, scroll_center: false }, Continue)
+  } else { if bound "dialog.select.end" {
     /* ui/select.rs dialog.select.end: no row, no move -- the
        selected index stands, as on a no-match filter */
     let count = list_length (visible_options state);
-    if state.locked || count = 0 { (state, Continue)
+    if state.locked || count == 0 { (state, Continue)
     } else {
-    (remember { state with selected = count - 1; navigated: true; move_fired: true; scroll_reveal: true; scroll_center: false }, Continue)
-  } } else { if bound "dialog.select.submit" {
+    (remember { state with selected = count - 1, navigated: true, move_fired: true, scroll_reveal: true, scroll_center: false }, Continue)
+  } else { if bound "dialog.select.submit" {
     if state.locked { (state, Continue)
     } else {
     match selected_option state { /* RT-TODO: match arms/close */
-    None => (state, Continue)
-    Some item => (state, Select (strip_suggested item.value))
+    None => (state, Continue),
+    Some(item) => (state, Select (strip_suggested item.value))
   } else {
     match key { /* RT-TODO: match arms/close */
-    Escape => (state, Close)
-    Ctrl_c when state.filter != "" =>         /* ui/dialog.tsx: ctrl+c clears the focused editor text
+    Escape => (state, Close),
+    Ctrl_c(when) state.filter != "" =>         /* ui/dialog.tsx: ctrl+c clears the focused editor text
            before it closes the dialog */
         (with_filter state "", Continue)
-    Ctrl_c => (state, Close)
-    Backspace when state.render_filter && not state.locked =>         (with_filter_cursor state (drop_last_char state.filter),
+    Ctrl_c => (state, Close),
+    Backspace(when) state.render_filter && !state.locked =>         (with_filter_cursor state (drop_last_char state.filter),
          Continue)
-    Char text when state.render_filter && not state.locked =>         (with_filter_cursor state (state.filter + text), Continue)
+    Char(text) if state.render_filter && !state.locked =>         (with_filter_cursor state (state.filter + text), Continue),
     _ => (state, Continue)
-}
-pub fn step(state: _) {
+}}}}}}}}}}}}}}}}}}}
+pub fn step<T0>(state: T0) {
 let state = { state with move_fired = false };
   let preempt =
     if prompt_mode state { prompt_edit state key
-    } } else { if body_mode state { body_scroll_step state key
+    } else { if body_mode state { body_scroll_step state key
     } else { filter_edit state key;
   match preempt { /* RT-TODO: match arms/close */
-  Some state => (state, Continue)
+  Some(state) => (state, Continue),
   None => (
       match key { /* RT-TODO: match arms/close */
-  Escape => (state, Close)
-  Ctrl_c when state.filter != "" => (with_filter state "", Continue)
-  Ctrl_c => (state, Close)
-  Up | Ctrl_p => (move state (-1), Continue)
-  Down | Ctrl_n => (move state 1, Continue)
-  Page_up => (move state (-10), Continue)
-  Page_down => (move state 10, Continue)
-  Home when state.locked => (state, Continue)
-  Home => (remember { state with selected = 0; navigated: true; move_fired: visible_options state != Vec::new(); scroll_reveal: true; scroll_center: false }, Continue)
-  End when state.locked => (state, Continue)
+  Escape => (state, Close),
+  Ctrl_c(when) state.filter != "" => (with_filter state "", Continue),
+  Ctrl_c => (state, Close),
+  Up | Ctrl_p => (move state (-1), Continue),
+  Down | Ctrl_n => (move state 1, Continue),
+  Page_up => (move state (-10), Continue),
+  Page_down => (move state 10, Continue),
+  Home(when) state.locked => (state, Continue),
+  Home => (remember { state with selected = 0, navigated: true, move_fired: visible_options state != Vec::new(), scroll_reveal: true, scroll_center: false }, Continue),
+  End(when) state.locked => (state, Continue),
   End =>       let count = list_length (visible_options state);
-      if count = 0 { (state, Continue)
+      if count == 0 { (state, Continue)
       } else {
-        (remember { state with selected = count - 1; navigated: true; move_fired: true; scroll_reveal: true; scroll_center: false }, Continue)
-  Enter when state.locked => (state, Continue)
+        (remember { state with selected = count - 1, navigated: true, move_fired: true, scroll_reveal: true, scroll_center: false }, Continue)
+  Enter(when) state.locked => (state, Continue),
   Enter => (
       match selected_option state { /* RT-TODO: match arms/close */
-      None => (state, Continue)
-      Some item => (state, Select (strip_suggested item.value)))
-  Backspace when state.render_filter && not state.locked =>       (with_filter_cursor state (drop_last_char state.filter),
+      None => (state, Continue),
+      Some(item) => (state, Select (strip_suggested item.value))),
+  Backspace(when) state.render_filter && !state.locked =>       (with_filter_cursor state (drop_last_char state.filter),
        Continue)
-  Char text when state.render_filter && not state.locked =>       (with_filter_cursor state (state.filter + text), Continue)
-      Backspace | Char _ | Left | Right | Ctrl_r | Ctrl_d | Ctrl_a
+  Char(text) if state.render_filter && !state.locked =>       (with_filter_cursor state (state.filter + text), Continue)
+      Backspace | Char(_) | Left | Right | Ctrl_r | Ctrl_d | Ctrl_a
         Ctrl_e | Ctrl_u | Ctrl_w | Ctrl_k | Ctrl_s | Delete | Tab | Other =>           (state, Continue))
 
 /* Outside a dialog: ctrl+p opens the palette; leader ctrl+x then a
    key runs the bound command (config/keybind.ts). */
 /* registerTimedLeader: pending until deadline (epoch seconds),
    config leader.timeout default 2000ms */
+}}}}}}}
+pub enum LeaderState {
+    Idle,
+    Leader_pending(f64),
 }
-pub type LeaderState = Idle | Leader_pending of f64;
 pub enum GlobalAction {
     Open_palette,
     Run_command(String),
@@ -437,51 +441,51 @@ pub enum GlobalAction {
 }
 pub fn leader_commands() {
 [
-    ("q", "app.exit");
-    ("n", "session.new");
-    ("l", "session.list");
-    ("m", "model.list");
-    ("a", "agent.list");
-    ("b", "session.sidebar.toggle");
-    ("v", "session.tabs.toggle");
-    ("s", "opencode.status");
-    ("x", "session.export");
-    ("g", "session.timeline");
-    ("c", "session.compact");
-    ("u", "session.undo");
-    ("r", "session.redo");
-    ("e", "prompt.editor");
-    ("t", "terminal.toggle");
-    ("f", "session.find");
-    ("y", "messages.copy");
+    ("q", "app.exit"),
+    ("n", "session.new"),
+    ("l", "session.list"),
+    ("m", "model.list"),
+    ("a", "agent.list"),
+    ("b", "session.sidebar.toggle"),
+    ("v", "session.tabs.toggle"),
+    ("s", "opencode.status"),
+    ("x", "session.export"),
+    ("g", "session.timeline"),
+    ("c", "session.compact"),
+    ("u", "session.undo"),
+    ("r", "session.redo"),
+    ("e", "prompt.editor"),
+    ("t", "terminal.toggle"),
+    ("f", "session.find"),
+    ("y", "messages.copy"),
   ]
 }
-pub fn global_step(leader: _, key: _) {
+pub fn global_step<T0, T1>(leader: T0, key: T1) {
 match (leader, key) { /* RT-TODO: match arms/close */
-  Idle, Ctrl_p => (Idle, Open_palette)
-  Idle, Char "\024" =>       (Leader_pending (unix_gettimeofday () + 2.0), Leader_armed)
-  Leader_pending _, Char text => (
+  Idle, Ctrl_p => (Idle, Open_palette),
+  Idle, Char "\024" =>       (Leader_pending (unix_gettimeofday () + 2.0), Leader_armed),
+  Leader_pending(_), Char(text) => (
       match list_assoc_opt text leader_commands { /* RT-TODO: match arms/close */
-      Some command => (Idle, Run_command command)
-      None => (Idle, Noop))
-  Leader_pending _, _ => (Idle, Noop)
+      Some(command) => (Idle, Run_command(command)),
+      None => (Idle, Noop)),
+  Leader_pending(_), _ => (Idle, Noop),
   Idle, _ => (Idle, Noop)
 
 /* --- rendering --- */
-}
+}}}
 pub fn text_width() {
 crate::tui::text_width
 }
 pub fn truncate() {
 crate::tui::truncate
 }
-pub fn styled(color: _, state: _) /* RT-TODO: labelled/optional params */ {
-crate::tui_theme::style ~enabled:(option_value color ~default:state.color_enabled)
+pub fn styled<T0, T1>(color: T0, state: T1) /* RT-TODO: labelled/optional params */ {
+crate::tui_theme::style (option_value color state.color_enabled)
 
 /* Group visible options by category in first-seen order; filtering
    flattens (dialog-select.tsx flatten when flat && filter). */
 }
-pub fn grouped(state: _) {
+pub fn grouped<T0>(state: T0) {
 let options = visible_options state;
   if state.flat && state.filter != "" { [ ("", options) ]
   } else { {
@@ -489,24 +493,24 @@ let options = visible_options state;
        options; the naive append-per-item version spun the CPU for
        seconds on /models. Categories keep first-seen order, items
        keep their order within a category. */
-    let mut order = Vec::new();
-    let table : (string, item list ref) hashtbl_t = hashtbl_create 64;
+    let mut = |order| Vec::new();
+    let table : std::collections::HashMap<String, item list ref> = hashtbl_create 64;
     list_iter
-      (|(item : item)|         let category = option_value item.category ~default:"";
+      (|(item : item)|         let category = option_value item.category "";
         match hashtbl_find_opt table category { /* RT-TODO: match arms/close */
-        Some items => items = item  /* RT-TODO: cons */ +  items
+        Some(items) => items = item  /* RT-TODO: cons */ +  items,
         None =>             order = category  /* RT-TODO: cons */ +  order;
             hashtbl_add table category (ref [ item ]))
       options;
     list_rev_map
       (|category| (category, list_rev !(hashtbl_find table category)))
       order
-  }
+}
 
 
 /* dialog-select.tsx optionDescription / optionFooter */
-}
-pub fn flatten(state: _) {
+}}}
+pub fn flatten<T0>(state: T0) {
 state.flat && state.filter != ""
 
 /* ui/select.rs look / dialog-select.tsx optionDescription: an
@@ -518,66 +522,66 @@ state.flat && state.filter != ""
    an empty search footer, which blocks the category/footer
    fallback -- shows nothing. */
 }
-pub fn option_description(state: _, item: _) {
-let nonempty = match _arg { /* RT-TODO: function arms/close */ Some text when text != "" => Some text | _ => None;
+pub fn option_description<T0, T1>(state: T0, item: T1) {
+let nonempty = match _arg { /* RT-TODO: function arms/close */ Some(text) when text != "" => Some(text) | _ => None;
   if flatten state {
     match nonempty item.search_description { /* RT-TODO: match arms/close */
-    Some _ as value => value
+    Some _ as value => value,
     None => nonempty item.description
   } else {
     match item.description { /* RT-TODO: match arms/close */
-    Some text when text != option_value item.category ~default:"" =>         Some text
+    Some(text) if text != option_value item.category "" =>         Some(text),
     _ => None
-}
-pub fn option_footer(state: _, item: _) {
+}}}}}
+pub fn option_footer<T0, T1>(state: T0, item: T1) {
 let footer =
     if flatten state {
       match item.search_footer { /* RT-TODO: match arms/close */
-      Some _ as value => value
+      Some _ as value => value,
       None => (
           match item.category { /* RT-TODO: match arms/close */
-          Some _ as value => value
+          Some _ as value => value,
           None => item.footer)
     } else { item.footer;
-  match footer { /* RT-TODO: match arms/close */ Some text when text != "" => Some text | _ => None
+  match footer { /* RT-TODO: match arms/close */ Some(text) if text != "" => Some(text) | _ => None
 
 /* ui/select.rs shown_title: the title cut to its title_width
    (61 by default), from the left when the option asks. Title
    spans replace it wholesale in option_row, uncut. */
-}
-pub fn shown_title(item: _) {
+}}}}}
+pub fn shown_title<T0>(item: T0) {
 match item.title_spans { /* RT-TODO: match arms/close */
-  Some spans => string_concat "" (list_map fst spans)
+  Some(spans) => string_concat "" (list_map fst spans),
   None =>       if item.no_truncate { item.title
       } else {
-        let limit = option_value item.title_width ~default:61;
+        let limit = option_value item.title_width 61;
         if item.truncate_left { truncate_left_chars limit item.title
         } else { truncate_chars limit item.title
 
 /* ui/select.rs option_row: the title spans of one drawn line,
    colors kept; a span may itself carry line breaks, so the
    spans are split into lines before the line is picked. */
-}
-pub fn title_span_line_segments(item: _) {
+}}}}
+pub fn title_span_line_segments<T0>(item: T0) {
 match item.title_spans { /* RT-TODO: match arms/close */
-  None => None
-  Some spans =>       let lines =
+  None => None,
+  Some(spans) =>       let lines =
         list_fold_left
           (|lines (part, color)|             match string_split_on_char '\n' part { /* RT-TODO: match arms/close */
-            Vec::new() => lines
+            Vec::new() => lines,
             first  /* RT-TODO: cons */ +  rest =>                 let lines =
                   match lines { /* RT-TODO: match arms/close */
-                  Vec::new() => [ [ (first, color) ] ]
+                  Vec::new() => [ [ (first, color) ] ],
                   current  /* RT-TODO: cons */ +  done_lines =>                       (current + [ (first, color) ])  /* RT-TODO: cons */ +  done_lines;
                 list_fold_left
                   (|lines segment| [ (segment, color) ]  /* RT-TODO: cons */ +  lines)
                   lines rest)
           Vec::new() spans
-        > list_rev;
+        list_rev;
       list_nth_opt lines line
-}
-pub fn breaks(text: _) {
-let mut count = 0;
+}}}}
+pub fn breaks<T0>(text: T0) {
+let mut = |count| 0;
   string_iter (|c| if c = '\n' { count += 1) text;
   count
 
@@ -585,28 +589,28 @@ let mut count = 0;
    description lines or its footer lines, whichever is more
    (queued prompts carry multi-line titles), plus its details,
    which are separate entries here. */
-}
-pub fn option_row_height(state: _, item: _) {
+}}
+pub fn option_row_height<T0, T1>(state: T0, item: T1) {
 /* ui/select.rs option_rows: description spans replace the
      description, so their breaks count instead of its -- even
      an empty span list, which counts none. */
   let description_breaks =
     match item.description_spans { /* RT-TODO: match arms/close */
-    Some spans =>         list_fold_left (|total (part, _)| total + breaks part) 0 spans
-    None =>         breaks (option_value (option_description state item) ~default:"");
+    Some(spans) =>         list_fold_left (|total (part, _)| total + breaks part) 0 spans,
+    None =>         breaks (option_value (option_description state item) "");
   /* ui/select.rs option_rows: title spans count their own
      breaks, and a choice footer's breaks never count */
   let title_breaks =
     match item.title_spans { /* RT-TODO: match arms/close */
-    Some spans =>         list_fold_left (|total (part, _)| total + breaks part) 0 spans
+    Some(spans) =>         list_fold_left (|total (part, _)| total + breaks part) 0 spans,
     None => breaks (shown_title item);
   let footer_breaks =
     if item.choice_footer { 0
-    } else { breaks (option_value (option_footer state item) ~default:"");
+    } else { breaks (option_value (option_footer state item) "");
   1 + max (title_breaks + description_breaks) footer_breaks
-}
-pub fn footer_visible(active: _, item: _) /* RT-TODO: labelled/optional params */ {
-(not item.footer_selected_only) || active
+}}}}
+pub fn footer_visible<T0, T1>(active: T0, item: T1) /* RT-TODO: labelled/optional params */ {
+(!item.footer_selected_only) || active
 
 /* Listed entries in render order: category headers (paddingTop 1
    unless first), option rows, detail lines under their row. */
@@ -620,56 +624,56 @@ pub enum Entry {
    by layout, the pixel renderer and the line renderer on
    every frame; keyed by the physical visible-options list
    (memoized above for large lists) plus flat/filter, which
-   is all grouped reads. */),
+   is all grouped reads. */
 }
-pub fn entries_cache(item: _, list: _, bool: _, string: _, entry: _, option: _, ref: _) {
-ref None
+pub fn entries_cache<T0, T1, T2, T3, T4, T5, T6>(item: T0, list: T1, bool: T2, string_arg3: T3, entry: T4, option_arg5: T5, ref_arg6: T6) {
+std::sync::Arc::new(std::sync::Mutex::new(None))
 }
-pub fn entries(state: _) {
+pub fn entries<T0>(state: T0) {
 let visible = visible_options state;
   match entries_cache { /* RT-TODO: match arms/close */
   Some (options, flat, filter, result)
     when list_length visible > 500 && options == visible
-         && flat = state.flat && filter = state.filter =>       result
+         && flat = state.flat && filter = state.filter =>       result,
   _ =>       let result = entries_uncached state;
       if list_length visible > 500 {
         entries_cache =
           Some (visible, state.flat, state.filter, result);
       result
-}
-pub fn entries_uncached(state: _) {
-let mut index = 0;
-  let mut first = true;
+}}}
+pub fn entries_uncached<T0>(state: T0) {
+let mut = |index| 0;
+  let mut = |first| true;
   grouped state
-  > list_concat_map (|(category, items)|          let header =
-           if category = "" { Vec::new()
+  list_concat_map (|(category, items)|          let header =
+           if category == "" { Vec::new()
            } else { [ Category (category, first) ];
          first = false;
          let rows =
            items
-           > list_concat_map (|item|                   let row = Option_row (index, item);
+           list_concat_map (|item|                   let row = Option_row (index, item);
                   index += 1;
-                  row  /* RT-TODO: cons */ +  list_map (|d| Detail_line d) item.details);
+                  row  /* RT-TODO: cons */ +  list_map (|d| Detail_line(d)) item.details);
          header + rows)
 
 /* Laid-out height: a category header takes a row per line of
    its name (plus the blank row unless first), an option row
    its option_row_height. */
-}
-pub fn entry_height(state: _) {
+}}
+pub fn entry_height<T0>(state: T0) {
 match _arg { /* RT-TODO: function arms/close */
-  Category (title, first) => (if first { 1 } else { 2) + breaks title
-  Option_row (_, item) => option_row_height state item
-  Detail_line _ => 1
+  Category (title, first) => (if first { 1 } else { 2) + breaks title,
+  Option_row (_, item) => option_row_height state item,
+  Detail_line(_) => 1
 
 /* ui/select.rs list height counts one row per option, detail
    and header; line breaks in titles do not count, so a list of
    multi-line rows keeps its height and scrolls instead. */
-}
+}}}
 pub fn counted_entry_height() {
 match _arg { /* RT-TODO: function arms/close */
-  Category (_, first) => if first { 1 } else { 2
-  Option_row _ | Detail_line _ => 1
+  Category (_, first) => if first { 1 } else { 2,
+  Option_row(_) | Detail_line(_) => 1
 
 /* --- geometry (ui/dialog.tsx + dialog-select.tsx) ---
    Box width dialogWidth capped at terminal-2, top gap height/4,
@@ -679,53 +683,51 @@ match _arg { /* RT-TODO: function arms/close */
    footerGap 1 + footer band 3 when actions exist, else one blank
    row at the bottom. Shared by the pixel renderer and mouse
    hit-testing so they cannot drift. */
-}
-pub type Layout = {
-  box_x : i64;
-  box_y : i64;
-  box_width : i64;
-  header_y : i64;
-  header_height : i64;
-  list_y : i64;
-  list_height : i64;
-  scroll_offset : i64; /* first visible entry row, in entry rows */
-  detail_y : Option<i64>;
-  detail_height : i64;
-  footer_y : Option<i64>; /* band content row */
-  box_height : i64;
-  tight : bool; /* fit dialog dropped its vertical spacing */
-}
-
-
-/* word-wrap line count (wrapMode="word"), for header/detail sizing */;
-pub fn wrap_line_count(width: _, text: _) {
+}}}
+pub struct Layout {
+    pub box_x: i64,
+    pub box_y: i64,
+    pub box_width: i64,
+    pub header_y: i64,
+    pub header_height: i64,
+    pub list_y: i64,
+    pub list_height: i64,
+    pub scroll_offset: i64,
+    // RT-TODO: record field /* first visible entry row, in entry rows */   detail_y : Option<i64>
+    pub detail_height: i64,
+    pub footer_y: Option<i64>,
+    // RT-TODO: record field /* band content row */   box_height : i64
+    pub tight: bool,
+    // RT-TODO: record field /* fit dialog dropped its vertical spacing */
+}/* word-wrap line count (wrapMode="word"), for header/detail sizing */
+pub fn wrap_line_count<T0, T1>(width: T0, text: T1) {
 if width <= 0 { 1
   } else {
     text  /* RT-TODO: pipe */  string_split_on_char '\n'
-    > list_fold_left
+    list_fold_left
          (|total line|            let words =
              string_split_on_char ' ' line  /* RT-TODO: pipe */  list_filter (|w| w != "");
            let lines, _ =
              list_fold_left
                (|(lines, col) word|                  let w = text_width word;
-                 if col = 0 { (lines, w)
-                 } } else { if col + 1 + w <= width { (lines, col + 1 + w)
-                 } else { (lines + 1, w))
+                 if col == 0 { (lines, w)
+                 } else { if col + 1 + w <= width { (lines, col + 1 + w)
+                 } else { (lines + 1, w) }
                (1, 0) words;
            total + lines)
          0
 
 /* dialog-select.tsx searchInTitle: new-designs only, and not
    when renderFilter is off */
-}
-pub fn search_in_title(state: _) {
+}}}
+pub fn search_in_title<T0>(state: T0) {
 state.new_designs && state.search_in_title && state.render_filter
 
 /* DialogLayout inset: select dialogs pad to DIALOG_LIST_INSET
    (header/footer line up with the list gutter), the generic
    confirm/alert/prompt/show dialogs keep DIALOG_INSET. */
 }
-pub fn inset_of(state: _) {
+pub fn inset_of<T0>(state: T0) {
 if state.hide_list { dialog_inset } else { dialog_list_inset
 
 /* confirm/alert/show body message (DialogConfirm/DialogAlert
@@ -735,14 +737,14 @@ if state.hide_list { dialog_inset } else { dialog_list_inset
    sits in the header block above the input, also always shown
    (dialog-prompt.tsx description element). Only a select
    dialog's header description is new-designs-only. */
-}
-pub fn body_message(state: _) {
-if state.hide_list && not state.render_filter { state.description
+}}
+pub fn body_message<T0>(state: T0) {
+if state.hide_list && !state.render_filter { state.description
   } else { None
-}
-pub fn header_height(width: _, state: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn header_height<T0, T1>(width: T0, state: T1) /* RT-TODO: labelled/optional params */ {
 if search_in_title state { 1
-  } } else { if body_message state != None { 1
+  } else { if body_message state != None { 1
   } else {
     1
     + (match
@@ -751,44 +753,45 @@ if search_in_title state { 1
          if state.hide_list || state.new_designs { state.description
          } else { None
        with
-       Some text when text != "" =>            let inner =
+       Some(text) if text != "" =>            let inner =
              max 1
                (min (dialog_width state.size) (max 1 (width - 2))
                - (2 * inset_of state));
            max 1 (wrap_line_count inner text)
-       Some _ | None => 0)
+       Some(_) | None => 0)
     + (if state.render_filter {
          1
          + (if state.multiline_filter {
               let text =
-                if state.filter = "" { state.title_placeholder
+                if state.filter == "" { state.title_placeholder
                 } else { state.filter;
               let lines =
                 list_length (string_split_on_char '\n' text);
-              max 3 (min 8 lines + if lines > 8 { 1 } else { 0)
-            } else { 1)
-       } else { 0)
+              max 3 (min 8 lines + if lines > 8 { 1 } else { 0 }
+            else { 1 }
+       else { 0 }
 
 /* word-wrap (wrapMode="word"), same algorithm as
    Tui_screens.wrap_words, for the line renderer */
-}
-pub fn wrap_words(width: _, text: _) {
+}}}}}
+}}
+pub fn wrap_words<T0, T1>(width: T0, text: T1) {
 if width <= 0 { [ text ]
   } else {
     text  /* RT-TODO: pipe */  string_split_on_char '\n'
-    > list_concat_map (|paragraph|            let words =
+    list_concat_map (|paragraph|            let words =
              string_split_on_char ' ' paragraph
-             > list_filter (( != ) "");
+             list_filter (( != ) "");
            match words { /* RT-TODO: match arms/close */
-           Vec::new() => [ "" ]
+           Vec::new() => [ "" ],
            _ =>                let lines, current =
                  list_fold_left
                    (|(lines, current) word|                      let word =
                        if text_width word > width { truncate width word
                        } else { word;
-                     if current = "" { (lines, word)
-                     } } else { if text_width current + 1 + text_width word <= width { (lines, current + " " + word)
-                     } else { (lines + [ current ], word))
+                     if current == "" { (lines, word)
+                     } else { if text_width current + 1 + text_width word <= width { (lines, current + " " + word)
+                     } else { (lines + [ current ], word) }
                    (Vec::new(), "") words;
                lines + [ current ])
 
@@ -796,21 +799,21 @@ if width <= 0 { [ text ]
    terminal, scrolled by body_scroll (Up/Down/PageUp/PageDown/
    Home/End, wheel), with a position indicator row reserved
    when the body overflows. Shared by both renderers. */
-}
-pub fn body_cap(height: _) /* RT-TODO: labelled/optional params */ {
+}}}}}
+pub fn body_cap<T0>(height: T0) /* RT-TODO: labelled/optional params */ {
 max 1 (height - (height / 4) - 8)
 }
-pub fn body_wrapped(width: _, state: _) /* RT-TODO: labelled/optional params */ {
+pub fn body_wrapped<T0, T1>(width: T0, state: T1) /* RT-TODO: labelled/optional params */ {
 match body_message state { /* RT-TODO: match arms/close */
-  None => Vec::new()
-  Some text =>       let bw =
+  None => Vec::new(),
+  Some(text) =>       let bw =
         min (dialog_width state.size) (max 1 (width - 2));
       wrap_words (max 1 (bw - (2 * dialog_inset))) text
-}
-pub fn body_window(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
-let lines = body_wrapped ~width state;
+}}
+pub fn body_window<T0, T1, T2>(width: T0, height: T1, state: T2) /* RT-TODO: labelled/optional params */ {
+let lines = body_wrapped width state;
   let total = list_length lines;
-  let cap = body_cap ~height;
+  let cap = body_cap height;
   if total <= cap { lines
   } else {
     let window = max 1 (cap - 1);
@@ -823,7 +826,7 @@ let lines = body_wrapped ~width state;
     visible
     + [
         printf_sprintf "↑/↓ scroll · %d-%d of %d" (offset + 1)
-          (offset + list_length visible) total;
+          (offset + list_length visible) total,
       ]
 
 /* dialog-select.tsx detail area: an explicit detail always
@@ -831,12 +834,12 @@ let lines = body_wrapped ~width state;
    it when its description does not fit beside the (61-cell
    truncated) title, and the selected row's clipped description
    shows there, clamped to the rows left below the list. */
-}
-pub fn detail_row_text_width(width: _, state: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn detail_row_text_width<T0, T1>(width: T0, state: T1) /* RT-TODO: labelled/optional params */ {
 min (dialog_width state.size) (max 0 (width - 2))
   - (2 * dialog_list_inset)
 }
-pub fn detail_max_rows(width: _, height: _, list_height: _, state: _) /* RT-TODO: labelled/optional params */ {
+pub fn detail_max_rows<T0, T1, T2, T3>(width: T0, height: T1, list_height: T2, state: T3) /* RT-TODO: labelled/optional params */ {
 let top =
     if state.centered { 0
     } else { int_of_float (float_ceil (float_of_int height / 4.0));
@@ -845,7 +848,7 @@ let top =
     } else {
       1
       + (match state.description { /* RT-TODO: match arms/close */
-         Some text when state.new_designs && text != "" => 1
+         Some(text) if state.new_designs && text != "" => 1,
          _ => 0)
       + if state.render_filter { 2 } else { 0;
   let footer =
@@ -854,3 +857,5 @@ let top =
   let _ = width;
   height - top - chrome - list_height
 }
+
+}}}}}

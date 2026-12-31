@@ -7,6 +7,12 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p40_fragment() {
+match () {
+{
+{
+{
              None => 0,
              };
              panel_scroll(
@@ -969,3 +975,8 @@ in the tree, scroll the one patch to its top */
              _ if bound(state, "diff.page.down".to_string(), event) => {
              (scroll_by(shown), Continue)
              }
+}
+}
+}
+}
+}

@@ -120,7 +120,7 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
             ( {
                 let mut servers = match string_field(input, "server") {
                     Some(server) => { vec![server] },
-                    None => { list_map(((|mut state: crate::mcp_wiring::ServerState| { state.name })), registry.servers) }
+                    None => { list_map(|mut state: crate::mcp_wiring::ServerState| { state.name }, registry.servers) }
                 };
                 match assert_leaf("opencode_list_mcp_resources", servers, (Some(servers)), Vec::new()) {
                     Error(message) => { fail(message) },
@@ -129,11 +129,11 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                             None => {
                                 let mut catalog = crate::mcp_wiring::resource_catalog(registry);
                                 let mut catalog = /* RT-TODO: record type */ RtRecord {
-                                    resources: list_filter(((|mut resource: crate::mcp::Resource| {
+                                    resources: list_filter(|mut resource: crate::mcp::Resource| {
                                         crate::tool_namespace::mcp_visible(resource.uri)
-                                    })), catalog.resources), templates: list_filter(((|mut template: crate::mcp::ResourceTemplate| {
+                                    }, catalog.resources), templates: list_filter(|mut template: crate::mcp::ResourceTemplate| {
                                         crate::tool_namespace::mcp_visible(template.uri_template)
-                                    })), catalog.templates)
+                                    }, catalog.templates)
                                 };
                                 output_only((crate::mcp_wiring::catalog_json(catalog)))
                             },
@@ -142,11 +142,11 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                                     Error(message) => { fail(message) },
                                     Ok(catalog) => {
                                         let mut catalog = /* RT-TODO: record type */ RtRecord {
-                                            resources: list_filter(((|mut resource: crate::mcp::Resource| {
+                                            resources: list_filter(|mut resource: crate::mcp::Resource| {
                                                 crate::tool_namespace::mcp_visible(resource.uri)
-                                            })), catalog.resources), templates: list_filter(((|mut template: crate::mcp::ResourceTemplate| {
+                                            }, catalog.resources), templates: list_filter(|mut template: crate::mcp::ResourceTemplate| {
                                                 crate::tool_namespace::mcp_visible(template.uri_template)
-                                            })), catalog.templates)
+                                            }, catalog.templates)
                                         };
                                         output_only((crate::mcp_wiring::catalog_json(catalog)))
                                     }
@@ -194,18 +194,18 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                                         let mut strip_meta = |mut json: String /* RT-TODO: param type */| {
                                             match crate::json::find("contents", json) {
                                                 Some(Json::Array(parts)) => {
-                                                    let mut parts = list_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                    let mut parts = list_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                                         Json::Object(fields) => {
                                                             Json::Object((list_remove_assoc("_meta", fields)))
                                                         },
                                                         other => { other }
-                                                    })), parts);
+                                                    }, parts);
                                                     (match json {
                                                         Json::Object(fields) => {
-                                                            Json::Object((list_map(((|(key, value): String /* RT-TODO: param type */| {
+                                                            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
                                                                 if (key == "contents") { (key, Json::Array(parts)) }
                                                                 else { (key, value) }
-                                                            })), fields)))
+                                                            }, fields)))
                                                         },
                                                         other => { other }
                                                     })
@@ -214,7 +214,7 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                                             }
                                         };
                                         let mut output = strip_meta(json);
-                                        let mut parts = list_concat_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                        let mut parts = list_concat_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                             crate::mcp::Mcp::Resource_text { uri, text, _ }
                                             => {
                                                 vec![crate::message::Message::ToolText(Env {
@@ -242,11 +242,11 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                                                     _ => { Vec::new() }
                                                 })
                                             }
-                                        })), content.contents);
-                                        let mut has_file = list_exists(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                        }, content.contents);
+                                        let mut has_file = list_exists(|__arg: String /* RT-TODO: param type */| match __arg {
                                             crate::message::Message::ToolFile(_) => { true },
                                             _ => { false }
-                                        })), parts);
+                                        }, parts);
                                         if has_file {
                                             crate::permission::pending_tool_content = Some(parts);
                                             ok((message_of_json(output)), "")

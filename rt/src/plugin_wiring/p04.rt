@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, list append, match arms/application
-pub fn activate(registry: RtAny, definitions: a Vec<generation_def>) -> ((), String) result {
+pub fn activate(registry: RtAny, definitions: Vec<generation_def>) -> Result<(), String> {
       let ids = rt_list_map (fun def -> def.def_id) definitions ;
       match
         rt_list_find_opt
@@ -126,7 +126,7 @@ pub fn registry_slots(registry: RtAny) -> RtAny {
    order, new/changed ones load in plan order, and a failed reload
    keeps the previously running plugin with a failed info. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn reload(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object [] */, previous: t, plan: plan) -> t {
+pub fn reload(timeout_ms: RtAny, arg1: RtAny /* pattern: location = crate::json::Object [] */, previous: t, plan: plan) -> t {
       let revision_of = revision_of_item ;
       let wanted =
         rt_list_map (fun (item : plan_item) -> (item.target, revision_of item)) plan.items
@@ -146,7 +146,7 @@ pub fn reload(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object 
              match ((plugin : loaded_plugin).host, plugin.loaded) with
              | Some host, Some loaded ->
                  ignore
-                   (crate::plugin_js::dispose ?timeout_ms host plugin_id: loaded.id);
+                   ( crate_::plugin_js::dispose ?timeout_ms host plugin_id: loaded.id);
                  shutdown_host host
              | _ -> ());
       let plugins =
@@ -185,8 +185,8 @@ pub fn reload(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object 
                               old.info with
                               state =
                                 (match plugin.info.state with
-                                 | Plugin.Failed _ as state -> state
-                                 | Plugin.Active -> old.info.state);
+                                 | crate::plugin::Failed _ as state -> state
+                                 | crate::plugin::Active -> old.info.state);
                             };
                         }
                     | None -> plugin)

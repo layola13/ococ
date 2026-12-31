@@ -145,9 +145,9 @@ pub fn artifact_via_provider(mut env: Env, mut path: String, mut input: String /
                                                 };
                                                 let mut carried = if complete { Vec::new() }
                                                 else {
-                                                    list_filter(((|(path, _): String /* RT-TODO: param type */| {
+                                                    list_filter(|(path, _): String /* RT-TODO: param type */| {
                                                         (((same_layout && list_mem_assoc(path, omitted)) && (((existing_manifest.assets == None) || crate::server_gap::artifact_within((option_value(existing_manifest.assets, "")), path)))) && (!(list_mem_assoc(path, supplied))))
-                                                    })), previous)
+                                                    }, previous)
                                                 };
                                                                                                 match crate::server_gap::read_artifact_bundle((list_append(carried,
                                                     supplied)), (string_field(input, "entry")), (match existing {
@@ -278,17 +278,17 @@ pub fn artifact_via_provider(mut env: Env, mut path: String, mut input: String /
                                         },
                                         Some(record) => {
                                             let mut manifest = crate::server_gap::manifest_of_json((Some(record.manifest)));
-                                            let mut kept = list_filter(((|(path, _): String /* RT-TODO: param type */| {
+                                            let mut kept = list_filter(|(path, _): String /* RT-TODO: param type */| {
                                                 ((path == crate::server_gap::artifact_manifest_file) || match manifest.assets {
                                                     Some(assets) => { (!(crate::server_gap::artifact_within(assets, path))) },
                                                     None => { false }
                                                 })
-                                            })), record.files);
+                                            }, record.files);
                                             let mut live_published = match manifest.assets {
                                                 Some(assets) => {
-                                                    list_map(((|(path, content): String /* RT-TODO: param type */| {
+                                                    list_map(|(path, content): String /* RT-TODO: param type */| {
                                                         (string_cat(assets, string_cat("/", path)), content)
-                                                    })), live_files)
+                                                    }, live_files)
                                                 },
                                                 None => { live_files }
                                             };
@@ -324,9 +324,9 @@ pub fn artifact_via_provider(mut env: Env, mut path: String, mut input: String /
                                         None => { record.entry }
                                     };
                                     let mut (inlined, omitted) = crate::server_gap::inline_artifact_files(files, entry);
-                                    let mut omitted_pairs = list_map(((|(path, size): String /* RT-TODO: param type */| {
+                                    let mut omitted_pairs = list_map(|(path, size): String /* RT-TODO: param type */| {
                                         (path, option_value((crate::json::as_int(size)), 0))
-                                    })), omitted);
+                                    }, omitted);
                                                                         let mut content = Json::Object(vec![("info",
                                         artifact_info_json(id, record)), ("files", Json::Object(inlined)),
                                         ("omitted", Json::Object(omitted)), ("source", Json::String(source))]);
@@ -429,9 +429,9 @@ pub fn artifact(mut env: Env, mut path: String, mut input: String /* RT-TODO: pa
                                 };
                                 let mut omitted = match crate::json::find("omitted", content) {
                                     Some(Json::Object(fields)) => {
-                                        list_map(((|(path, bytes): String /* RT-TODO: param type */| {
+                                        list_map(|(path, bytes): String /* RT-TODO: param type */| {
                                             (path, option_value((crate::json::as_int(bytes)), 0))
-                                        })), fields)
+                                        }, fields)
                                     },
                                     _ => { Vec::new() }
                                 };
@@ -558,9 +558,9 @@ pub fn automation_view(mut item: String /* RT-TODO: param type */) {
         other => { other }
     };
     let mut expires = match field("expires") { value @ Some(_) => { value }, None => { field("expiresAt") } };
-    Json::Object((list_filter_map(((|(name, value): String /* RT-TODO: param type */| {
-        option_map(((|mut value: String /* RT-TODO: param type */| { (name, value) })), value)
-        })), vec![("id", field("id")), ("name", field("name")), ("trigger", field("trigger")), ("tz",
+    Json::Object((list_filter_map(|(name, value): String /* RT-TODO: param type */| {
+        option_map(|mut value: String /* RT-TODO: param type */| { (name, value) }, value)
+        }, vec![("id", field("id")), ("name", field("name")), ("trigger", field("trigger")), ("tz",
         field("tz")), ("action", action), ("status", field("status")), ("nextDueAt", automation_time(tz,
         (field("nextDueAt")))), ("expires", automation_time(tz, expires)), ("timeout", match field("timeout") {
         Some(value @ Json::String(_)) => { Some(value) },
@@ -588,14 +588,14 @@ pub fn automation(mut env: Env, mut path: String, mut input: String /* RT-TODO: 
                 let mut project_id = caller_session.projectID;
                 let mut owned = |mut id: String| {
                     let mut items = ((crate::server_gap::collection(env.server_state, "automation"))).clone() /* deref */;
-                    list_find_opt(((|mut item: String /* RT-TODO: param type */| {
+                    list_find_opt(|mut item: String /* RT-TODO: param type */| {
                         ((match crate::json::find("id", item) {
                             Some(Json::String(value)) => { (value == id) },
                             _ => { false }
                         }) && match crate::json::find("projectID", item) { Some(Json::String(value)) => { (value == project_id) },
                             _ => { true }
                         })
-                    })), items)
+                    }, items)
                 };
                 let mut changed = |mut verb: String /* RT-TODO: param type */, mut result: String /* RT-TODO: param type */| {
                     match result {
@@ -620,12 +620,12 @@ pub fn automation(mut env: Env, mut path: String, mut input: String /* RT-TODO: 
                             body, crate::server_gap::automation_handler)))
                     },
                     "automation.list" => {
-                        let mut items = list_map(automation_view, list_filter(((|mut item: String /* RT-TODO: param type */| {
+                        let mut items = list_map(automation_view, list_filter(|mut item: String /* RT-TODO: param type */| {
                             match crate::json::find("projectID", item) {
                                 Some(Json::String(value)) => { (value == project_id) },
                                 _ => { true }
                             }
-                        })), ((crate::server_gap::collection(env.server_state, "automation"))).clone() /* deref */));
+                        }, ((crate::server_gap::collection(env.server_state, "automation"))).clone() /* deref */));
                         let mut now = now_iso();
                                                 ok((message_of_json((Json::Object(vec![("now", Json::String(now)), ("automations", Json::Array(items))])))),
                             (crate::tool_namespace::automation_list_content(now, (list_map(message_of_json, items)))))

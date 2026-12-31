@@ -270,7 +270,7 @@ pub fn domain_to_ascii(host: &str) -> Option<String> {
                                         } {
                                             fn disallowed(cp: i64) {
                                                 (((((((cp == 0xfffd) || ((cp >= 0x80) && (cp <=
-        0x9f))) || ((cp >= 0xfdd0) && (cp <= 0xfdef))) || (cp(land, 0xfffe) == 0xfffe)) || (cp ==
+        0x9f))) || ((cp >= 0xfdd0) && (cp <= 0xfdef))) || ((cp & 0xfffe) == 0xfffe)) || (cp ==
         0x61c)) || ((cp >= 0x202a) && (cp <= 0x202e))) || ((cp >= 0x2066) && (cp <= 0x2069)))
                                             } if ((mapped == Vec::new()) ||
         mapped.iter().cloned().any(|cp| (forbidden(cp) || disallowed(cp)))) {
@@ -526,7 +526,7 @@ pub fn normalize_server(input: &str) -> Result<String, String> {
             if ((((length == 0) || (length > 3)) || ((length > 1) && (text.as_bytes()[(0) as usize]
         == b'0'))) || !(text.bytes().all(|c| ((c >= b'0') && (c <= b'9'))))) { None } else { { let
         value = (text).parse::<i64>().unwrap_or(0);
-                                                                                                                if (value <= 255) { Some(value) } else { None } } } } } match (text[((index + 1)) as usize..(((index + 1)) + ((((text.len() as i64) - index) - 1))) as usize].to_string().split((b'.') as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).as_slice() { [a, b, c, d] => match (part(a), part(b), part(c), part(d)) { (Some(a), Some(b), Some(c), Some(d)) => Some(format!("{:}:{:x}:{:x}", text[(0) as usize..((0) + (index)) as usize].to_string(), a(lsl, 8)(lor, b), c(lsl, 8)(lor, d))), _ => None }, _ => None } }, _ => Some(text) };
+                                                                                                                if (value <= 255) { Some(value) } else { None } } } } } match (text[((index + 1)) as usize..(((index + 1)) + ((((text.len() as i64) - index) - 1))) as usize].to_string().split((b'.') as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).as_slice() { [a, b, c, d] => match (part(a), part(b), part(c), part(d)) { (Some(a), Some(b), Some(c), Some(d)) => Some(format!("{:}:{:x}:{:x}", text[(0) as usize..((0) + (index)) as usize].to_string(), ((a << 8) | b), ((c << 8) | d))), _ => None }, _ => None } }, _ => Some(text) };
                                                                                         { fn groups_of(text: &str) { if (text == "") { Some(Vec::new()) } else { { fn loop(acc: String /* RT-TODO: param type */, __arg: String /* RT-TODO: arg type */) { match (__arg).as_slice() { [] => Some({ let mut __v = acc;
                                                                                                    
                             __v.reverse();
@@ -635,13 +635,13 @@ pub fn normalize_server(input: &str) -> Result<String, String> {
             match numbers { None => None, Some(numbers) => { let count = (numbers.len() as i64);
                                                                                                    
                     { fn check(__arg: String /* RT-TODO: arg type */) { match (__arg).as_slice() {
-        [] => true, [last] => (last < 1(lsl, (8 * (5 - count)))), [value, rest @ ..] => ((value <=
+        [] => true, [last] => (last < (1 << (8 * (5 - count)))), [value, rest @ ..] => ((value <=
         255) && check(rest)) } } if !(check(numbers)) { None } else { { let ipv4 =
         numbers.iter().cloned().enumerate().map(|(__i, __x)| (|i, v| (i, v))(__i as i64,
         __x)).collect::<Vec<_>>().iter().cloned().fold(0, |__acc, __x| (|acc, (index, value)| if
-        (index == (count - 1)) { (acc + value) } else { (acc + value(lsl, (8 * (3 - index))))
+        (index == (count - 1)) { (acc + value) } else { (acc + (value << (8 * (3 - index))))
         })(__acc, __x));
-                                                                                                                            Some(format!("{:}.{:}.{:}.{:}", ipv4(lsr, 24)(land, 0xff), ipv4(lsr, 16)(land, 0xff), ipv4(lsr, 8)(land, 0xff), ipv4(land, 0xff))) } } } } } } } } } } } } } };
+                                                                                                                            Some(format!("{:}.{:}.{:}.{:}", ((ipv4 >> 24) & 0xff), ((ipv4 >> 16) & 0xff), ((ipv4 >> 8) & 0xff), (ipv4 & 0xff))) } } } } } } } } } } } } } };
                                                                     match (normalized_host, port) { (None, _) | (_, Err(_)) => fail("Invalid URL"), (Some(host), Ok(port)) => { let raw_path = { let stop = { fn scan(i: i64) { if (i >= (tail.len() as i64)) { i } else { if ((tail.as_bytes()[(i) as usize] == b'?') || (tail.as_bytes()[(i) as usize] == b'#')) { i } else { scan((i + 1)) } } } scan(0) };
                                                                                 tail[(0) as
         usize..((0) + (stop)) as usize].to_string().chars().map(|__c| ((|c| if (c == b'\\') { b'/'

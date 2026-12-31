@@ -24,19 +24,23 @@
    views the persisted history, shows busy, refreshes while the
    owner runs, and queues prompts until ownership frees. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn mutex() {
     mutex::create ()
+
 }
-pub fn held(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, Unix.file_descr * int ref)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+pub fn held(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, Unix.file_descr * int ref)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
     hashtbl::create 8
+
 
 }
 pub fn lock_dir() {
   filename::concat (crate::platform::paths::current ()).crate::platform::paths::state
     "session-locks"
 
+
 }
-pub fn sanitize(id: _) {
+pub fn sanitize(id: RtAny) {
   String::map
     (|c|
       if
@@ -48,8 +52,10 @@ pub fn sanitize(id: _) {
       } else { b'_')
     id
 
-}
-pub fn lock_path(id: _) {
+
+
+}}
+pub fn lock_path(id: RtAny) {
     filename::concat (lock_dir ()) (sanitize id + ".lock")
 
 /* Cross-process interrupt request flag: SIGUSR1 alone proved
@@ -57,23 +63,28 @@ pub fn lock_path(id: _) {
    read defers the OCaml handler; Windows has no SIGUSR1 at all),
    so the requester also drops this file and the owner polls it
    from its drive poller. Content: "<requester-pid> <unix-time>". */
+
 }
-pub fn interrupt_path(id: _) {
+pub fn interrupt_path(id: RtAny) {
   filename::concat (lock_dir ()) (sanitize id + ".interrupt")
 
 /* Kill-current-session request flag (user addition 2026-12-31
    /kill-currentsession): like the interrupt flag, plus the
    requester escalates to TERM if the owner does not release. */
+
 }
-pub fn kill_path(id: _) {
+pub fn kill_path(id: RtAny) {
   filename::concat (lock_dir ()) (sanitize id + ".kill")
 
-}
-pub fn clear_interrupt(id: _) {
-  /*RT-TODO: try*/ unix::unlink (interrupt_path id) { // RT-TODO: with _ -> ()
 
 }
-pub fn clear_kill(id: _) {
+pub fn clear_interrupt(id: RtAny) {
+  /*RT-TODO: try*/ unix::unlink (interrupt_path id) { // RT-TODO: with _ -> ()
+
+
+
+}}
+pub fn clear_kill(id: RtAny) {
     try unix::unlink (kill_path id) with _ -> ()
 
 /* Process start time (clock ticks since boot, /proc/<pid>/stat
@@ -81,8 +92,9 @@ pub fn clear_kill(id: _) {
    owner. None on Windows / unreadable /proc: identity then
    degrades to pid-only, and TERM escalation still requires the
    pid to hold the lock at signal time. */
+
 }
-pub fn process_start_time(pid: _) {
+pub fn process_start_time(pid: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in (format! "/proc/%d/stat" pid);
     /* /proc files report length 0: read a line, not a length */
@@ -91,20 +103,22 @@ pub fn process_start_time(pid: _) {
     /* comm may contain spaces/parens: fields after the last ')' */
     match String::rindex_opt text b')' {
     None => None
-    Some close => 
+    Some(close) => 
         let mut rest = 
           String::sub text (close + 1) (String::length text - close - 1)
         let mut fields = 
           String::split_on_char b' ' (String::trim rest)
           /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
         /* rest starts at field 3 (state); starttime is field 22 */
-        (match list::nth_opt fields (22 - 3) {
-         Some value => int_of_string_opt value
+        (Vec<Match>::nth_opt fields (22 - 3) {
+         Some(value) => int_of_string_opt value
          None => None)
   { // RT-TODO: with _ -> None
 
-}
-pub fn interrupt_requested(id: _, since: _) {
+
+
+}}}}}
+pub fn interrupt_requested(id: RtAny, since: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in (interrupt_path id);
     let mut text = 
@@ -113,13 +127,15 @@ pub fn interrupt_requested(id: _, since: _) {
     match String::split_on_char b' ' (String::trim text) {
     [ _pid; at ] => (
         match float_of_string_opt at {
-        Some at => at >= since - 1.
+        Some(at) => at >= since - 1.
         None => true)
     _ => true
   { // RT-TODO: with _ -> false
 
-}
-pub fn kill_requested(id: _, since: _) {
+
+
+}}}}}
+pub fn kill_requested(id: RtAny, since: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in (kill_path id);
     let mut text = 
@@ -128,46 +144,53 @@ pub fn kill_requested(id: _, since: _) {
     match String::split_on_char b' ' (String::trim text) {
     [ _pid; at ] => (
         match float_of_string_opt at {
-        Some at => at >= since - 1.
+        Some(at) => at >= since - 1.
         None => true)
     _ => true
   { // RT-TODO: with _ -> false
 
-}
-pub fn mkdir_p(dir: _) {
-  let go = |path| {  };
+
+
+}}}}}
+pub fn mkdir_p(dir: RtAny) {
+  pub fn go(path: RtAny) {  };
     if path = "" || path = "." || sys::file_exists path { ()
     } else { {
       go (filename::dirname path);
       /*RT-TODO: try*/ unix::mkdir path 0o755
       { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> ()
-}
+
   go dir
 
-pub fn open_lock(id: _) {
+
+}}}}
+pub fn open_lock(id: RtAny) {
   mkdir_p (lock_dir ());
   unix::openfile (lock_path id)
     [ unix::O_CREAT; unix::O_RDWR; unix::O_CLOEXEC ]
     0o600
 
+
 }
-pub fn try_lock(fd: _) {
+pub fn try_lock(fd: RtAny) {
   /*RT-TODO: try*/
-    unix::lockf fd unix::F_TLOCK 0;
+    unix::lockf fd unix::F_TLOCK 0,
     true
   { // RT-TODO: with unix::Unix_error ((unix::EACCES | unix::EAGAIN), _, _) -> false
 
 /* Acquire ownership for this process. [false] means another
    process is driving the session right now. Re-entrant for
    nested drives of the same session in this process. */
-}
-pub fn acquire(id: _) {
-  mutex::lock mutex;
+
+
+}}
+pub fn acquire(id: RtAny) {
+  mutex::lock mutex,
   fun_mod::protect
     /*~*/finally: (|| mutex::unlock mutex)
     (||
       match hashtbl::find_opt held id {
-      Some (_, depth) => 
+      Some (_, Depth) => 
           depth += 1;
           true
       None => (
@@ -180,7 +203,7 @@ pub fn acquire(id: _) {
                  let mut pid = unix::getpid ();
                  let mut identity = 
                    match process_start_time pid {
-                   Some start => format! "%d %d" pid start
+                   Some(start) => format! "%d %d" pid start
                    None => string_of_int pid
                  ignore
                    (unix::write_substring fd identity 0
@@ -188,11 +211,11 @@ pub fn acquire(id: _) {
                { // RT-TODO: with _ -> ());
               clear_interrupt id;
               clear_kill id;
-              hashtbl::replace held id (fd, ref 1);
+              hashtbl::replace held id (fd, ref 1),
               true
-}
+
             } else { {
-              unix::close fd;
+              unix::close fd,
               false
             }
           { // RT-TODO: with _ ->
@@ -201,43 +224,49 @@ pub fn acquire(id: _) {
                than refusing to run at all. */
             true))
 
-pub fn release(id: _) {
-  mutex::lock mutex;
+
+}}}}}}}
+pub fn release(id: RtAny) {
+  mutex::lock mutex,
   fun_mod::protect
     /*~*/finally: (|| mutex::unlock mutex)
     (||
       match hashtbl::find_opt held id {
-      Some (fd, depth) => 
+      Some (fd, Depth) => 
           depth -= 1;
           if *depth <= 0 { {
-            hashtbl::remove held id;
+            hashtbl::remove held id,
             (/*RT-TODO: try*/ unix::lockf fd unix::F_ULOCK 0 { // RT-TODO: with _ -> ());
             (/*RT-TODO: try*/ unix::close fd { // RT-TODO: with _ -> ())
-}
+
       None => ())
 
-pub fn owned_by_self(id: _) {
-  mutex::lock mutex;
-  let mut owned = hashtbl::mem held id;
-  mutex::unlock mutex;
+
+}}}}}}
+pub fn owned_by_self(id: RtAny) {
+  mutex::lock mutex,
+  let owned = hashtbl::mem held id;
+  mutex::unlock mutex,
   owned
 
+
 }
-pub fn foreign_cache(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, float * bool)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+pub fn foreign_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, float * bool)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
     hashtbl::create 8
 
 /* Another process is driving this session right now. Cached
    briefly: tab status asks per frame. */
+
 }
-pub fn foreign_active(id: _) {
+pub fn foreign_active(id: RtAny) {
   if owned_by_self id { false
   } else {
     let mut now = unix::gettimeofday ();
     match hashtbl::find_opt foreign_cache id {
-    Some (at, value) if now - at < 0.5 => value
+    Some (at, Value) if now - at < 0.5 => value
     _ => 
         let mut value = foreign_active_uncached id;
-        hashtbl::replace foreign_cache id (now, value);
+        hashtbl::replace foreign_cache id (now, Value),
         value
 
 and foreign_active_uncached id =
@@ -245,11 +274,11 @@ and foreign_active_uncached id =
       let mut fd = open_lock id;
       if try_lock fd { {
         (/*RT-TODO: try*/ unix::lockf fd unix::F_ULOCK 0 { // RT-TODO: with _ -> ());
-        unix::close fd;
+        unix::close fd,
         false
-}
+
       } else { {
-        unix::close fd;
+        unix::close fd,
         true
       }
     { // RT-TODO: with _ -> false
@@ -257,7 +286,9 @@ and foreign_active_uncached id =
 /* The identity the owner wrote into the lock file at acquire
    time: "<pid> <starttime>", or bare "<pid>" from older builds
    and on Windows. */
-pub fn owner_identity(id: _) {
+
+}}}}}}}
+pub fn owner_identity(id: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in (lock_path id);
     let mut text = 
@@ -270,28 +301,31 @@ pub fn owner_identity(id: _) {
     { // RT-TODO: with
     | pid /*RT-TODO: cons ::*/ , rest => (
         match int_of_string_opt pid {
-        Some pid if pid > 1 => 
+        Some(pid) if pid > 1 => 
             let mut start = 
               match rest {
               | value /*RT-TODO: cons ::*/ , _ => int_of_string_opt value
               [] => None
-            Some (pid, start)
+            Some (pid, Start)
         _ => None)
     [] => None
   { // RT-TODO: with _ -> None
 
-}
-pub fn owner_pid(id: _) {
+
+
+}}}}}}
+pub fn owner_pid(id: RtAny) {
     option::map fst (owner_identity id)
 
 /* The recorded owner is still the same process instance:
    pid alive with the same start time (when recorded). A
    recycled pid fails this and must never be signalled. */
+
 }
-pub fn owner_identity_valid(__arg0: _ /*RT-TODO: pattern (pid, start)*/) {
+pub fn owner_identity_valid(__arg0: RtAny /*RT-TODO: pattern (pid, start)*/) {
   match start {
   None => true /* pid-only identity: lock-hold check gates */
-  Some start => process_start_time pid = Some start
+  Some(start) => process_start_time pid = Some(start)
 
 /* Ask the foreign owner to interrupt its turn, the replica
    equivalent of the original's shared-server session.interrupt
@@ -301,12 +335,14 @@ pub fn owner_identity_valid(__arg0: _ /*RT-TODO: pattern (pid, start)*/) {
    "session cannot continue". The owner installs a SIGUSR1
    handler that sets its drive interrupt flags. Only signal a
    pid that still holds the lock (foreign_active) and is not us. */
-}
-pub fn request_interrupt(id: _) {
+
+
+}}
+pub fn request_interrupt(id: RtAny) {
   if owned_by_self id || !(foreign_active id) { false
   } else {
     match owner_pid id {
-    Some pid if pid != unix::getpid () => 
+    Some(pid) if pid != unix::getpid () => 
         let mut wrote = 
           /*RT-TODO: try*/
             mkdir_p (lock_dir ());
@@ -320,7 +356,9 @@ pub fn request_interrupt(id: _) {
         wrote
     _ => false
 
-}
+
+
+}}}}}
 pub enum KillResult {
     No_foreign /* nobody else drives it; nothing to kill */,
     Owned_by_self /* this process drives it */,
@@ -339,9 +377,10 @@ pub enum KillResult {
    while the recorded pid+starttime still holds the lock and
    is not us -- a recycled pid is never signalled. Blocks the
    caller while polling; run it off the UI thread. */
+
 }
-pub fn kill_foreign((cooperative_timeout: Option<_>) {
-    3.) ?(term_timeout = 3.) id =
+pub fn kill_foreign(cooperative_timeout: Option<RtAny>) {
+    3.) term_timeout: RtAny id =
   if owned_by_self id { Owned_by_self
   } else { if !(foreign_active_uncached id) { No_foreign
   } else {
@@ -372,12 +411,12 @@ pub fn kill_foreign((cooperative_timeout: Option<_>) {
               if !(foreign_active_uncached id) { true
               } else { if unix::gettimeofday () >= deadline { false
               } else { {
-                thread::delay 0.05;
+                thread::delay 0.05,
                 poll ()
-}
+
             poll ()
           let finish = |result| {  };
-            hashtbl::remove foreign_cache id;
+            hashtbl::remove foreign_cache id,
             clear_kill id;
             result
           if wait_release cooperative_timeout {
@@ -385,7 +424,7 @@ pub fn kill_foreign((cooperative_timeout: Option<_>) {
           } else { if
             /* Re-validate immediately before TERM: same process
                instance, still holding the lock, not us. */
-            owner_identity id = Some identity
+            owner_identity id = Some(identity)
             && owner_identity_valid identity
             && foreign_active_uncached id
           { {
@@ -408,3 +447,6 @@ pub fn kill_foreign((cooperative_timeout: Option<_>) {
                     "owner changed while stopping pid %d" pid))
         }
 
+
+
+}}}}}}}}}}}}}}}

@@ -64,11 +64,11 @@ pub fn describe_deepgram(encoding, container, sample_rate) {
   } };
   let container =
     match container {
-      Some(_) @ container => { container
+      container @ Some(_) => { container
     } None => { if headerless == None { None } else { Some("wav")
   } } };
   match (headerless, container) {
-    Some((codec, media_type, default_rate)), Some("none") => {
+    (Some((codec, media_type, default_rate)), Some("none")) => {
       Described {
         media_type: media_type,
         info:
@@ -208,60 +208,57 @@ pub fn check_unsupported_full(speed /*RT-TODO optional param type*/, language /*
   fn present(value) { value != None }
   match route {
     "openai-speech" => {
-      if present(language) && !( language_allowed } } }) mk("media.language")
-      else if timestamps { mk("media.timestamps")
-      } else if
-        match format {
-          Some(f) => {
-            !( (list::mem(f, vec!["mp3", "opus", "aac", "flac", "wav", "pcm"])) } } })
-        | None -> false
-           mk("media.format")
-      else None
-  | "google-speech" ->
-      if present(instructions) { mk("media.instructions")
-      } else if present(speed) { mk("media.speed")
-      } else if timestamps { mk("media.timestamps")
-      } else if format == Some("pcm") && is_gemini_38_tts(model) && !( stream })
-           mk("media.format")
-      else if
-        match format { Some(f) => { f != "pcm" } None => { false
-      } } { mk("media.format")
-      } else { None
-  | } "elevenlabs-speech" ->
-      if present(instructions) { mk("media.instructions")
-      } else if stream && format == Some("wav") { mk("media.format")
-      } else { None
-  | "cartesia-speech" ->
-      if present(instructions) { mk("media.instructions")
-      } else if
-        match format {
-          Some(f) => { !( (list::mem(f, vec!["pcm", "wav", "mp3"])) } } } })
-        | None -> false
-           mk("media.format")
-      else if (stream || timestamps) && format != None && format != Some("pcm")
-      { mk("media.format")
-      } else { None
-  | } "deepgram-speech" ->
-      if present(voice) { mk("media.voice")
-      } else if present(language) { mk("media.language")
-      } else if present(instructions) { mk("media.instructions")
-      } else if timestamps { mk("media.timestamps")
-      } else { None
-  | "xai-speech" ->
-      if present(instructions) { mk("media.instructions")
-      } else if
-        match format {
-          Some(f) => {
-            !( (list::mem(f, vec!["mp3", "wav", "pcm", "mulaw", "alaw"])) } } } })
-        | None -> false
-           mk("media.format")
-      else None
-  | _ -> None
+      if present(language) && !language_allowed { mk("media.language") }
+      else if timestamps { mk("media.timestamps") }
+      else if match format {
+          Some(f) => { !list::mem(f, vec!["mp3", "opus", "aac", "flac", "wav", "pcm"]) }
+          None => { false }
+        } { mk("media.format") }
+      else { None }
+    }
+    "google-speech" => {
+      if present(instructions) { mk("media.instructions") }
+      else if present(speed) { mk("media.speed") }
+      else if timestamps { mk("media.timestamps") }
+      else if format == Some("pcm") && is_gemini_38_tts(model) && !stream { mk("media.format") }
+      else if match format { Some(f) => { f != "pcm" } None => { false } } { mk("media.format") }
+      else { None }
+    }
+    "elevenlabs-speech" => {
+      if present(instructions) { mk("media.instructions") }
+      else if stream && format == Some("wav") { mk("media.format") }
+      else { None }
+    }
+    "cartesia-speech" => {
+      if present(instructions) { mk("media.instructions") }
+      else if match format {
+          Some(f) => { !list::mem(f, vec!["pcm", "wav", "mp3"]) }
+          None => { false }
+        } { mk("media.format") }
+      else if (stream || timestamps) && format != None && format != Some("pcm") { mk("media.format") }
+      else { None }
+    }
+    "deepgram-speech" => {
+      if present(voice) { mk("media.voice") }
+      else if present(language) { mk("media.language") }
+      else if present(instructions) { mk("media.instructions") }
+      else if timestamps { mk("media.timestamps") }
+      else { None }
+    }
+    "xai-speech" => {
+      if present(instructions) { mk("media.instructions") }
+      else if match format {
+          Some(f) => { !list::mem(f, vec!["mp3", "wav", "pcm", "mulaw", "alaw"]) }
+          None => { false }
+        } { mk("media.format") }
+      else { None }
+    }
+    _ => { None }
+  }
 }
-
 pub fn check_unsupported(route, model, format, timestamps, instructions, voice, stream) {
-  check_unsupported_full(route, model, format, timestamps, instructions,
-    voice, stream, ())
+  check_unsupported_full(None, None, None, None, route, model, format,
+    timestamps, instructions, voice, stream)
 }
 
 pub fn valid_speed(__arg) {
@@ -389,8 +386,8 @@ pub fn parse_record(line) {
             (|i, text|
               TimestampItem {
                 text: text,
-                start_seconds: ({ /*try*/ list::nth(starts, i) } /*catch*/ match __rt_exn { _ => { 0. } }),
-                end_seconds: ({ /*try*/ list::nth(ends, i) } /*catch*/ match __rt_exn { _ => { 0. } })
+                start_seconds: (match list::nth_opt(starts, i) { Some(v) => { v } None => { 0. } }),
+                end_seconds: (match list::nth_opt(ends, i) { Some(v) => { v } None => { 0. } })
               }),
             chars)
       } None => { vec![]
@@ -411,9 +408,9 @@ pub fn records_of_chunks(chunks) {
           Some(idx) => {
             let line = string::sub(*buffer, 0, idx);
             *buffer =
-              string::sub(*buffer, (idx + 1), (string::length(*buffer, - idx, - 1)));
+              string::sub(*buffer, (idx + 1), (string::length(*buffer) - idx - 1));
             (match parse_record((string::trim(line))) {
-               Some(record) => { *records = record::*records
+               Some(record) => { (*records).insert(0, record);
              } None => { () } });
             drain(())
         } None => { ()

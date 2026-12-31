@@ -1,18 +1,17 @@
-pub struct ToolState {
-     id : String; name : String; input : buffer::t }
+pub type RtAny = String; // RT-TODO: placeholder type
+pub struct ToolState { pub id: String, pub name: String, pub input: buffer::t }
     
-}
 pub struct Parser {
     pub include_raw: bool,
     pub started: bool,
     pub text_open: Vec<String>,
     pub reasoning_open: Vec<String>,
-    pub tools: (i64, tool_state) hashtbl::t,
+    pub tools: std::collections::HashMap<i64, ToolState>,
     pub tool_order: Vec<i64>,
     pub finished: bool,
-}
 
-pub fn create_parser((include_raw: Option<_>) {
+}
+pub fn create_parser(include_raw: Option<RtAny>) {
     false) () =
   {
     include_raw;
@@ -24,51 +23,58 @@ pub fn create_parser((include_raw: Option<_>) {
     finished = false;
   }
 
+
 }
-pub fn invalid_output(message: _) {
+pub fn invalid_output(message: RtAny) {
   { crate::provider_openai::message; problem = "invalid-output"; status = None; code = None; retry_after_ms = None; body = None; http = None; cause = None }
+
 
 }
 pub fn tool_plan_native() {
-    Some [ ("cohere", obj [ ("toolPlan", crate::message::Bool true) ]) ]
+    Some [ ("cohere", obj [ ("toolPlan", crate::message::Bool(true)) ]) ]
 
 /* Lifecycle: deltas open blocks on demand, ends are no-ops for
    closed blocks, finish closes reasoning blocks then text blocks. */
+
 }
-pub fn open_text(parser: _, events: _, id: _) {
-  if !(list::mem id parser.text_open) { {
+pub fn open_text(parser: RtAny, events: RtAny, id: RtAny) {
+  if !(list_::mem id parser.text_open) { {
     parser.started <- true;
     parser.text_open <- parser.text_open /*RT-TODO: list append @*/ + [ id ];
     events = crate::turn::Text_start { id; native = None } /*RT-TODO: cons ::*/ , *events
-}
 
-pub fn open_reasoning(parser: _, events: _, id: _, native: _) {
-  if !(list::mem id parser.reasoning_open) { {
+
+}}}
+pub fn open_reasoning(parser: RtAny, events: RtAny, id: RtAny, native: RtAny) {
+  if !(list_::mem id parser.reasoning_open) { {
     parser.started <- true;
     parser.reasoning_open <- parser.reasoning_open /*RT-TODO: list append @*/ + [ id ];
     events = crate::turn::Reasoning_start { id; native } /*RT-TODO: cons ::*/ , *events
-}
 
-pub fn close_text(parser: _, events: _, id: _) {
-  if list::mem id parser.text_open { {
+
+}}}
+pub fn close_text(parser: RtAny, events: RtAny, id: RtAny) {
+  Vec<If>::mem id parser.text_open { {
     parser.text_open <- list::filter (|open_id| open_id != id) parser.text_open;
     events = crate::turn::Text_end { id; text = None; native = None } /*RT-TODO: cons ::*/ , *events
-}
 
-pub fn close_reasoning(parser: _, events: _, id: _) {
-  if list::mem id parser.reasoning_open { {
+
+}}}
+pub fn close_reasoning(parser: RtAny, events: RtAny, id: RtAny) {
+  Vec<If>::mem id parser.reasoning_open { {
     parser.reasoning_open <-
-      list::filter (|open_id| open_id != id) parser.reasoning_open;
+      list::filter (|open_id| open_id != id) parser.reasoning_open,
     events = crate::turn::Reasoning_end { id; text = None; native = None } /*RT-TODO: cons ::*/ , *events
-}
 
-pub fn finish_tool(parser: _, events: _, index: _) {
+
+}}}
+pub fn finish_tool(parser: RtAny, events: RtAny, index: RtAny) {
   match hashtbl::find_opt parser.tools index {
   None => ()
-  Some tool => 
-      hashtbl::remove parser.tools index;
+  Some(tool) => 
+      hashtbl::remove parser.tools index,
       parser.tool_order <-
-        list::filter (|i| i != index) parser.tool_order;
+        list::filter (|i| i != index) parser.tool_order,
       let mut raw = buffer::contents tool.input;
       events =
         crate::turn::Tool_input_end
@@ -77,7 +83,7 @@ pub fn finish_tool(parser: _, events: _, index: _) {
       let mut parsed = 
         crate::stream::crate::json::parse_opt (if raw = "" { "{}" } else { raw)
       (match parsed {
-       Some input => 
+       Some(input) => 
            events =
              crate::turn::Tool_call
                {
@@ -95,41 +101,45 @@ pub fn finish_tool(parser: _, events: _, index: _) {
                { id = tool.id; name = tool.name; namespace = None; raw }
              /*RT-TODO: cons ::*/ , *events)
 
-}
-pub fn delta_message(json: _) {
+
+
+}}}}
+pub fn delta_message(json: RtAny) {
   match field "delta" json {
-  Some delta => field "message" delta
+  Some(delta) => field "message" delta
   None => None
 
-}
-pub fn step_inner(parser: _, payload: _) {
+
+
+}}
+pub fn step_inner(parser: RtAny, payload: RtAny) {
   match crate::stream::crate::json::parse_opt payload {
   None => Error (invalid_output "Invalid cohere-chat stream event")
-  Some json => (
+  Some(json) => (
       let mut events = ref [];
       match string_field "type" json {
-      Some "message-start" => 
+      Some("message-start") => 
           parser.started <- true;
           Ok []
       Some ("content-start" | "content-delta") => (
           match (int_field "index" json, delta_message json) {
-          Some index, Some message => (
+          Some(index), Some(message) => (
               match field "content" message {
-              Some content => 
+              Some(content) => 
                   let mut text = string_field "text" content;
                   let mut thinking = string_field "thinking" content;
                   if
                     (field "text" content != None && text = None)
                     || (field "thinking" content != None && thinking = None)
                   { Error (invalid_output "Invalid cohere-chat stream event")
-                  } else { if string_field "type" json = Some "content-start" {
+                  } else { if string_field "type" json = Some("content-start") {
                     /* content-start needs no handling; deltas open
                        blocks on demand. */
                     Ok []
                   } else { {
                     let mut id = string_of_int index;
                     (match thinking {
-                     Some thinking => 
+                     Some(thinking) => 
                          open_reasoning parser events id None;
                          events =
                            crate::turn::Reasoning_delta
@@ -145,60 +155,60 @@ pub fn step_inner(parser: _, payload: _) {
                                native = None;
                              }
                            /*RT-TODO: cons ::*/ , *events);
-                    Ok (list::rev *events)
-}
+                    Ok (list_::rev *events)
+
               None => Error (invalid_output "Invalid cohere-chat stream event"))
           _ => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some "content-end" => (
+      Some("content-end") => (
           match int_field "index" json {
-          Some index => 
+          Some(index) => 
               let mut id = string_of_int index;
               close_reasoning parser events id;
               close_text parser events id;
-              Ok (list::rev *events)
+              Ok (list_::rev *events)
           None => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some "tool-plan-delta" => (
+      Some("tool-plan-delta") => (
           match delta_message json {
-          Some message => (
+          Some(message) => (
               match string_field "tool_plan" message {
-              Some plan => 
+              Some(plan) => 
                   open_reasoning parser events "tool-plan" tool_plan_native;
                   events =
                     crate::turn::Reasoning_delta
                       { id = "tool-plan"; text = plan; native = tool_plan_native }
                     /*RT-TODO: cons ::*/ , *events;
-                  Ok (list::rev *events)
+                  Ok (list_::rev *events)
               None => Error (invalid_output "Invalid cohere-chat stream event"))
           None => Error (invalid_output "Invalid cohere-chat stream event"))
       Some ("tool-call-start" | "tool-call-delta") => (
           match (int_field "index" json, delta_message json) {
-          Some index, Some message => (
+          Some(index), Some(message) => (
               match field "tool_calls" message {
-              Some call => (
+              Some(call) => (
                   let mut function_json = 
                     option::value (field "function" call) /*~*/default: (obj [])
                   let mut current = hashtbl::find_opt parser.tools index;
                   let mut id = 
                     match current {
-                    Some tool => Some tool.id
+                    Some(tool) => Some(tool).id
                     None => string_field "id" call
                   let mut name = 
                     match current {
-                    Some tool => Some tool.name
+                    Some(tool) => Some(tool).name
                     None => string_field "name" function_json
-                  match (id, name) {
-                  Some id, Some name => 
+                  match (id, Name) {
+                  Some(id), Some(name) => 
                       let mut arguments = 
                         option::value
                           (string_field "arguments" function_json)
                           /*~*/default: ""
                       let mut tool = 
                         match current {
-                        Some tool => tool
+                        Some(tool) => tool
                         None => 
                             let mut tool = 
                               { id; name; input = buffer::create 64 }
-                            hashtbl::replace parser.tools index tool;
+                            hashtbl::replace parser.tools index tool,
                             parser.tool_order <-
                               parser.tool_order /*RT-TODO: list append @*/ + [ index ];
                             events =
@@ -212,29 +222,29 @@ pub fn step_inner(parser: _, payload: _) {
                                 }
                               /*RT-TODO: cons ::*/ , *events;
                             tool
-                      buffer::add_string tool.input arguments;
+                      buffer::add_string tool.input arguments,
                       if arguments != "" {
                         events =
                           crate::turn::Tool_input_delta
                             { id; name; namespace = None; text = arguments }
                           /*RT-TODO: cons ::*/ , *events;
-                      Ok (list::rev *events)
+                      Ok (list_::rev *events)
                   _ => 
                       Error
                         (invalid_output "Cohere tool call is missing id or name"))
               None => Error (invalid_output "Invalid cohere-chat stream event"))
           _ => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some "tool-call-end" => (
+      Some("tool-call-end") => (
           match int_field "index" json {
-          Some index => 
+          Some(index) => 
               finish_tool parser events index;
-              Ok (list::rev *events)
+              Ok (list_::rev *events)
           None => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some "message-end" => (
+      Some("message-end") => (
           match field "delta" json {
-          Some delta => (
+          Some(delta) => (
               match string_field "finish_reason" delta {
-              Some raw => 
+              Some(raw) => 
                   let mut reason = map_finish_reason raw;
                   if reason = crate::turn::Error {
                     Error
@@ -247,95 +257,104 @@ pub fn step_inner(parser: _, payload: _) {
                         code = None; retry_after_ms = None; body = None; http = None; cause = None;
                       }
                   } else { {
-                    list::iter (finish_tool parser events) parser.tool_order;
-                    list::iter
+                    list::iter (finish_tool parser events) parser.tool_order,
+                    list_::iter
                       (close_reasoning parser events)
                       parser.reasoning_open;
-                    list::iter (close_text parser events) parser.text_open;
+                    list::iter (close_text parser events) parser.text_open,
                     let mut usage_json = field "usage" delta;
                     events =
                       crate::turn::Finish
                         {
                           finish =
-                            { crate::turn::reason; detail = None; raw = Some raw };
+                            { crate::turn::reason; detail = None; raw = Some(raw) };
                           usage = map_usage usage_json;
                           native =
                             option::map
-                              (|usage| [ ("cohere", usage) ])
+                              (|usage| [ ("cohere", Usage) ])
                               usage_json;
                         }
                       /*RT-TODO: cons ::*/ , *events;
                     parser.finished <- true;
                     parser.started <- false;
-                    Ok (list::rev *events)
+                    Ok (list_::rev *events)
                   }
               None => Error (invalid_output "Invalid cohere-chat stream event"))
           None => Error (invalid_output "Invalid cohere-chat stream event"))
       Some ("citation-start" | "citation-end") => Ok []
-      Some _ => 
+      Some(_) => 
           /* Cohere may add stream event types; unknown types are
              ignored, malformed known ones fail above. */
           Ok []
       None => Error (invalid_output "Invalid cohere-chat stream event"))
 
 /* EOF without message-end is the route's incomplete-stream error. */
-pub fn finish_events(parser: _) {
+
+}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn finish_events(parser: RtAny) {
   if parser.finished { Ok []
   } else {
     Error
       {
-        crate::provider_openai::message = "The provider response ended unexpectedly.";
+        crate::provider_openai::message = "The provider response ended unexpectedly.",
         problem = "incomplete-stream";
         status = None;
         code = None; retry_after_ms = None; body = None; http = None; cause = None;
       }
 
-}
-pub fn step(parser: _, payload: _) {
+
+
+}}
+pub fn step(parser: RtAny, payload: RtAny) {
   crate::turn::with_raw parser.include_raw payload (step_inner parser payload)
 
+
 }
-pub fn parse_sse(include_raw: Option<_>, body: _) {
+pub fn parse_sse(include_raw: Option<RtAny>, body: RtAny) {
   /*RT-TODO: try*/ (
-  let mut parser = create_parser ?include_raw ();
-  let mut payloads = crate::stream::parse_all body;
-  let go = |acc| { match __arg { // RT-TODO: function };
+  let parser = create_parser ?include_raw ();
+  let payloads = crate::stream::parse_all body;
+  pub fn go(acc: RtAny) { match __arg { // RT-TODO: function };
     [] => (
         match finish_events parser {
-        Ok events => Ok (list::rev acc /*RT-TODO: list append @*/ + events)
+        Ok(events) => Ok (list_::rev acc /*RT-TODO: list append @*/ + events)
         Error e => Error e)
     | payload /*RT-TODO: cons ::*/ , rest => (
         match step parser payload {
-        Ok events => go (list::rev_append events acc) rest
+        Ok(events) => go (list_::rev_append events acc) rest
         Error e => Error e)
   go [] payloads
   ) { // RT-TODO: with crate::stream::Framing_error message -> Error (crate::provider_openai::framing_error message)
 
 /* --- native /v2/embed (Cohere Embed API) --- */
 
-}
+
+
+}}}}}}
 pub fn embed_path() {
     "/embed"
+
 }
 pub fn embed_adapter() {
     "cohere-embed"
+
 
 }
 pub struct EmbedRequest {
     pub embed_model: String,
     pub texts: Vec<String>,
-    pub images: Vec<String>; /* data URLs */,
+    pub images: Vec<String>, /* data URLs */
     pub input_type: Option<String>,
     pub embedding_types: Vec<String>,
-    pub truncate: Option<String>; /* NONE|START|END */,
+    pub truncate: Option<String>, /* NONE|START|END */
     pub output_dimension: Option<i64>,
-    pub embed_native: (String * crate::message::json) list,
-}
+    pub embed_native: Vec<(String , crate::message::Json)>,
 
-pub fn embed_request(model: _, (texts: Option<_>) {
-    []) ?(images = []) ?input_type
-    ?(embedding_types = [ "float" ]) ?truncate ?output_dimension
-    ?(native = []) () =
+}
+pub fn embed_request(model: RtAny, texts: Option<RtAny>) {
+    []) images: RtAny ?input_type
+    embedding_types: RtAny ?truncate ?output_dimension
+    native: RtAny () =
   {
     embed_model = model;
     texts;
@@ -350,21 +369,23 @@ pub fn embed_request(model: _, (texts: Option<_>) {
 /* The shared embedding inputType (query|document, ai embedding.ts)
    lowers to Cohere's search_query/search_document; native values
    (classification, clustering, image) pass through. */
+
 }
 pub fn embed_input_type() {
     function
-  Some "query" => Some "search_query"
-  Some "document" => Some "search_document"
+  Some("query") => Some("search_query")
+  Some("document") => Some("search_document")
   other => other
 
+
 }
-pub fn embed_body(request: _) {
+pub fn embed_body(request: RtAny) {
   if request.texts = [] && request.images = [] {
     Error (invalid_request "Cohere Embed requires texts or images")
   } else { if
     match request.truncate {
     None | Some ("NONE" | "START" | "END") => false
-    Some _ => true
+    Some(_) => true
   {
     Error
       (invalid_request "Cohere Embed truncate must be NONE, START or END")
@@ -374,68 +395,72 @@ pub fn embed_body(request: _) {
       if request.texts = [] { fields
       } else {
         fields
-        /*RT-TODO: list append @*/ + [ ("texts", crate::message::Array (list::map str request.texts)) ]
+        /*RT-TODO: list append @*/ + [ ("texts", crate::message::Array (list_::map str request.texts)) ]
     let mut fields = 
       if request.images = [] { fields
       } else {
         fields
-        /*RT-TODO: list append @*/ + [ ("images", crate::message::Array (list::map str request.images)) ]
+        /*RT-TODO: list append @*/ + [ ("images", crate::message::Array (list_::map str request.images)) ]
     let mut fields = 
       fields
       /*RT-TODO: pipe |>*/ opt_field "input_type"
-           (option::map str (embed_input_type request.input_type))
+           (option_::map str (embed_input_type request.input_type))
       /*RT-TODO: pipe |>*/ opt_field "embedding_types"
-           (Some (crate::message::Array (list::map str request.embedding_types)))
-      /*RT-TODO: pipe |>*/ opt_field "truncate" (option::map str request.truncate)
+           (Some (crate::message::Array (list_::map str request.embedding_types)))
+      /*RT-TODO: pipe |>*/ opt_field "truncate" (option_::map str request.truncate)
       /*RT-TODO: pipe |>*/ opt_field "output_dimension"
-           (option::map (|v| crate::message::Int v) request.output_dimension)
+           (option_::map (|v| crate::message::Int(v)) request.output_dimension)
     let mut passthrough = 
       list::filter
-        (fun (name, _) -> list::assoc_opt name fields = None)
+        (|name, _| list::assoc_opt name fields = None)
         request.embed_native
     Ok (obj (fields /*RT-TODO: list append @*/ + passthrough))
 
-}
+
+
+}}}}}}
 pub struct EmbedResult {
     pub id: Option<String>,
-    pub embeddings: Vec<f64> list,
+    pub embeddings: Vec<Vec<f64>>,
     pub input_tokens: Option<f64>,
-}
 
 /* { id, embeddings: { float: [[...]] }, texts, meta: { billed_units:
    { input_tokens } } }; a bare embeddings array is the v1 shape. */
-pub fn decode_embed(body: _) {
-  let mut floats = match __arg { // RT-TODO: function
-    crate::message::Array items => 
+}
+pub fn decode_embed(body: RtAny) {
+  let floats = match __arg { // RT-TODO: function;
+    crate::message::Array(items) => 
         list::filter_map
           (match __arg { // RT-TODO: function
-            crate::message::Int i => Some (float_of_int i)
-            crate::message::Float f => Some f
+            crate::message::Int(i) => Some (float_of_int i)
+            crate::message::Float(f) => Some(f)
             _ => None)
           items
     _ => []
   let mut vectors = 
     match field "embeddings" body {
-    Some embeddings => (
+    Some(embeddings) => (
         match field "float" embeddings {
-        Some (crate::message::Array items) => Some (list::map floats items)
+        Some (crate::message::Array(items)) => Some (list_::map floats items)
         _ => (
             match embeddings {
-            crate::message::Array items => Some (list::map floats items)
+            crate::message::Array(items) => Some (list_::map floats items)
             _ => None))
     None => None
   match vectors {
   None => 
       Error
         (invalid_output "Cohere Embed returned no embeddings")
-  Some embeddings => 
+  Some(embeddings) => 
       let mut input_tokens = 
         match field "meta" body {
-        Some meta => (
+        Some(meta) => (
             match field "billed_units" meta {
-            Some billed => float_field "input_tokens" billed
+            Some(billed) => float_field "input_tokens" billed
             None => None)
         None => None
       Ok { id = string_field "id" body; embeddings; input_tokens }
 
-}
+
+
+}}}}}}}}}

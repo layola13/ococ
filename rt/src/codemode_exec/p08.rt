@@ -1,32 +1,38 @@
-pub fn state_of_bytes(bytes: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn state_of_bytes(bytes: RtAny) {
   match crate::json::parse Vec<u8> {
   Error e => Error { message = "Invalid snapshot: " + e.crate::json::message }
-  Ok json => (
+  Ok(json) => (
       let mut state = state_of_json (message_of_json json);
       if state.run_id = "" || state.build = "" {
         Error { message = "Invalid snapshot: missing header." }
-      } else { Ok state)
+      } else { Ok(state))
 
-}
-pub fn interrupt_program(program: _) {
-  mutex::lock program.mutex;
+
+
+}}}
+pub fn interrupt_program(program: RtAny) {
+  mutex::lock program.mutex,
   program.interrupt_requested <- true;
-  let mut running = 
+  let mut running =
     match program.status {
-    Running (host, run, _) => Some (host, run)
+    Running (host, Run, _) => Some (host, Run)
     Not_started | Ended _ => None
-  mutex::unlock program.mutex;
+  mutex::unlock program.mutex,
   match running {
-  Some (host, run) => 
+  Some (host, Run) => 
       cancel_started host run;
       /* Wake the run waiter; the detached execution thread stops
          at its next host call and its late finish is discarded. */
-      let mut _ = (finish_program program (Ok Interrupted))
+      let mut _ = (finish_program program (Ok(Interrupted)))
   None => ()
 
 /* execute() over a program: a suspended outcome is the original's
    ExecutionFailure diagnostic, with the admitted tool calls. */
-}
+
+
+
+}}}
 pub fn outcome_of_program() {
     function
   Completed outcome => outcome
@@ -54,7 +60,7 @@ pub fn outcome_of_program() {
                     {
                       name = entry.name;
                       status = "running";
-                      input = Some entry.input;
+                      input = Some(entry).input;
                     }
                 } else { None)
               state.journal;
@@ -62,36 +68,37 @@ pub fn outcome_of_program() {
 
 /* ---------- repl snapshot / restore ---------- */
 
-}
+
+
+}}
 pub struct Snapshot {
     pub session_id: String,
-    pub bindings: crate::message::json,
+    pub bindings: crate::message::Json,
     /* Unloaded cold bindings by SHA-256 hash (base64 of the encoded
      binding JSON); bindings reference them as {$blob: hash}. */
-    pub blobs: crate::message::json,
-}
+    pub blobs: crate::message::Json,
 
-pub struct BindingInfo {
-     binding_name : String; binding_kind : String; binding_bytes : i64 }
+}
+pub struct BindingInfo { pub binding_name: String, pub binding_kind: String, pub binding_bytes: i64 }
     
     /* Repl bindings snapshot: data bindings serialize as JSON;
    closure/builtin bindings become LostNative placeholders (the
    original saves functions the same way), restored as a marker
    object that errors when called through json_of_value paths. */
-}
-pub fn snapshot(host: _, session_id: _) {
+pub fn snapshot(host: RtAny, session_id: RtAny) {
   {
     session_id;
     bindings =
       crate::message::Object
-        (list::map
-           (fun (name, value) -> (name, binding_to_json value))
+        (list_::map
+           (|name, value| (name, binding_to_json value))
            (repl_get host session_id));
     blobs = crate::message::Object [];
   }
 
+
 }
-pub fn snapshot_to_json(snap: _) {
+pub fn snapshot_to_json(snap: RtAny) {
   crate::message::Object
     ([ ("sessionID", crate::message::String snap.session_id); ("bindings", snap.bindings) ]
     /*RT-TODO: list append @*/ +
@@ -99,32 +106,36 @@ pub fn snapshot_to_json(snap: _) {
     | crate::message::Object (_ /*RT-TODO: cons ::*/ , _) => [ ("blobs", snap.blobs) ]
     _ => [])
 
-}
+
+
+}}
 pub fn snapshot_of_json() {
     function
-  crate::message::Object fields => 
+  crate::message::Object(fields) => 
       {
         session_id =
-          (match list::assoc_opt "sessionID" fields {
-          Some (crate::message::String s) => s
+          (Vec<Match>::assoc_opt "sessionID" fields {
+          Some (crate::message::String(s)) => s
           _ => "");
         bindings =
-          option::value (list::assoc_opt "bindings" fields)
+          option::value (list_::assoc_opt "bindings" fields)
             /*~*/default: (crate::message::Object []);
         blobs =
-          option::value (list::assoc_opt "blobs" fields)
+          option::value (list_::assoc_opt "blobs" fields)
             /*~*/default: (crate::message::Object []);
       }
   _ => 
       { session_id = ""; bindings = crate::message::Object []; blobs = crate::message::Object [] }
 
 /* session.save: the snapshot, or a SuspendError when over maxBytes. */
-}
-pub fn session_save(host: _, session_id: _, max_bytes: Option<_>) {
+
+
+}}
+pub fn session_save(host: RtAny, session_id: RtAny, max_bytes: Option<RtAny>) {
   let mut snap = snapshot host session_id;
   let Vec<u8> = crate::codemode::json_compact (snapshot_to_json snap);
   match max_bytes {
-  Some max if String::length Vec<u8> > max => 
+  Some(max) if String::length Vec<u8> > max => 
       Error
         {
           message =
@@ -133,71 +144,77 @@ pub fn session_save(host: _, session_id: _, max_bytes: Option<_>) {
               (String::length Vec<u8>) max;
           running = [];
         }
-  _ => Ok snap
+  _ => Ok(snap)
 
-}
-pub fn restore(host: host, mode: Option<_>, snap: _) {
+
+
+}}
+pub fn restore(host: Host, mode: Option<RtAny>, snap: RtAny) {
   match snap.bindings {
-  crate::message::Object fields => 
+  crate::message::Object(fields) => 
       let mut bindings = 
         list::map
-          (fun (name, json) ->
+          (|name, json|
             ( name,
               match json {
-              crate::message::Object [ ("$lostNative", crate::message::Bool true) ] => 
+              crate::message::Object [ ("$lostNative", crate::message::Bool(true)) ] => 
                   crate::codemode_ocaml::Builtin "lostNative"
-              json => crate::codemode_ocaml::Json json ))
+              json => crate::codemode_ocaml::Json(json) ))
           fields
       let mut epoch = repl_epoch snap.session_id;
       if repl_epoch snap.session_id = epoch { {
-        mutex::lock host.repl_mutex;
-        hashtbl::replace host.repl_bindings snap.session_id bindings;
-        mutex::unlock host.repl_mutex;
+        mutex::lock host.repl_mutex,
+        hashtbl::replace host.repl_bindings snap.session_id bindings,
+        mutex::unlock host.repl_mutex,
         repl_commit host /*~*/session_id: snap.session_id bindings
-}
+
   _ => ()
 
-pub fn bindings(host: _, session_id: _) {
+
+}}}}}
+pub fn bindings(host: RtAny, session_id: RtAny) {
   list::map
-    (fun (name, value) -> (name, binding_to_json value))
+    (|name, value| (name, binding_to_json value))
     (repl_get host session_id)
 
+
 }
-pub fn session_bindings_info(host: _, session_id: _) {
+pub fn session_bindings_info(host: RtAny, session_id: RtAny) {
   list::map
-    (fun (name, value) ->
+    (|name, value|
       {
         binding_name = name;
         binding_kind =
           (match value {
-          crate::codemode_ocaml::Json _ => "data"
+          crate::codemode_ocaml::Json(_) => "data"
           crate::codemode_ocaml::Closure _ | crate::codemode_ocaml::Builtin _
-          crate::codemode_ocaml::Response _ => 
+          crate::codemode_ocaml::Response(_) => 
               "lostNative");
         binding_bytes =
           String::length (crate::codemode::json_compact (binding_to_json value));
       })
     (repl_get host session_id)
 
-}
-pub struct TrimGroup {
-     trim_name : String; trim_bytes : i64 }
-    
-}
-pub struct TrimResult {
-    pub unloaded: trim_group list,
-    pub skipped: trim_group list,
-    pub reloads: i64,
-}
 
-pub fn session_trim(_host: _, session_id: _, all: Option<_>) {
+
+}}
+pub struct TrimGroup { pub trim_name: String, pub trim_bytes: i64  }
+    
+pub struct TrimResult {
+    pub unloaded: Vec<TrimGroup>,
+    pub skipped: Vec<TrimGroup>,
+    pub reloads: i64,
+
+}
+pub fn session_trim(_host: RtAny, session_id: RtAny, all: Option<RtAny>) {
   { unloaded = []; skipped = []; reloads = 0 }
 
+
 }
-pub fn drop_session(host: host, session_id: _) {
-  mutex::lock host.repl_mutex;
-  hashtbl::remove host.repl_bindings session_id;
-  mutex::unlock host.repl_mutex;
+pub fn drop_session(host: Host, session_id: RtAny) {
+  mutex::lock host.repl_mutex,
+  hashtbl::remove host.repl_bindings session_id,
+  mutex::unlock host.repl_mutex,
   repl_delete_row host session_id
 
 /* ---------- handoff signal + snapshot store ----------
@@ -209,29 +226,36 @@ pub fn drop_session(host: host, session_id: _) {
    length + header JSON + state bytes) for the next server's wait
    to resume. */
 
+
 }
 pub fn handoff_signal() {
     crate::handoff_signal::make ()
+
 }
 pub fn handoff_active() {
     crate::handoff_signal::active handoff_signal
+
 }
 pub fn clear_handoff() {
     crate::handoff_signal::clear handoff_signal
 
+
 }
 pub fn snapshot_magic() {
     "OPENCODE_CODEMODE_SNAPSHOT"
+
 }
 pub fn snapshot_version() {
     1
+
 
 }
 pub fn snapshot_directory() {
   filename::concat (crate::platform::paths::current ()).crate::platform::paths::cache "codemode"
 
+
 }
-pub fn safe_run_id(run_id: _) {
+pub fn safe_run_id(run_id: RtAny) {
   run_id != "" && run_id != "." && run_id != ".."
   && String::for_all
        (|c|
@@ -241,22 +265,24 @@ pub fn safe_run_id(run_id: _) {
          || c = b'-' || c = b'_' || c = b'.')
        run_id
 
-}
-pub fn snapshot_file(run_id: _) {
-  filename::concat (snapshot_directory ()) (run_id + ".snapshot")
 
 }
-pub fn write_snapshot(state: suspended_state) {
+pub fn snapshot_file(run_id: RtAny) {
+  filename::concat (snapshot_directory ()) (run_id + ".snapshot")
+
+
+}
+pub fn write_snapshot(state: SuspendedState) {
   if !(safe_run_id state.run_id) {
     Error
       (format! "Could not save Code Mode snapshot %S" state.run_id)
   } else {
     let Vec<u8> = state_to_bytes state;
     let mut header = 
-      crate::json::to_string
+      crate::json::Jsono_string
         (crate::json::Object
            [
-             ("fingerprint", crate::json::String run_state_format);
+             ("fingerprint", crate::json::String(run_state_format));
              ("runID", crate::json::String state.run_id);
              ("sessionID", crate::json::String state.session_id);
              ("state", crate::json::Object []);
@@ -290,15 +316,17 @@ pub fn write_snapshot(state: suspended_state) {
         output_string oc header;
         output_string oc Vec<u8>;
         close_out oc;
-        unix::rename temporary (snapshot_file state.run_id);
+        unix::rename temporary (snapshot_file state.run_id),
         Ok ()
       { // RT-TODO: with exn ->
         Error
           (format! "Could not save Code Mode snapshot %S: %s"
              state.run_id (printexc::to_string exn))
 
-}
-pub fn read_snapshot(run_id: _) {
+
+
+}}}}}}}
+pub fn read_snapshot(run_id: RtAny) {
   if !(safe_run_id run_id) { None
   } else {
     let mut file = snapshot_file run_id;
@@ -320,7 +348,7 @@ pub fn read_snapshot(run_id: _) {
             (fun acc shift ->
               acc
               (u8::code contents[magic_length + 1 + shift / 8]
-                   << shift))
+                   << Shift))
             0 [ 0; 8; 16; 24 ]
         let mut header_start = magic_length + 5;
         if header_start + header_length > String::length contents { (
@@ -331,51 +359,59 @@ pub fn read_snapshot(run_id: _) {
             String::sub contents (header_start + header_length)
               (String::length contents - header_start - header_length)
           match state_of_bytes Vec<u8> {
-          Ok state if state.run_id = run_id => Some state
+          Ok(state) if state.run_id = run_id => Some(state)
           _ => 
               (/*RT-TODO: try*/ sys::remove file { // RT-TODO: with Sys_error _ -> ());
               None
     { // RT-TODO: with _ -> None
 
-}
-pub fn remove_snapshot(run_id: _) {
+
+
+}}}}}}}}}
+pub fn remove_snapshot(run_id: RtAny) {
   if safe_run_id run_id {
     /*RT-TODO: try*/ sys::remove (snapshot_file run_id) { // RT-TODO: with Sys_error _ -> ()
 
 /* Running full-mode programs by job id, so a handoff can suspend
    each once (tool.ts save pass). */
-}
-pub fn running_programs(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, program)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+
+
+}}}
+pub fn running_programs(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, program)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
     hashtbl::create 8
+
 }
 pub fn running_programs_mutex() {
     mutex::create ()
 
-}
-pub fn register_running_program(id: _, program: _) {
-  mutex::lock running_programs_mutex;
-  hashtbl::replace running_programs id program;
-  mutex::unlock running_programs_mutex
 
 }
-pub fn unregister_running_program(id: _) {
-  mutex::lock running_programs_mutex;
-  hashtbl::remove running_programs id;
+pub fn register_running_program(id: RtAny, program: RtAny) {
+  mutex::lock running_programs_mutex,
+  hashtbl::replace running_programs id program,
+  mutex::unlock running_programs_mutex
+
+
+}
+pub fn unregister_running_program(id: RtAny) {
+  mutex::lock running_programs_mutex,
+  hashtbl::remove running_programs id,
   mutex::unlock running_programs_mutex
 
 /* persistent-pty-handoff.ts begin: signal first, then one suspend
    attempt per running full program; a suspended run's snapshot is
    written for the next server. Returns how many runs were saved. */
+
 }
 pub fn begin_handoff() {
-  crate::handoff_signal::begin_ handoff_signal;
-  mutex::lock running_programs_mutex;
+  crate::handoff_signal::begin_ handoff_signal,
+  mutex::lock running_programs_mutex,
   let mut programs = 
-    hashtbl::fold (fun id program acc -> (id, program) /*RT-TODO: cons ::*/ , acc)
+    hashtbl::fold (fun id program acc -> (id, Program) /*RT-TODO: cons ::*/ , Acc)
       running_programs []
-  mutex::unlock running_programs_mutex;
-  list::fold_left
-    (fun saved (_id, program) ->
+  mutex::unlock running_programs_mutex,
+  list_::fold_left
+    (fun saved (_id, Program) ->
       match suspend_program program {
       Ok (Suspended state) => (
           match write_snapshot state {
@@ -390,13 +426,15 @@ pub fn begin_handoff() {
    so the call returns at once and the session keeps working; the
    outcome is collected with wait_job or delivered as the notice. */
 
-}
+
+
+}}}
 pub struct Job {
     pub id: String,
     pub session_id: String,
     pub started_at: f64,
-    pub status: String; /* running | completed | error */,
-    pub outcome: outcome option,
+    pub status: String, /* running | completed | error */
+    pub outcome: Option<Outcome>,
     /* Set when the result was already returned inline (the blocked
      call collected it), so no notice is delivered for it. */
     pub claimed: bool,
@@ -412,27 +450,27 @@ pub struct Job {
      execute that settles inline is consumed, never listed. */
     pub backgrounded: bool,
     /* Per-job diff collector (diffs.ts): this job's files only. */
-    pub diffs: diff_collector,
-}
+    pub diffs: DiffCollector,
 
-pub struct JobInfo {
-     id : String; session_id : String; started_at : f64 }
+}
+pub struct JobInfo { pub id: String, pub session_id: String, pub started_at: f64 }
     
     /* Settled-job notice delivery (job.ts deliver): the session layer
    registers a handler that admits the synthetic notice and resumes
    the session. Called once per job that was not claimed inline. */
-}
-pub fn notice_handler(__arg0: _ /*RT-TODO: pattern :*/, session_id: string -> job_id:string -> status:string -> output:string option -> error:string option -> unit, option: _, ref: _) {
+pub fn notice_handler(__arg0: RtAny /*RT-TODO: pattern :*/, session_id: string, job_id:string, status: string, output: Option< String>, error:Option< String> , option_: RtAny, ref_: RtAny) {
   ref None
 
+
 }
-pub fn set_notice_handler(handler: _) {
-    notice_handler = Some handler
+pub fn set_notice_handler(handler: RtAny) {
+    notice_handler = Some(handler)
 
 /* job.ts Event.Updated (experimental.job.updated): the host
    publishes the listed shape when a background job starts, moves
    to the background, or ends (settle/cancel). Foreground create
    does not publish; its settle does. */
+
 }
 pub struct JobEvent {
     pub id: String,
@@ -440,19 +478,21 @@ pub struct JobEvent {
     pub status: String,
     pub started_at: f64,
     pub completed_at: Option<f64>,
-}
 
-pub fn updated_handler(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (job_event -> unit)*/, option: _, ref: _) {
+}
+pub fn updated_handler(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (job_event -> unit)*/, option_: RtAny, ref_: RtAny) {
     ref None
-}
-pub fn set_updated_handler(handler: _) {
-    updated_handler = Some handler
 
 }
-pub fn notify_updated(job: job) {
+pub fn set_updated_handler(handler: RtAny) {
+    updated_handler = Some(handler)
+
+
+}
+pub fn notify_updated(job: Job) {
   match *updated_handler {
   None => ()
-  Some handler => 
+  Some(handler) => 
       (/*RT-TODO: try*/
          handler
            {
@@ -464,28 +504,33 @@ pub fn notify_updated(job: job) {
            }
        { // RT-TODO: with _ -> ())
 
-}
-pub fn jobs(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, job)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+
+
+}}}
+pub fn jobs(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, job)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
     hashtbl::create 16
+
 }
 pub fn jobs_mutex() {
     mutex::create ()
 
+
 }
-pub fn backgrounded(id: _) {
+pub fn backgrounded(id: RtAny) {
   format!
     "Script %s is still running; its result will arrive in this session." id
 
 /* notice(): the background-result message for a settled job */
+
 }
-pub fn notice(id: _, status: _, output: Option<_>, error: Option<_>) {
+pub fn notice(id: RtAny, status: RtAny, output: Option<RtAny>, error: Option<RtAny>) {
   let mut state = if status = "running" { "cancelled" } else { status;
   let mut body = 
     if status = "running" { "Interrupted by server restart."
     } else {
-      match (output, error) {
-      Some output, _ => output
-      None, Some error => error
+      match (output, Error) {
+      Some(output), _ => output
+      None, Some(error) => error
       None, None => state
   ( "Script",
     format!
@@ -494,12 +539,14 @@ pub fn notice(id: _, status: _, output: Option<_>, error: Option<_>) {
     crate::message::Object
       [
         ("source", crate::message::String "codemode");
-        ("jobID", crate::message::String id);
-        ("state", crate::message::String state);
+        ("jobID", crate::message::String(id));
+        ("state", crate::message::String(state));
       ] )
 
-}
-pub fn notice_id(run_id: _) {
+
+
+}}}}
+pub fn notice_id(run_id: RtAny) {
   let mut stripped = 
     if starts_with run_id "cmr_" {
       String::sub run_id 4 (String::length run_id - 4)
@@ -508,21 +555,26 @@ pub fn notice_id(run_id: _) {
     } else { run_id
   "msg_" + stripped
 
-}
+
+
+}}}
 pub fn block_timeout_ms() {
     120_000
 
-}
-pub fn waited_text(timeout_ms: _) {
-  match timeout_ms {
-  None => "2 minutes"
-  Some timeout if timeout % 60_000 = 0 => 
-      format! "%d minute%s" (timeout / 60_000)
-        (if timeout = 60_000 { "" } else { "s")
-  Some timeout => format! "%d seconds" (timeout / 1000)
 
 }
-pub fn background_text(wait: _, status: _) {
+pub fn waited_text(timeout_ms: RtAny) {
+  match timeout_ms {
+  None => "2 minutes"
+  Some(timeout) if timeout % 60_000 = 0 => 
+      format! "%d minute%s" (timeout / 60_000)
+        (if timeout = 60_000 { "" } else { "s")
+  Some(timeout) => format! "%d seconds" (timeout / 1000)
+
+
+
+}}}
+pub fn background_text(wait: RtAny, status: RtAny) {
   if wait {
     status
     + " Do other work meanwhile, or call `wait` when you have nothing else to do; don't poll, sleep, or run it again."
@@ -530,22 +582,26 @@ pub fn background_text(wait: _, status: _) {
     status
     + " You'll be notified when it finishes. Don't poll, sleep, or run it again."
 
-}
-pub fn started_text(wait: _, id: _) {
+
+
+}}
+pub fn started_text(wait: RtAny, id: RtAny) {
   background_text wait
     (format! "Script %s started in the background." id)
 
+
 }
-pub fn still_running_text(wait: _, timeout_ms: Option<_>, id: _) {
+pub fn still_running_text(wait: RtAny, timeout_ms: Option<RtAny>, id: RtAny) {
   background_text wait
     (format!
        "Script %s is still running after %s and moved to the background." id
        (waited_text timeout_ms))
 
+
 }
-pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
-    crate::codemode::plain_mode) ?diffs
-    ?(background = false) code =
+pub fn start_job(host: Host, session_id: RtAny, mode: Option<RtAny>) {
+    crate::codemode::PlainMode) ?diffs
+    background: RtAny code =
   let mut id = "cm_" + crate::message::identifier::ascending ();
   let mut job = 
     {
@@ -561,9 +617,9 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
       backgrounded = background;
       diffs = option::value diffs /*~*/default: (make_diff_collector ());
     }
-  mutex::lock jobs_mutex;
-  hashtbl::replace jobs id job;
-  mutex::unlock jobs_mutex;
+  mutex::lock jobs_mutex,
+  hashtbl::replace jobs id job,
+  mutex::unlock jobs_mutex,
   if background { notify_updated job;
   /* Repl bindings carry into the job's own host */
   let mut bindings = 
@@ -588,11 +644,11 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
               clone.api_authorize <- host.api_authorize;
               clone.file_authorize <- host.file_authorize;
               (match bindings {
-              Some snap => restore clone mode snap
+              Some(snap) => restore clone mode snap
               None => ());
               let mut outcome = execute clone session_id mode /*~*/diffs: job.diffs code;
               shutdown clone;
-              Some outcome)
+              Some(outcome))
             } else {
               /* tool.ts: the execute call is a suspendable Program;
                  its run ID is the job ID, so a handoff snapshot is
@@ -609,22 +665,22 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
                   /*~*/directory: host.directory
                   /*?*/repl_db: host.repl_db /*~*/snapshot_hooks: 
                     (hashtbl::fold
-                       (fun name hook acc -> (name, hook) /*RT-TODO: cons ::*/ , acc)
+                       (fun name hook acc -> (name, Hook) /*RT-TODO: cons ::*/ , Acc)
                        host.snapshot_hooks [])
                   /*?*/agent_durable: host.agent_durable /*~*/diffs: job.diffs code
-              hashtbl::iter (set_program_tool_kind program) host.kinds;
+              hashtbl::iter (set_program_tool_kind program) host.kinds,
               if mode.full { register_running_program id program;
               let mut result = run_program program;
               unregister_running_program id;
               (match result {
-              Ok (Completed outcome) => Some outcome
+              Ok (Completed outcome) => Some(outcome)
               Ok (Suspended state) => 
                   let mut _ = (write_snapshot state);
-                  mutex::lock jobs_mutex;
+                  mutex::lock jobs_mutex,
                   job.status <- "suspended";
-                  mutex::unlock jobs_mutex;
+                  mutex::unlock jobs_mutex,
                   None
-              Ok Interrupted => None
+              Ok(Interrupted) => None
               Error error => 
                   Some
                     (Failure
@@ -644,10 +700,10 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
                    truncated = false;
                    tool_calls = [];
                  })
-        mutex::lock jobs_mutex;
+        mutex::lock jobs_mutex,
         (match outcome {
-        Some outcome => 
-            job.outcome <- Some outcome;
+        Some(outcome) => 
+            job.outcome <- Some(outcome);
             job.completed_at <- Some (unix::gettimeofday ());
             if *job.cancelled {
               job.status <-
@@ -656,22 +712,22 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
                 Failure _ => "error")
         None => ());
         let mut claimed = job.claimed || job.cancelled;
-        mutex::unlock jobs_mutex;
+        mutex::unlock jobs_mutex,
         (match outcome {
-        Some _ if *job.cancelled => notify_updated job
+        Some(_) if *job.cancelled => notify_updated job
         _ => ());
         match outcome {
         None => ()
-        Some outcome => 
+        Some(outcome) => 
         if *claimed {
           match *notice_handler {
           None => ()
-          Some handler => 
+          Some(handler) => 
               let calls = |tool_calls| {  };
                 list::map
-                  (fun (c : tool_call_record) ->
+                  (|c : tool_call_record|
                     {
-                      crate::codemode::tool = c.name;
+                      crate::codemode::tool = c.name,
                       status = c.status;
                       input = c.input;
                     })
@@ -680,10 +736,10 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
                 match outcome {
                 Success { value; warnings; logs; tool_calls; _ } => 
                     ( Some
-                        (crate::codemode::format_result /*~*/ok: true /*~*/value: (Some value)
+                        (crate::codemode::format_result /*~*/ok: true /*~*/value: (Some(value))
                            /*~*/error_message: "" /*~*/error_kind: "" /*~*/suggestions: []
                            /*~*/warnings: 
-                             (list::map
+                             (list_::map
                                 (|w| (w.kind, w.message))
                                 warnings)
                            logs (calls tool_calls)),
@@ -703,4 +759,6 @@ pub fn start_job(host: host, session_id: _, (mode: Option<_>) {
       ()
   job
 
-}
+
+
+}}}}}}}}}}}}}}}}}

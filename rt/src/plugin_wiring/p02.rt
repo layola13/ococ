@@ -52,7 +52,7 @@ pub fn session_spawn(params: RtAny) -> RtAny {
           params
       ;
       match crate::json::find "sessionID" result with
-      | Some (Json.String session_id) when rt_string_trim session_id != "" ->
+      | Some (crate::json::String session_id) when rt_string_trim session_id != "" ->
           Ok result
       | _ ->
           Error
@@ -74,7 +74,7 @@ pub fn session_status(params: RtAny) -> RtAny {
           params
       ;
       match crate::json::find "state" result with
-      | Some (Json.String ("running" | "idle" | "done" | "error")) -> Ok result
+      | Some (crate::json::String ("running" | "idle" | "done" | "error")) -> Ok result
       | _ ->
           Error
             "session.status handler returned no valid state \
@@ -111,12 +111,12 @@ pub fn session_list(params: RtAny) -> RtAny {
           params
       ;
       match result with
-      | Json.Array _ -> Ok result
+      | crate::json::Array _ -> Ok result
       | _ -> Error "session.list handler returned a non-array result"
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application, object
-pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, params: RtAny) -> RtAny {
+pub fn on_reverse_from(caller: Option<host>, method_name: RtAny, params: RtAny) -> RtAny {
       if method_name = "event.publish" then publish_tui_params params
       else if method_name = "board.post" then board_post params
       else if method_name = "board.subscribe" then board_subscribe caller params
@@ -134,33 +134,33 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
          | Some handler -> (
              match
                (try handler provider_id
-                with exn -> Error (crate::printexc::to_string exn))
+                with exn -> Error ( crate_::printexc::to_string exn))
              with
-             | Ok (Json.Object _ as result) -> Ok result
+             | Ok (crate::json::Object _ as result) -> Ok result
              | Ok _ ->
                  Error "provider.exists handler returned a non-object result"
              | Error message ->
                  Error ("provider.exists handler failed: " + message))
          | None ->
              Ok
-               (Json.Object
+               (crate::json::Object
                   [
-                    ("exists", Json.Bool false);
-                    ("source", Json.String "unknown");
+                    ("exists", crate::json::Bool false);
+                    ("source", crate::json::String "unknown");
                   ]))
       else if method_name = "model.list" then
         let* _params = params_object "model.list" params ;
         (match *model_list_handler_slot with
          | Some handler -> (
              match
-               (try handler () with exn -> Error (crate::printexc::to_string exn))
+               (try handler () with exn -> Error ( crate_::printexc::to_string exn))
              with
-             | Ok (Json.Object _ as result) -> Ok result
+             | Ok (crate::json::Object _ as result) -> Ok result
              | Ok _ ->
                  Error "model.list handler returned a non-object result"
              | Error message ->
                  Error ("model.list handler failed: " + message))
-         | None -> Ok (Json.Object [ ("models", Json.Array []) ]))
+         | None -> Ok (crate::json::Object [ ("models", crate::json::Array []) ]))
       else if method_name = "model.probe" then
         let* params = params_object "model.probe" params ;
         let* provider_id =
@@ -176,21 +176,21 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
          | Some handler -> (
              match
                (try handler provider_id model_id session_id
-                with exn -> Error (crate::printexc::to_string exn))
+                with exn -> Error ( crate_::printexc::to_string exn))
              with
-             | Ok (Json.Object _ as result) -> Ok result
+             | Ok (crate::json::Object _ as result) -> Ok result
              | Ok _ ->
                  Error "model.probe handler returned a non-object result"
              | Error message ->
                  Error ("model.probe handler failed: " + message))
          | None ->
              Ok
-               (Json.Object
+               (crate::json::Object
                   [
-                    ("ok", Json.Bool false);
-                    ("latencyMs", Json.Number "0");
+                    ("ok", crate::json::Bool false);
+                    ("latencyMs", crate::json::Number "0");
                     ( "error",
-                      Json.String
+                      crate::json::String
                         "model probe is not available on this host" );
                   ]))
       else if method_name = "save.status" then
@@ -202,22 +202,22 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
          | Some handler -> (
              match
                (try handler session_id
-                with exn -> Error (crate::printexc::to_string exn))
+                with exn -> Error ( crate_::printexc::to_string exn))
              with
-             | Ok (Json.Object _ as result) -> Ok result
+             | Ok (crate::json::Object _ as result) -> Ok result
              | Ok _ ->
                  Error "save.status handler returned a non-object result"
              | Error message ->
                  Error ("save.status handler failed: " + message))
          | None ->
              Ok
-               (Json.Object
+               (crate::json::Object
                   [
-                    ("count", Json.Number "0");
-                    ("limit", Json.Null);
-                    ("rotate", Json.Bool false);
-                    ("saveModel", Json.Null);
-                    ("model", Json.Null);
+                    ("count", crate::json::Number "0");
+                    ("limit", crate::json::Null);
+                    ("rotate", crate::json::Bool false);
+                    ("saveModel", crate::json::Null);
+                    ("model", crate::json::Null);
                   ]))
       else if method_name = "priten.status" then
         let* params = params_object "priten.status" params ;
@@ -228,24 +228,24 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
          | Some handler -> (
              match
                (try handler session_id
-                with exn -> Error (crate::printexc::to_string exn))
+                with exn -> Error ( crate_::printexc::to_string exn))
              with
-             | Ok (Json.Object _ as result) -> Ok result
+             | Ok (crate::json::Object _ as result) -> Ok result
              | Ok _ ->
                  Error "priten.status handler returned a non-object result"
              | Error message ->
                  Error ("priten.status handler failed: " + message))
          | None ->
              Ok
-               (Json.Object
+               (crate::json::Object
                   [
-                    ("enabled", Json.Bool false);
-                    ("model", Json.Null);
-                    ("interval", Json.Number "5");
-                    ("count", Json.Number "0");
-                    ("maxConsecutive", Json.Number "3");
-                    ("consecutive", Json.Number "0");
-                    ("note", Json.String "");
+                    ("enabled", crate::json::Bool false);
+                    ("model", crate::json::Null);
+                    ("interval", crate::json::Number "5");
+                    ("count", crate::json::Number "0");
+                    ("maxConsecutive", crate::json::Number "3");
+                    ("consecutive", crate::json::Number "0");
+                    ("note", crate::json::String "");
                   ]))
       else if method_name = "session.upstream_id" then
         let* params = params_object "session.upstream_id" params ;
@@ -270,9 +270,9 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
            | Some handler -> (
                match
                  (try handler session_id action upstream_id
-                  with exn -> Error (crate::printexc::to_string exn))
+                  with exn -> Error ( crate_::printexc::to_string exn))
                with
-               | Ok (Json.Object _ as result) -> Ok result
+               | Ok (crate::json::Object _ as result) -> Ok result
                | Ok _ ->
                    Error
                      "session.upstream_id handler returned a \
@@ -280,7 +280,7 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
                | Error message ->
                    Error ("session.upstream_id handler failed: " ^ message))
            | None ->
-               Ok (Json.Object [ ("upstreamID", Json.Null) ]))
+               Ok (crate::json::Object [ ("upstreamID", crate::json::Null) ]))
       else if method_name = "session.spawn" then session_spawn params
       else if method_name = "session.status" then session_status params
       else if method_name = "session.abort" then session_abort params
@@ -289,16 +289,16 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
       then begin
         let kind = if method_name = "vcs.reload" then "vcs" else "worktree" in
         (match Json.find "pluginID" params with
-         | Some (Json.String plugin_id) -> (
+         | Some (crate::json::String plugin_id) -> (
              match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
              | Some loaded -> Plugin_js.apply_callback_reload loaded kind params
              | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
          | _ -> ());
-        Ok Json.Null
+        Ok crate::json::Null
       end
       else if method_name = "artifact.reload" then begin
         (match Json.find "pluginID" params with
-         | Some (Json.String plugin_id) -> (
+         | Some (crate::json::String plugin_id) -> (
              match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
              | Some loaded ->
                  Plugin_js.apply_artifact_reload loaded params;
@@ -306,7 +306,7 @@ pub fn on_reverse_from(caller: Plugin_js.Option<host>, method_name: RtAny, param
                    !artifact_reload_listener
              | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
          | _ -> ());
-        Ok Json.Null
+        Ok crate::json::Null
       end
       else Error ("Unknown reverse method: " + method_name)
 }
@@ -323,7 +323,7 @@ pub fn spawn_ocaml_host(program: RtAny, _unit: ()) -> RtAny {
       /* Per-host reverse closure: the caller identity is what
          board.subscribe and wakeup ownership key on. The cell is
          filled before load runs, so on_load may already subscribe. */
-      let caller : crate::plugin_js::host option ref = ref None ;
+      let caller : RtRef<crate::Option<plugin_js::host>> = ref None ;
       match
         crate::plugin_js::spawn_ocaml
           on_reverse: (fun method_name params ->
@@ -366,29 +366,29 @@ pub fn active(wiring: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn entrypoint_of(item: plan_item) -> RtAny {
       if not (is_local_path item.target) then
-        Error (crate::plugin::no_entrypoint_package item.target)
+        Error ( crate_::plugin::no_entrypoint_package item.target)
       else if not (rt_sys_file_exists item.target) then
-        Error (crate::plugin::entrypoint_not_found item.target)
+        Error ( crate_::plugin::entrypoint_not_found item.target)
       else if rt_sys_is_directory item.target then
         /* OCaml executable entry wins; a JS-only directory is an
            explicit migration failure. */
         match crate::plugin_ocaml::resolve_server_entry item.target with
         | Some path -> Ok path
         | None -> (
-            match (crate::plugin::resolve_entrypoints name: item.name item.target).server with
-            | Some path -> Error (crate::plugin_ocaml::migration_error path)
-            | None -> Error (crate::plugin::entrypoint_not_found item.target))
+            match ( crate_::plugin::resolve_entrypoints name: item.name item.target).server with
+            | Some path -> Error ( crate_::plugin_ocaml::migration_error path)
+            | None -> Error ( crate_::plugin::entrypoint_not_found item.target))
       else
         match crate::plugin_ocaml::classify item.target with
-        | Plugin_ocaml.Js_entry ->
-            Error (crate::plugin_ocaml::migration_error item.target)
-        | Plugin_ocaml.Ocaml_source ->
-            Error (crate::plugin_ocaml::source_error item.target)
-        | Plugin_ocaml.Other ->
+        | crate::plugin_ocaml::Js_entry ->
+            Error ( crate_::plugin_ocaml::migration_error item.target)
+        | crate::plugin_ocaml::Ocaml_source ->
+            Error ( crate_::plugin_ocaml::source_error item.target)
+        | crate::plugin_ocaml::Other ->
             /* Not executable and not a known source form: it cannot
                run as an OCaml plugin. */
-            Error (crate::plugin_ocaml::migration_error item.target)
-        | Plugin_ocaml.Ocaml_executable -> Ok item.target
+            Error ( crate_::plugin_ocaml::migration_error item.target)
+        | crate::plugin_ocaml::Ocaml_executable -> Ok item.target
 }
 
 pub fn features_of(item: plan_item) -> RtAny {
@@ -410,13 +410,13 @@ pub fn features_of(item: plan_item) -> RtAny {
 }
 
 pub fn source_of(item: plan_item) -> RtAny {
-      if is_local_path item.target then Plugin.Local item.target
+      if is_local_path item.target then crate::plugin::Local item.target
       else
-        Plugin.Package
+        crate::plugin::Package
           { target = item.target; version = None; outdated = false; updating = false }
 }
 
-/* plugin/module.ts package branch: Npm.add/resolve yields the
+/* plugin/module.ts package branch: crate::npm::Add/resolve yields the
    installed directory and package name; Host.resolve then reads
    entrypoints under that name. */
 // RT-TODO: compile-loop fix: labelled arguments
@@ -429,7 +429,7 @@ pub fn installed(item: RtAny, directory: RtAny, name: RtAny) -> RtAny {
    check is pure waste when the file is unchanged, so cache by
    (path, mtime, size, options); a rebuilt binary changes at
    least one of them. */
-pub fn revision_cache(arg0: RtAny /* pattern: string * float * int * string, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn revision_cache(arg0: RtAny /* pattern: String * float * int * string, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 16
 }
 
@@ -438,10 +438,10 @@ pub fn revision_of_item(item: plan_item) -> RtAny {
       match entrypoint_of item with
       | Error _ -> ""
       | Ok path -> (
-          let options = crate::json::to_string (Json.Object item.options) ;
+          let options = crate::json::to_string (crate::json::Object item.options) ;
           let stamp =
             match rt_unix_stat path with
-            | exception Unix.Unix_error _ -> None
+            | exception crate::unix::Unix_error _ -> None
             | stat -> Some (stat.rt_unix_st_mtime, stat.rt_unix_st_size)
           ;
           match stamp with
@@ -461,7 +461,7 @@ pub fn revision_of_item(item: plan_item) -> RtAny {
                   ;
                   let revision =
                     crate::digest::to_hex
-                      (crate::digest::string (crate::digest::to_hex file_digest + options))
+                      ( crate_::digest::string ( crate_::digest::to_hex file_digest + options))
                   ;
                   rt_hashtbl_replace revision_cache
                     (path, mtime, size, options) revision;
@@ -473,15 +473,15 @@ pub fn revision_of_item(item: plan_item) -> RtAny {
                 | digest -> digest
               ;
               crate::digest::to_hex
-                (crate::digest::string (crate::digest::to_hex file_digest + options)))
+                ( crate_::digest::string ( crate_::digest::to_hex file_digest + options)))
 }
 
 /* Load every planned plugin: each OCaml plugin spawns its own
    process; JS entries fail in [entrypoint_of] with a migration
-   error. One plugin's failure is its own failed state; the
+   error. One pluginRtAny failure is its own failed state; the
    rest still load, in plan order. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object [] */, registry_seed: RtAny, on_registry_event: RtAny, registry: RtAny, given_registry: RtAny, arg6: RtAny /* pattern: state = Json.Object [] */, plan: plan) -> t {
+pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = crate::json::Object [] */, registry_seed: RtAny, on_registry_event: RtAny, registry: RtAny, given_registry: RtAny, arg6: RtAny /* pattern: state = crate::json::Object [] */, plan: plan) -> t {
       let registry =
         match given_registry with
         | Some registry -> registry
@@ -494,7 +494,7 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object []
          [registry_seed], then each transform snapshot applied), as
          core/state.ts replay presents the live registries. */
       let state_of () =
-        if state = Json.Object [] then
+        if state = crate::json::Object [] then
           crate::plugin_transform::registry_seed_json registry
         else state
       ;
@@ -508,7 +508,7 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object []
                 crate::plugin::id = None;
                 source = source_of item;
                 features = features_of item;
-                state = Plugin.Active;
+                state = crate::plugin::Active;
               }
             ;
             crate::tui_util::timing_log
@@ -535,12 +535,12 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object []
             | Ok path -> (
                 let host_result =
                   match crate::plugin_ocaml::classify path with
-                  | Plugin_ocaml.Ocaml_executable ->
+                  | crate::plugin_ocaml::Ocaml_executable ->
                       spawn_ocaml_host program: path ()
-                  | Plugin_ocaml.Js_entry | Plugin_ocaml.Other ->
-                      Error (crate::plugin_ocaml::migration_error path)
-                  | Plugin_ocaml.Ocaml_source ->
-                      Error (crate::plugin_ocaml::source_error path)
+                  | crate::plugin_ocaml::Js_entry | crate::plugin_ocaml::Other ->
+                      Error ( crate_::plugin_ocaml::migration_error path)
+                  | crate::plugin_ocaml::Ocaml_source ->
+                      Error ( crate_::plugin_ocaml::source_error path)
                 ;
                 crate::tui_util::timing_log
                   ("plugins.server_spawn " + rt_filename_basename item.target)
@@ -551,7 +551,7 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object []
                 | Ok host -> (
                     let load_result =
                       crate::plugin_js::load ?timeout_ms state: state_of
-                        options: (Json.Object item.options) ~location host ~path
+                        options: (crate::json::Object item.options) ~location host ~path
                     ;
                     crate::tui_util::timing_log
                       ("plugins.server_handshake "
@@ -678,7 +678,7 @@ pub fn trigger(timeout_ms: RtAny, provider_id: RtAny, wiring: RtAny, domain: RtA
 pub struct PluginTool {
     pub plugin_id: String,
     pub info: Plugin_jsTool_info,
-    pub host: Plugin_js.Option<host>,
+    pub host: Option<host>,
 }
 
 // RT-TODO: compile-loop fix: closure
@@ -695,33 +695,33 @@ pub fn plugin_tools(wiring: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, function pattern match
 pub fn json_of_message(essage: RtAny, json: RtAny, son: RtAny, t: RtAny) -> RtAny {
      function
-      | Message.Null -> Json.Null
-      | Message.Bool value -> Json.Bool value
-      | Message.Int value -> Json.Number (string_of_int value)
-      | Message.Float value -> Json.Number (format! "%g" value)
-      | Message.String value -> Json.String value
-      | Message.Array items -> Json.Array (rt_list_map json_of_message items)
-      | Message.Object fields ->
-          Json.Object
+      | crate::message::Null -> crate::json::Null
+      | crate::message::Bool value -> crate::json::Bool value
+      | crate::message::Int value -> crate::json::Number (string_of_int value)
+      | crate::message::Float value -> crate::json::Number (format! "%g" value)
+      | crate::message::String value -> crate::json::String value
+      | crate::message::Array items -> crate::json::Array (rt_list_map json_of_message items)
+      | crate::message::Object fields ->
+          crate::json::Object
             (rt_list_map (fun (key, value) -> (key, json_of_message value)) fields)
 }
 
 // RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
 pub fn message_of_json(son: RtAny, t: RtAny, essage: RtAny, json: RtAny) -> RtAny {
      function
-      | Json.Null -> Message.Null
-      | Json.Bool value -> Message.Bool value
-      | Json.Number text -> (
+      | crate::json::Null -> crate::message::Null
+      | crate::json::Bool value -> crate::message::Bool value
+      | crate::json::Number text -> (
           match int_of_string_opt text with
-          | Some value -> Message.Int value
+          | Some value -> crate::message::Int value
           | None -> (
               match float_of_string_opt text with
-              | Some value -> Message.Float value
-              | None -> Message.String text))
-      | Json.String value -> Message.String value
-      | Json.Array items -> Message.Array (rt_list_map message_of_json items)
-      | Json.Object fields ->
-          Message.Object
+              | Some value -> crate::message::Float value
+              | None -> crate::message::String text))
+      | crate::json::String value -> crate::message::String value
+      | crate::json::Array items -> crate::message::Array (rt_list_map message_of_json items)
+      | crate::json::Object fields ->
+          crate::message::Object
             (rt_list_map (fun (key, value) -> (key, message_of_json value)) fields)
 }
 
@@ -741,8 +741,8 @@ pub fn definition_of_tool(tool: plugin_tool) -> Tool_loopDefinition {
           rt_option_value tool.info.permission default: tool.info.name;
         codemode =
           (match tool.info.codemode with
-           | Some false -> Tool_loop.Direct
-           | _ -> Tool_loop.Codemode);
+           | Some false -> crate::tool_loop::Direct
+           | _ -> crate::tool_loop::Codemode);
         namespace = None;
         leaf_name = tool.info.name;
         idempotent = false;
@@ -754,7 +754,7 @@ pub fn definition_of_tool(tool: plugin_tool) -> Tool_loopDefinition {
 }
 
 // RT-TODO: compile-loop fix: closure, list append
-pub fn definitions(wiring: RtAny, ool_loop: RtAny, definition: RtAny, list: RtAny) -> RtAny {
+pub fn definitions(wiring: RtAny, ool_loop: RtAny, definition: RtAny, list_: RtAny) -> RtAny {
       rt_list_fold_left
         (fun registry tool ->
           let definition = definition_of_tool tool ;
@@ -776,7 +776,7 @@ pub fn definitions(wiring: RtAny, ool_loop: RtAny, definition: RtAny, list: RtAn
    definition plus the declared input schema. Later registrations
    win on a name clash, matching commit. */
 // RT-TODO: compile-loop fix: closure, list append
-pub fn surface_tools(wiring: RtAny, arg1: RtAny /* pattern: Tool_loop.definition * Message.json option */, list: RtAny) -> RtAny {
+pub fn surface_tools(wiring: RtAny, arg1: RtAny /* pattern: crate::tool_loop::Definition * crate::message::Option<json> */, list_: RtAny) -> RtAny {
       rt_list_fold_left
         (fun acc tool ->
           let entry =
@@ -797,7 +797,7 @@ pub fn surface_tools(wiring: RtAny, arg1: RtAny /* pattern: Tool_loop.definition
         [] (plugin_tools wiring)
 }
 
-/* Whether the plugin layer can affect a turn's tool surface or
+/* Whether the plugin layer can affect a turnRtAny tool surface or
    settlement at all; when false the caller keeps the plain
    Tool_loop path so the tool surface and prompt shape are
    byte-identical to a plugin-free run. */
@@ -822,19 +822,19 @@ pub fn find_plugin_tool(wiring: RtAny, name: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn step_messages(edited: RtAny) -> RtAny {
       match crate::json::find "messages" edited with
-      | Some (Json.Array items) ->
+      | Some (crate::json::Array items) ->
           rt_list_filter_map
             (fun item ->
               match crate::json::find "text" item with
-              | Some (Json.String text) ->
+              | Some (crate::json::String text) ->
                   let description =
                     match crate::json::find "description" item with
-                    | Some (Json.String description) -> Some description
+                    | Some (crate::json::String description) -> Some description
                     | _ -> None
                   ;
                   let metadata =
                     match crate::json::find "metadata" item with
-                    | Some (Json.Object fields) ->
+                    | Some (crate::json::Object fields) ->
                         Some
                           (rt_list_map
                              (fun (key, value) ->
@@ -842,7 +842,7 @@ pub fn step_messages(edited: RtAny) -> RtAny {
                              fields)
                     | _ -> None
                   ;
-                  Some (crate::message::synthetic ?metadata ?description text)
+                  Some ( crate_::message::synthetic ?metadata ?description text)
               | _ -> None)
             items
       | _ -> []

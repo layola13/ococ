@@ -46,7 +46,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                       | None ->
                           let tool =
                             ( rt_option_value name default: "tool",
-                              ref (Some (Message.Object [])),
+                              ref (Some (crate::message::Object [])),
                               ref None )
                           ;
                           rt_hashtbl_replace tools id tool;
@@ -55,65 +55,65 @@ pub fn acp_command(args: RtAny) -> RtAny {
                     let emit_event event =
                       events = event :: *events;
                       match event with
-                      | Turn.Text_delta { text; _ } ->
+                      | crate::turn::Text_delta { text; _ } ->
                           emit
-                            (crate::acp::agent_message_chunk message_id: assistant_id
+                            ( crate_::acp::agent_message_chunk message_id: assistant_id
                                text)
-                      | Turn.Reasoning_delta { text; _ } ->
+                      | crate::turn::Reasoning_delta { text; _ } ->
                           emit
-                            (crate::acp::agent_thought_chunk message_id: assistant_id
+                            ( crate_::acp::agent_thought_chunk message_id: assistant_id
                                ordinal: 0 text)
-                      | Turn.Tool_input_start { id; name; _ } ->
+                      | crate::turn::Tool_input_start { id; name; _ } ->
                           ignore (tool_of id (Some name));
                           emit
-                            (crate::acp::pending_tool_call ~cwd tool_call_id: id
+                            ( crate_::acp::pending_tool_call ~cwd tool_call_id: id
                                tool_name: name
-                               input: (Some (Message.Object [])))
-                      | Turn.Tool_call { id; name; input; _ } ->
+                               input: (Some (crate::message::Object [])))
+                      | crate::turn::Tool_call { id; name; input; _ } ->
                           let _, input_ref, _ = tool_of id (Some name) ;
                           input_ref = Some input;
                           emit
-                            (crate::acp::running_tool_update ~cwd tool_call_id: id
+                            ( crate_::acp::running_tool_update ~cwd tool_call_id: id
                                tool_name: name input: (Some input))
-                      | Turn.Tool_progress { id; metadata } -> (
+                      | crate::turn::Tool_progress { id; metadata } -> (
                           match rt_hashtbl_find_opt tools id with
                           | None -> ()
                           | Some (name, input_ref, metadata_ref) ->
                               metadata_ref = Some metadata;
                               emit
-                                (crate::acp::running_tool_update ~cwd
+                                ( crate_::acp::running_tool_update ~cwd
                                    tool_call_id: id tool_name: name
                                    input: *input_ref))
-                      | Turn.Tool_result { id; name; result; metadata; _ } ->
+                      | crate::turn::Tool_result { id; name; result; metadata; _ } ->
                           let tool_name, input_ref, metadata_ref =
                             tool_of id (Some name)
                           ;
                           rt_hashtbl_remove tools id;
                           let field key =
                             match result with
-                            | Message.Object fields ->
+                            | crate::message::Object fields ->
                                 rt_list_assoc_opt key fields
                             | _ -> None
                           ;
                           (match field "type" with
-                           | Some (Message.String "error") ->
+                           | Some (crate::message::String "error") ->
                                let error =
                                  match field "value" with
-                                 | Some (Message.String message) -> message
-                                 | Some (Message.Object fields) -> (
+                                 | Some (crate::message::String message) -> message
+                                 | Some (crate::message::Object fields) -> (
                                      match rt_list_assoc_opt "error" fields with
-                                     | Some (Message.Object error) -> (
+                                     | Some (crate::message::Object error) -> (
                                          match
                                            rt_list_assoc_opt "message" error
                                          with
-                                         | Some (Message.String message) ->
+                                         | Some (crate::message::String message) ->
                                              message
                                          | _ -> "")
                                      | _ -> "")
                                  | _ -> ""
                                ;
                                emit
-                                 (crate::acp::error_tool_update ~cwd
+                                 ( crate_::acp::error_tool_update ~cwd
                                     tool_call_id: id ~tool_name
                                     input: *input_ref
                                     metadata: 
@@ -124,46 +124,46 @@ pub fn acp_command(args: RtAny) -> RtAny {
                            | _ ->
                                let content =
                                  match (field "type", field "value") with
-                                 | Some (Message.String "text"), Some (Message.String text) ->
-                                     [ Message.ToolText { text } ]
-                                 | Some (Message.String "content"), Some (Message.Array items) ->
+                                 | Some (crate::message::String "text"), Some (crate::message::String text) ->
+                                     [ crate::message::ToolText { text } ]
+                                 | Some (crate::message::String "content"), Some (crate::message::Array items) ->
                                      rt_list_filter_map
                                        (function
-                                         | Message.Object fields -> (
+                                         | crate::message::Object fields -> (
                                              match
                                                ( rt_list_assoc_opt "type" fields,
                                                  rt_list_assoc_opt "text" fields,
                                                  rt_list_assoc_opt "uri" fields,
                                                  rt_list_assoc_opt "mime" fields )
                                              with
-                                             | Some (Message.String "text"), Some (Message.String text), _, _ ->
-                                                 Some (Message.ToolText { text })
-                                             | Some (Message.String "file"), _, Some (Message.String uri), Some (Message.String mime) ->
+                                             | Some (crate::message::String "text"), Some (crate::message::String text), _, _ ->
+                                                 Some (crate::message::ToolText { text })
+                                             | Some (crate::message::String "file"), _, Some (crate::message::String uri), Some (crate::message::String mime) ->
                                                  Some
-                                                   (Message.ToolFile
+                                                   (crate::message::ToolFile
                                                       { uri; mime; name = None })
                                              | _ -> None)
                                          | _ -> None)
                                        items
                                  | _, Some value ->
                                      [
-                                       Message.ToolText
+                                       crate::message::ToolText
                                          {
                                            text =
                                              crate::json::to_string
-                                               (crate::acp::json_of_message value);
+                                               ( crate_::acp::json_of_message value);
                                          };
                                      ]
                                  | _ -> []
                                ;
                                emit
-                                 (crate::acp::with_completed_diffs ~cwd
+                                 ( crate_::acp::with_completed_diffs ~cwd
                                     {
                                       crate::acp::tool_name;
                                       input = *input_ref;
                                       metadata;
                                     }
-                                    (crate::acp::completed_tool_update ~cwd
+                                    ( crate_::acp::completed_tool_update ~cwd
                                        tool_call_id: id ~tool_name
                                        input: *input_ref ~metadata ~content)))
                       | _ -> ()
@@ -177,7 +177,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
               let acp_ask request =
                 match *acp_server with
                 | None ->
-                    (Permission.Reject, Some crate::permission::permission_rejected_feedback)
+                    (crate::permission::Reject, Some crate::permission::permission_rejected_feedback)
                 | Some server -> (
                     let cwd =
                       match
@@ -200,7 +200,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                     with
                     | Ok reply -> (reply, None)
                     | Error _ ->
-                        ( Permission.Reject,
+                        ( crate::permission::Reject,
                           Some crate::permission::permission_rejected_feedback ))
               ;
               let turn ~session_id prompt: prepared ~emit =
@@ -211,7 +211,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                 match session with
                 | None ->
                     Error
-                      (crate::acp::service_failure ("Session not found: " + session_id))
+                      ( crate_::acp::service_failure ("Session not found: " + session_id))
                 | Some session ->
                     let cwd = session.crate::session::location.directory ;
                     let events, emit_event =
@@ -231,21 +231,21 @@ pub fn acp_command(args: RtAny) -> RtAny {
                        visible text was admitted and the rest dropped. */
                     if prepared.crate::acp::synthetic != [] then
                       ignore
-                        (crate::session_deep::admit ctx.deep ~session_id
+                        ( crate_::session_deep::admit ctx.deep ~session_id
                            id: ("msg_" + crate::message::identifier::ascending ())
                            kind: "synthetic"
                            payload: 
-                             (Json.Object
+                             (crate::json::Object
                                 [
                                   ( "text",
-                                    Json.String
+                                    crate::json::String
                                       (rt_string_concat "\n\n"
                                          prepared.crate::acp::synthetic) );
                                   ( "description",
-                                    Json.String "ACP embedded context" );
+                                    crate::json::String "ACP embedded context" );
                                 ])
                            delivery: "steer"
-                           admitted_after: (crate::session::count session));
+                           admitted_after: ( crate_::session::count session));
                     let slash = prepared.crate::acp::slash ;
                     let command_names =
                       crate::server_seed::commands_with
@@ -253,7 +253,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                         entries: ctx.config_entries mcp_prompts: [] ctx.config
                       |> rt_list_filter_map (fun command ->
                              match crate::json::find "name" command with
-                             | Some (Json.String name) -> Some name
+                             | Some (crate::json::String name) -> Some name
                              | _ -> None)
                     ;
                     let outcome =
@@ -277,8 +277,8 @@ pub fn acp_command(args: RtAny) -> RtAny {
                     ;
                     (match outcome with
                      | Poly::Done ->
-                         Ok (crate::acp::prompt_response terminal: Acp.Succeeded ())
-                     | Poly::Error message -> Error (crate::acp::service_failure message)
+                         Ok ( crate_::acp::prompt_response terminal: crate::acp::Succeeded ())
+                     | Poly::Error message -> Error ( crate_::acp::service_failure message)
                      | Poly::Command ->
                          /* turn.ts execute: command prompt returns
                             succeeded at once; the admitted turn streams
@@ -295,7 +295,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                                      emit: emit_event);
                                 persist_session ctx session)
                               ());
-                         Ok (crate::acp::prompt_response terminal: Acp.Succeeded ())
+                         Ok ( crate_::acp::prompt_response terminal: crate::acp::Succeeded ())
                      | Poly::Prompt ->
                          let skill =
                            match slash with
@@ -309,8 +309,8 @@ pub fn acp_command(args: RtAny) -> RtAny {
                          (match skill with
                           | Some skill ->
                               ignore
-                                (crate::session::add_message session
-                                   (Message.Skill
+                                ( crate_::session::add_message session
+                                   (crate::message::Skill
                                       {
                                         base =
                                           {
@@ -331,12 +331,12 @@ pub fn acp_command(args: RtAny) -> RtAny {
                                Some
                                  (rt_list_map
                                     (fun (uri, name) ->
-                                      Message.Object
-                                        ([ ("uri", Message.String uri) ]
+                                      crate::message::Object
+                                        ([ ("uri", crate::message::String uri) ]
                                         @
                                         match name with
                                         | Some name ->
-                                            [ ("name", Message.String name) ]
+                                            [ ("name", crate::message::String name) ]
                                         | None -> []))
                                     files)
                          ;
@@ -344,18 +344,18 @@ pub fn acp_command(args: RtAny) -> RtAny {
                            rt_option_map
                              (fun (skill : crate::instructions::skill) ->
                                [
-                                 Message.Object
+                                 crate::message::Object
                                    [
-                                     ("id", Message.String skill.id);
-                                     ("name", Message.String skill.name);
-                                     ("text", Message.String skill.content);
+                                     ("id", crate::message::String skill.id);
+                                     ("name", crate::message::String skill.name);
+                                     ("text", crate::message::String skill.content);
                                    ];
                                ])
                              skill
                          ;
                          ignore
-                           (crate::session::add_message session
-                              (crate::message::user ?files ?skills prepared.crate::acp::text));
+                           ( crate_::session::add_message session
+                              ( crate_::message::user ?files ?skills prepared.crate::acp::text));
                          persist_session ctx session;
                     (let turn_result =
                        stream_turn
@@ -392,24 +392,24 @@ pub fn acp_command(args: RtAny) -> RtAny {
                              Error crate::acp::auth_required
                          | Some error ->
                              Error
-                               (crate::acp::service_failure service: "session"
+                               ( crate_::acp::service_failure service: "session"
                                   error_name: error.crate::message::type_
                                   status: error.crate::message::status
                                   retry_after_ms: error.crate::message::retryAfterMs
                                   (if error.crate::message::message = "" then
                                      "OpenCode prompt failed"
                                    else error.crate::message::message))
-                         | None -> Error (crate::acp::service_failure message))
+                         | None -> Error ( crate_::acp::service_failure message))
                      | _ ->
                          let finish, text =
-                           match crate::turn::complete (crate::turn::fold (rt_list_rev *events)) with
+                           match crate::turn::complete ( crate_::turn::fold (rt_list_rev, events)) with
                            | Ok turn ->
                                ( Some
-                                   (crate::turn::finish_reason_to_string
+                                   ( crate_::turn::finish_reason_to_string
                                       turn.crate::turn::finish.reason),
                                  turn.crate::turn::content
                                  |> rt_list_filter_map (function
-                                      | Message.Text { text; _ } -> Some text
+                                      | crate::message::Text { text; _ } -> Some text
                                       | _ -> None)
                                  |> rt_string_concat "" )
                            | Error _ -> (None, "")
@@ -426,7 +426,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                          let step_usages =
                            rt_list_filter_map
                              (function
-                               | Turn.Step_finish { usage = Some usage; _ } ->
+                               | crate::turn::Step_finish { usage = Some usage; _ } ->
                                    Some usage
                                | _ -> None)
                              (rt_list_rev *events)
@@ -436,7 +436,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                            | [] ->
                                rt_list_filter_map
                                  (function
-                                   | Turn.Finish { usage = Some usage; _ } ->
+                                   | crate::turn::Finish { usage = Some usage; _ } ->
                                        Some usage
                                    | _ -> None)
                                  (rt_list_rev *events)
@@ -445,7 +445,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                          let step_tokens =
                            rt_list_map
                              (fun (usage : crate::turn::usage) ->
-                               (crate::session_usage::record
+                               ( crate_::session_usage::record
                                   {
                                     crate::session_usage::non_cached_input_tokens =
                                       usage.nonCachedInputTokens;
@@ -495,7 +495,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                          (match rt_list_rev step_tokens with
                           | last :: _ ->
                               let used =
-                                int_of_float (crate::acp::tokens_total last)
+                                int_of_float ( crate_::acp::tokens_total last)
                               ;
                               let size =
                                 match
@@ -517,17 +517,17 @@ pub fn acp_command(args: RtAny) -> RtAny {
                                        0.
                                 ;
                                 emit
-                                  (crate::acp::usage_update ~used ~size
+                                  ( crate_::acp::usage_update ~used ~size
                                      cost: 
                                        (session.crate::session::cost
                                        + subagent_cost session_id))
                               }
                           | [] -> ());
                          Ok
-                           (crate::acp::prompt_response
+                           ( crate_::acp::prompt_response
                               terminal: 
-                                (if interrupted then Acp.Interrupted
-                                 else Acp.Succeeded)
+                                (if interrupted then crate::acp::Interrupted
+                                 else crate::acp::Succeeded)
                               ?finish
                               error: 
                                 (if content_filter then
@@ -538,7 +538,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
               /* acp/catalog.ts: models/modes/commands for
                  configOptions + available_commands_update, loaded
                  per session location (catalog.get(cwd)): agents,
-                 commands and skills come from that directory's
+                 commands and skills come from that directoryRtAny
                  config discovery, not the process startup directory.
                  Models stay on the live ctx catalog (provider config
                  overlay is not re-derived per location). */
@@ -563,8 +563,8 @@ pub fn acp_command(args: RtAny) -> RtAny {
                       ;
                       let agents =
                         crate::agent::apply_documents home: paths.home
-                          (crate::agent::registry_of
-                             (crate::agent::builtins home: paths.home
+                          ( crate_::agent::registry_of
+                             ( crate_::agent::builtins home: paths.home
                                 full_codemode: (flag_of ctx "full_codemode")
                                 ()))
                           (agent_documents entries)
@@ -604,7 +604,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                 let modes =
                   crate::agent::list agents
                   |> rt_list_filter (fun (agent : crate::agent::info) ->
-                         (agent.mode = Agent.Primary || agent.mode = Agent.All)
+                         (agent.mode = crate::agent::Primary || agent.mode = crate::agent::All)
                          && not agent.hidden)
                   |> rt_list_map (fun (agent : crate::agent::info) ->
                          {
@@ -627,11 +627,11 @@ pub fn acp_command(args: RtAny) -> RtAny {
                     entries: config_entries ~mcp_prompts config
                   |> rt_list_filter_map (fun command ->
                          match crate::json::find "name" command with
-                         | Some (Json.String name) when name != "compact" ->
+                         | Some (crate::json::String name) when name != "compact" ->
                              Some
                                ( name,
                                  match crate::json::find "description" command with
-                                 | Some (Json.String text) -> text
+                                 | Some (crate::json::String text) -> text
                                  | _ -> "" )
                          | _ -> None)
                 ;
@@ -649,16 +649,16 @@ pub fn acp_command(args: RtAny) -> RtAny {
                   crate::acp::models;
                   modes;
                   /* catalog.ts read: the preferred default (the
-                     location config's model, else model.default) when
-                     it is in the enabled list, else the first model. */
+                     location configRtAny model, else model.default) when
+                     it is in the Vec<enabled>, else the first model. */
                   default_model =
                     (let preferred =
                        match config.crate::config::model with
-                       | Some (ref : crate::model_ref::t) ->
+                       | Some ( ref_: crate::model_ref::t) ->
                            Some (ref.provider_id, ref.model_id)
                        | None ->
                            rt_option_map
-                             (fun (ref : crate::message::model_ref) ->
+                             (fun ( ref_: crate::message::model_ref) ->
                                (ref.providerID, ref.id))
                              (default_model_ref ctx)
                      ;
@@ -678,7 +678,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                   default_mode =
                     rt_option_map
                       (fun (agent : crate::agent::info) -> agent.id)
-                      (crate::agent::selected_default agents);
+                      ( crate_::agent::selected_default agents);
                   commands = acp_commands;
                   skills = acp_skills;
                 }
@@ -692,46 +692,46 @@ pub fn acp_command(args: RtAny) -> RtAny {
               server.crate::acp::cancel_handler <-
                 Some
                   (fun session_id ->
-                    ignore (crate::session_execution::interrupt session_id));
+                    ignore ( crate_::session_execution::interrupt session_id));
               server.crate::acp::steer_handler <-
                 Some
                   (fun session_id prepared ->
-                    if not (crate::session_execution::is_active session_id) then false
+                    if not ( crate_::session_execution::is_active session_id) then false
                     else {
                       rt_list_iter
                         (fun text ->
                           ignore
-                            (crate::session_deep::admit ctx.deep ~session_id
+                            ( crate_::session_deep::admit ctx.deep ~session_id
                                id: ("msg_" + crate::message::identifier::ascending ())
                                kind: "synthetic"
                                payload: 
-                                 (Json.Object [ ("text", Json.String text) ])
+                                 (crate::json::Object [ ("text", crate::json::String text) ])
                                delivery: "steer" admitted_after: 0))
                         prepared.crate::acp::synthetic;
                       ignore
-                        (crate::session_deep::admit ctx.deep ~session_id
+                        ( crate_::session_deep::admit ctx.deep ~session_id
                            id: ("msg_" + crate::message::identifier::ascending ())
                            kind: "user"
                            payload: 
-                             (Json.Object
-                                ([ ("text", Json.String prepared.crate::acp::text) ]
+                             (crate::json::Object
+                                ([ ("text", crate::json::String prepared.crate::acp::text) ]
                                 @
                                 match prepared.crate::acp::files with
                                 | [] -> []
                                 | files ->
                                     [
                                       ( "files",
-                                        Json.Array
+                                        crate::json::Array
                                           (rt_list_map
                                              (fun (uri, name) ->
-                                               Json.Object
-                                                 ([ ("uri", Json.String uri) ]
+                                               crate::json::Object
+                                                 ([ ("uri", crate::json::String uri) ]
                                                  @
                                                  match name with
                                                  | Some name ->
                                                      [
                                                        ( "name",
-                                                         Json.String name );
+                                                         crate::json::String name );
                                                      ]
                                                  | None -> []))
                                              files) );
@@ -752,7 +752,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
                       make_translator ~cwd
                         sink: (fun update ->
                           crate::acp::emit_child_live server ~root_session_id child
-                            (Acp.Child_update update))
+                            (crate::acp::Child_update update))
                     ;
                     Some emit_event);
               acp_ask_hook = Some acp_ask;
@@ -760,14 +760,14 @@ pub fn acp_command(args: RtAny) -> RtAny {
                 Some
                   (fun ~session_id goal ->
                     crate::acp::emit_session_update server ~session_id
-                      (crate::acp::session_info_update
+                      ( crate_::acp::session_info_update
                          meta: 
-                           (Json.Object
+                           (crate::json::Object
                               [
                                 ( "opencode/goal",
                                   match goal with
                                   | Some state -> crate::goal::state_to_json state
-                                  | None -> Json.Null );
+                                  | None -> crate::json::Null );
                               ])
                          ()));
               acp_title_hook =
@@ -805,15 +805,15 @@ pub fn acp_command(args: RtAny) -> RtAny {
                           match crate::json::find "tool" metadata with
                           | Some tool ->
                               rt_option_map
-                                (crate::acp::child_tool_call_id child)
-                                (rt_option_bind (crate::json::find "id" tool)
+                                ( crate_::acp::child_tool_call_id child)
+                                (rt_option_bind ( crate_::json::find "id" tool)
                                    crate::json::as_string)
                           | None -> None
                         ;
                         crate::acp::elicit server
-                            (crate::form_elicitation::create_params ~session_id
+                            ( crate_::form_elicitation::create_params ~session_id
                                ?tool_call_id
-                               message: (crate::acp::child_prefix_title child title)
+                               message: ( crate_::acp::child_prefix_title child title)
                                ~requested_schema ())
                         with
                         | Error _ -> None
@@ -822,10 +822,10 @@ pub fn acp_command(args: RtAny) -> RtAny {
                               action: 
                                 (rt_option_value
                                    (rt_option_bind
-                                      (crate::json::find "action" response)
+                                      ( crate_::json::find "action" response)
                                       crate::json::as_string)
                                    default: "cancel")
-                              content: (crate::json::find "content" response)));
+                              content: ( crate_::json::find "content" response)));
               crate::acp::serve_stdio server ();
               acp_child_sink = None;
               acp_child_emit_hook = None;

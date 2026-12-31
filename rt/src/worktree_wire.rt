@@ -27,7 +27,7 @@ pub struct StrategyDefinition {
     pub list: fn(String) -> Result<Vec<crate::worktree::ListEntry>, crate::worktree::Error>,
 }
 
-pub fn strategy_of_definition(definition: _) {
+pub fn strategy_of_definition<Tg0>(definition: Tg0) {
     match crate::worktree::strategy_id_of_string(definition.id) {
         None => None,
         Some(id) => Some(StrategyDefinition { id, create: definition.create, remove: definition.remove, list: definition.list }),
@@ -37,7 +37,7 @@ pub fn strategy_of_definition(definition: _) {
 /* transform(editor): each add moves the strategy to the end of the
    map and makes it selected (strategies.ts Editor.add). Invalid
    strategy ids are dropped, as StrategyID.make would reject them.  */
-pub fn apply_plugin_strategies(settings: _, definitions: _) {
+pub fn apply_plugin_strategies<Tg0, Tg1>(settings: Tg0, definitions: Tg1) {
     definitions.iter().cloned().fold(settings, |acc, x| (|settings, definition| match (strategy_of_definition)(definition) {
         None => settings,
         Some(strategy) => crate::worktree::settings_add(settings, strategy),
@@ -49,7 +49,7 @@ pub fn apply_plugin_strategies(settings: _, definitions: _) {
    overrides the default <data>/worktree/<project prefix> parent;
    relative values resolve against the primary checkout. Plugin
    strategies then transform over the result.  */
-pub fn load_settings(data_dir: _, project_id: _, primary_checkout: _, _unit: (), config: _, plugins: _) {
+pub fn load_settings<Tg0, Tg1, Tg2, Tg3, Tg4>(data_dir: Tg0, project_id: Tg1, primary_checkout: Tg2, _unit: (), config: Tg3, plugins: Tg4) {
     let plugins = plugins.unwrap_or(Vec::new());
     {
         let settings = crate::worktree::default_settings(data_dir, project_id);
@@ -81,11 +81,11 @@ pub struct Wiring {
    an open database (Store_wiring.db). The project row must exist
    before seed_root/create write rows (worktree.project_id cascades
    from project); without [~store], make keeps the in-memory rows.  */
-pub fn sqlite_store(db: _) {
+pub fn sqlite_store<Tg0>(db: Tg0) {
     crate::worktree::store_create_sqlite(db)
 }
 
-pub fn make(data_dir: _, resolve_project: _, _unit: (), config: _, plugins: _, local: _, on_updated: _, store: _) {
+pub fn make<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6>(data_dir: Tg0, resolve_project: Tg1, _unit: (), config: Tg2, plugins: Tg3, local: Tg4, on_updated: Tg5, store: Tg6) {
     let local = local.unwrap_or(true);
     let on_updated = on_updated.unwrap_or(|project_id| crate::server_gap::record_event(crate::server_gap::default_state, "worktree.updated", crate::json::Json::Object(vec![("projectID", crate::json::Json::String(project_id))])));
     {
@@ -106,7 +106,7 @@ pub fn make(data_dir: _, resolve_project: _, _unit: (), config: _, plugins: _, l
 
 /* make over the persistent sqlite worktree table; the cli passes
    its wired database here instead of the in-memory default.  */
-pub fn make_sqlite(db: _, data_dir: _, resolve_project: _, _unit: (), config: _, plugins: _, local: _, on_updated: _) {
+pub fn make_sqlite<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6>(db: Tg0, data_dir: Tg1, resolve_project: Tg2, _unit: (), config: Tg3, plugins: Tg4, local: Tg5, on_updated: Tg6) {
     (make)(data_dir, resolve_project, config, plugins, local, on_updated, (sqlite_store)(db), ())
 }
 
@@ -115,7 +115,7 @@ pub fn make_sqlite(db: _, data_dir: _, resolve_project: _, _unit: (), config: _,
    the source to be a known checkout row. Only a git checkout gets
    a root row: a plain project lists [] and create fails
    source-not-found, as in the original.  */
-pub fn seed_root(wiring: _, project: crate::worktree::Project) {
+pub fn seed_root<Tg0>(wiring: Tg0, project: crate::worktree::Project) {
     if (crate::worktree::store_list(wiring.service.store, project.id) == Vec::new()) {
         match crate::worktree::git_discover(project.worktree) {
             /* Only an empty inventory is seeded: after project.update
@@ -129,11 +129,11 @@ pub fn seed_root(wiring: _, project: crate::worktree::Project) {
 }
 
 // ---------- server handlers (handlers/worktree.ts) ----------
-pub fn project_not_found(project_id: _) {
+pub fn project_not_found<Tg0>(project_id: Tg0) {
     crate::http_server::json_response(404, crate::json::Json::Object(vec![("_tag", crate::json::Json::String("ProjectNotFoundError")), ("projectID", crate::json::Json::String(project_id)), ("message", crate::json::Json::String(format!("{}{}", "Project not found: ", project_id)))]))
 }
 
-pub fn worktree_error(error: _) {
+pub fn worktree_error<Tg0>(error: Tg0) {
     match error {
         crate::worktree::Project_not_found(project_id) => (project_not_found)(project_id),
         _ => crate::http_server::json_response(400, crate::worktree::error_to_json(error)),
@@ -144,7 +144,7 @@ pub fn no_content() {
     /* RT-TODO: record literal type */ { status: 204, headers: Vec::new(), body: "" }
 }
 
-pub fn with_project(wiring: _, project_id: _, f: _) {
+pub fn with_project<Tg0, Tg1, Tg2>(wiring: Tg0, project_id: Tg1, f: Tg2) {
     match (wiring.resolve_project)(project_id) {
         None => (project_not_found)(project_id),
         Some(project) => {
@@ -166,14 +166,14 @@ pub fn parse_body(request: crate::http_server::Request) {
 }
 
 // worktree.list: query projectID, saved inventory only
-pub fn handle_list(wiring: _, request: crate::http_server::Request) {
+pub fn handle_list<Tg0>(wiring: Tg0, request: crate::http_server::Request) {
     match request.query.iter().find(|(k, _)| *k == "projectID").map(|(_, v)| v.clone()) {
         None => (project_not_found)(""),
         Some(project_id) => (with_project)(wiring, project_id, |project| crate::http_server::json_response(crate::worktree::list_to_json(crate::worktree::list(wiring.service, project)))),
     }
 }
 
-pub fn handle_create(wiring: _, request: crate::http_server::Request) {
+pub fn handle_create<Tg0>(wiring: Tg0, request: crate::http_server::Request) {
     match (parse_body)(request) {
         None => (worktree_error)(crate::worktree::Operation { message: "Invalid worktree create payload", force_required: None }),
         Some(json) => match crate::worktree::create_input_of_json(json) {
@@ -186,7 +186,7 @@ pub fn handle_create(wiring: _, request: crate::http_server::Request) {
     }
 }
 
-pub fn handle_remove(wiring: _, request: crate::http_server::Request) {
+pub fn handle_remove<Tg0>(wiring: Tg0, request: crate::http_server::Request) {
     match (parse_body)(request) {
         None => (worktree_error)(crate::worktree::Operation { message: "Invalid worktree remove payload", force_required: None }),
         Some(json) => match crate::worktree::remove_input_of_json(json) {
@@ -199,7 +199,7 @@ pub fn handle_remove(wiring: _, request: crate::http_server::Request) {
     }
 }
 
-pub fn handle_refresh(wiring: _, request: crate::http_server::Request) {
+pub fn handle_refresh<Tg0>(wiring: Tg0, request: crate::http_server::Request) {
     match (parse_body)(request) {
         None => (project_not_found)(""),
         Some(json) => match crate::json::find("projectID", json) {
@@ -213,7 +213,7 @@ pub fn handle_refresh(wiring: _, request: crate::http_server::Request) {
 }
 
 // Dispatch for the four protocol operations; None = not ours.
-pub fn handle(wiring: _, request: crate::http_server::Request, route: crate::protocol::Route) {
+pub fn handle<Tg0>(wiring: Tg0, request: crate::http_server::Request, route: crate::protocol::Route) {
     match route.operation {
         "worktree.list" => Some((handle_list)(wiring, request)),
         "worktree.create" => Some((handle_create)(wiring, request)),
@@ -232,7 +232,7 @@ pub struct Location {
 
 /* createWorktreeLocation: create from the project checkout, keep
    the caller's subfolder when the worktree has it, else the root.  */
-pub fn create_location(wiring: _, project: crate::worktree::Project, directory: _, _unit: (), name: _) {
+pub fn create_location<Tg0, Tg1, Tg2>(wiring: Tg0, project: crate::worktree::Project, directory: Tg1, _unit: (), name: Tg2) {
     {
         let input = /* RT-TODO: record literal type */ { project_id: project.id, from: Some(project.worktree), branch: None, directory: None, name };
         match crate::worktree::create(wiring.service, project, input) {
@@ -264,8 +264,8 @@ pub fn create_location(wiring: _, project: crate::worktree::Project, directory: 
 }
 
 // run.ts: UI.println(dim + "worktree " + root + normal)
-pub fn run_line(root: _) {
-    format!("{}{}", "[90mworktree ", format!("{}{}", root, "[0m"))
+pub fn run_line<Tg0>(root: Tg0) {
+    format!("{}{}", "\u{1b}[90mworktree ", format!("{}{}", root, "\u{1b}[0m"))
 }
 
 // ---------- TUI dialog (dialog-workspaces.tsx) ----------
@@ -280,7 +280,7 @@ pub struct DialogState {
     pub query: String,
 }
 
-pub fn dialog_open(roots: _, current_directory: _, sessions: _, project_id: _, home: _) {
+pub fn dialog_open<Tg0, Tg1, Tg2, Tg3, Tg4>(roots: Tg0, current_directory: Tg1, sessions: Tg2, project_id: Tg3, home: Tg4) {
     DialogState { options: crate::worktree::dialog_options(roots, current_directory, sessions, project_id, home, None, None, "ctrl+d"), selected: 0, to_delete: None, removing: None, loading: false, error: false, query: "" }
 }
 
@@ -288,7 +288,7 @@ pub fn dialog_loading() {
     DialogState { options: Vec::new(), selected: 0, to_delete: None, removing: None, loading: true, error: false, query: "" }
 }
 
-pub fn dialog_failed(state: _) {
+pub fn dialog_failed<Tg0>(state: Tg0) {
     { loading: false, error: true, ..state.clone() }
 }
 
@@ -298,7 +298,7 @@ pub fn dialog_failed(state: _) {
    (dialog-workspaces.tsx passes none, and its options carry no
    searchText), best score first. The needle is lowercased first, as
    store.filter.toLowerCase() does (ASCII here, as in Tui_dialog).  */
-pub fn filtered(state: _) {
+pub fn filtered<Tg0>(state: Tg0) {
     if (state.query == "") {
         state.options
     } else {
@@ -312,7 +312,7 @@ pub fn filtered(state: _) {
     }
 }
 
-pub fn selected_option(state: _) {
+pub fn selected_option<Tg0>(state: Tg0) {
     match (filtered)(state) {
         [] => None,
         options => Some(options[(std::cmp::max(0, std::cmp::min(state.selected, ((options.len() as i64) - 1)))) as usize].clone()),
@@ -333,7 +333,7 @@ pub enum DialogAction {
 // ctrl+a: open name dialog
 // ctrl+r
 // Key actions from keybind.ts dialog.move_session.*
-pub fn dialog_key(roots: _, state: _, key: _) {
+pub fn dialog_key<Tg0, Tg1, Tg2>(roots: Tg0, state: Tg1, key: Tg2) {
     match key {
         "ctrl+m" => match (selected_option)(state) {
             Some(/* RT-TODO: record pattern type */ { value: crate::worktree::Directory { directory, .. }, .. }) => (state, Dialog_move(directory)),
@@ -362,7 +362,7 @@ pub fn dialog_key(roots: _, state: _, key: _) {
 /* Render: title, category groups (Current/Other), option rows with
    deleting/removing title views, empty/loading/error texts, and the
    action footer. Plain lines; the TUI layer styles them.  */
-pub fn dialog_render(in_session: _, state: _) {
+pub fn dialog_render<Tg0, Tg1>(in_session: Tg0, state: Tg1) {
     {
         let header = vec![crate::worktree::dialog_title];
         {
@@ -429,15 +429,15 @@ pub struct NameState {
     pub input: String,
 }
 
-pub fn name_submit(state: _) {
+pub fn name_submit<Tg0>(state: Tg0) {
     crate::worktree::worktree_name_of_input(state.input)
 }
 
-pub fn name_generate(_state: _) {
+pub fn name_generate<Tg0>(_state: Tg0) {
     NameState { input: crate::worktree::slug_create(()) }
 }
 
-pub fn name_render(new_designs: _, state: _) {
+pub fn name_render<Tg0, Tg1>(new_designs: Tg0, state: Tg1) {
     vec![crate::worktree::name_dialog_title, if (state.input == "") {
         crate::worktree::name_dialog_placeholder
     } else {

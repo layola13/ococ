@@ -4,6 +4,17 @@
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
 
+// RT-TODO: stitch prefix for run fragment (part 13 of 14): dummy
+// constructs recreating the delimiter stack at this split point so
+// the fragment parses as items; remove when run is reassembled
+// into callable parts. Original fragment text follows verbatim.
+pub fn run_part13_stitch() {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { rt_stitch( rt_stitch( rt_stitch( { { { { { { { { { { { { { {
+match rt_stitch { _ => { { {
+
                                             }
                                             }
                                             }, Export_result_copy(text) => {
@@ -174,7 +185,7 @@ use super::*;
                                             }
                                             }
                                             /* RT-TODO: try/with arms: _ -> state =
-                                               crate::tui_app::show_toast((state).clone() /* deref * /,
+                                               crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                "Failed to export session"))) */
                                             ); true
@@ -705,3 +716,13 @@ use super::*;
                                             };
                                             }
                                             }
+// RT-TODO: stitch suffix: closers for the delimiter stack open
+// at this split point (see prefix note); remove on reassembly.
+}; }; }; }; }; }; }; }; }; }; }, }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }, ), ), ); }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }
+} // RT-TODO: stitch wrapper close (run_part13_stitch)

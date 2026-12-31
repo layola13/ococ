@@ -13,7 +13,7 @@
 // (core/src/space.ts SpaceRows: meta rows for the epoch and each
 // space's floor live in the empty space, revision 0), reloaded on
 // attach so cursors and revisions survive a restart. Generate and voice run through injected ops: the
-// handler layer owns payload validation, model-ref checks, error
+// handler layer owns payload validation, model-ref_ checks, error
 // mapping and envelopes exactly like the original; the ops are the
 // seam where cli feeds the runner / catalog / credentials (the
 // original Generate.Service / Voice.Service). Default ops answer
@@ -41,39 +41,43 @@ pub fn no_content() {
 
 
 pub fn error<T0, T1, T2>(tag: T0, fields: T1, message: T2) {
-  let status = crate::option::value (crate::protocol::error_status tag) /*RT-TODO label*/ default: 500 ;
+  let status = crate::option::value((crate::protocol::error_status(tag))) , 500 ;
   let ordered =
-    match tag /*RT-TODO with*/
+    match tag {
     | "InvalidRequestError" | "ConflictError" | "ServiceUnavailableError"
     "UnknownError" =>
-        ("message", crate::json::string message) /*RT-TODO cons*/ :: fields
+        ("message", crate::json::string(message)) /*RT-TODO cons*/ :: fields,
     "RpcError" | "RpcInternalError" =>
-        let type_field = crate::list::filter (|k,, _| k = "type") fields ;
-        let rest = crate::list::filter (|k,, _| k != "type") fields ;
-        type_field /*RT-TODO append*/ + [ ("message", crate::json::string message) ] /*RT-TODO append*/ + rest
-    _: > fields /*RT-TODO append*/ + [ ("message", crate::json::string message) ]
+        let type_field = crate::list::filter((|(k, _)| k = "type_"), fields) ;
+        let rest = crate::list::filter((|(k, _)| k != "type_"), fields) ;
+        type_field /*RT-TODO append*/ + [ ("message", crate::json::string(message)) ] /*RT-TODO append*/ + rest,
+    _ => fields /*RT-TODO append*/ + [ ("message", crate::json::string(message)) ],
+    }
   ;
-  json status (crate::json::object (("_tag", crate::json::string tag) /*RT-TODO cons*/ :: ordered))
+  json status (crate::json::object((("_tag", crate::json::string(tag)) /*RT-TODO cons*/ :: ordered)))
 }
 
 
 pub fn invalid<T0, T1, T2>(field: T0, kind: T1, message: T2) {
   error "InvalidRequestError"
-    ((match kind /*RT-TODO with*/
-      Some kind => [ ("kind", crate::json::string kind) ]
-      None => Vec::new())
-    /*RT-TODO append*/ +     match field /*RT-TODO with*/
-    Some field => [ ("field", crate::json::string field) ]
-    None => Vec::new())
+    ((match kind {
+      Some(kind) => [ ("kind", crate::json::string(kind)) ],
+      None => Vec::new()),
+    }
+    /*RT-TODO append*/ +     match field {
+    Some(field) => [ ("field", crate::json::string(field)) ],
+    None => Vec::new()),
+    }
     message
 }
 
 
 pub fn unavailable<T0, T1>(service: T0, message: T1) {
   error "ServiceUnavailableError"
-    (match service /*RT-TODO with*/
-     Some service => [ ("service", crate::json::string service) ]
-     None => Vec::new())
+    (match service {
+     Some(service) => [ ("service", crate::json::string(service)) ],
+     None => Vec::new()),
+    }
     message
 
 // Payload decode failures: message first, then kind:"Payload".
@@ -81,53 +85,55 @@ pub fn unavailable<T0, T1>(service: T0, message: T1) {
 
 
 pub fn payload_error<T0>(message: T0) {
-  json /*RT-TODO label*/ status: 400
+  json , 400
     (crate::json::object
-       [ ("_tag", crate::json::string "InvalidRequestError");
-         ("message", crate::json::string message);
-         ("kind", crate::json::string "Payload") ])
+       [ ("_tag", crate::json::string("InvalidRequestError")),
+         ("message", crate::json::string(message)),
+         ("kind", crate::json::string("Payload")) ])
 }
 
 
 pub fn parse_body(request: crate::http_server::Request) {
-  let body = crate::http_server::trim request.body ;
-  if body = "" { /*RT-TODO if-then*/ Ok (crate::json::object Vec::new())
-  } else { /*RT-TODO else*/
-    match crate::json::parse_strict body /*RT-TODO with*/
-    Ok (crate::json::object _ as value) => Ok value
-    Ok _ => Err (payload_error "Expected object")
-    Err _ => Err (payload_error "Expected a valid JSON body")
+  let body = crate::http_server::trim(request.body) ;
+  if body = "" { Ok(crate::json::object Vec::new())
+  } else {
+    match crate::json::parse_strict(body) {
+    Ok(crate::json::object(_) as value) => Ok(value),
+    Ok(_) => Err(payload_error "Expected object"),
+    Err(_) => Err(payload_error "Expected a valid JSON body"),
+}}
+
+
 }
-
-
 pub fn string_field<T0, T1>(payload: T0, name: T1) {
-  match crate::json::find name payload /*RT-TODO with*/
-  Some (crate::json::string value) => Some value
-  _: > None
-}
+  match crate::json::find(name, payload) {
+  Some(crate::json::string(value)) => Some(value),
+  _ => None,
+}}
 
 
 pub fn now_ms() {
- int_of_float (crate::unix::gettimeofday () * 1000.0)
+ int_of_float (crate::unix::gettimeofday(()) * 1000.0)
 }
 
 
 pub fn random_uuid() {
   let hex = "0123456789abcdef" ;
-  let buf = crate::buffer::create 36 ;
+  let buf = crate::buffer::create(36) ;
   for i = 0 to 35 { /*RT-TODO do*/
-    match i /*RT-TODO with*/
-    8 | 13 | 18 | 23 => crate::buffer::add_char buf '-'
-    14 => crate::buffer::add_char buf '4'
-    19 => crate::buffer::add_char buf hex.[8 + crate::random::int 4]
-    _: > crate::buffer::add_char buf hex.[crate::random::int 16]
+    match i {
+    8 | 13 | 18 | 23 => crate::buffer::add_char(buf, '-'),
+    14 => crate::buffer::add_char(buf, '4'),
+    19 => crate::buffer::add_char(buf, hex).[8 + crate::random::int(4)],
+    _ => crate::buffer::add_char(buf, hex).[crate::random::int(16)],
+    }
   };
-  crate::buffer::contents buf
+  crate::buffer::contents(buf)
 }
 
 
 pub fn create_event_id() {
- "evt_"  /*RT-TODO concat*/ +  crate::message::identifier::ascending ()
+ "evt_"  /*RT-TODO concat*/ +  crate::message::identifier::ascending(())
 
 // ================= space (space-store.ts + core/space.ts) =================
 }
@@ -162,44 +168,43 @@ pub struct SpaceRow {
 
 
 pub struct SpaceStream {
-    pub send: crate::json::Json -> (),
+    pub send: Box<dyn Fn(crate::json::Json) -> ()>,
     pub covered: std::collections::HashMap<String, i64>,
 }
 
 
 pub struct SpaceState {
-    pub db: crate::sqlite_store::Option<t> ref,
+    pub db: std::sync::Arc<std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>>>, // RT-TODO ref_
     pub epoch: String,
     pub rows: (String ,  String, space_row) std::collections::HashMap<String, String>,
     pub heads: std::collections::HashMap<String, i64>,
     pub floors: std::collections::HashMap<String, i64>,
     pub deletes_since_purge: std::collections::HashMap<String, i64>,
     pub streams: std::collections::HashMap<String, space_stream>,
-    pub listeners: Vec<crate::json::Json -> ()>,
+    pub listeners: Vec<Box<dyn Fn(crate::json::Json) -> ()>>,
 }
 
 
 pub fn make_space_state() {
   {
-    db:  None;
-    epoch:  random_uuid ();
-    rows:  crate::hashtbl::create 64;
-    heads:  crate::hashtbl::create 16;
-    floors:  crate::hashtbl::create 16;
-    deletes_since_purge:  crate::hashtbl::create 16;
-    streams:  crate::hashtbl::create 8;
-    listeners:  Vec::new();
-  }
-}
+    db:  None,
+    epoch:  random_uuid (),
+    rows:  crate::hashtbl::create(64),
+    heads:  crate::hashtbl::create(16),
+    floors:  crate::hashtbl::create(16),
+    deletes_since_purge:  crate::hashtbl::create(16),
+    streams:  crate::hashtbl::create(8),
+    listeners:  Vec::new(),
+}}
 
 
 pub fn space_head<T0, T1>(state: T0, space: T1) {
-  crate::option::value (crate::hashtbl::find_opt state.heads space) /*RT-TODO label*/ default: 0
+  crate::option::value((crate::hashtbl::find_opt(state.heads, space))) , 0
 }
 
 
 pub fn space_floor<T0, T1>(state: T0, space: T1) {
-  crate::option::value (crate::hashtbl::find_opt state.floors space) /*RT-TODO label*/ default: 0
+  crate::option::value((crate::hashtbl::find_opt(state.floors, space))) , 0
 
 // --- persistence (core/src/space.ts SpaceRows) ---
 }
@@ -216,21 +221,21 @@ pub fn space_floor_key<T0>(space: T0) {
 
 
 pub fn space_persist<T0, T1>(state: T0, script: T1) {
-  match state.db /*RT-TODO with*/
-  None => ()
-  Some db => let _ = (crate::sqlite_store::exec db script)
-}
+  match state.db {
+  None => (),
+  Some(db) => let _ = (crate::sqlite_store::exec(db, script)),
+}}
 
 
 pub fn space_persist_epoch<T0>(state: T0) {
   space_persist state
     ("INSERT INTO space (space, key, value, revision) VALUES ("
-     /*RT-TODO concat*/ +  crate::string::concat ", "
+     /*RT-TODO concat*/ +  crate::string::concat(", ")
         [
-          crate::sqlite_store::sql_text space_meta;
-          crate::sqlite_store::sql_text "epoch";
-          crate::sqlite_store::sql_text state.epoch;
-          "0";
+          crate::sqlite_store::sql_text(space_meta),
+          crate::sqlite_store::sql_text("epoch"),
+          crate::sqlite_store::sql_text(state.epoch),
+          "0",
         ]
      /*RT-TODO concat*/ +  ") ON CONFLICT(space, key) DO UPDATE SET value = excluded.value;")
 
@@ -242,104 +247,109 @@ pub fn space_persist_epoch<T0>(state: T0) {
 
 
 pub fn space_attach_db<T0, T1>(state: T0, db: T1) {
-  state.db = Some db;
+  state.db = Some(db);
   (match
-     crate::sqlite_store::exec db
+     crate::sqlite_store::exec(db)
        ("INSERT INTO space (space, key, value, revision) VALUES ("
-        /*RT-TODO concat*/ +  crate::string::concat ", "
+        /*RT-TODO concat*/ +  crate::string::concat(", ")
            [
-             crate::sqlite_store::sql_text space_meta;
-             crate::sqlite_store::sql_text "epoch";
-             crate::sqlite_store::sql_text state.epoch;
-             "0";
+             crate::sqlite_store::sql_text(space_meta),
+             crate::sqlite_store::sql_text("epoch"),
+             crate::sqlite_store::sql_text(state.epoch),
+             "0",
            ]
         /*RT-TODO concat*/ +  ") ON CONFLICT(space, key) DO NOTHING;")
    /*RT-TODO with*/
-   Ok _ => (
+   Ok(_) => (
        match
-         crate::sqlite_store::query_one db [ "value" ]
-           ("FROM space WHERE space = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text space_meta
-            /*RT-TODO concat*/ +  " AND key = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text "epoch")
+         crate::sqlite_store::query_one(db, [ "value" ])
+           ("FROM space WHERE space = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text(space_meta)
+            /*RT-TODO concat*/ +  " AND key = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text("epoch"))
        /*RT-TODO with*/
-       Ok (Some [ Some epoch ]) => state.epoch = epoch
-       _: > ())
-   Err _ => ());
+       Ok(Some [ Some(epoch) ]) => state.epoch = epoch
+       _ => ())
+   Err(_) => ());
   (match
-     crate::sqlite_store::query db [ "key"; "value" ]
-       ("FROM space WHERE space = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text space_meta)
+     crate::sqlite_store::query(db, [ "key", "value" ])
+       ("FROM space WHERE space = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text(space_meta))
    /*RT-TODO with*/
-   Ok rows =>
+   Ok(rows) =>
        crate::list::iter
-         (match /*RT-TODO function*/
-           | [ Some key; Some value ]
-             if /*RT-TODO guard*/ crate::string::length key > 6 && crate::string::sub key 0 6 = "floor:" -> (
-               match int_of_string_opt value /*RT-TODO with*/
-               Some floor =>
-                   crate::hashtbl::replace state.floors
-                     (crate::string::sub key 6 (crate::string::length key - 6))
-                     floor
-               None => ())
-           _: > ())
+         (match arg0 {
+           | [ Some(key), Some(value) ]
+             if /*RT-TODO guard*/ crate::string::length(key) > 6 && crate::string::sub(key, 0, 6) = "floor:" -> (
+               match int_of_string_opt value {
+               Some(floor) =>
+                   crate::hashtbl::replace(state.floors)
+                     (crate::string::sub(key, 6, (crate::string::length(key) - 6)))
+                     floor,
+               None => ()),
+               }
+           _ => ()),
+         }
          rows
-   Err _ => ());
+   Err(_) => ());
   match
-    crate::sqlite_store::query db [ "space"; "key"; "value"; "revision" ]
-      ("FROM space WHERE space <> "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text space_meta
+    crate::sqlite_store::query(db, [ "space", "key", "value", "revision" ])
+      ("FROM space WHERE space <> "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text(space_meta)
        /*RT-TODO concat*/ +  " ORDER BY space, revision")
   /*RT-TODO with*/
-  Ok rows =>
+  Ok(rows) =>
       crate::list::iter
-        (match /*RT-TODO function*/
-          [ Some space; Some key; value; Some revision ] => (
-              match int_of_string_opt revision /*RT-TODO with*/
-              Some revision =>
-                  crate::hashtbl::replace state.rows (space, key)
-                    { stored:  value; revision };
-                  if revision > space_head state space { /*RT-TODO if-then*/
-                    crate::hashtbl::replace state.heads space revision
-              None => ())
-          _: > ())
+        (match arg0 {
+          [ Some(space), Some(key), value, Some(revision) ] => (
+              match int_of_string_opt revision {
+              Some(revision) =>
+                  crate::hashtbl::replace(state.rows, (space, key))
+                    { stored:  value, revision };
+                  if revision > space_head state space {
+                    crate::hashtbl::replace(state.heads, space, revision),
+              None => ()),
+              }
+          _ => ()),
+        }
         rows
-  Err _ => ()
+  Err(_) => ()
 }
 
 
+}
 pub fn space_event<T0, T1>(type_: T0, data: T1) {
   crate::json::object
     [
-      ("id", crate::json::string (create_event_id ()));
-      ("created", crate::json::number (string_of_int (now_ms ())));
-      ("type", crate::json::string type_);
-      ("data", data);
+      ("id", crate::json::string((create_event_id ()))),
+      ("created", crate::json::number((string_of_int (now_ms ())))),
+      ("type_", crate::json::string(type_)),
+      ("data", data),
     ]
 }
 
 
 pub fn space_change_event<T0, T1>(space: T0, key: T1, row: space_row) {
-  match row.stored /*RT-TODO with*/
-  Some value =>
-      space_event /*RT-TODO label*/ type_: "experimental.space.updated"
+  match row.stored {
+  Some(value) =>
+      space_event , "experimental.space.updated"
         (crate::json::object
            [
-             ("space", crate::json::string space);
-             ("key", crate::json::string key);
-             ("value", crate::json::string value);
-             ("revision", crate::json::number (string_of_int row.revision));
-           ])
+             ("space", crate::json::string(space)),
+             ("key", crate::json::string(key)),
+             ("value", crate::json::string(value)),
+             ("revision", crate::json::number((string_of_int row.revision))),
+           ]),
   None =>
-      space_event /*RT-TODO label*/ type_: "experimental.space.deleted"
+      space_event , "experimental.space.deleted"
         (crate::json::object
            [
-             ("space", crate::json::string space);
-             ("key", crate::json::string key);
-             ("revision", crate::json::number (string_of_int row.revision));
-           ])
-}
+             ("space", crate::json::string(space)),
+             ("key", crate::json::string(key)),
+             ("revision", crate::json::number((string_of_int row.revision))),
+           ]),
+}}
 
 
 pub fn space_resync_event<T0>(space: T0) {
-  space_event /*RT-TODO label*/ type_: "experimental.space.resync"
-    (crate::json::object [ ("space", crate::json::string space) ])
+  space_event , "experimental.space.resync"
+    (crate::json::object [ ("space", crate::json::string(space)) ])
 
 // SpaceRows.purge: drop oldest tombstones past the limit, raise the
 // floor to the highest purged revision.
@@ -349,37 +359,37 @@ pub fn space_resync_event<T0>(space: T0) {
 pub fn space_purge<T0, T1>(state: T0, space: T1) {
   let tombstones =
     crate::hashtbl::fold
-      (|sp,, key, row, acc|
-        if sp = space && row.stored = None { /*RT-TODO if-then*/ (key, row.revision) /*RT-TODO cons*/ :: acc
-        } else { /*RT-TODO else*/ acc)
+      (|(sp, key, row, acc)|
+        if sp == space && row.stored == None { (key, row.revision) /*RT-TODO cons*/ :: acc
+        } else { acc)
       state.rows Vec::new()
-    |> crate::list::sort (|_,, a, _,, b| compare a b)
+    |> crate::list::sort((|(_, a, _, b)| compare a b))
   ;
-  let stored = crate::list::length tombstones ;
-  if stored > space_tombstone_limit { /*RT-TODO if-then*/ {
-    let purged = crate::list::filteri (|i, _| i < stored - space_tombstone_limit) tombstones ;
-    crate::list::iter (|key,, _| crate::hashtbl::remove state.rows (space, key)) purged;
-    match crate::list::rev purged /*RT-TODO with*/
+  let stored = crate::list::length(tombstones) ;
+  if stored > space_tombstone_limit { {
+    let purged = crate::list::filteri((|i, _| i < stored - space_tombstone_limit), tombstones) ;
+    crate::list::iter((|(key, _)| crate::hashtbl::remove(state.rows, (space, key))), purged);
+    match crate::list::rev(purged) {
     (_, highest) /*RT-TODO cons*/ :: _ =>
-        crate::hashtbl::replace state.floors space highest;
+        crate::hashtbl::replace(state.floors, space, highest);
         space_persist state
-          ("DELETE FROM space WHERE space = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text space
+          ("DELETE FROM space WHERE space = "  /*RT-TODO concat*/ +  crate::sqlite_store::sql_text(space)
            /*RT-TODO concat*/ +  " AND value IS NULL AND revision <= "  /*RT-TODO concat*/ +  string_of_int highest
            /*RT-TODO concat*/ +  "; INSERT INTO space (space, key, value, revision) VALUES ("
-           /*RT-TODO concat*/ +  crate::string::concat ", "
+           /*RT-TODO concat*/ +  crate::string::concat(", ")
               [
-                crate::sqlite_store::sql_text space_meta;
-                crate::sqlite_store::sql_text (space_floor_key space);
-                crate::sqlite_store::sql_text (string_of_int highest);
-                "0";
+                crate::sqlite_store::sql_text(space_meta),
+                crate::sqlite_store::sql_text((space_floor_key space)),
+                crate::sqlite_store::sql_text((string_of_int highest)),
+                "0",
               ]
            /*RT-TODO concat*/ +  ") ON CONFLICT(space, key) DO UPDATE SET value = \
-             excluded.value;")
-    Vec::new() => ()
-  }
-}
+             excluded.value;"),
+    Vec::new() => (),
+}}}
 
 
+}}
 pub struct SpaceChange {
     pub space: String,
     pub key: String,
@@ -391,89 +401,92 @@ pub fn space_write<T0, T1>(state: T0, changes: T1) {
   let written = Vec::new() ;
   crate::list::iter
     (|change|
-      let existing = crate::hashtbl::find_opt state.rows (change.space, change.key) ;
-      match (change.value, existing) /*RT-TODO with*/
-      None, (None | Some { stored:  None; _ }) => ()
-      _: >
+      let existing = crate::hashtbl::find_opt(state.rows, (change.space, change.key)) ;
+      match (change.value, existing) {
+      None, (None | Some { stored:  None, _ }) => (),
+      _ =>
           let revision = space_head state change.space + 1 ;
-          crate::hashtbl::replace state.heads change.space revision;
-          let row = { stored:  change.value; revision } ;
-          crate::hashtbl::replace state.rows (change.space, change.key) row;
-          written:  (change.space, change.key, row) /*RT-TODO cons*/ :: written)
+          crate::hashtbl::replace(state.heads, change.space, revision);
+          let row = { stored:  change.value, revision } ;
+          crate::hashtbl::replace(state.rows, (change.space, change.key), row);
+          written:  (change.space, change.key, row) /*RT-TODO cons*/ :: written),
+      }
     changes;
-  let written = crate::list::rev written ;
+  let written = crate::list::rev(written) ;
   // SpaceRows.write commits in one transaction before listeners and
 // streams hear the changes.
-  (match state.db /*RT-TODO with*/
-   None => ()
-   Some db =>
+  (match state.db {
+   None => (),
+   Some(db) =>
        let script =
          "BEGIN IMMEDIATE;\n"
-          /*RT-TODO concat*/ +  crate::string::concat "\n"
+          /*RT-TODO concat*/ +  crate::string::concat("\n")
              (crate::list::map
-                (|space,, key,, row|
+                (|(space, key, row)|
                   "INSERT INTO space (space, key, value, revision) VALUES ("
-                   /*RT-TODO concat*/ +  crate::string::concat ", "
+                   /*RT-TODO concat*/ +  crate::string::concat(", ")
                       [
-                        crate::sqlite_store::sql_text space;
-                        crate::sqlite_store::sql_text key;
-                        crate::sqlite_store::sql_text_opt row.stored;
-                        string_of_int row.revision;
+                        crate::sqlite_store::sql_text(space),
+                        crate::sqlite_store::sql_text(key),
+                        crate::sqlite_store::sql_text_opt(row.stored),
+                        string_of_int row.revision,
                       ]
                    /*RT-TODO concat*/ +  ") ON CONFLICT(space, key) DO UPDATE SET value = "
                    /*RT-TODO concat*/ +  "excluded.value, revision = excluded.revision;")
                 written)
           /*RT-TODO concat*/ +  "\nCOMMIT;"
        ;
-       let _ = (crate::sqlite_store::exec db script));
-  // tombstone purge checks, PurgeInterval cadence per space
+       let _ = (crate::sqlite_store::exec(db, script)));
+  // tombstone purge checks, PurgeInterval cadence per space,
+  }
   let delete_counts =
     crate::list::fold_left
-      (|acc, space,, _,, row, :, space_row|
-        if row.stored = None { /*RT-TODO if-then*/
-          (space, crate::option::value (crate::list::assoc_opt space acc) /*RT-TODO label*/ default: 0 + 1)
-          /*RT-TODO cons*/ :: crate::list::remove_assoc space acc
-        } else { /*RT-TODO else*/ acc)
+      (|(acc, space, _, row, space_row)|
+        if row.stored == None {
+          (space, crate::option::value((crate::list::assoc_opt(space, acc))) , 0 + 1)
+          /*RT-TODO cons*/ :: crate::list::remove_assoc(space, acc)
+        } else { acc)
       Vec::new() written
   ;
   crate::list::iter
-    (|space,, count|
+    (|(space, count)|
       let since =
-        crate::option::value (crate::hashtbl::find_opt state.deletes_since_purge space)
-          /*RT-TODO label*/ default: (space_purge_interval - 1)
+        crate::option::value((crate::hashtbl::find_opt(state.deletes_since_purge, space)))
+          , (space_purge_interval - 1)
         + count
       ;
-      if since < space_purge_interval { /*RT-TODO if-then*/
-        crate::hashtbl::replace state.deletes_since_purge space since
-      } else { /*RT-TODO else*/ {
+      if since < space_purge_interval {
+        crate::hashtbl::replace(state.deletes_since_purge, space, since)
+      } else { {
         space_purge state space;
-        crate::hashtbl::replace state.deletes_since_purge space 0
+        crate::hashtbl::replace(state.deletes_since_purge, space, 0)
       })
     delete_counts;
   crate::list::iter
-    (|space,, key,, row|
+    (|(space, key, row)|
       let event = space_change_event space key row ;
-      crate::list::iter (|listener| listener event) state.listeners;
+      crate::list::iter((|listener| listener event), state.listeners);
       crate::hashtbl::iter
         (|_, stream|
-          match crate::hashtbl::find_opt stream.covered space /*RT-TODO with*/
-          Some covered if /*RT-TODO guard*/ row.revision > covered => stream.send event
-          _: > ())
+          match crate::hashtbl::find_opt(stream.covered, space) {
+          Some(covered) if row.revision > covered => stream.send event,
+          _ => ()),
+          }
         state.streams)
     written;
   let order =
     crate::list::fold_left
       (|acc, change|
-        if crate::list::mem change.space acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ change.space ])
+        if crate::list::mem(change.space, acc) { acc } else { acc /*RT-TODO append*/ + [ change.space ])
       Vec::new() changes
   ;
   crate::list::map
     (|space|
       let revision =
         match
-          crate::list::find_opt (|sp,, _,, _| sp = space) (crate::list::rev written)
+          crate::list::find_opt((|(sp, _, _)| sp = space), (crate::list::rev(written)))
         /*RT-TODO with*/
-        Some (_, _, row) => row.revision
+        Some((_, _, row)) => row.revision
         None => space_head state space
       ;
       (space, revision, state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int revision))
@@ -481,174 +494,186 @@ pub fn space_write<T0, T1>(state: T0, changes: T1) {
 }
 
 
+}}}
 pub fn space_rows_of<T0, T1>(state: T0, space: T1) {
   crate::hashtbl::fold
-    (|sp,, key, row, acc|
-      if sp = space { /*RT-TODO if-then*/ (key, row) /*RT-TODO cons*/ :: acc } else { /*RT-TODO else*/ acc)
+    (|(sp, key, row, acc)|
+      if sp == space { (key, row) /*RT-TODO cons*/ :: acc } else { acc)
     state.rows Vec::new()
-  |> crate::list::sort (|_,, a, _,, b| compare a.revision b.revision)
+  |> crate::list::sort((|(_, a, _, b)| compare a.revision b.revision))
 
 // Cursor: epoch.revision[.head]; another epoch or unparsable is
 // unusable (space-store parse).
 }
 
 
+}
 pub fn space_parse_cursor<T0, T1>(state: T0, cursor: T1) {
   let prefix = state.epoch  /*RT-TODO concat*/ +  "." ;
-  let lp = crate::string::length prefix ;
-  if crate::string::length cursor <= lp || crate::string::sub cursor 0 lp != prefix { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
+  let lp = crate::string::length(prefix) ;
+  if crate::string::length(cursor) <= lp || crate::string::sub(cursor, 0, lp) != prefix { None
+  } else {
     let parts =
-      crate::string::split_on_char '.'
-        (crate::string::sub cursor lp (crate::string::length cursor - lp))
+      crate::string::split_on_char('.')
+        (crate::string::sub(cursor, lp, (crate::string::length(cursor) - lp)))
     ;
     let digits s =
       s != ""
-      && crate::string::for_all (|c| c >= '0' && c <= '9') s
+      && crate::string::for_all((|c| c >= '0' && c <= '9'), s)
     ;
-    match parts /*RT-TODO with*/
-    [ since ] if /*RT-TODO guard*/ digits since => Some (int_of_string since, None)
-    [ since; head ] if /*RT-TODO guard*/ digits since && digits head =>
-        Some (int_of_string since, Some (int_of_string head))
-    _: > None
+    match parts {
+    [ since ] if digits since => Some(int_of_string since, None),
+    [ since, head ] if digits since && digits head =>
+        Some(int_of_string since, Some(int_of_string head)),
+    _ => None
 
 // SpaceStore.page: delta when the cursor is usable and every
 // deletion after it is still held, else snapshot.
+}}
+
+
 }
-
-
 pub fn space_page<T0, T1, T2, T3>(state: T0, space: T1, cursor: T2, limit: T3) {
   let head = space_head state space ;
   let position =
-    match cursor /*RT-TODO with*/
-    None => None
-    Some cursor => space_parse_cursor state cursor
+    match cursor {
+    None => None,
+    Some(cursor) => space_parse_cursor state cursor,
+    }
   ;
   let rows = space_rows_of state space ;
   let entries kept =
     crate::list::filter_map
-      (|key,, row|
+      (|(key, row)|
         crate::option::map
           (|value|
             crate::json::object
-              [ ("key", crate::json::string key); ("value", crate::json::string value) ])
+              [ ("key", crate::json::string(key)), ("value", crate::json::string(value)) ])
           row.stored)
       kept
   ;
   let page_json type_ revision kept deleted next =
     crate::json::object
       ([
-         ("type", crate::json::string type_);
-         ("space", crate::json::string space);
-         ("epoch", crate::json::string state.epoch);
-         ("revision", crate::json::number (string_of_int revision));
-         ("entries", crate::json::array (entries kept));
+         ("type_", crate::json::string(type_)),
+         ("space", crate::json::string(space)),
+         ("epoch", crate::json::string(state.epoch)),
+         ("revision", crate::json::number((string_of_int revision))),
+         ("entries", crate::json::array((entries kept))),
        ]
-      /*RT-TODO append*/ + (match deleted /*RT-TODO with*/
-         Some deleted =>
+      /*RT-TODO append*/ + (match deleted {
+         Some(deleted) =>
              [
                ( "deleted",
-                 crate::json::array (crate::list::map (|k| crate::json::string k) deleted) );
-             ]
-         None => Vec::new())
+                 crate::json::array((crate::list::map((|k| crate::json::string(k)), deleted))) ),
+             ],
+         None => Vec::new()),
+      }
       /*RT-TODO append*/ + [
           ( "cursor",
-            crate::json::string (state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int revision) );
+            crate::json::string((state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int revision)) ),
         ]
-      /*RT-TODO append*/ +       match next /*RT-TODO with*/
-      Some next => [ ("next", crate::json::string next) ]
-      None => Vec::new())
+      /*RT-TODO append*/ +       match next {
+      Some(next) => [ ("next", crate::json::string(next)) ],
+      None => Vec::new()),
+      }
   ;
   let take limit rows =
-    let /*RT-TODO rec*/ go n acc = match /*RT-TODO function*/
-      Vec::new() => (crate::list::rev acc, false)
-      row /*RT-TODO cons*/ :: rest =>
-          if n <= 0 { /*RT-TODO if-then*/ (crate::list::rev acc, true) } else { /*RT-TODO else*/ go (n - 1) (row /*RT-TODO cons*/ :: acc) rest
+    let /*RT-TODO rec*/ go n acc = match arg0 {
+      Vec::new() => (crate::list::rev(acc), false),
+      [row, rest @ ..] =>
+          if n <= 0 { (crate::list::rev(acc), true) } else { go (n - 1) (row /*RT-TODO cons*/ :: acc) rest,
+    }
     ;
     go limit Vec::new() rows
   ;
-  match position /*RT-TODO with*/
-  | Some (since, None)
+  match position {
+  | Some((since, None))
     if /*RT-TODO guard*/ head >= since && space_floor state space <= since ->
       let delta =
-        crate::list::filter (|_,, row| row.revision > since) rows
+        crate::list::filter((|(_, row)| row.revision > since), rows)
       ;
       let kept, more = take limit delta ;
       let revision =
-        match crate::list::rev kept /*RT-TODO with*/
-        (_, row) /*RT-TODO cons*/ :: _ => row.revision
-        Vec::new() => since
+        match crate::list::rev(kept) {
+        (_, row) /*RT-TODO cons*/ :: _ => row.revision,
+        Vec::new() => since,
+        }
       ;
       let deleted =
         crate::list::filter_map
-          (|key,, row| if row.stored = None { /*RT-TODO if-then*/ Some key } else { /*RT-TODO else*/ None)
+          (|(key, row)| if row.stored = None { Some key } else { None)
           kept
       ;
-      ( page_json /*RT-TODO label*/ type_: "delta" revision kept /*RT-TODO label*/ deleted: (Some deleted)
-          /*RT-TODO label*/ next: 
-            (if more { /*RT-TODO if-then*/
-               Some (state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int revision)
-             } else { /*RT-TODO else*/ None),
-        crate::list::length kept )
-  _: >
+      ( page_json , "delta" revision kept , (Some(deleted))
+          , 
+            (if more {
+               Some(state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int revision)
+             } else { None),
+        crate::list::length(kept) )
+  _ =>
       let since, until =
-        match position /*RT-TODO with*/
-        | Some (since, Some head_cursor)
+        match position {
+        | Some(since, Some(head_cursor))
           if /*RT-TODO guard*/ since <= head_cursor && head >= head_cursor ->
             (since, head_cursor)
-        _: > (0, head)
+        _ => (0, head),
+        }
       ;
       let live =
         crate::list::filter
-          (|_,, row|
+          (|(_, row)|
             row.stored != None && row.revision > since
             && row.revision <= until)
           rows
       ;
       let kept, more = take limit live ;
       let revision =
-        if more { /*RT-TODO if-then*/
-          match crate::list::rev kept /*RT-TODO with*/
-          (_, row) /*RT-TODO cons*/ :: _ => row.revision
-          Vec::new() => since
-        } else { /*RT-TODO else*/ until
+        if more {
+          match crate::list::rev(kept) {
+          (_, row) /*RT-TODO cons*/ :: _ => row.revision,
+          Vec::new() => since,
+          }
+        } else { until
       ;
       let next =
-        if more { /*RT-TODO if-then*/
+        if more {
           Some
-            (crate::printf::sprintf "{}.{}.{}" state.epoch revision until)
-        } else { /*RT-TODO else*/ if head > until { /*RT-TODO if-then*/
-          Some (state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int until)
-        } else { /*RT-TODO else*/ None
+            (crate::printf::sprintf("{}.{}.{}", state.epoch, revision, until))
+        } else { if head > until {
+          Some(state.epoch  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  string_of_int until)
+        } else { None
       ;
-      ( page_json /*RT-TODO label*/ type_: "snapshot" revision kept /*RT-TODO label*/ deleted: None next,
-        crate::list::length kept )
-}
+      ( page_json , "snapshot" revision kept , None next,
+        crate::list::length(kept) ),
+}}
 
 
+}}}}}}
 pub fn space_sync<T0, T1>(state: T0, requests: T1) {
   let budget = space_batch_size ;
   let pages = Vec::new() ;
   crate::list::iter
-    (|space,, cursor|
-      if budget > 0 { /*RT-TODO if-then*/ {
+    (|(space, cursor)|
+      if budget > 0 { {
         let page, used = space_page state space cursor budget ;
         budget:  budget - used;
         pages:  page /*RT-TODO cons*/ :: pages
       })
     requests;
-  crate::list::rev pages
+  crate::list::rev(pages)
 }
 
 
+}
 pub fn space_attach<T0, T1, T2>(state: T0, stream: T1, send: T2) {
-  crate::hashtbl::replace state.streams stream
-    { send; covered:  crate::hashtbl::create 8 }
+  crate::hashtbl::replace(state.streams, stream)
+    { send, covered:  crate::hashtbl::create(8) }
 }
 
 
 pub fn space_detach<T0, T1>(state: T0, stream: T1) {
- crate::hashtbl::remove state.streams stream
+ crate::hashtbl::remove(state.streams, stream)
 
 // SpaceStore.subscribe catch-up: budget across spaces, resync when
 // the changes do not fit or the cursor is unusable.
@@ -656,56 +681,59 @@ pub fn space_detach<T0, T1>(state: T0, stream: T1) {
 
 
 pub fn space_subscribe<T0, T1, T2>(state: T0, stream: T1, requests: T2) {
-  match crate::hashtbl::find_opt state.streams stream /*RT-TODO with*/
-  None => false
-  Some attached =>
+  match crate::hashtbl::find_opt(state.streams, stream) {
+  None => false,
+  Some(attached) =>
       let budget = space_batch_size ;
       crate::list::iter
-        (|space,, cursor|
+        (|(space, cursor)|
           let position = space_parse_cursor state cursor ;
           let head = space_head state space ;
           let resync read =
             budget:  max 0 (budget - read);
-            crate::hashtbl::replace attached.covered space 0;
+            crate::hashtbl::replace(attached.covered, space, 0);
             attached.send (space_resync_event space)
           ;
-          match position /*RT-TODO with*/
-          | Some (since, None)
+          match position {
+          | Some((since, None))
             if /*RT-TODO guard*/ budget > 0 && head >= since
                  && space_floor state space <= since ->
               let delta =
                 crate::list::filter
-                  (|_,, row| row.revision > since)
+                  (|(_, row)| row.revision > since)
                   (space_rows_of state space)
               ;
-              if crate::list::length delta > budget { /*RT-TODO if-then*/
-                resync (crate::list::length delta)
-              } else { /*RT-TODO else*/ {
-                budget:  budget - crate::list::length delta;
+              if crate::list::length(delta) > budget {
+                resync (crate::list::length(delta))
+              } else { {
+                budget:  budget - crate::list::length(delta),
                 let covered =
-                  match crate::list::rev delta /*RT-TODO with*/
-                  (_, row) /*RT-TODO cons*/ :: _ => row.revision
-                  Vec::new() => since
+                  match crate::list::rev(delta) {
+                  (_, row) /*RT-TODO cons*/ :: _ => row.revision,
+                  Vec::new() => since,
+                  }
                 ;
-                crate::hashtbl::replace attached.covered space covered;
+                crate::hashtbl::replace(attached.covered, space, covered);
                 crate::list::iter
-                  (|key,, row|
+                  (|(key, row)|
                     attached.send (space_change_event space key row))
                   delta
               }
-          _: > resync 0)
+          _ => resync 0),
+          }
         requests;
-      true
+      true,
+}}
+
+
 }
-
-
 pub fn space_unsubscribe<T0, T1, T2>(state: T0, stream: T1, spaces: T2) {
-  match crate::hashtbl::find_opt state.streams stream /*RT-TODO with*/
-  None => false
-  Some attached =>
-      crate::list::iter (crate::hashtbl::remove attached.covered) spaces;
-      true
-}
+  match crate::hashtbl::find_opt(state.streams, stream) {
+  None => false,
+  Some(attached) =>
+      crate::list::iter((crate::hashtbl::remove(attached.covered)), spaces);
+      true,
+}}
 
 
 pub fn space_reset<T0>(state: T0) {
@@ -717,7 +745,7 @@ pub fn space_reset<T0>(state: T0) {
 
 
 pub fn valid_space_name<T0>(name: T0) {
-  let len = crate::string::length name ;
+  let len = crate::string::length(name) ;
   len >= 1 && len <= 128
   && crate::string::for_all
        (|c|
@@ -730,70 +758,71 @@ pub fn valid_space_name<T0>(name: T0) {
 
 
 pub fn valid_space_key<T0>(key: T0) {
-  let len = crate::string::length key ;
+  let len = crate::string::length(key) ;
   len >= 1 && len <= 1024
 }
 
 
 pub fn repeated<T0>(names: T0) {
-  crate::list::length (crate::list::sort_uniq crate::string::compare names) != crate::list::length names
+  crate::list::length((crate::list::sort_uniq(crate)::string::compare names)) != crate::list::length(names)
 }
 
 
 pub fn repeated_space() {
-  invalid /*RT-TODO label*/ field: "spaces" "Each space may appear only once"
+  invalid , "spaces" "Each space may appear only once"
 }
 
 
 pub fn stream_not_found() {
-  invalid /*RT-TODO label*/ kind: "stream_not_found" /*RT-TODO label*/ field: "stream"
+  invalid , "stream_not_found" , "stream"
     "No open event stream has this ID"
 }
 
 
 pub fn space_handler<T0, T1, T2>(state: T0, operation: T1, request: T2) {
-  match operation /*RT-TODO with*/
+  match operation {
   "space.write" => (
-      match parse_body request /*RT-TODO with*/
-      Err response => Some response
-      Ok payload => (
-          match crate::json::find "changes" payload /*RT-TODO with*/
-          | Some (crate::json::array items)
-            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length items <= space_max_changes ->
+      match parse_body request {
+      Err(response) => Some(response),
+      Ok(payload) => (
+          match crate::json::find("changes", payload) {
+          | Some(crate::json::array(items))
+            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length(items) <= space_max_changes ->
               let changes =
                 crate::list::filter_map
                   (|item|
                     match
                       ( string_field item "space",
                         string_field item "key",
-                        crate::json::find "value" item )
+                        crate::json::find("value", item) )
                     /*RT-TODO with*/
-                    | Some space, Some key, Some (crate::json::string value)
+                    | Some(space), Some(key), Some(crate::json::string(value))
                       if /*RT-TODO guard*/ valid_space_name space && valid_space_key key ->
-                        Some { space; key; value:  Some value }
-                    | Some space, Some key, Some crate::json::null
+                        Some { space, key, value:  Some value }
+                    | Some(space), Some(key), Some crate::json::null
                       if /*RT-TODO guard*/ valid_space_name space && valid_space_key key ->
-                        Some { space; key; value:  None }
-                    _: > None)
+                        Some { space, key, value:  None }
+                    _ => None)
                   items
               ;
-              if crate::list::length changes != crate::list::length items { /*RT-TODO if-then*/
-                Some (invalid /*RT-TODO label*/ field: "changes" "Invalid space change")
-              } else { /*RT-TODO else*/
+              if crate::list::length(changes) != crate::list::length(items) {
+                Some(invalid , "changes" "Invalid space change")
+              } else {
                 let bytes =
                   crate::list::fold_left
                     (|total, change|
                       total
-                      + match change.value /*RT-TODO with*/
-                        None => 0
-                        Some value => crate::string::length value)
+                      + match change.value {
+                        None => 0,
+                        Some(value) => crate::string::length(value)),
+                      }
                     0 changes
                 ;
-                if bytes > space_max_value_bytes { /*RT-TODO if-then*/
+                if bytes > space_max_value_bytes {
                   Some
-                    (invalid /*RT-TODO label*/ field: "changes"
+                    (invalid , "changes"
                        "Values exceed 1 MiB of UTF-8 in total")
-                } else { /*RT-TODO else*/
+                } else {
                   let heads = space_write state changes ;
                   Some
                     (json
@@ -802,112 +831,123 @@ pub fn space_handler<T0, T1, T2>(state: T0, operation: T1, request: T2) {
                             ( "spaces",
                               crate::json::array
                                 (crate::list::map
-                                   (|space,, revision,, cursor|
+                                   (|(space, revision, cursor)|
                                      crate::json::object
                                        [
-                                         ("space", crate::json::string space);
+                                         ("space", crate::json::string(space)),
                                          ( "revision",
                                            crate::json::number
-                                             (string_of_int revision) );
-                                         ("cursor", crate::json::string cursor);
+                                             (string_of_int revision) ),
+                                         ("cursor", crate::json::string(cursor)),
                                        ])
-                                   heads) );
+                                   heads) ),
                           ]))
-          _: >
+          _ =>
               Some
-                (invalid /*RT-TODO label*/ field: "changes"
-                   "changes must hold 1 to 1024 changes")))
+                (invalid , "changes"
+                   "changes must hold 1 to 1024 changes"))),
+          },
+      },
   "space.sync" => (
-      match parse_body request /*RT-TODO with*/
-      Err response => Some response
-      Ok payload => (
-          match crate::json::find "spaces" payload /*RT-TODO with*/
-          | Some (crate::json::array items)
-            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length items <= space_max_spaces ->
+      match parse_body request {
+      Err(response) => Some(response),
+      Ok(payload) => (
+          match crate::json::find("spaces", payload) {
+          | Some(crate::json::array(items))
+            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length(items) <= space_max_spaces ->
               let requests =
                 crate::list::filter_map
                   (|item|
-                    match string_field item "space" /*RT-TODO with*/
-                    Some space if /*RT-TODO guard*/ valid_space_name space =>
-                        Some (space, string_field item "cursor")
-                    _: > None)
+                    match string_field item "space" {
+                    Some(space) if valid_space_name space =>
+                        Some(space, string_field item "cursor"),
+                    _ => None),
+                    }
                   items
               ;
-              if crate::list::length requests != crate::list::length items { /*RT-TODO if-then*/
-                Some (invalid /*RT-TODO label*/ field: "spaces" "Invalid space")
-              } else { /*RT-TODO else*/ if repeated (crate::list::map fst requests) { /*RT-TODO if-then*/
-                Some (repeated_space ())
-              } else { /*RT-TODO else*/
+              if crate::list::length(requests) != crate::list::length(items) {
+                Some(invalid , "spaces" "Invalid space")
+              } else { if repeated (crate::list::map(fst, requests)) {
+                Some(repeated_space ())
+              } else {
                 Some
                   (json
                      (crate::json::object
-                        [ ("pages", crate::json::array (space_sync state requests)) ]))
-          _: >
+                        [ ("pages", crate::json::array((space_sync state requests))) ]))
+          _ =>
               Some
-                (invalid /*RT-TODO label*/ field: "spaces" "spaces must hold 1 to 100 spaces")))
+                (invalid , "spaces" "spaces must hold 1 to 100 spaces"))),
+          },
+      },
   "space.subscribe" => (
-      match parse_body request /*RT-TODO with*/
-      Err response => Some response
-      Ok payload => (
-          match (string_field payload "stream", crate::json::find "spaces" payload) /*RT-TODO with*/
-          | Some stream, Some (crate::json::array items)
-            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length items <= space_max_spaces ->
+      match parse_body request {
+      Err(response) => Some(response),
+      Ok(payload) => (
+          match (string_field payload "stream", crate::json::find("spaces", payload)) {
+          | Some(stream), Some(crate::json::array(items))
+            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length(items) <= space_max_spaces ->
               let requests =
                 crate::list::filter_map
                   (|item|
                     match
                       (string_field item "space", string_field item "cursor")
                     /*RT-TODO with*/
-                    Some space, Some cursor if /*RT-TODO guard*/ valid_space_name space =>
-                        Some (space, cursor)
-                    _: > None)
+                    Some(space), Some cursor if /*RT-TODO guard*/ valid_space_name space =>
+                        Some((space, cursor))
+                    _ => None)
                   items
               ;
-              if crate::list::length requests != crate::list::length items { /*RT-TODO if-then*/
-                Some (invalid /*RT-TODO label*/ field: "spaces" "Invalid space")
-              } else { /*RT-TODO else*/ if repeated (crate::list::map fst requests) { /*RT-TODO if-then*/
-                Some (repeated_space ())
-              } else { /*RT-TODO else*/ if space_subscribe state stream requests { /*RT-TODO if-then*/
-                Some no_content
-              } else { /*RT-TODO else*/ Some (stream_not_found ())
-          _: > Some (invalid /*RT-TODO label*/ field: "spaces" "Invalid subscribe request")))
+              if crate::list::length(requests) != crate::list::length(items) {
+                Some(invalid , "spaces" "Invalid space")
+              } else { if repeated (crate::list::map(fst, requests)) {
+                Some(repeated_space ())
+              } else { if space_subscribe state stream requests {
+                Some(no_content)
+              } else { Some(stream_not_found ())
+          _ => Some(invalid , "spaces" "Invalid subscribe request"))),
+          },
+      },
   "space.unsubscribe" => (
-      match parse_body request /*RT-TODO with*/
-      Err response => Some response
-      Ok payload => (
-          match (string_field payload "stream", crate::json::find "spaces" payload) /*RT-TODO with*/
-          | Some stream, Some (crate::json::array items)
-            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length items <= space_max_spaces ->
+      match parse_body request {
+      Err(response) => Some(response),
+      Ok(payload) => (
+          match (string_field payload "stream", crate::json::find("spaces", payload)) {
+          | Some(stream), Some(crate::json::array(items))
+            if /*RT-TODO guard*/ items != Vec::new() && crate::list::length(items) <= space_max_spaces ->
               let spaces =
                 crate::list::filter_map
-                  (match /*RT-TODO function*/
-                    crate::json::string space if /*RT-TODO guard*/ valid_space_name space =>
-                        Some space
-                    _: > None)
+                  (match arg0 {
+                    crate::json::string(space, if, valid_space_name, space) =>
+                        Some(space),
+                    _ => None),
+                  }
                   items
               ;
-              if crate::list::length spaces != crate::list::length items { /*RT-TODO if-then*/
-                Some (invalid /*RT-TODO label*/ field: "spaces" "Invalid space")
-              } else { /*RT-TODO else*/ if repeated spaces { /*RT-TODO if-then*/ Some (repeated_space ())
-              } else { /*RT-TODO else*/ if space_unsubscribe state stream spaces { /*RT-TODO if-then*/
-                Some no_content
-              } else { /*RT-TODO else*/ Some (stream_not_found ())
-          _: > Some (invalid /*RT-TODO label*/ field: "spaces" "Invalid unsubscribe request")))
+              if crate::list::length(spaces) != crate::list::length(items) {
+                Some(invalid , "spaces" "Invalid space")
+              } else { if repeated spaces { Some(repeated_space ())
+              } else { if space_unsubscribe state stream spaces {
+                Some(no_content)
+              } else { Some(stream_not_found ())
+          _ => Some(invalid , "spaces" "Invalid unsubscribe request"))),
+          },
+      },
   "space.reset" =>
       space_reset state;
-      Some no_content
-  _: > None
+      Some(no_content),
+  _ => None
 
 // ================= generate (handlers/generate.ts) =================
-}
+}}
 
 
+}}}}}}}}}}
 pub enum GenError {
-    Model_not_found({ provider : String; model : String; message : String }),
-    Unsupported_model({ provider : String; model : String; capability : String; message : String; }),
-    Invalid_request({ message : String;Option<field : String> }),
-    Provider_request({ provider : String; reason : String; message : String;Option<status : i64>;Option<retry_after_ms : i64>; }),
-    Unavailable({ message : String;Option<service : String> }),
-    Video_not_found({ id : String; message : String }),
+    Model_not_found { provider: String, model: String, message: String },
+    Unsupported_model { provider: String, model: String, capability: String, message: String },
+    Invalid_request { message: String, field: Option<String> },
+    Provider_request { provider: String, reason: String, message: String, status: Option<i64>, retry_after_ms: Option<i64> },
+    Unavailable { message: String, service: Option<String> },
+    Video_not_found { id: String, message: String },
 }
 

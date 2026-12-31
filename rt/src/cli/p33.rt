@@ -14,7 +14,7 @@ pub fn session_list_command(args: RtAny) -> RtAny {
       else if has_version args then print_version ()
       else
         match
-          parse_spec command: "opencode session list"
+          parse_spec command: "opencode Vec<session>"
             value_flags: 
               [ ("--max-count", "--max-count"); ("-n", "--max-count");
                 ("--format", "--format") ]
@@ -24,8 +24,8 @@ pub fn session_list_command(args: RtAny) -> RtAny {
         | Ok parsed -> (
             let format =
               match value_of parsed "--format" with
-              | None | Some "table" -> Ok Session_cmd.Table
-              | Some "json" -> Ok Session_cmd.Json
+              | None | Some "table" -> Ok crate::session_cmd::Table
+              | Some "json" -> Ok crate::session_cmd::Json
               | Some other ->
                   Error
                     (format!
@@ -54,7 +54,7 @@ pub fn session_list_command(args: RtAny) -> RtAny {
                          None
                      with
                      | Error message -> prerr_endline message; 1
-                     | Ok (Json.Array rows) ->
+                     | Ok (crate::json::Array rows) ->
                          let directory = rt_sys_getcwd () ;
                          let entries =
                            rt_list_filter_map
@@ -66,8 +66,8 @@ pub fn session_list_command(args: RtAny) -> RtAny {
                                      match crate::json::find "time" row with
                                      | Some t -> (
                                          match crate::json::find name t with
-                                         | Some (Json.Number raw) ->
-                                             crate::int64::of_string_opt raw
+                                         | Some (crate::json::Number raw) ->
+                                             crate::i64::of_string_opt raw
                                          | _ -> None)
                                      | None -> None
                                    ;
@@ -98,14 +98,14 @@ pub fn session_list_command(args: RtAny) -> RtAny {
                                      })
                              rows
                          ;
-                         print_string (crate::session_cmd::list_output format entries);
+                         print_string ( crate_::session_cmd::list_output format entries);
                          0
                      | Ok _ -> prerr_endline "Invalid response from server"; 1)
                  | Ok None ->
                 let ctx = load_context () ;
                 let directory = rt_sys_getcwd () ;
                 print_string
-                  (crate::session_cmd::list ctx.store
+                  ( crate_::session_cmd::list ctx.store
                      project_id: (project_id_of directory) ~directory ?max_count
                      ~format ());
                 close_context ctx;
@@ -168,14 +168,14 @@ pub fn session_delete_command(args: RtAny) -> RtAny {
                     | None -> prerr_endline "Could not reach server"; 1)
                 | Ok None ->
                 let ctx = load_context () ;
-                let result = crate::session_cmd::delete ctx.store session_id ;
+                let result_ = crate::session_cmd::delete ctx.store session_id ;
                 (match result with
                  | Ok output ->
                      crate::console_watch::on_session_deleted session_id;
                      crate::browser_tools::on_session_deleted session_id;
                      (match ctx.wired with
                       | Some wired ->
-                          ignore (crate::store_wiring::remove_session wired session_id)
+                          ignore ( crate_::store_wiring::remove_session wired session_id)
                       | None -> ());
                      print_string output
                  | Error message -> prerr_endline message);
@@ -216,7 +216,7 @@ pub fn export_picker(sessions: RtAny) -> RtAny {
                     else id
                   ;
                   format! "│  ● %s (%s - %s)" title
-                    (crate::session_cmd::format_updated updated) short
+                    ( crate_::session_cmd::format_updated updated) short
                 else "│  ○ " + title)
               filtered
           @ [ "│  ↑/↓ to select • Enter: confirm • Type: to search"; "└" ]
@@ -224,7 +224,7 @@ pub fn export_picker(sessions: RtAny) -> RtAny {
         (filtered, lines)
       ;
       let term_mode =
-        crate::platform::terminal::create rt_unix_stdin windows: Platform.Terminal.Raw_isig
+        crate::platform::terminal::create rt_unix_stdin windows: crate::platform::Terminal.Raw_isig
           (fun original ->
             { original with rt_unix_c_icanon = false; c_echo = false; c_vmin = 1;
               c_vtime = 0 })
@@ -339,7 +339,7 @@ pub fn session_export_command(args: RtAny) -> RtAny {
               ;
               match remote_data endpoint method_: "GET" path None with
               | Ok data ->
-                  print_string (crate::json::to_string_pretty data + "\n");
+                  print_string ( crate_::json::to_string_pretty data + "\n");
                   0
               | Error message ->
                   prerr_endline message;
@@ -348,7 +348,7 @@ pub fn session_export_command(args: RtAny) -> RtAny {
             let export_local session_id =
               let ctx = load_context () ;
               let directory = rt_sys_getcwd () ;
-              let result =
+              let result_ =
                 crate::session_cmd::export_by_id ctx.store
                   project_id: (project_id_of directory) ~directory ~sanitize
                   session_id
@@ -405,7 +405,7 @@ pub fn session_export_command(args: RtAny) -> RtAny {
                                    (remote_location_query ()))
                                 None
                             with
-                            | Ok (Json.Array rows) ->
+                            | Ok (crate::json::Array rows) ->
                                 rt_list_filter_map
                                   (fun row ->
                                     match remote_string row "id" with
@@ -415,16 +415,15 @@ pub fn session_export_command(args: RtAny) -> RtAny {
                                           match crate::json::find "time" row with
                                           | Some t -> (
                                               match crate::json::find "updated" t with
-                                              | Some (Json.Number raw) ->
+                                              | Some (crate::json::Number raw) ->
                                                   rt_option_value
-                                                    (crate::int64::of_string_opt raw)
+                                                    ( crate_::i64::of_string_opt raw)
                                                     default: 0L
                                               | _ -> 0L)
                                           | None -> 0L
                                         ;
                                         Some
-                                          ( id,
-                                            crate::session_cmd::export_picker_label ~id
+                                          ( id, crate_::session_cmd::export_picker_label ~id
                                               (remote_string row "title"),
                                             updated ))
                                   rows
@@ -433,15 +432,14 @@ pub fn session_export_command(args: RtAny) -> RtAny {
                             let ctx = load_context () ;
                             let listed =
                               crate::session_store::list ctx.store
-                                parent: Session_store.Root
+                                parent: crate::session_store::Root
                                 directory: (rt_sys_getcwd ())
                                 limit: crate::session_cmd::export_picker_limit ()
                             ;
                             let sessions =
                               rt_list_map
                                 (fun session ->
-                                  ( session.crate::session::id,
-                                    crate::session_cmd::export_picker_label
+                                  ( session.crate::session::id, crate_::session_cmd::export_picker_label
                                       id: session.crate::session::id
                                       session.crate::session::title,
                                     session.crate::session::time_updated ))
@@ -544,21 +542,21 @@ pub fn session_import_command(args: RtAny) -> RtAny {
                           else dir
                       | _ -> rt_sys_getcwd ()
                     ;
-                    let result =
+                    let result_ =
                       crate::session_cmd::import_into ~directory
                         project_id: (project_id_of directory) ctx.store text
                     ;
                     (match result with
-                     | Ok (Session_cmd.Imported session_id) ->
+                     | Ok (crate::session_cmd::Imported session_id) ->
                          (match crate::session_store::get ctx.store session_id with
                           | Some session -> persist_session ctx session
                           | None -> ());
                          print_string
-                           (crate::session_cmd::import_output
-                              (Session_cmd.Imported session_id))
-                     | Ok Session_cmd.Already_exists ->
+                           ( crate_::session_cmd::import_output
+                              (crate::session_cmd::Imported session_id))
+                     | Ok crate::session_cmd::Already_exists ->
                          prerr_string
-                           (crate::session_cmd::import_output Session_cmd.Already_exists)
+                           ( crate_::session_cmd::import_output crate::session_cmd::Already_exists)
                      | Error message -> prerr_endline message);
                     close_context ctx;
                     (match result with Ok _ -> 0 | Error _ -> 1)))

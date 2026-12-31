@@ -8,6 +8,7 @@ use super::*;
 // ---------- pdf.ts needsPassword ----------
 
 pub mod pdf {
+}
 pub enum Value {
     VString(String),
     VNumber(f64),
@@ -41,7 +42,7 @@ pub fn skip(text: &str, at: RtTodo) { // RT-TODO: signature types for skip
       } else { at
       } /*close-if*/
 }
-
+}}}
 pub fn hex_decode(hex: RtTodo) { // RT-TODO: signature types for hex_decode
       let hex =
         let buf = rt_buffer_create((rt_string_length(hex)));
@@ -66,7 +67,7 @@ pub fn hex_decode(hex: RtTodo) { // RT-TODO: signature types for hex_decode
       rt_string_init((rt_string_length(hex) / 2)) (|i|
           rt_char_chr ((value hex.as_bytes()[(2 * i) as usize] << 4) | value hex.as_bytes()[(2 * i + 1) as usize]))
 }
-
+}}
 pub fn literal(text: &str, start: RtTodo) { // RT-TODO: signature types for literal
       let buf = rt_buffer_create(32);
       let depth = Box::new(1);
@@ -146,7 +147,7 @@ pub fn literal(text: &str, start: RtTodo) { // RT-TODO: signature types for lite
       } /*close-arm*/
       } /*close-match*/
 }
-
+}}}}
 pub fn parse(text: &str, start: RtTodo) { // RT-TODO: signature types for parse
       let index = skip(text, start);
       if index >= rt_string_length(text) { None
@@ -163,12 +164,12 @@ pub fn parse(text: &str, start: RtTodo) { // RT-TODO: signature types for parse
           } else /*record*/ { if at >= rt_string_length(text) { None
           } else {
             match parse(text, at) {
-            Some (VString key, key_end)
-              when rt_string_length(key) > 0 && key.as_bytes()[(0) as usize] == b'/' -> (
+            Some((VString(key), key_end))
+              if rt_string_length(key) > 0 && key.as_bytes()[(0) as usize] == b'/' => { (
                 match parse(text, key_end) {
                 Some(value, value_end) => { 
                     entries(value_end)
-                      ((rt_string_sub(key, 1, (rt_string_length(key) - 1)), value) /*:: cons*/ + acc)
+                      (vec![(rt_string_sub(key, 1, (rt_string_length(key) - 1)), value)] + acc)
                 } /*close-arm*/
                 None => { None)
                 } /*close-arm*/
@@ -197,7 +198,7 @@ pub fn parse(text: &str, start: RtTodo) { // RT-TODO: signature types for parse
           } else { if at >= rt_string_length(text) { None
           } else {
             match parse(text, at) {
-            Some(value, value_end) => { items(value_end, (value /*:: cons*/ + acc))
+            Some(value, value_end) => { items(value_end, (vec![value] + acc))
             } /*close-arm*/
             None => { None
             } /*close-arm*/
@@ -221,7 +222,7 @@ pub fn parse(text: &str, start: RtTodo) { // RT-TODO: signature types for parse
         } else { if token == "false" { Some (VBool false, (*stop))
         } else {
           match rt_float_of_string_opt(token) {
-          None => { if token == "" then None(else) Some (VUndefined, (*stop))
+          None => { if token == "" { None } else { Some((VUndefined, (*stop))) }
           } /*close-arm*/
           Some(number) => { 
               // indirect reference: <int> <int> R
@@ -268,7 +269,8 @@ pub fn parse(text: &str, start: RtTodo) { // RT-TODO: signature types for parse
         } /*close-arm*/
         } /*close-match*/
 }
-
+}}}}}}}}}
+}
 pub fn find_all(text: &str, needle: RtTodo) { // RT-TODO: signature types for find_all
       let go = |from, acc|
         let search = |i|
@@ -281,13 +283,13 @@ pub fn find_all(text: &str, needle: RtTodo) { // RT-TODO: signature types for fi
         match search(from) {
         None => { rt_list_rev(acc)
         } /*close-arm*/
-        Some(i) => { go((i + 1), (i /*:: cons*/ + acc))
+        Some(i) => { go((i + 1), (vec![i] + acc))
         } /*close-arm*/
         } /*close-match*/
     ;
       go(0) Vec::new()
 }
-
+}
 pub fn last_value(accept: RtTodo, text: &str, key: &str) { // RT-TODO: signature types for last_value
       let needle = "/" + /*^*/ key;
       find_all(text, needle)
@@ -307,7 +309,7 @@ pub fn last_value(accept: RtTodo, text: &str, key: &str) { // RT-TODO: signature
                    match accept {
                    None => { Some(value)
                    } /*close-arm*/
-                   Some(accept) => { if accept value(then, Some(value), else, None))
+                   Some(accept) => { if accept(value) { Some(value) } else { None }
                    } /*close-arm*/
                    } /*close-match*/
                } /*close-arm*/
@@ -315,7 +317,7 @@ pub fn last_value(accept: RtTodo, text: &str, key: &str) { // RT-TODO: signature
                } /*close-arm*/
                } /*close-match*/
 }
-
+}
 pub fn encrypt_dictionary(text: &str) { // RT-TODO: signature types for encrypt_dictionary
       match last_value(text, "Encrypt") /*record*/ {
       Some(VDict(_) as dict) => { Some(dict)
@@ -332,8 +334,7 @@ pub fn encrypt_dictionary(text: &str) { // RT-TODO: signature types for encrypt_
                  let after = index + rt_string_length(marker);
                  let after_ok =
                    after >= rt_string_length(text)
-                   || not
-                        ((text.as_bytes()[(after) as usize] >= b'A' && text.as_bytes()[(after) as usize] <= b'Z')
+                   || !                        ((text.as_bytes()[(after) as usize] >= b'A' && text.as_bytes()[(after) as usize] <= b'Z')
                          || (text.as_bytes()[(after) as usize] >= b'a' && text.as_bytes()[(after) as usize] <= b'z')
                          || (text.as_bytes()[(after) as usize] >= b'0' && text.as_bytes()[(after) as usize] <= b'9'))
     ;
@@ -345,30 +346,30 @@ pub fn encrypt_dictionary(text: &str) { // RT-TODO: signature types for encrypt_
                    _ => { None)
                    } /*close-arm*/
                    } /*close-match*/
-      | _ -> None
+      _ => { None }
                  } /*close-if*/
       } /*close-arm*/
       } /*close-match*/
 }
 
-pub const padding = hex_decode("28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a");
+pub fn padding() -> String { hex_decode("28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a") } // RT-TODO: lazy const -> fn
 
 pub fn rc4(key: &str, data: RtTodo) { // RT-TODO: signature types for rc4
       let state = rt_array_init(256, (|i| i));
       let j = Box::new(0);
-      for i == 0 to 255 {
+      for i in 0..=255 {
         *j = ((*j) + state[(i) as usize] + rt_char_code key.as_bytes()[(i % rt_string_length(key)) as usize]) & 255;
         let tmp = state[(i) as usize];
-        state[(i) as usize] <- state[((*j)) as usize];
-        state[((*j)) as usize] <- tmp
+        state[(i) as usize] = state[((*j)) as usize];
+        state[((*j)) as usize] = tmp
       };
-      let i = Box::new(0) and j == Box::new(0);
+      let i = Box::new(0); let j = Box::new(0);
       rt_string_init((rt_string_length(data))) (|n|
           *i = ((*i) + 1) & 255;
           *j = ((*j) + state[((*i)) as usize]) & 255;
           let tmp = state[((*i)) as usize];
-          state[((*i)) as usize] <- state[((*j)) as usize];
-          state[((*j)) as usize] <- tmp;
+          state[((*i)) as usize] = state[((*j)) as usize];
+          state[((*j)) as usize] = tmp;
           rt_char_chr
             (rt_char_code data.as_bytes()[(n) as usize]
              + /*^*/ state.((state[((*i)) as usize] + state[((*j)) as usize]) & 255)))
@@ -389,13 +390,13 @@ pub fn file_key(owner: RtTodo, permissions: RtTodo, id: &str, revision: RtTodo, 
     ;
       let hash =
         rt_digest_string
-          (padding + /*^*/ sub(owner, 0, 32) + /*^*/ permissions + /*^*/ id
+          (padding() + /*^*/ sub(owner, 0, 32) + /*^*/ permissions + /*^*/ id
           + /*^*/ if revision >= 4 && !metadata { "\xff\xff\xff\xff" } else { "")
           } /*close-if*/
     ;
       let key = Box::new(sub(hash, 0, length));
       if revision >= 3 /*record*/ {
-        for _ == 1 to 50 {
+        for _ in 1..=50 {
           *key = sub (rt_digest_string((*key))) 0 length
         },
       (*key)
@@ -405,11 +406,11 @@ pub fn file_key(owner: RtTodo, permissions: RtTodo, id: &str, revision: RtTodo, 
 // SHA-512 / SHA-384 (FIPS 180-4), for revision 6's hardened
 //     hash. Constants are the fractional parts of the square /
 //     cube roots of the first primes. 
-pub static sha512_h = vec![ 0x6a09e667f3bcc908L; 0xbb67ae8584caa73bL; 0x3c6ef372fe94f82bL; 0xa54ff53a5f1d36f1L; 0x510e527fade682d1L; 0x9b05688c2b3e6c1fL; 0x1f83d9abfb41bd6bL; 0x5be0cd19137e2179L ]; // RT-TODO: lazy static init
+pub const sha512_h: &[u64] = &[ 0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1, 0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179 ];
 
-pub static sha384_h = vec![ 0xcbbb9d5dc1059ed8L; 0x629a292a367cd507L; 0x9159015a3070dd17L; 0x152fecd8f70e5939L; 0x67332667ffc00b31L; 0x8eb44a8768581511L; 0xdb0c2e0d64f98fa7L; 0x47b5481dbefa4fa4L ]; // RT-TODO: lazy static init
+pub const sha384_h: &[u64] = &[ 0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17, 0x152fecd8f70e5939, 0x67332667ffc00b31, 0x8eb44a8768581511, 0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4 ];
 
-pub static sha512_k = vec![ 0x428a2f98d728ae22L; 0x7137449123ef65cdL; 0xb5c0fbcfec4d3b2fL; 0xe9b5dba58189dbbcL; 0x3956c25bf348b538L; 0x59f111f1b605d019L; 0x923f82a4af194f9bL; 0xab1c5ed5da6d8118L; 0xd807aa98a3030242L; 0x12835b0145706fbeL; 0x243185be4ee4b28cL; 0x550c7dc3d5ffb4e2L; 0x72be5d74f27b896fL; 0x80deb1fe3b1696b1L; 0x9bdc06a725c71235L; 0xc19bf174cf692694L; 0xe49b69c19ef14ad2L; 0xefbe4786384f25e3L; 0x0fc19dc68b8cd5b5L; 0x240ca1cc77ac9c65L; 0x2de92c6f592b0275L; 0x4a7484aa6ea6e483L; 0x5cb0a9dcbd41fbd4L; 0x76f988da831153b5L; 0x983e5152ee66dfabL; 0xa831c66d2db43210L; 0xb00327c898fb213fL; 0xbf597fc7beef0ee4L; 0xc6e00bf33da88fc2L; 0xd5a79147930aa725L; 0x06ca6351e003826fL; 0x142929670a0e6e70L; 0x27b70a8546d22ffcL; 0x2e1b21385c26c926L; 0x4d2c6dfc5ac42aedL; 0x53380d139d95b3dfL; 0x650a73548baf63deL; 0x766a0abb3c77b2a8L; 0x81c2c92e47edaee6L; 0x92722c851482353bL; 0xa2bfe8a14cf10364L; 0xa81a664bbc423001L; 0xc24b8b70d0f89791L; 0xc76c51a30654be30L; 0xd192e819d6ef5218L; 0xd69906245565a910L; 0xf40e35855771202aL; 0x106aa07032bbd1b8L; 0x19a4c116b8d2d0c8L; 0x1e376c085141ab53L; 0x2748774cdf8eeb99L; 0x34b0bcb5e19b48a8L; 0x391c0cb3c5c95a63L; 0x4ed8aa4ae3418acbL; 0x5b9cca4f7763e373L; 0x682e6ff3d6b2b8a3L; 0x748f82ee5defb2fcL; 0x78a5636f43172f60L; 0x84c87814a1f0ab72L; 0x8cc702081a6439ecL; 0x90befffa23631e28L; 0xa4506cebde82bde9L; 0xbef9a3f7b2c67915L; 0xc67178f2e372532bL; 0xca273eceea26619cL; 0xd186b8c721c0c207L; 0xeada7dd6cde0eb1eL; 0xf57d4f7fee6ed178L; 0x06f067aa72176fbaL; 0x0a637dc5a2c898a6L; 0x113f9804bef90daeL; 0x1b710b35131c471bL; 0x28db77f523047d84L; 0x32caab7b40c72493L; 0x3c9ebe0a15c9bebcL; 0x431d67c49c100d4cL; 0x4cc5d4becb3e42b6L; 0x597f299cfc657e2aL; 0x5fcb6fab3ad6faecL; 0x6c44198c4a475817L ]; // RT-TODO: lazy static init
+pub const sha512_k: &[u64] = &[ 0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc, 0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118, 0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2, 0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694, 0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65, 0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5, 0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4, 0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70, 0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df, 0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b, 0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30, 0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8, 0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8, 0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3, 0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec, 0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b, 0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178, 0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b, 0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817 ];
 
 pub fn sha512_family(initial: RtTodo, output_len: RtTodo, message: crate::message::Message) { // RT-TODO: signature types for sha512_family
       let open(Int64);
@@ -420,23 +421,23 @@ pub fn sha512_family(initial: RtTodo, output_len: RtTodo, message: crate::messag
       rt_bytes_blit_string(message, 0, padded, 0, len);
       rt_bytes_set(padded, len, b'\x80');
       let bit_len = mul (of_int len) 8L;
-      for i == 0 to 7 {
+      for i in 0..=7 {
         rt_bytes_set(padded, (padded_len - 1 - i))
           (rt_char_chr (to_int (logand (shift_right_logical bit_len((8 * i))) 0xffL)))
       };
       let h = rt_array_copy(initial);
       let w = rt_array_make(80) 0L;
-      for block == 0 to padded_len / 128 - 1 {
-        for i == 0 to 15 {
+      for block in 0..=padded_len / 128 - 1 {
+        for i in 0..=15 {
           let word = ref 0L;
-          for j == 0 to 7 {
+          for j in 0..=7 {
             *word = 
               logor (shift_left (*word) 8)
                 (of_int (rt_char_code((rt_bytes_get(padded((block * 128 + i * 8 + j)))))))
           };
-          w[(i) as usize] <- (*word)
+          w[(i) as usize] = (*word)
         };
-        for i == 16 to 79 {
+        for i in 16..=79 {
           let s0 =
             logxor (rotr(w[(i - 15) as usize], 1))
               (logxor (rotr(w[(i - 15) as usize], 8)) (shift_right_logical w[(i - 15) as usize] 7))
@@ -445,11 +446,11 @@ pub fn sha512_family(initial: RtTodo, output_len: RtTodo, message: crate::messag
             logxor (rotr(w[(i - 2) as usize], 19))
               (logxor (rotr(w[(i - 2) as usize], 61)) (shift_right_logical w[(i - 2) as usize] 6))
     ;
-          w[(i) as usize] <- add (add w[(i - 16) as usize] s0) (add w[(i - 7) as usize] s1)
+          w[(i) as usize] = add (add w[(i - 16) as usize] s0) (add w[(i - 7) as usize] s1)
         };
-        let a = Box::new(h)[(0) as usize] and b == Box::new(h)[(1) as usize] and c == Box::new(h)[(2) as usize] and d == Box::new(h)[(3) as usize];
-        let e = Box::new(h)[(4) as usize] and f == Box::new(h)[(5) as usize] and g == Box::new(h)[(6) as usize] and hh == Box::new(h)[(7) as usize];
-        for i == 0 to 79 {
+        let a = Box::new(h)[(0) as usize]; let b = Box::new(h)[(1) as usize]; let c = Box::new(h)[(2) as usize]; let d = Box::new(h)[(3) as usize];
+        let e = Box::new(h)[(4) as usize]; let f = Box::new(h)[(5) as usize]; let g = Box::new(h)[(6) as usize]; let hh = Box::new(h)[(7) as usize];
+        for i in 0..=79 {
           let s1 = logxor (rotr((*e), 14)) (logxor (rotr((*e), 18)) (rotr((*e), 41)));
           let ch = logxor (logand (*e) (*f)) (logand (lognot (*e)) (*g));
           let temp1 = add (add (add (*hh) s1) ch) (add sha512_k[(i) as usize] w[(i) as usize]);
@@ -465,18 +466,18 @@ pub fn sha512_family(initial: RtTodo, output_len: RtTodo, message: crate::messag
           *b = (*a);
           *a = add temp1(temp2)
         };
-        h[(0) as usize] <- add h[(0) as usize] (*a);
-        h[(1) as usize] <- add h[(1) as usize] (*b);
-        h[(2) as usize] <- add h[(2) as usize] (*c);
-        h[(3) as usize] <- add h[(3) as usize] (*d);
-        h[(4) as usize] <- add h[(4) as usize] (*e);
-        h[(5) as usize] <- add h[(5) as usize] (*f);
-        h[(6) as usize] <- add h[(6) as usize] (*g);
-        h[(7) as usize] <- add h[(7) as usize] (*hh)
+        h[(0) as usize] = add h[(0) as usize] (*a);
+        h[(1) as usize] = add h[(1) as usize] (*b);
+        h[(2) as usize] = add h[(2) as usize] (*c);
+        h[(3) as usize] = add h[(3) as usize] (*d);
+        h[(4) as usize] = add h[(4) as usize] (*e);
+        h[(5) as usize] = add h[(5) as usize] (*f);
+        h[(6) as usize] = add h[(6) as usize] (*g);
+        h[(7) as usize] = add h[(7) as usize] (*hh)
       };
       let out = rt_bytes_make(64, b'\x00');
-      for i == 0 to 7 {
-        for j == 0 to 7 {
+      for i in 0..=7 {
+        for j in 0..=7 {
           rt_bytes_set(out, (i * 8 + j))
             (rt_char_chr
                (to_int (logand (shift_right_logical h[(i) as usize] (56 - 8 * j)) 0xffL)))
@@ -495,8 +496,8 @@ pub fn sha384(message: crate::message::Message) { // RT-TODO: signature types fo
 
 // AES-128 block encryption (FIPS 197), S-box derived from the
 //     GF(2^8) inverse and affine transform. 
-pub const aes_sbox = lazy
-    (let gf_mul = |a, b|
+pub fn aes_sbox() -> Vec<i64> { // RT-TODO: lazy const -> fn (recomputed)
+    let gf_mul = |a, b|
     let go = |a, b, acc|
       if b == 0 { acc
       } else {
@@ -522,17 +523,17 @@ pub const aes_sbox = lazy
 ;
     go(a, exponent, 1)
 ;
-  rt_array_init(256) (|i|
+  rt_array_init(256, |i|
       let inverse = if i == 0 { 0 } else { gf_pow(i, 254);
       } /*close-if*/
       let rotl = |x, n| ((x << n) | (x  >>  (8 - n))) & 0xff;
       inverse + /*^*/ rotl(inverse, 1) + /*^*/ rotl(inverse, 2) + /*^*/ rotl(inverse, 3)
-      + /*^*/ rotl(inverse, 4) + /*^*/ 0x63));
+      + /*^*/ rotl(inverse, 4) + /*^*/ 0x63) }
 
 pub fn aes128_encrypt_block(key: &str, block: RtTodo) { // RT-TODO: signature types for aes128_encrypt_block
       let words = rt_array_make(44, 0);
       let byte = |text, i| rt_char_code text.as_bytes()[(i) as usize];
-      for i == 0 to 3 {
+      for i in 0..=3 {
         words[(i) as usize] <-
           (byte(key, (4 * i)) << 24)
           | (byte(key, (4 * i + 1)) << 16)
@@ -541,12 +542,12 @@ pub fn aes128_encrypt_block(key: &str, block: RtTodo) { // RT-TODO: signature ty
       };
       let rcon = vec![ 1; 2; 4; 8; 16; 32; 64; 128; 27; 54 ];
       let sub_word = |word|
-        ((rt_lazy_force(aes_sbox)).((word  >>  24) & 0xff) << 24)
-        | ((rt_lazy_force(aes_sbox)).((word  >>  16) & 0xff) << 16)
-        | ((rt_lazy_force(aes_sbox)).((word  >>  8) & 0xff) << 8)
-        | (rt_lazy_force(aes_sbox)).(word & 0xff)
+        ((aes_sbox()[(((word  >>  24) & 0xff)) as usize]) << 24)
+        | ((aes_sbox()[(((word  >>  16) & 0xff)) as usize]) << 16)
+        | ((aes_sbox()[(((word  >>  8) & 0xff)) as usize]) << 8)
+        | (aes_sbox()[((word & 0xff)) as usize])
     ;
-      for i == 4 to 43 {
+      for i in 4..=43 {
         let temp =
           if i % 4 == 0 {
             let rotated =
@@ -557,13 +558,13 @@ pub fn aes128_encrypt_block(key: &str, block: RtTodo) { // RT-TODO: signature ty
           } else { words[(i - 1) as usize]
           } /*close-if*/
     ;
-        words[(i) as usize] <- words[(i - 4) as usize] + /*^*/ temp
+        words[(i) as usize] = words[(i - 4) as usize] + /*^*/ temp
       };
       let state = rt_array_init(16, (|i| byte(block, i)));
       let add_round_key = |round|
-        for column == 0 to 3 {
+        for column in 0..=3 {
           let word = words[(round * 4 + column) as usize];
-          for row == 0 to 3 {
+          for row in 0..=3 {
             state[(column * 4 + row) as usize] <-
               state[(column * 4 + row) as usize]
               + /*^*/ ((word  >>  (24 - 8 * row)) & 0xff)
@@ -576,25 +577,25 @@ pub fn aes128_encrypt_block(key: &str, block: RtTodo) { // RT-TODO: signature ty
         } /*close-if*/
     ;
       add_round_key(0);
-      for round == 1 to 10 {
-        for i == 0 to 15 {
-          state[(i) as usize] <- (rt_lazy_force(aes_sbox)).(state[(i) as usize])
+      for round in 1..=10 {
+        for i in 0..=15 {
+          state[(i) as usize] = aes_sbox()[(state[(i) as usize]) as usize]
         };
         let shifted = rt_array_copy(state);
-        for row == 0 to 3 {
-          for column == 0 to 3 {
+        for row in 0..=3 {
+          for column in 0..=3 {
             shifted[(column * 4 + row) as usize] <-
-              state.(((column + row) % 4) * 4 + row)
+              state[((((column + row) % 4) * 4 + row)) as usize]
           }
         };
         rt_array_blit(shifted, 0, state, 0, 16);
         if round < 10 {
-          for column == 0 to 3 {
+          for column in 0..=3 {
             let a0 = state[(column * 4) as usize];
             let a1 = state[(column * 4 + 1) as usize];
             let a2 = state[(column * 4 + 2) as usize];
             let a3 = state[(column * 4 + 3) as usize];
-            state[(column * 4) as usize] <- xtime(a0) + /*^*/ (xtime(a1) + /*^*/ a1) + /*^*/ a2 + /*^*/ a3;
+            state[(column * 4) as usize] = xtime(a0) + /*^*/ (xtime(a1) + /*^*/ a1) + /*^*/ a2 + /*^*/ a3;
             state[(column * 4 + 1) as usize] <-
               a0 + /*^*/ xtime(a1) + /*^*/ (xtime(a2) + /*^*/ a2) + /*^*/ a3;
             state[(column * 4 + 2) as usize] <-
@@ -611,7 +612,7 @@ pub fn aes128_encrypt_block(key: &str, block: RtTodo) { // RT-TODO: signature ty
 pub fn aes128_cbc_encrypt(key: &str, iv: RtTodo, data: RtTodo) { // RT-TODO: signature types for aes128_cbc_encrypt
       let out = rt_buffer_create((rt_string_length(data)));
       let previous = Box::new(iv);
-      for block == 0 to rt_string_length(data) / 16 - 1 {
+      for block in 0..=rt_string_length(data) / 16 - 1 {
         let chunk =
           rt_string_init(16) (|i|
               rt_char_chr
@@ -636,7 +637,7 @@ pub fn hardened(salt: RtTodo, revision: RtTodo) { // RT-TODO: signature types fo
         while (*round) < 64 || (*last) > (*round) - 32 {
           let repeated =
             let buf = rt_buffer_create((64 * rt_string_length((*key))));
-            for _ == 1 to 64 {
+            for _ in 1..=64 {
               rt_buffer_add_string(buf, (*key))
             },
             rt_buffer_contents(buf)
@@ -646,7 +647,7 @@ pub fn hardened(salt: RtTodo, revision: RtTodo) { // RT-TODO: signature types fo
               repeated
     ;
           let sum = Box::new(0);
-          for i == 0 to 15 {
+          for i in 0..=15 {
             *sum = (*sum) + rt_char_code encrypted.as_bytes()[(i) as usize]
           },
           *key = 
@@ -691,14 +692,14 @@ pub fn needs_password(bytes: RtTodo) { // RT-TODO: signature types for needs_pas
                         match
                           last_value(bytes, "ID")
                             /*accept*/ (match __arg { /*function*/
-                              VArray(VBytes(_) /*::*/ + _) => { true
+                              VArray([VBytes(_), ..]) => { true
                               } /*close-arm*/
                               _ => { false)
                             } /*close-arm*/
                             } /*close-function*/
-                        /*with*/ ..
-                        | Some (VArray (VBytes first /*:: cons*/ + _)) -> first
-                        | _ -> ""
+                        {
+                        Some(VArray([VBytes(first), ..])) => { first }
+                        _ => { "" } }
     ;
                       let length =
                         match (get("V"), get("Length")) {
@@ -717,12 +718,12 @@ pub fn needs_password(bytes: RtTodo) { // RT-TODO: signature types for needs_pas
                           length
                           /*metadata*/ (get("EncryptMetadata") != Some (VBool false))
     ;
-                      if revision == 2 { rc4(key, padding) != sub(user, 0, 32)
+                      if revision == 2 { rc4(key, padding()) != sub(user, 0, 32)
                       } else {
                         let check =
-                          Box::new(rt_digest_string((padding + /*^*/ id)))
+                          Box::new(rt_digest_string((padding() + /*^*/ id)))
     ;
-                        for round == 0 to 19 {
+                        for round in 0..=19 {
                           *check = 
                             rc4
                               (rt_string_map
@@ -744,6 +745,6 @@ pub fn needs_password(bytes: RtTodo) { // RT-TODO: signature types for needs_pas
         } /*close-arm*/
         } /*close-match*/
       } /*close-if*/
-}
 
-}
+
+

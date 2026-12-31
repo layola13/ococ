@@ -47,26 +47,26 @@ pub fn dedup_infos(infos: Vec<info>) -> Vec<info> {
 // RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
 pub fn source_to_json() -> RtAny {
      function
-      | Builtin -> Json.Object [ ("type", Json.String "builtin") ]
-      | Sdk -> Json.Object [ ("type", Json.String "sdk") ]
+      | Builtin -> crate::json::Object [ ("type", crate::json::String "builtin") ]
+      | Sdk -> crate::json::Object [ ("type", crate::json::String "sdk") ]
       | Local path ->
-          Json.Object [ ("type", Json.String "local"); ("path", Json.String path) ]
+          crate::json::Object [ ("type", crate::json::String "local"); ("path", crate::json::String path) ]
       | Package { target; version; outdated; updating } ->
-          Json.Object
-            ([ ("type", Json.String "package"); ("target", Json.String target) ]
+          crate::json::Object
+            ([ ("type", crate::json::String "package"); ("target", crate::json::String target) ]
             @ (match version with
-              | Some version -> [ ("version", Json.String version) ]
+              | Some version -> [ ("version", crate::json::String version) ]
               | None -> [])
-            @ (if outdated then [ ("outdated", Json.Bool true) ] else [])
-            @ if updating then [ ("updating", Json.Bool true) ] else [])
+            @ (if outdated then [ ("outdated", crate::json::Bool true) ] else [])
+            @ if updating then [ ("updating", crate::json::Bool true) ] else [])
 }
 
 // RT-TODO: compile-loop fix: closure
 pub fn features_to_json(features: RtAny) -> RtAny {
-      Json.Object
+      crate::json::Object
         (rt_list_filter_map
            (fun (name, present) ->
-             if present then Some (name, Json.Bool true) else None)
+             if present then Some (name, crate::json::Bool true) else None)
            [
              ("server", features.server);
              ("tui", features.tui);
@@ -78,20 +78,20 @@ pub fn features_to_json(features: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
 pub fn state_to_json() -> RtAny {
      function
-      | Active -> Json.Object [ ("status", Json.String "active") ]
+      | Active -> crate::json::Object [ ("status", crate::json::String "active") ]
       | Failed { error; ref_ } ->
-          Json.Object
-            ([ ("status", Json.String "failed"); ("error", Json.String error) ]
+          crate::json::Object
+            ([ ("status", crate::json::String "failed"); ("error", crate::json::String error) ]
             @ match ref_ with
-              | Some ref_ -> [ ("ref", Json.String ref_) ]
+              | Some ref_ -> [ ("ref", crate::json::String ref_) ]
               | None -> [])
 }
 
 // RT-TODO: compile-loop fix: list append, match arms/application
 pub fn info_to_json(info: RtAny) -> RtAny {
-      Json.Object
+      crate::json::Object
         ((match info.id with
-         | Some id -> [ ("id", Json.String id) ]
+         | Some id -> [ ("id", crate::json::String id) ]
          | None -> [])
         @ [
             ("source", source_to_json info.source);
@@ -392,11 +392,11 @@ pub fn failed_state(error: RtAny) -> RtAny {
      Failed { error; ref_ = None }
 }
 
-/* --- list output (cli plugin list format) --- */
+/* --- list output (cli Vec<plugin> format) --- */
 
 pub fn display_version(version: RtAny) -> RtAny {
       let is_hex c =
-        (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+        (c >= '0' && c <= '9') || (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'F')
       ;
       let length = rt_string_length version ;
       if (length = 40 || length = 64) && rt_string_for_all is_hex version then
@@ -409,7 +409,7 @@ pub struct TuiTarget {
     pub version: Option<String>,
 }
 
-/* Exact transcription of cli plugin list format(): server rows
+/* Exact transcription of cli Vec<plugin> format(): server rows
    (builtin filtered unless --builtin), TUI-only targets not already
    listed and deduplicated, sorted by id then target, 40/64-hex
    versions shortened to 7, ID/VERSION/SOURCE table padded with two
@@ -432,7 +432,7 @@ pub fn format_list(arg0: RtAny /* pattern: builtin = false */, plugins: Vec<info
                         package version when present. Older/local
                         plugins without one keep the original
                         "local" wording exactly. */
-                     ( rt_option_value (crate::plugin_ocaml::read_version path)
+                     ( rt_option_value ( crate_::plugin_ocaml::read_version path)
                          default: "local",
                        path )
                  | Builtin -> ("-", "builtin")
@@ -671,7 +671,7 @@ pub fn hook_may_fail(domain: RtAny, name: RtAny) -> RtAny {
    provider-scoped callback only runs for events of that provider.
    Disposal removes exactly that registration. */
 pub struct Registry {
-    pub callbacks: (String * String * Option<String> * (event -> ((), String) result)) list,
+    pub callbacks: Vec<(String, String, Option<String>, fn(event) -> Result<(), String>)>,
 }
 
 pub fn create_registry(_unit: ()) -> RtAny {

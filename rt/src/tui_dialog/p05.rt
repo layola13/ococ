@@ -1,57 +1,58 @@
 // Ported from lib/tui_dialog.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn clipped_detail(width: _, height: _, list_height: _, state: _, item: _) /* RT-TODO: labelled/optional params */ {
-let row_width = detail_row_text_width ~width state;
+pub fn clipped_detail<T0, T1, T2, T3, T4>(width: T0, height: T1, list_height: T2, state: T3, item: T4) /* RT-TODO: labelled/optional params */ {
+let row_width = detail_row_text_width width state;
   let limit = height / 2 - 6;
   if
-    (not state.clipped_description_detail)
+    (!state.clipped_description_detail)
     || row_width < 10 || limit <= 0
-    || detail_max_rows ~width ~height ~list_height state <= 0
+    || detail_max_rows width height list_height state <= 0
     || item.detail != None
-  then None
-  } else {
+  { None }
+  else {
     /* dialog-select.tsx optionClippedDetail reads
        optionDescription/optionFooter, so a description equal
        to its category (suppressed on the row) never clips into
        the detail area, and a flattened row's search
        description/footer are what count */
     match option_description state item { /* RT-TODO: match arms/close */
-    None | Some "" => None
-    Some description =>         let trailing =
+    None | Some("") => None,
+    Some(description) =>         let trailing =
           match option_footer state item { /* RT-TODO: match arms/close */
-          Some footer =>               max 0 (text_width footer - item.footer_overhang) + 1
+          Some(footer) =>               max 0 (text_width footer - item.footer_overhang) + 1,
           None => 0;
         let title = shown_title item;
         if
           text_width title + 1 + text_width description
           <= row_width - trailing
-        then None
-        } else { Some description
+        { None }
+        else { Some(description) }
 
 /* dialog-select.tsx clampDetail: word-split into at most
    maxLines rows, the last truncated with an ellipsis */
-}
-pub fn clamp_detail(text: _, width: _, max_lines: _) {
-let truncate_width text =
+}}
+}}
+pub fn clamp_detail<T0, T1, T2>(text: T0, width: T1, max_lines: T2) {
+let truncate_width = |text|
     if text_width text <= width { text
-    } } else { if width <= 0 { ""
+    } else { if width <= 0 { ""
     } else { truncate (width - 1) text + "\xe2\x80\xa6";
   let /* RT-TODO: local rec fn */ go lines rest =
-    if rest = "" { text
-    } } else { if text_width rest <= width {
+    if rest == "" { text
+    } else { if text_width rest <= width {
       string_concat "\n" (lines + [ rest ])
-    } } else { if list_length lines = max_lines - 1 {
+    } else { if list_length lines = max_lines - 1 {
       string_concat "\n" (lines + [ truncate_width rest ])
     } else {
       let fit = truncate width rest;
       let space =
         if
           string_length fit < string_length rest
-          && rest.[string_length fit] = ' '
-        then string_length fit
-        } else {
+          && rest[string_length fit] = ' '
+        { string_length fit }
+        else {
           match string_rindex_opt fit ' ' { /* RT-TODO: match arms/close */
-          Some index => index
+          Some(index) => index,
           None => -1;
       /* dialog-select.tsx clampDetail: the fallback split is
          fit.length || 1 in UTF-16 units, so a first character
@@ -62,14 +63,14 @@ let truncate_width text =
          only the ASCII space the split itself looks for */
       let split =
         if space > 0 { space
-        } } else { if fit != "" { string_length fit
+        } else { if fit != "" { string_length fit
         } else {
           let decode = string_get_utf_8_uchar rest 0;
           max 1 (uchar::utf_decode_length decode);
-      let trim_js_side ~leading text =
+      let trim_js_side = |leading, text|
         let cps = crate::fuzzy::codepoints text;
         let /* RT-TODO: local rec fn */ drop = match _arg { /* RT-TODO: function arms/close */
-          cp  /* RT-TODO: cons */ +  rest when crate::fuzzy::is_js_whitespace cp => drop rest
+          cp  /* RT-TODO: cons */ +  rest if crate::fuzzy::is_js_whitespace cp => drop rest,
           kept => kept;
         let kept =
           if leading { drop cps } else { list_rev (drop (list_rev cps));
@@ -77,23 +78,24 @@ let truncate_width text =
         list_iter (crate::fuzzy::encode_cp buf) kept;
         buffer_contents buf;
       let line =
-        trim_js_side ~leading:false (string_sub rest 0 split);
+        trim_js_side false (string_sub rest 0 split);
       let rest =
-        trim_js_side ~leading:true
+        trim_js_side true
           (string_sub rest split (string_length rest - split));
       go (lines + [ line ]) rest;
   go Vec::new() text
+}}}}}}}}}}}
 }
-pub fn detail_text(width: _, height: _, list_height: _, state: _) /* RT-TODO: labelled/optional params */ {
+pub fn detail_text<T0, T1, T2, T3>(width: T0, height: T1, list_height: T2, state: T3) /* RT-TODO: labelled/optional params */ {
 match selected_option state { /* RT-TODO: match arms/close */
   Some (item : item) => (
       match item.detail { /* RT-TODO: match arms/close */
-      Some _ as detail => detail
+      Some _ as detail => detail,
       None =>           option_map
             (|description|               clamp_detail description
-                (detail_row_text_width ~width state)
-                (detail_max_rows ~width ~height ~list_height state))
-            (clipped_detail ~width ~height ~list_height state item))
+                (detail_row_text_width width state)
+                (detail_max_rows width height list_height state))
+            (clipped_detail width height list_height state item))
   None => None
 
 /* dialog-select.tsx hasDetail / ui/select.rs detailed: the
@@ -102,11 +104,11 @@ match selected_option state { /* RT-TODO: match arms/close */
    model callers only set detail under new designs; no caller
    sets clippedDescriptionDetail since par375 aligned the skill
    dialog with dialogs/skill.rs) */
-}
-pub fn has_detail(width: _, height: _, list_height: _, state: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn has_detail<T0, T1, T2, T3>(width: T0, height: T1, list_height: T2, state: T3) /* RT-TODO: labelled/optional params */ {
 list_exists
     (|(item : item)|       item.detail != None
-      || clipped_detail ~width ~height ~list_height state item != None)
+      || clipped_detail width height list_height state item != None)
     (visible_options state)
 
 /* --- DialogFooter geometry (ui/dialog.tsx) ---
@@ -123,31 +125,32 @@ list_exists
    selected option: "unfavorite" on a favorite row, else
    "favorite" (new designs; legacy keeps the static "Favorite"). */
 }
-pub fn effective_footer_actions(state: _) {
+pub fn effective_footer_actions<T0>(state: T0) {
 if state.kind != Model { state.footer_actions
   } else {
     let favorite =
       match selected_option state { /* RT-TODO: match arms/close */
-      Some item => item.footer = Some "*"
+      Some(item) => item.footer = Some("*"),
       None => false;
     list_map
       (|(title, key)|         if title = "favorite" || title = "unfavorite" {
-          ((if favorite { "unfavorite" } else { "favorite"), key)
-        } else { (title, key))
+          ((if favorite { "unfavorite" } else { "favorite"), key }
+        else { (title, key) }
       state.footer_actions
+}}}
 }
-pub fn footer_item_width(title: _, key: _) {
+pub fn footer_item_width<T0, T1>(title: T0, key: T1) {
 text_width title + if key = "" { 0 } else { 1 + text_width key
-}
-pub fn footer_cells(new_designs: _, inset: _, box_width: _, width: _, secondary: _, actions: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn footer_cells<T0, T1, T2, T3, T4, T5>(new_designs: T0, inset: T1, box_width: T2, width: T3, secondary: T4, actions: T5) /* RT-TODO: labelled/optional params */ {
 let indexed = list_mapi (|i action| (i, action)) actions;
   let /* RT-TODO: local rec fn */ split n acc = match _arg { /* RT-TODO: function arms/close */
-    rest when n <= 0 => (list_rev acc, rest)
-    Vec::new() => (list_rev acc, Vec::new())
+    rest if n <= 0 => (list_rev acc, rest),
+    Vec::new() => (list_rev acc, Vec::new()),
     item  /* RT-TODO: cons */ +  rest => split (n - 1) (item  /* RT-TODO: cons */ +  acc) rest;
   let secondary_items, primary_items = split secondary Vec::new() indexed;
   let pad = if new_designs { 1 } else { 0;
-  let cell_w action = footer_item_width action + (2 * pad);
+  let cell_w = |action| footer_item_width action + (2 * pad);
   let left = dialog_inset + inset - pad;
   let right = box_width - dialog_inset - inset + pad;
   let narrow = width < 60;
@@ -184,18 +187,18 @@ let indexed = list_mapi (|i action| (i, action)) actions;
           (left, 0, Vec::new()) secondary_items;
       list_rev cells;
   secondary_cells + primary_cells
-}
-pub fn footer_rows(new_designs: _, inset: _, box_width: _, width: _, secondary: _, actions: _) /* RT-TODO: labelled/optional params */ {
+}}}}}}}}
+pub fn footer_rows<T0, T1, T2, T3, T4, T5>(new_designs: T0, inset: T1, box_width: T2, width: T3, secondary: T4, actions: T5) /* RT-TODO: labelled/optional params */ {
 match actions { /* RT-TODO: match arms/close */
-  Vec::new() => 0
-  _ =>       footer_cells ~new_designs ~inset ~box_width ~width ~secondary actions
-      > list_fold_left (|acc (_, row, _, _)| max acc (row + 1)) 1
-}
-pub fn layout(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
-let width = max 1 width and height = max 1 height;
+  Vec::new() => 0,
+  _ =>       footer_cells new_designs inset box_width width secondary actions
+      list_fold_left (|acc (_, row, _, _)| max acc (row + 1)) 1
+}}
+pub fn layout<T0, T1, T2>(width: T0, height: T1, state: T2) /* RT-TODO: labelled/optional params */ {
+let width = max 1 width; let height = max 1 height;
   let bw = min (dialog_width state.size) (max 1 (width - 2));
   let box_x = max 0 ((width - bw) / 2);
-  let header_h = header_height ~width state;
+  let header_h = header_height width state;
   let listed = entries state;
   let total_rows =
     list_fold_left (|acc e| acc + entry_height state e) 0 listed;
@@ -204,17 +207,17 @@ let width = max 1 width and height = max 1 height;
   let limit = max 0 (height / 2 - 6);
   let list_height =
     match body_message state { /* RT-TODO: match arms/close */
-    Some text =>         max 1
-          (min (body_cap ~height)
+    Some(text) =>         max 1
+          (min (body_cap height)
              (wrap_line_count (max 1 (bw - (2 * dialog_inset))) text))
     None =>         if state.hide_list { 0
-        } } else { if listed = Vec::new() { 1
+        } else { if listed = Vec::new() { 1
         } else { min counted_rows limit;
   let detail_height =
-    if has_detail ~width ~height ~list_height state {
+    if has_detail width height list_height state {
       1
-      + (match detail_text ~width ~height ~list_height state { /* RT-TODO: match arms/close */
-         Some text =>              let inner = max 1 (bw - (2 * dialog_list_inset));
+      + (match detail_text width height list_height state { /* RT-TODO: match arms/close */
+         Some(text) =>              let inner = max 1 (bw - (2 * dialog_list_inset));
              max 1 (wrap_line_count inner text)
          None => 1)
     } else { 0;
@@ -229,15 +232,15 @@ let width = max 1 width and height = max 1 height;
      footer text is blank + row + bottom pad. */
   let footer_row_count =
     if state.footer_actions != Vec::new() {
-      footer_rows ~new_designs:state.new_designs ~inset:1 ~box_width:bw
-        ~width ~secondary:state.footer_secondary
+      footer_rows state.new_designs 1 bw
+        width state.footer_secondary
         (effective_footer_actions state)
-    } } else { if has_footer { 1
+    } else { if has_footer { 1
     } else { 0;
   let footer_term =
     if state.footer_actions != Vec::new() {
       footer_row_count + if state.new_designs { 3 } else { 2
-    } } else { if has_footer { 3
+    } else { if has_footer { 3
     } else { 1;
   let loose_height =
     1 + header_h + 1 + list_height + detail_height + footer_term;
@@ -249,7 +252,7 @@ let width = max 1 width and height = max 1 height;
   let base_y = int_of_float (float_ceil (float_of_int height / 4.0));
   let box_y =
     if state.centered { max 0 ((height - box_height) / 2)
-    } } else { if state.fit {
+    } else { if state.fit {
       let trailing = if tight { 0 } else { 1;
       max 0 (min base_y (height - (box_height - trailing)))
     } else { base_y;
@@ -257,8 +260,8 @@ let width = max 1 width and height = max 1 height;
   let list_y = box_y + head;
   let selected_row =
     let /* RT-TODO: local rec fn */ go row = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => 0
-      Option_row (index, _)  /* RT-TODO: cons */ +  _ when index = state.selected => row
+      Vec::new() => 0,
+      Option_row (index, _)  /* RT-TODO: cons */ +  _ if index = state.selected => row,
       entry  /* RT-TODO: cons */ +  rest => go (row + entry_height state entry) rest;
     go 0 listed;
   let scroll_offset =
@@ -266,9 +269,9 @@ let width = max 1 width and height = max 1 height;
     } else {
       let base =
         if
-          (not state.navigated) && state.focus_current
+          (!state.navigated) && state.focus_current
           && (state.focus_target != None || state.current != None)
-        then
+        {
           /* dialog-select.tsx scrollAfterLayout(center=true) on
              open, for focusTarget as well as current
              (ui/select.rs focus_initial); clearing the filter
@@ -285,10 +288,10 @@ let width = max 1 width and height = max 1 height;
          current-centering above must not override it. */
       let desired =
         if state.scroll_center { selected_row - (list_height / 2)
-        } } else { if not state.scroll_reveal { base
-        } } else { if selected_row < base {
-          if state.selected = 0 { 0 } else { selected_row
-        } } else { if selected_row >= base + list_height {
+        } else { if !state.scroll_reveal { base
+        } else { if selected_row < base {
+          if state.selected == 0 { 0 } else { selected_row
+        } else { if selected_row >= base + list_height {
           selected_row - list_height + 1
         } else { base;
       max 0 (min (max 0 (total_rows - list_height)) desired);
@@ -302,9 +305,9 @@ let width = max 1 width and height = max 1 height;
       Some
         (after_list
         + if tight { 0
-          } } else { if state.footer_actions != Vec::new() && state.new_designs { 2
-          } else { 1)
-    } else { None;
+          } else { if state.footer_actions != Vec::new() && state.new_designs { 2
+          } else { 1 }
+    else { None;
   {
     box_x;
     box_y;
@@ -320,49 +323,50 @@ let width = max 1 width and height = max 1 height;
     footer_y;
     box_height;
     tight;
-  }
+}
 
 /* Entry at a terminal cell, if it is an option row. */
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }
-pub fn option_at(width: _, height: _, state: _, x: _, y: _) /* RT-TODO: labelled/optional params */ {
-let lay = layout ~width ~height state;
+pub fn option_at<T0, T1, T2, T3, T4>(width: T0, height: T1, state: T2, x: T3, y: T4) /* RT-TODO: labelled/optional params */ {
+let lay = layout width height state;
   if x < lay.box_x || x >= lay.box_x + lay.box_width { None
-  } } else { if y < lay.list_y || y >= lay.list_y + lay.list_height { None
+  } else { if y < lay.list_y || y >= lay.list_y + lay.list_height { None
   } else {
     let target = lay.scroll_offset + (y - lay.list_y);
     let /* RT-TODO: local rec fn */ go row = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => None
+      Vec::new() => None,
       entry  /* RT-TODO: cons */ +  rest =>           let h = entry_height state entry;
           if target >= row && target < row + h {
             match entry { /* RT-TODO: match arms/close */
-            Option_row (index, item) => Some (index, item)
+            Option_row (index, item) => Some (index, item),
             _ => None
           } else { go (row + h) rest;
     go 0 (entries state)
 
 /* Persist the effective view offset after a keyboard move, like
    the original scrollbox: the next reveal starts from here. */
-}
-pub fn sync_scroll(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
-let lay = layout ~width ~height state;
+}}}}}}
+pub fn sync_scroll<T0, T1, T2>(width: T0, height: T1, state: T2) /* RT-TODO: labelled/optional params */ {
+let lay = layout width height state;
   /* the centered offset is now the scrollbox position; a later
      resize/refresh keeps it instead of recentering */
-  if lay.scroll_offset = state.scroll_offset && not state.scroll_center { state
+  if lay.scroll_offset == state.scroll_offset && !state.scroll_center { state
   } else {
-    { state with scroll_offset = lay.scroll_offset; scroll_center: false }
+    { state with scroll_offset = lay.scroll_offset, scroll_center: false }
 
 /* dialog-select.tsx scrollbox wheel: the view scrolls, the
    selection stays (scrollAcceleration default step 3 rows). */
-}
-pub fn wheel_step(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn wheel_step<T0, T1, T2>(width: T0, height: T1, state: T2) /* RT-TODO: labelled/optional params */ {
 if body_mode state {
     {
       state with
       body_scroll = max 0 (state.body_scroll + delta);
       navigated = true;
-    }
-  } else {
-  let lay = layout ~width ~height state;
+}
+  else {
+  let lay = layout width height state;
   let total_rows =
     list_fold_left (|acc e| acc + entry_height state e) 0 (entries state);
   let max_offset = max 0 (total_rows - lay.list_height);
@@ -372,17 +376,17 @@ if body_mode state {
     scroll_reveal = false;
     scroll_center = false;
     navigated = true;
-  }
+}}}
 }
-pub fn inside_box(width: _, height: _, state: _, x: _, y: _) /* RT-TODO: labelled/optional params */ {
-let lay = layout ~width ~height state;
+pub fn inside_box<T0, T1, T2, T3, T4>(width: T0, height: T1, state: T2, x: T3, y: T4) /* RT-TODO: labelled/optional params */ {
+let lay = layout width height state;
   x >= lay.box_x && x < lay.box_x + lay.box_width && y >= lay.box_y
   && y < lay.box_y + lay.box_height
 
 /* esc close label cell span in the header row */
 }
-pub fn close_at(width: _, height: _, state: _, x: _, y: _) /* RT-TODO: labelled/optional params */ {
-let lay = layout ~width ~height state;
+pub fn close_at<T0, T1, T2, T3, T4>(width: T0, height: T1, state: T2, x: T3, y: T4) /* RT-TODO: labelled/optional params */ {
+let lay = layout width height state;
   y = lay.header_y
   && x >= lay.box_x + lay.box_width - inset_of state - 3
   && x < lay.box_x + lay.box_width - inset_of state
@@ -391,40 +395,44 @@ let lay = layout ~width ~height state;
    each button padded 1 cell a side, no gap (ui/dialog.tsx
    DialogButtons onMouseOver/onMouseUp). */
 }
-pub fn button_at(width: _, height: _, state: _, x: _, y: _) /* RT-TODO: labelled/optional params */ {
-let lay = layout ~width ~height state;
+pub fn button_at<T0, T1, T2, T3, T4>(width: T0, height: T1, state: T2, x: T3, y: T4) /* RT-TODO: labelled/optional params */ {
+let lay = layout width height state;
   match lay.footer_y { /* RT-TODO: match arms/close */
-  Some fy when y = fy && state.buttons != Vec::new() =>       let total =
+  Some(fy) if y = fy && state.buttons != Vec::new() =>       let total =
         list_fold_left
           (|acc label| acc + text_width label + 2)
           0 state.buttons;
       let start = lay.box_x + lay.box_width - inset_of state - total;
       let /* RT-TODO: local rec fn */ go index cx = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => None
+        Vec::new() => None,
         label  /* RT-TODO: cons */ +  rest =>             let w = text_width label + 2;
-            if x >= cx && x < cx + w { Some index
+            if x >= cx && x < cx + w { Some(index)
             } else { go (index + 1) (cx + w) rest;
       go 0 start state.buttons
   _ => None
 
 /* Footer action index at a cell: the exact cells the footer
    renders (footer_cells), including narrow stacking. */
-}
-pub fn footer_action_at(width: _, height: _, state: _, x: _, y: _) /* RT-TODO: labelled/optional params */ {
-let lay = layout ~width ~height state;
+}}}}
+pub fn footer_action_at<T0, T1, T2, T3, T4>(width: T0, height: T1, state: T2, x: T3, y: T4) /* RT-TODO: labelled/optional params */ {
+let lay = layout width height state;
   match lay.footer_y { /* RT-TODO: match arms/close */
-  Some fy when y >= fy =>       footer_cells ~new_designs:state.new_designs ~inset:1
-        ~box_width:lay.box_width ~width
-        ~secondary:state.footer_secondary
+  Some(fy) if y >= fy =>       footer_cells state.new_designs 1
+        lay.box_width width
+        state.footer_secondary
         (effective_footer_actions state)
-      > list_find_map (|(index, row, cx, w)|              if y = fy + row && x >= lay.box_x + cx && x < lay.box_x + cx + w { Some index
-             } else { None)
+      list_find_map (|(index, row, cx, w)|              if y = fy + row && x >= lay.box_x + cx && x < lay.box_x + cx + w { Some(index)
+             } else { None }
   _ => None
 
 /* --- mouse (dialog-select.tsx onMouseMove/Down/Up, dialog.tsx
    backdrop + esc label) --- */
+}}
+pub enum MouseKind {
+    Mouse_move,
+    Mouse_down,
+    Mouse_up,
 }
-pub type MouseKind = Mouse_move | Mouse_down | Mouse_up;
 pub enum MouseAction {
     Mouse_continue,
     Mouse_close,
@@ -432,21 +440,21 @@ pub enum MouseAction {
     Mouse_footer(i64),
     Mouse_button(i64 /* DialogButtons index */),
 }
-pub fn mouse_step(width: _, height: _, state: _, kind: _, x: _, y: _) /* RT-TODO: labelled/optional params */ {
+pub fn mouse_step<T0, T1, T2, T3, T4, T5>(width: T0, height: T1, state: T2, kind: T3, x: T4, y: T5) /* RT-TODO: labelled/optional params */ {
 let state = { state with move_fired = false };
   match kind { /* RT-TODO: match arms/close */
   /* ui/select.rs row_mouse: a press leaves the rows alone (the
      release selects); DialogButtons likewise act on hover/up.
      The backdrop dismiss flag is the caller's press handling. */
-  Mouse_down => (state, Mouse_continue)
-  Mouse_move when state.locked && button_at ~width ~height state ~x ~y = None =>       (state, Mouse_continue)
+  Mouse_down => (state, Mouse_continue),
+  Mouse_move(when) state.locked && button_at width height state x y = None =>       (state, Mouse_continue),
   Mouse_move => (
-      match button_at ~width ~height state ~x ~y { /* RT-TODO: match arms/close */
-      Some index =>           /* DialogButtons onMouseOver sets the active button */
+      match button_at width height state x y { /* RT-TODO: match arms/close */
+      Some(index) =>           /* DialogButtons onMouseOver sets the active button */
           ({ state with selected = index }, Mouse_continue)
       None => (
-          match option_at ~width ~height state ~x ~y { /* RT-TODO: match arms/close */
-          Some (index, _) =>               let lay = layout ~width ~height state;
+          match option_at width height state x y { /* RT-TODO: match arms/close */
+          Some (index, _) =>               let lay = layout width height state;
               ( remember
                   {
                     state with
@@ -458,13 +466,13 @@ let state = { state with move_fired = false };
                     scroll_center = false;
                   },
                 Mouse_continue )
-          None => (state, Mouse_continue)))
+          None => (state, Mouse_continue))),
   Mouse_up => (
-      match button_at ~width ~height state ~x ~y { /* RT-TODO: match arms/close */
-      Some index => ({ state with selected = index }, Mouse_button index)
+      match button_at width height state x y { /* RT-TODO: match arms/close */
+      Some(index) => ({ state with selected = index }, Mouse_button(index)),
       None => (
-          match option_at ~width ~height state ~x ~y { /* RT-TODO: match arms/close */
-          Some (index, item) when not state.locked =>               let lay = layout ~width ~height state;
+          match option_at width height state x y { /* RT-TODO: match arms/close */
+          Some (index, item) if !state.locked =>               let lay = layout width height state;
               ( remember
                   {
                     state with
@@ -476,27 +484,27 @@ let state = { state with move_fired = false };
                     scroll_center = false;
                   },
                 Mouse_select (strip_suggested item.value) )
-          Some _ => (state, Mouse_continue)
-          None =>               if close_at ~width ~height state ~x ~y {
+          Some(_) => (state, Mouse_continue),
+          None =>               if close_at width height state x y {
                 (state, Mouse_close)
               } else {
-                match footer_action_at ~width ~height state ~x ~y { /* RT-TODO: match arms/close */
-                Some index => (state, Mouse_footer index)
-                None =>                     if inside_box ~width ~height state ~x ~y {
+                match footer_action_at width height state x y { /* RT-TODO: match arms/close */
+                Some(index) => (state, Mouse_footer(index)),
+                None =>                     if inside_box width height state x y {
                       (state, Mouse_continue)
-                    } else { (state, Mouse_close)))
+                    } else { (state, Mouse_close)) }
 
 /* component/spinner.tsx: SPINNER_FRAMES at 80ms while
    animations run, "⋯" when they are off. The session-list /
    open-dialog running gutter carries the "◐" sentinel from
    the snapshot layer; it renders as this spinner, never as
    the sentinel glyph itself. */
-}
+}}}}}}}}
 pub fn spinner_frames() {
-[ "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" ]
+[ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ]
 }
-pub fn spinner_glyph(frame: _, animations: _) /* RT-TODO: labelled/optional params */ {
-if not animations { "\u{22ef}"
+pub fn spinner_glyph<T0, T1>(frame: T0, animations: T1) /* RT-TODO: labelled/optional params */ {
+if !animations { "\u{22ef}"
   } else {
     list_nth spinner_frames
       (((frame % list_length spinner_frames)
@@ -509,29 +517,29 @@ if not animations { "\u{22ef}"
    cursor read as a double cursor). Secret prompts show a
    fixed eight stars whatever the real length (length must
    not leak), hardware cursor after the stars. */
-}
-pub fn prompt_display_single(state: _) {
-if state.filter = "" { state.title_placeholder
-  } } else { if state.mask_filter { "********"
+}}
+pub fn prompt_display_single<T0>(state: T0) {
+if state.filter == "" { state.title_placeholder
+  } else { if state.mask_filter { "********"
   } else { state.filter
 
 /* hardware-cursor column inside the dialog input row, from
    the input's left edge: edit position for plain text, after
    the fixed stars for secret prompts, 0 over the placeholder */
-}
-pub fn prompt_cursor_col(state: _) {
-if state.filter = "" { 0
-  } } else { if state.multiline_filter {
+}}}
+pub fn prompt_cursor_col<T0>(state: T0) {
+if state.filter == "" { 0
+  } else { if state.multiline_filter {
     let cursor = clamp_cursor state;
     let before = string_sub state.filter 0 cursor;
     let line =
       match list_rev (string_split_on_char '\n' before) { /* RT-TODO: match arms/close */
-      last  /* RT-TODO: cons */ +  _ => last
+      last  /* RT-TODO: cons */ +  _ => last,
       Vec::new() => "";
     if state.mask_filter {
-      if string_trim line = "" { 0 } else { 8
+      if string_trim line == "" { 0 } else { 8
     } else { text_width line
-  } } else { if state.mask_filter { 8
+  } else { if state.mask_filter { 8
   } else {
     let cursor = clamp_cursor state;
     text_width (string_sub state.filter 0 cursor)
@@ -539,26 +547,26 @@ if state.filter = "" { 0
 /* multiline prompt textbox rows: at least 3, at most 8,
    one masked row per line (secret), hardware cursor on the
    cursor's line; extra lines collapse to a count row */
-}
-pub fn prompt_lines(state: _) {
-if not state.multiline_filter { [ prompt_display_single state ]
+}}}}}}}
+pub fn prompt_lines<T0>(state: T0) {
+if !state.multiline_filter { [ prompt_display_single state ]
   } else {
     let text =
-      if state.filter = "" { state.title_placeholder
+      if state.filter == "" { state.title_placeholder
       } else { state.filter;
     let lines = string_split_on_char '\n' text;
     let cursor_line =
-      if state.filter = "" { 0
+      if state.filter == "" { 0
       } else {
         let cursor = clamp_cursor state;
         string_sub state.filter 0 cursor
-        > string_split_on_char '\n'  /* RT-TODO: pipe */  list_length  /* RT-TODO: pipe */  pred;
+        string_split_on_char '\n'  /* RT-TODO: pipe */  list_length  /* RT-TODO: pipe */  pred;
     let shown =
       list_mapi
         (|_i line|           let shown =
-            if state.filter = "" { line
-            } } else { if state.mask_filter {
-              if string_trim line = "" { "" } else { "********"
+            if state.filter == "" { line
+            } else { if state.mask_filter {
+              if string_trim line == "" { "" } else { "********"
             } else { line;
           shown)
         lines;
@@ -575,16 +583,16 @@ if not state.multiline_filter { [ prompt_display_single state ]
     + list_init
         (max 0 (3 - list_length window))
         (|_| "")
-}
-pub fn prompt_display(state: _) {
+}}}}}}}}
+pub fn prompt_display<T0>(state: T0) {
 string_concat "\n" (prompt_lines state)
 
 /* hardware-cursor row inside the prompt block (0-based) and
    the block's row count, for multiline textboxes whose
    cursor line is not the last row */
 }
-pub fn prompt_cursor_row(state: _) {
-if not state.multiline_filter { 0
+pub fn prompt_cursor_row<T0>(state: T0) {
+if !state.multiline_filter { 0
   } else {
     let lines =
       string_split_on_char '\n'
@@ -592,18 +600,18 @@ if not state.multiline_filter { 0
          } else { state.filter);
     let total = list_length lines;
     let cursor_line =
-      if state.filter = "" { 0
+      if state.filter == "" { 0
       } else {
         let cursor = clamp_cursor state;
         string_sub state.filter 0 cursor
-        > string_split_on_char '\n'  /* RT-TODO: pipe */  list_length  /* RT-TODO: pipe */  pred;
+        string_split_on_char '\n'  /* RT-TODO: pipe */  list_length  /* RT-TODO: pipe */  pred;
     let cap = 8;
     if total <= cap { cursor_line
     } else {
       let start =
         max 0 (min (total - cap) (cursor_line - (cap / 2)));
       cursor_line - start
-}
-pub fn prompt_row_count(state: _) {
+}}}}}
+pub fn prompt_row_count<T0>(state: T0) {
 list_length (prompt_lines state)
 }

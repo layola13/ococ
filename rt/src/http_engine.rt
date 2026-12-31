@@ -138,8 +138,8 @@ pub struct Collected {
 
 pub fn curl_escape(value: RtTodo) -> RtTodo {
     let mut buf = String::with_capacity((((value).len() as i64 + 8)) as usize);
-    rt_string_iter((|c| match c {
-        b'"' => (buf).push_str(&"\\\""),
+    rt_string_iter(|c| match c {
+        b'"' => (buf).push_str(&"\\\"",
         b'\\' => (buf).push_str(&"\\\\"),
         b'\n' | b'\r' => (),
         c => (buf).push((c) as char),
@@ -149,7 +149,7 @@ pub fn curl_escape(value: RtTodo) -> RtTodo {
 
 // curl config text for [headers] (the -K pipe shape).
 pub fn curl_config(headers: RtTodo) -> RtTodo {
-    (rt_map((|(name, value)| format!("header = \"{}: {}\"\n", name, (curl_escape(value)))), headers)).join("")
+    (rt_map(|(name, value)| format!("header = \"{}: {}\"\n", name, (curl_escape(value))), headers)).join("")
 }
 
 pub fn write_all(fd: RtTodo, text: RtTodo) -> RtTodo {
@@ -168,14 +168,14 @@ pub fn write_all(fd: RtTodo, text: RtTodo) -> RtTodo {
 // to send. Duplicates are preserved as [[name,value],...] pairs;
 // sqrequest merges them case-insensitively like Bun fetch.
 pub fn sq_headers(headers: RtTodo) -> RtTodo {
-    rt_filter((|(name, value)| {
+    rt_filter(|(name, value)| {
         let lower = (name).to_ascii_lowercase();
         (lower != "content-length") && !((lower == "expect") && ((value).trim().to_string() == ""))
-    }), headers)
+    }, headers)
 }
 
 pub fn sq_meta(method_: RtTodo, url: RtTodo, headers: RtTodo, redirects: RtTodo) -> RtTodo {
-    let pairs = (rt_map((|(name, value)| format!("[\"{}\",\"{}\"]", (crate::sqrequest::json_escape(name)), (crate::sqrequest::json_escape(value)))), sq_headers(headers))).join(",");
+    let pairs = (rt_map(|(name, value)| format!("[\"{}\",\"{}\"]", (crate::sqrequest::json_escape(name)), (crate::sqrequest::json_escape(value))), sq_headers(headers))).join(",");
     format!(
         "{{\"url\":\"{}\",\"method\":\"{}\",\"headers\":[{}],\"redirects\":{}}}\n", (crate::sqrequest::json_escape(url)), (crate::sqrequest::json_escape(method_)),
         pairs, redirects
@@ -320,11 +320,11 @@ pub fn spawn_gen(
             // Writer thread: inline write-then-read deadlocks when the
             // child fills stdout before consuming a >64KiB stdin.
             let mut writer_done = Box::new(false);
-            let writer = std::thread::spawn(move || ((|_| {
+            let writer = std::thread::spawn(move || (|_| {
                 (match rt_try(|| { write_all(body_w, stdin_payload) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
                 (match rt_try(|| { unix_close(body_w) }) { Ok(__rt_value) => __rt_value, Err(_) => { /* _ */ () } });
                 *writer_done = true
-            }))(()));
+            })(()));
             Ok {
                 pid,
                 out: out_r,
@@ -576,12 +576,12 @@ pub fn collect(deadline: Option<RtTodo>, cap: Option<RtTodo>, split_head: Option
                 [only] if skip == 0 => String::from_utf8_lossy(&only).into_owned(),
                 parts => {
                     let out = vec![0u8; (size) as usize];
-                    rt_ignore((rt_fold_left((|stop, part| {
+                    rt_ignore((rt_fold_left(|stop, part| {
                         let start = stop - (part).len() as i64;
                         let from = (start).max(skip);
                         if from < stop { rt_bytes_blit(part, (from - start), out, (from - skip), (stop - from)); };
                         start
-                    }), *total, parts)));
+                    }, *total, parts)));
                     String::from_utf8_lossy(&out).into_owned()
                 }
             }
@@ -595,7 +595,7 @@ pub fn collect(deadline: Option<RtTodo>, cap: Option<RtTodo>, split_head: Option
         let prefix_length = (*total).min(65536);
         let prefix = {
             let buf = vec![0u8; (prefix_length) as usize];
-            rt_ignore((rt_fold_left((|stop, part| {
+            rt_ignore((rt_fold_left(|stop, part| {
                 let start = stop - (part).len() as i64;
                 {
                     if start < prefix_length {
@@ -604,7 +604,7 @@ pub fn collect(deadline: Option<RtTodo>, cap: Option<RtTodo>, split_head: Option
                 }
                 };
                 start
-            }), *total, *parts)));
+            }, *total, *parts)));
             String::from_utf8_lossy(&buf).into_owned()
         };
         match final_head_end(prefix) {
@@ -684,12 +684,12 @@ pub fn split_head(raw: RtTodo) -> RtTodo {
                                         go(body)
                                     }
                                     Some(code) => {
-                                        let headers = rt_filter_map((|line| match rt_string_index_opt(line, b':') {
+                                        let headers = rt_filter_map(|line| match rt_string_index_opt(line, b':') {
                                             Some(i) => {
                                                 Some((((((((line)[(0) as usize..((0) + (i)) as usize].to_string())).trim().to_string())).to_ascii_lowercase(), (((line)[((i + 1)) as usize..(((i + 1)) + ((((line).len() as i64 - i) - 1))) as usize].to_string())).trim().to_string())))
                                             }
                                             None => None,
-                                        }), header_lines);
+                                        }, header_lines);
                                         Some(((code, headers, body)))
                                     }
                                     None => None,
@@ -759,12 +759,12 @@ pub fn parse_head(raw: RtTodo) -> RtTodo {
                                         Some(((Interim)(rest)))
                                     }
                                     Some(code) => {
-                                        let headers = rt_filter_map((|line| match rt_string_index_opt(line, b':') {
+                                        let headers = rt_filter_map(|line| match rt_string_index_opt(line, b':') {
                                             Some(i) => {
                                                 Some((((((((line)[(0) as usize..((0) + (i)) as usize].to_string())).trim().to_string())).to_ascii_lowercase(), (((line)[((i + 1)) as usize..(((i + 1)) + ((((line).len() as i64 - i) - 1))) as usize].to_string())).trim().to_string())))
                                             }
                                             None => None,
-                                        }), header_lines);
+                                        }, header_lines);
                                         Some(((Head)(Head {
                                             status: code,
                                             reason: (reason_parts).join(" "),

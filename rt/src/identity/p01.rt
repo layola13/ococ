@@ -191,7 +191,7 @@ pub enum Error {
 pub fn error_message(error: &Error) -> String {
     match error {
         Error::Not_found(identity) => format!(
-            "Identity \"{}\" isn't defined. Add it to \"identities\" in your config.",
+            "Identity \"{}\" isnRtAny defined. Add it to \"identities\" in your config.",
             identity
         ),
         Error::Sign_in_required { name, reason, .. } => format!(

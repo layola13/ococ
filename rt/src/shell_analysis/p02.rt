@@ -851,3 +851,4 @@ pub fn read_redirect(st: _, depth: _, words: _, nested: _, has_redirect: _, has_
                                                                             (opaque)("invalid-redirect");
                                                                         };
                                                                         {
+}}}}}}}}}}} // RT-TODO: stitch oversized fn continuation in next part (no include! in rattle)

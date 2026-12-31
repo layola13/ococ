@@ -18,191 +18,191 @@ pub type Fe = Vec<i64>;
 pub fn p() {
 /* 2^255 - 19 */
   let a = array_make 16 0xffff;
-  a.(0) = 0xffed;
-  a.(15) = 0x7fff;
+  a[0] = 0xffed;
+  a[15] = 0x7fff;
   a
 }
 pub fn zero() {
 array_make 16 0
 }
 pub fn one() {
-let a = zero () in a.(0) = 1; a
+let a = zero () in a[0] = 1; a
 }
-pub fn copy(a: _, fe: _) {
+pub fn copy<T0, T1>(a: T0, fe: T1) {
 array_copy a
 }
-pub fn compare_fe(a: _, fe: _, b: _) {
+pub fn compare_fe<T0, T1, T2>(a: T0, fe: T1, b: T2) {
 let /* RT-TODO: local rec fn */ loop i =
     if i < 0 { 0
-    } } else { if a.(i) != b.(i) { compare a.(i) b.(i)
+    } else { if a[i] != b[i] { compare a[i] b[i]
     } else { loop (i - 1);
   loop 15
 
 /* a - b, assuming a >= b */
-}
-pub fn sub_raw(a: _, fe: _, b: _) {
+}}}
+pub fn sub_raw<T0, T1, T2>(a: T0, fe: T1, b: T2) {
 let r = zero ();
-  let mut borrow = 0;
+  let mut = |borrow| 0;
   for i in 0..=15 {
-    let v = a.(i) - b.(i) - borrow;
+    let v = a[i] - b[i] - borrow;
     if v < 0 { {
-      r.(i) = v + 65536;
+      r[i] = v + 65536;
       borrow = 1
-    }
-    } else { {
-      r.(i) = v;
+}
+    else { {
+      r[i] = v;
       borrow = 0
-    }
+}
   };
   r
+}}
 }
-pub fn addmod(a: _, fe: _, b: _) {
+pub fn addmod<T0, T1, T2>(a: T0, fe: T1, b: T2) {
 let r = zero ();
-  let mut carry = 0;
+  let mut = |carry| 0;
   for i in 0..=15 {
-    let v = a.(i) + b.(i) + carry;
-    r.(i) = v & 0xffff;
+    let v = a[i] + b[i] + carry;
+    r[i] = v & 0xffff;
     carry = v lsr 16
   };
   /* r may be >= p (carry out means r + 2^256, and 2^256 mod p = 38) */
   let r =
-    if carry = 0 { r
+    if carry == 0 { r
     } else { {
       let r = copy r;
-      let mut carry = 38;
+      let mut = |carry| 38;
       for i in 0..=15 {
-        let v = r.(i) + carry;
-        r.(i) = v & 0xffff;
+        let v = r[i] + carry;
+        r[i] = v & 0xffff;
         carry = v lsr 16
       };
       r
     };
   if compare_fe r p >= 0 { sub_raw r p } else { r
-}
-pub fn submod(a: _, fe: _, b: _) {
+}}}
+pub fn submod<T0, T1, T2>(a: T0, fe: T1, b: T2) {
 if compare_fe a b >= 0 { sub_raw a b
   } else { {
     /* a + p - b, computed raw: a + p < 2^256 so no overflow */
     let sum = zero ();
-    let mut carry = 0;
+    let mut = |carry| 0;
     for i in 0..=15 {
-      let v = a.(i) + p.(i) + carry;
-      sum.(i) = v & 0xffff;
+      let v = a[i] + p[i] + carry;
+      sum[i] = v & 0xffff;
       carry = v lsr 16
     };
     sub_raw sum b
-  }
-}
-pub fn mulmod(a: _, fe: _, b: _) {
+}}}
+pub fn mulmod<T0, T1, T2>(a: T0, fe: T1, b: T2) {
 /* schoolbook product, then fold high limbs: 2^256 mod p = 38 */
   let prod = array_make 32 0;
   for i in 0..=15 {
     for j in 0..=15 {
-      prod.(i + j) = prod.(i + j) + (a.(i) * b.(j))
-    }
+      prod[i + j] = prod[i + j] + (a[i] * b[j])
+}
   };
-  let normalize limbs =
-    let mut carry = 0;
+  let normalize = |limbs|
+    let mut = |carry| 0;
     array_iteri
       (|i v|         let v = v + carry;
-        limbs.(i) = v & 0xffff;
+        limbs[i] = v & 0xffff;
         carry = v lsr 16)
       limbs;
     carry;
   let _ = (normalize prod);
   /* fold limbs 16..31 into 0..15 multiplied by 38, twice */
-  let fold limbs =
+  let fold = |limbs|
     let out = array_make 17 0;
     for i in 0..=15 {
-      out.(i) = limbs.(i) + (38 * limbs.(i + 16))
+      out[i] = limbs[i] + (38 * limbs[i + 16])
     };
     out;
   let folded = fold prod;
   let carry = normalize folded;
   let result = array_sub folded 0 16;
   /* remaining carry (limb 16 and beyond) folds by 38 again */
-  let extra = (folded.(16) + (carry lsl 16)) * 38;
-  let mut carry = extra;
+  let extra = (folded[16] + (carry lsl 16)) * 38;
+  let mut = |carry| extra;
   for i in 0..=15 {
-    let v = result.(i) + carry;
-    result.(i) = v & 0xffff;
+    let v = result[i] + carry;
+    result[i] = v & 0xffff;
     carry = v lsr 16
   };
   if carry != 0 { {
-    let mut carry = (carry * 38);
+    let mut = |carry| (carry * 38);
     for i in 0..=15 {
-      let v = result.(i) + carry;
-      result.(i) = v & 0xffff;
+      let v = result[i] + carry;
+      result[i] = v & 0xffff;
       carry = v lsr 16
-    }
+}
   };
   if compare_fe result p >= 0 { sub_raw result p } else { result
-}
-pub fn sqr(a: _) {
+}}}
+pub fn sqr<T0>(a: T0) {
 mulmod a a
 }
-pub fn invmod(a: _, fe: _) {
+pub fn invmod<T0, T1>(a: T0, fe: T1) {
 /* a^(p-2) by square-and-multiply; p-2 = 2^255-21 */
   let exp = copy p;
-  exp.(0) = exp.(0) - 2;
-  let mut result = (one ());
-  let mut acc = (copy a);
+  exp[0] = exp[0] - 2;
+  let mut = |result| (one ());
+  let mut = |acc| (copy a);
   for i in 0..=254 {
-    let bit = (exp.(i / 16) lsr (i % 16)) & 1;
-    if bit = 1 { result: mulmod result acc;
+    let bit = (exp[i / 16] lsr (i % 16)) & 1;
+    if bit == 1 { result: mulmod result acc;
     acc = sqr acc
   };
   result
-}
-pub fn decode_u(s: _, string: _) {
+}}
+pub fn decode_u<T0, T1>(s: T0, string_arg1: T1) {
 let a = zero ();
   for i in 0..=15 {
-    a.(i) =
-      char_code s.[2 * i] | (char_code s.[(2 * i) + 1] lsl 8)
+    a[i] =
+      char_code s[2 * i] | (char_code s[(2 * i) + 1] lsl 8)
   };
   /* mask the top bit, then reduce mod p */
-  a.(15) = a.(15) & 0x7fff;
+  a[15] = a[15] & 0x7fff;
   if compare_fe a p >= 0 { sub_raw a p } else { a
-}
-pub fn encode(a: _, fe: _) {
+}}
+pub fn encode<T0, T1>(a: T0, fe: T1) {
 let buf = bytes_make 32 '\000';
   for i in 0..=15 {
-    bytes_set buf (2 * i) (char_chr (a.(i) & 0xff));
-    bytes_set buf ((2 * i) + 1) (char_chr (a.(i) lsr 8))
+    bytes_set buf (2 * i) (char_chr (a[i] & 0xff));
+    bytes_set buf ((2 * i) + 1) (char_chr (a[i] lsr 8))
   };
   bytes_to_string buf
 }
-pub fn clamp(k: _, string: _) {
-let bytes = array_init 32 (|i| char_code k.[i]);
-  bytes.(0) = bytes.(0) & 248;
-  bytes.(31) = (bytes.(31) & 127) | 64;
+pub fn clamp<T0, T1>(k: T0, string_arg1: T1) {
+let bytes = array_init 32 (|i| char_code k[i]);
+  bytes[0] = bytes[0] & 248;
+  bytes[31] = (bytes[31] & 127) | 64;
   bytes
 }
-pub fn check_length(name: _, s: _) {
+pub fn check_length<T0, T1>(name: T0, s: T1) {
 if string_length s != 32 {
     invalid_arg (name + " must be 32 bytes")
 
 /* RFC 7748 Montgomery ladder, a24 = 121665 */
-}
-pub fn scalar_mult(k: _, string: _, u: _) {
+}}
+pub fn scalar_mult<T0, T1, T2>(k: T0, string_arg1: T1, u: T2) {
 check_length "scalar" k;
   check_length "u-coordinate" u;
   let scalar = clamp k;
   let x1 = decode_u u;
-  let mut x2 = (one ());
-  let mut z2 = (zero ());
-  let mut x3 = (copy x1);
-  let mut z3 = (one ());
-  let mut swap = 0;
-  let a24 = let a = zero () in a.(0) = 121665 & 0xffff; a.(1) = 121665 lsr 16; a;
-  let cswap bit a b =
-    if bit = 1 { {
+  let mut = |x2| (one ());
+  let mut = |z2| (zero ());
+  let mut = |x3| (copy x1);
+  let mut = |z3| (one ());
+  let mut = |swap| 0;
+  let a24 = let a = zero () in a[0] = 121665 & 0xffff; a[1] = 121665 lsr 16; a;
+  let cswap = |bit, a, b|
+    if bit == 1 { {
       let tmp = a;
       a = b;
       b = tmp
     };
   for t in (0..=254).rev() {
-    let bit = (scalar.(t / 8) lsr (t % 8)) & 1;
+    let bit = (scalar[t / 8] lsr (t % 8)) & 1;
     swap = swap ^ bit;
     cswap swap x2 x3;
     cswap swap z2 z3;
@@ -224,8 +224,8 @@ check_length "scalar" k;
   cswap swap x2 x3;
   cswap swap z2 z3;
   encode (mulmod x2 (invmod z2))
-}
-pub fn derive_public_key(k: _, string: _) {
+}}
+pub fn derive_public_key<T0, T1>(k: T0, string_arg1: T1) {
 check_length "private key" k;
   scalar_mult k base_point
 }

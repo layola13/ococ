@@ -12,8 +12,8 @@ pub type RtAny = String;
 
 pub enum Format {
     Text(Option<String> /* field */),
-    Lark({ grammar : String; field : Option<String> }),
-    Regex({ pattern : String; field : Option<String> }),
+    Lark { grammar: String, field: Option<String> },
+    Regex { pattern: String, field: Option<String> },
 }
 
 // RT-TODO: compile-loop fix: function pattern match
@@ -35,21 +35,21 @@ pub fn format_field() -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn format_of_json() -> RtAny {
      function
-      | Json.Object _ as json -> (
+      | crate::json::Object _ as json -> (
           let field =
             match crate::json::find "field" json with
-            | Some (Json.String field) -> Some field
+            | Some (crate::json::String field) -> Some field
             | _ -> None
           ;
           match crate::json::find "type" json with
-          | Some (Json.String "text") -> Some (Text field)
-          | Some (Json.String "lark") -> (
+          | Some (crate::json::String "text") -> Some (Text field)
+          | Some (crate::json::String "lark") -> (
               match crate::json::find "grammar" json with
-              | Some (Json.String grammar) -> Some (Lark { grammar; field })
+              | Some (crate::json::String grammar) -> Some (Lark { grammar; field })
               | _ -> None)
-          | Some (Json.String "regex") -> (
+          | Some (crate::json::String "regex") -> (
               match crate::json::find "pattern" json with
-              | Some (Json.String pattern) -> Some (Regex { pattern; field })
+              | Some (crate::json::String pattern) -> Some (Regex { pattern; field })
               | _ -> None)
           | _ -> None)
       | _ -> None
@@ -92,21 +92,21 @@ pub fn encode() -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn properties(schema: RtAny) -> RtAny {
       match crate::json::find "properties" schema with
-      | Some (Json.Object fields) -> fields
+      | Some (crate::json::Object fields) -> fields
       | _ -> []
 }
 
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn required_names(schema: RtAny) -> RtAny {
       match crate::json::find "required" schema with
-      | Some (Json.Array items) ->
-          rt_list_filter_map (function Json.String s -> Some s | _ -> None) items
+      | Some (crate::json::Array items) ->
+          rt_list_filter_map (function crate::json::String s -> Some s | _ -> None) items
       | _ -> []
 }
 
 /* ToolDefinition.freeformField: the parameter a freeform call
-   fills, when it is a required string: the one the format's field
-   names, otherwise the input schema's only property. */
+   fills, when it is a required string: the one the formatRtAny field
+   names, otherwise the input schemaRtAny only property. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn freeform_field(schema: RtAny, freeform: RtAny) -> RtAny {
       let props = properties schema ;
@@ -118,8 +118,8 @@ pub fn freeform_field(schema: RtAny, freeform: RtAny) -> RtAny {
             (fun (name, _) -> rt_option_value named default: name = name)
             props
         with
-        | Some (name, (Json.Object _ as property))
-          when crate::json::find "type" property = Some (Json.String "string")
+        | Some (name, (crate::json::Object _ as property))
+          when crate::json::find "type" property = Some (crate::json::String "string")
                && rt_list_mem name (required_names schema) ->
             Some name
         | _ -> None
@@ -128,7 +128,7 @@ pub fn freeform_field(schema: RtAny, freeform: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn schema_number(schema: RtAny, key: RtAny) -> RtAny {
       match crate::json::find key schema with
-      | Some (Json.Number raw) -> float_of_string_opt raw
+      | Some (crate::json::Number raw) -> float_of_string_opt raw
       | _ -> None
 }
 
@@ -144,26 +144,26 @@ pub fn minimum(schema: RtAny) -> RtAny {
 }
 
 pub fn lark_string(text: RtAny) -> RtAny {
-     encode (Json.String text)
+     encode (crate::json::String text)
 }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn value_rule(schema: RtAny) -> RtAny {
       match crate::json::find "enum" schema with
-      | Some (Json.Array []) -> None
-      | Some (Json.Array items) ->
+      | Some (crate::json::Array []) -> None
+      | Some (crate::json::Array items) ->
           Some
             ("("
             + rt_string_concat " | " (rt_list_map (fun item -> lark_string (encode item)) items)
             + ")")
       | _ -> (
           match crate::json::find "type" schema with
-          | Some (Json.String "boolean") -> Some "(\"true\" | \"false\")"
-          | Some (Json.String "number") ->
+          | Some (crate::json::String "boolean") -> Some "(\"true\" | \"false\")"
+          | Some (crate::json::String "number") ->
               Some "/-?(?:0|[1-9][0-9]*/(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/"
-          | Some (Json.String "string") ->
+          | Some (crate::json::String "string") ->
               Some "/\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*\"/"
-          | Some (Json.String "integer") ->
+          | Some (crate::json::String "integer") ->
               let lowest = minimum schema ;
               if lowest >= 1. then Some "/[1-9][0-9]*/"
               else if lowest >= 0. then Some "/0|[1-9][0-9]*/"
@@ -174,15 +174,15 @@ pub fn value_rule(schema: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: cons/list pattern, match arms/application
 pub fn sample(schema: RtAny) -> RtAny {
       match crate::json::find "enum" schema with
-      | Some (Json.Array (first :: _)) -> first
+      | Some (crate::json::Array (first :: _)) -> first
       | _ -> (
           match crate::json::find "type" schema with
-          | Some (Json.String "boolean") -> Json.Bool true
-          | Some (Json.String "string") -> Json.String "..."
+          | Some (crate::json::String "boolean") -> crate::json::Bool true
+          | Some (crate::json::String "string") -> crate::json::String "..."
           | _ ->
               let value = max 1. (minimum schema) ;
-              if rt_float_is_integer value then Json.Number (string_of_int (int_of_float value))
-              else Json.Number (format! "%g" value))
+              if rt_float_is_integer value then crate::json::Number (string_of_int (int_of_float value))
+              else crate::json::Number (format! "%g" value))
 }
 
 // RT-TODO: compile-loop fix: closure, list append, match arms/application, object
@@ -194,7 +194,7 @@ pub fn describe(field: RtAny, fields: RtAny) -> RtAny {
           [
             (match
                rt_list_find_opt
-                 (fun item -> crate::json::find "type" item.schema = Some (Json.String "boolean"))
+                 (fun item -> crate::json::find "type" item.schema = Some (crate::json::String "boolean"))
                  fields
              with
             | Some item -> item
@@ -216,18 +216,18 @@ pub fn describe(field: RtAny, fields: RtAny) -> RtAny {
             (fun item ->
               let kind =
                 match crate::json::find "enum" item.schema with
-                | Some (Json.Array values) ->
+                | Some (crate::json::Array values) ->
                     "one of " + rt_string_concat ", " (rt_list_map encode values)
                 | _ -> (
                     match crate::json::find "type" item.schema with
-                    | Some (Json.String t) -> t
+                    | Some (crate::json::String t) -> t
                     | Some other -> encode other
                     | None -> "undefined")
               ;
               format! "- `%s` (%s%s)%s" item.name kind
                 (if item.required then ", required" else "")
                 (match crate::json::find "description" item.schema with
-                | Some (Json.String text) -> ": " + text
+                | Some (crate::json::String text) -> ": " + text
                 | _ -> ""))
             fields
         @ [
@@ -236,18 +236,18 @@ pub fn describe(field: RtAny, fields: RtAny) -> RtAny {
               (rt_string_concat ", "
                  (rt_list_map
                     (fun item ->
-                      encode (Json.String item.name) + ": " + encode (sample item.schema))
+                      encode (crate::json::String item.name) + ": " + encode (sample item.schema))
                     example));
             format! "<%s>" field;
           ])
 }
 
-pub fn escape_regex(char: RtAny) -> RtAny {
+pub fn escape_regex( char_: RtAny) -> RtAny {
       if rt_string_contains "\\^$.*+?()[]{}|/" char then "\\" + rt_string_make 1 char
       else rt_string_make 1 char
 }
 
-pub fn escape_class(char: RtAny) -> RtAny {
+pub fn escape_class( char_: RtAny) -> RtAny {
       if rt_string_contains "\\]^-/" char then "\\" + rt_string_make 1 char
       else rt_string_make 1 char
 }
@@ -285,7 +285,7 @@ pub fn line_grammar(fields: RtAny, rules: RtAny, format: RtAny) -> RtAny {
            + rt_string_concat " | "
                (rt_list_map2
                   (fun item rule ->
-                    lark_string (encode (Json.String item.name))
+                    lark_string (encode (crate::json::String item.name))
                     + " \" \"* \":\" \" \"* " + rule)
                   fields rules);
          ]
@@ -311,7 +311,7 @@ pub fn line_grammar(fields: RtAny, rules: RtAny, format: RtAny) -> RtAny {
             done;
             [ "fb_start: /" + rt_buffer_contents buf + "/" ]
         | Lark { grammar; _ } ->
-            /* rename the grammar's start rule to fb_start, first match */
+            /* rename the grammarRtAny start rule to fb_start, first match */
             let lines = rt_string_split_on_char '\n' grammar ;
             let renamed = ref false ;
             let lines =
@@ -346,7 +346,7 @@ pub fn line_grammar(fields: RtAny, rules: RtAny, format: RtAny) -> RtAny {
 /* How a tool goes out: a custom tool when it declares freeform in
    a format the model accepts (none when unset), with its required
    string parameter. Other parameters need a grammar for their
-   values, and a raw text body when the model can't take Lark;
+   values, and a raw text body when the model canRtAny take Lark;
    otherwise the tool stays a JSON tool. */
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn resolve(tool: tool, formats: RtAny) -> RtAny {
@@ -369,7 +369,7 @@ pub fn resolve(tool: tool, formats: RtAny) -> RtAny {
                            {
                              name;
                              schema =
-                               (match schema with Json.Object _ -> schema | _ -> Json.Object []);
+                               (match schema with crate::json::Object _ -> schema | _ -> crate::json::Object []);
                              required = rt_list_mem name required;
                            })
                   ;
@@ -410,7 +410,7 @@ pub fn grammar(custom: RtAny) -> RtAny {
           | Lark { grammar; _ } -> Some ("lark", grammar))
 }
 
-/* The custom tool's description, with how to write the line when
+/* The custom toolRtAny description, with how to write the line when
    the tool has other parameters. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn description(tool: tool, custom: RtAny) -> RtAny {
@@ -421,7 +421,7 @@ pub fn description(tool: tool, custom: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn pick(fields: RtAny, input: RtAny) -> RtAny {
-      Json.Object
+      crate::json::Object
         (rt_list_filter_map
            (fun item ->
              match crate::json::find item.name input with
@@ -437,7 +437,7 @@ pub fn decode_line(header: RtAny) -> RtAny {
           (rt_string_length header - rt_string_length prefix)
       ;
       match crate::json::parse text with
-      | Ok (Json.Object _ as value) -> Some value
+      | Ok (crate::json::Object _ as value) -> Some value
       | _ -> None
 }
 
@@ -448,10 +448,10 @@ pub fn decode_line(header: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn to_raw(custom: RtAny, input: RtAny, header: RtAny) -> RtAny {
       let value =
-        match input with Json.Object _ -> crate::json::find custom.field input | _ -> None
+        match input with crate::json::Object _ -> crate::json::find custom.field input | _ -> None
       ;
       match (value, input) with
-      | Some (Json.String text), Json.Object _ ->
+      | Some (crate::json::String text), crate::json::Object _ ->
           let fields =
             match custom.options with Some options -> options.fields | None -> []
           ;
@@ -460,7 +460,7 @@ pub fn to_raw(custom: RtAny, input: RtAny, header: RtAny) -> RtAny {
           else
             let saved =
               match header with
-              | Some (Json.String line) -> decode_line line
+              | Some (crate::json::String line) -> decode_line line
               | _ -> None
             ;
             let same =
@@ -469,10 +469,10 @@ pub fn to_raw(custom: RtAny, input: RtAny, header: RtAny) -> RtAny {
               | None -> false
             ;
             (match (same, header) with
-            | true, Some (Json.String line) -> line
+            | true, Some (crate::json::String line) -> line
             | _ -> prefix + " " + options)
             + "\n" + text
-      | _ -> encode (match input with Json.Null -> Json.Object [] | other -> other)
+      | _ -> encode (match input with crate::json::Null -> crate::json::Object [] | other -> other)
 }
 
 pub struct Parsed {
@@ -481,7 +481,7 @@ pub struct Parsed {
 }
 
 /* JSON arguments for a raw call, with its line as header. A call
-   to an undeclared custom tool fills [input]. A line that isn't a
+   to an undeclared custom tool fills [input]. A line that isnRtAny a
    JSON object stays raw text, which fails as malformed JSON. */
 // RT-TODO: compile-loop fix: closure, list append, match arms/application
 pub fn parse(custom: RtAny, raw: RtAny) -> RtAny {
@@ -498,43 +498,43 @@ pub fn parse(custom: RtAny, raw: RtAny) -> RtAny {
           let header = rt_string_sub raw 0 stop ;
           (match decode_line header with
           | None -> { input = raw; header = None }
-          | Some (Json.Object entries) ->
+          | Some (crate::json::Object entries) ->
               let body =
                 rt_string_sub raw (stop + 1) (rt_string_length raw - stop - 1)
               ;
               let entries =
                 rt_list_filter (fun (name, _) -> name != field) entries
-                @ [ (field, Json.String body) ]
+                @ [ (field, crate::json::String body) ]
               ;
-              { input = encode (Json.Object entries); header = Some header }
+              { input = encode (crate::json::Object entries); header = Some header }
           | Some _ -> { input = raw; header = None })
       | _ ->
-          { input = encode (Json.Object [ (field, Json.String raw) ]); header = None }
+          { input = encode (crate::json::Object [ (field, crate::json::String raw) ]); header = None }
 }
 
 /* Streamed raw text is re-encoded as JSON-argument fragments, so
-   the tool-input events match a JSON tool's. */
+   the tool-input events match a JSON toolRtAny. */
 pub fn stream_delta(raw: RtAny) -> RtAny {
-      let encoded = encode (Json.String raw) ;
+      let encoded = encode (crate::json::String raw) ;
       rt_string_sub encoded 1 (rt_string_length encoded - 2)
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn stream_start(custom: RtAny, raw: RtAny) -> RtAny {
       let field = match custom with Some custom -> custom.field | None -> "input" ;
-      "{" + encode (Json.String field) + ":\"" + stream_delta raw
+      "{" + encode (crate::json::String field) + ":\"" + stream_delta raw
 }
 
 pub fn stream_end() -> RtAny {
      "\"}"
 }
 
-/* Pending custom call, mirroring ToolStream.PendingTool. */
+/* Pending custom call, mirroring crate::toolstream::PendingTool. */
 pub struct Pending {
     pub id: String,
     pub name: String,
     pub input: String,
-    pub native: Json.Option<t>,
+    pub native: Option<t>,
 }
 
 // RT-TODO: compile-loop fix: closure, list append, match arms/application
@@ -545,35 +545,35 @@ pub fn settle(pending: RtAny, custom: RtAny, metadata_key: RtAny, raw: RtAny) ->
       | Some header ->
           let native =
             match pending.native with
-            | Some (Json.Object entries) -> entries
+            | Some (crate::json::Object entries) -> entries
             | _ -> []
           ;
           let existing =
             match rt_list_assoc_opt metadata_key native with
-            | Some (Json.Object entries) -> entries
+            | Some (crate::json::Object entries) -> entries
             | _ -> []
           ;
           let merged =
             rt_list_filter (fun (name, _) -> name != "header") existing
-            @ [ ("header", Json.String header) ]
+            @ [ ("header", crate::json::String header) ]
           ;
           {
             pending with
             input = parsed.input;
             native =
               Some
-                (Json.Object
+                (crate::json::Object
                    (rt_list_filter (fun (name, _) -> name != metadata_key) native
-                   @ [ (metadata_key, Json.Object merged) ]));
+                   @ [ (metadata_key, crate::json::Object merged) ]));
           }
 }
 
 /* Close the JSON fragment of each open custom call, and set its
    input from the raw text. With a final raw input that the
-   streamed fragments don't decode to, the final one sets the
+   streamed fragments donRtAny decode to, the final one sets the
    input and the streamed one stays unclosed. */
 // RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, final: RtAny) -> RtAny {
+pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, final_: RtAny) -> RtAny {
       rt_list_fold_left
         (fun (state, events) key ->
           match rt_list_assoc_opt key state with
@@ -587,7 +587,7 @@ pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, fin
                 match crate::json::parse (pending.input + stream_end) with
                 | Ok value -> (
                     match crate::json::find field value with
-                    | Some (Json.String text) -> Some text
+                    | Some (crate::json::String text) -> Some text
                     | _ -> None)
                 | Error _ -> None
               ;
@@ -607,7 +607,7 @@ pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, fin
                   ( replace entry,
                     events
                     @ [
-                        Ai_tool_stream.Input_delta
+                        crate::ai_tool_stream::Input_delta
                           {
                             id = pending.id;
                             name = pending.name;
@@ -621,8 +621,8 @@ pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, fin
 /* Provider metadata marking a call that arrived as a custom tool call. */
 pub fn metadata(item_id: RtAny, custom: RtAny) -> RtAny {
       if custom then
-        Json.Object [ ("itemId", Json.String item_id); ("custom", Json.Bool true) ]
-      else Json.Object [ ("itemId", Json.String item_id) ]
+        crate::json::Object [ ("itemId", crate::json::String item_id); ("custom", crate::json::Bool true) ]
+      else crate::json::Object [ ("itemId", crate::json::String item_id) ]
 }
 
 /* Whether a replayed call keeps its item id: only when it goes
@@ -633,7 +633,7 @@ pub fn keeps_item_id(native: RtAny, key: RtAny, custom: RtAny) -> RtAny {
         match native with
         | Some value -> (
             match crate::json::find key value with
-            | Some entry -> crate::json::find "custom" entry = Some (Json.Bool true)
+            | Some entry -> crate::json::find "custom" entry = Some (crate::json::Bool true)
             | None -> false)
         | None -> false
       ;

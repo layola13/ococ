@@ -28,8 +28,8 @@ pub fn string_field() -> RtAny {
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match
 pub fn set_field(name: RtAny, value: RtAny) -> RtAny {
      function
-      | Message.Object fields ->
-          Message.Object
+      | crate::message::Object fields ->
+          crate::message::Object
             ((name, value) :: rt_list_filter (fun (k, _) -> k != name) fields)
       | other -> other
 }
@@ -37,8 +37,8 @@ pub fn set_field(name: RtAny, value: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, function pattern match
 pub fn remove_field(name: RtAny) -> RtAny {
      function
-      | Message.Object fields ->
-          Message.Object (rt_list_filter (fun (k, _) -> k != name) fields)
+      | crate::message::Object fields ->
+          crate::message::Object (rt_list_filter (fun (k, _) -> k != name) fields)
       | other -> other
 }
 
@@ -190,7 +190,7 @@ pub fn zai_native_keys() -> RtAny {
       ]
 }
 
-pub fn invalid(message: RtAny, arg1: RtAny /* pattern: 'a, Provider_openai.error */, result: RtAny) -> RtAny {
+pub fn invalid(message: RtAny, arg1: RtAny /* pattern: RtAny, Provider_openai.error */, result_: RtAny) -> RtAny {
       Error
         {
           crate::provider_openai::message;
@@ -204,7 +204,7 @@ pub fn invalid(message: RtAny, arg1: RtAny /* pattern: 'a, Provider_openai.error
 pub fn bool_opt(name: RtAny, json: RtAny) -> RtAny {
       match field name json with
       | None -> Ok None
-      | Some (Message.Bool b) -> Ok (Some b)
+      | Some (crate::message::Bool b) -> Ok (Some b)
       | Some _ -> invalid (name + ": expected boolean")
 }
 
@@ -212,19 +212,19 @@ pub fn bool_opt(name: RtAny, json: RtAny) -> RtAny {
 pub fn string_opt(name: RtAny, json: RtAny) -> RtAny {
       match field name json with
       | None -> Ok None
-      | Some (Message.String s) -> Ok (Some s)
+      | Some (crate::message::String s) -> Ok (Some s)
       | Some _ -> invalid (name + ": expected string")
 }
 
 // RT-TODO: pattern binding
-let ( let* ) = crate::result::bind
+// RT-TODO bind: let (let, ) = crate::result::bind
 
 
 /* Validate native options like the original Schema decode: wrong-typed
    fields are InvalidRequest before execution. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn decode_zai_chat_options(native: RtAny) -> RtAny {
-      let native = rt_option_value native default: (Message.Object []) ;
+      let native = rt_option_value native default: (crate::message::Object []) ;
       let* reasoning_effort = string_opt "reasoningEffort" native ;
       let* tool_stream = bool_opt "toolStream" native ;
       let* do_sample = bool_opt "doSample" native ;
@@ -279,13 +279,13 @@ pub fn merge_zai_chat_options(base: RtAny, over: RtAny) -> RtAny {
 
 pub enum ZaiMessage {
     Chat_message(Provider_openaiMessage),
-    Tool_file_result({
-      id : String;
-      name : String;
-      filename : String;
-      mime : String;
-      uri : String;
-    }),
+    Tool_file_result {
+      id: String,
+      name: String,
+      filename: String,
+      mime: String,
+      uri: String,
+    },
 }
 
 // RT-TODO: compile-loop fix: function pattern match
@@ -298,7 +298,7 @@ pub fn lower_zai_message() -> RtAny {
             [
               ("role", str "user");
               ( "content",
-                Message.Array
+                crate::message::Array
                   [
                     obj
                       [
@@ -321,7 +321,7 @@ pub fn thinking_json(t: RtAny) -> RtAny {
       ;
       let fields =
         crate::provider_openai::opt_field "clear_thinking"
-          (rt_option_map (fun b -> Message.Bool b) t.clear_thinking)
+          (rt_option_map (fun b -> crate::message::Bool b) t.clear_thinking)
           fields
       ;
       obj fields
@@ -332,7 +332,7 @@ pub fn zai_chat_body(arg0: RtAny /* pattern: options = empty_zai_chat_options */
       let base = crate::provider_openai::body request ;
       let base =
         set_field "messages"
-          (Message.Array (rt_list_map lower_zai_message messages))
+          (crate::message::Array (rt_list_map lower_zai_message messages))
           base
       ;
       /* maxTokensField = max_tokens; no store field. */
@@ -360,12 +360,12 @@ pub fn zai_chat_body(arg0: RtAny /* pattern: options = empty_zai_chat_options */
       ;
       let base =
         opt_set "tool_stream"
-          (rt_option_map (fun b -> Message.Bool b) tool_stream)
+          (rt_option_map (fun b -> crate::message::Bool b) tool_stream)
           base
       ;
       let base =
         opt_set "do_sample"
-          (rt_option_map (fun b -> Message.Bool b) options.do_sample)
+          (rt_option_map (fun b -> crate::message::Bool b) options.do_sample)
           base
       ;
       let base =
@@ -394,7 +394,7 @@ pub fn zai_messages_native_keys() -> RtAny {
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn decode_zai_messages_options(native: RtAny) -> RtAny {
-      let native = rt_option_value native default: (Message.Object []) ;
+      let native = rt_option_value native default: (crate::message::Object []) ;
       let* effort = string_opt "effort" native ;
       let* thinking_type =
         match field "thinking" native with
@@ -411,7 +411,7 @@ pub fn zai_messages_headers(api_key: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: closure
 pub fn zai_messages_body(arg0: RtAny /* pattern: options = empty_zai_messages_options */, request: Provider_anthropicRequest) -> RtAny {
-      /* Z.AI accepts enabled thinking without Anthropic's mandatory token
+      /* crate::z::AI accepts enabled thinking without AnthropicRtAny mandatory token
          budget: strip base thinking, re-add type only. Unsigned reasoning
          keeps signature "" (requireSignature=false). */
       let base =
@@ -521,12 +521,12 @@ pub struct VeniceOptions {
     pub max_tokens: Option<i64>,
     pub min_p: Option<f64>,
     pub repetition_penalty: Option<f64>,
-    pub stop_token_ids: Vec<i64> option,
+    pub stop_token_ids: Option<Vec<i64>>,
     pub logprobs: Option<bool>,
     pub top_logprobs: Option<i64>,
     pub max_temp: Option<f64>,
     pub min_temp: Option<f64>,
-    pub response_format: Message.Option<json>,
+    pub response_format: Option<json>,
     pub user: Option<String>,
 }
 
@@ -576,20 +576,20 @@ pub fn venice_native_keys() -> RtAny {
 
 pub enum VeniceMessage {
     Chat_message(Provider_openaiMessage),
-    Assistant({
-      text : String;
-      reasoning : Option<String>;
-      encrypted_reasoning : Option<String>;
-      reasoning_details : Message.Option<json>;
-      message_signature : Option<String>;
-      tool_calls : (Provider_openaiTool_call * Option<String>) list;
-    }),
+    Assistant {
+      text: String,
+      reasoning: Option<String>,
+      encrypted_reasoning: Option<String>,
+      reasoning_details: Option<json>,
+      message_signature: Option<String>,
+      tool_calls: Vec<(Provider_openaiTool_call, Option<String>)>,
+    },
 }
 
 // RT-TODO: compile-loop fix: closure, function pattern match, list append, match arms/application
 pub fn lower_venice_message() -> RtAny {
      function
-      | Chat_message m -> Some (crate::provider_openai::lower_message m)
+      | Chat_message m -> Some ( crate_::provider_openai::lower_message m)
       | Assistant a ->
           if a.text = "" && a.tool_calls = [] && a.reasoning = None
              && a.encrypted_reasoning = None && a.reasoning_details = None
@@ -599,7 +599,7 @@ pub fn lower_venice_message() -> RtAny {
               [
                 ("role", str "assistant");
                 ( "content",
-                  if a.text = "" && a.tool_calls != [] then Message.Null
+                  if a.text = "" && a.tool_calls != [] then crate::message::Null
                   else str a.text );
               ]
             ;
@@ -626,7 +626,7 @@ pub fn lower_venice_message() -> RtAny {
                 fields
                 @ [
                     ( "tool_calls",
-                      Message.Array
+                      crate::message::Array
                         (rt_list_map
                            (fun ((call : crate::provider_openai::tool_call), signature) ->
                              let call_fields =
@@ -639,13 +639,13 @@ pub fn lower_venice_message() -> RtAny {
                                        ("name", str call.name);
                                        ( "arguments",
                                          str
-                                           (crate::provider_openai::json_to_string
+                                           ( crate_::provider_openai::json_to_string
                                               call.input) );
                                      ] );
                                ]
                              ;
                              obj
-                               (crate::provider_openai::opt_field "thought_signature"
+                               ( crate_::provider_openai::opt_field "thought_signature"
                                   (rt_option_map str signature)
                                   call_fields))
                            a.tool_calls) );
@@ -663,47 +663,47 @@ pub fn venice_parameters_json(p: RtAny) -> RtAny {
       let fields = add "enable_web_search" (rt_option_map str p.enable_web_search) fields ;
       let fields =
         add "enable_web_scraping"
-          (rt_option_map (fun b -> Message.Bool b) p.enable_web_scraping)
+          (rt_option_map (fun b -> crate::message::Bool b) p.enable_web_scraping)
           fields
       ;
       let fields =
         add "enable_web_citations"
-          (rt_option_map (fun b -> Message.Bool b) p.enable_web_citations)
+          (rt_option_map (fun b -> crate::message::Bool b) p.enable_web_citations)
           fields
       ;
       let fields =
         add "enable_x_search"
-          (rt_option_map (fun b -> Message.Bool b) p.enable_x_search)
+          (rt_option_map (fun b -> crate::message::Bool b) p.enable_x_search)
           fields
       ;
       let fields =
         add "strip_thinking_response"
-          (rt_option_map (fun b -> Message.Bool b) p.strip_thinking_response)
+          (rt_option_map (fun b -> crate::message::Bool b) p.strip_thinking_response)
           fields
       ;
       let fields =
         add "disable_thinking"
-          (rt_option_map (fun b -> Message.Bool b) p.disable_thinking)
+          (rt_option_map (fun b -> crate::message::Bool b) p.disable_thinking)
           fields
       ;
-      /* Match the previous Venice SDK default, not the gateway's prompt. */
+      /* Match the previous Venice SDK default, not the gatewayRtAny prompt. */
       let fields =
         add "include_venice_system_prompt"
           (Some
-             (Message.Bool
+             (crate::message::Bool
                 (rt_option_value p.include_venice_system_prompt default: false)))
           fields
       ;
       let fields = add "character_slug" (rt_option_map str p.character_slug) fields ;
       let fields =
         add "include_search_results_in_stream"
-          (rt_option_map (fun b -> Message.Bool b) p.include_search_results_in_stream)
+          (rt_option_map (fun b -> crate::message::Bool b) p.include_search_results_in_stream)
           fields
       ;
       let fields =
         add "return_search_results_as_documents"
           (rt_option_map
-             (fun b -> Message.Bool b)
+             (fun b -> crate::message::Bool b)
              p.return_search_results_as_documents)
           fields
       ;
@@ -715,7 +715,7 @@ pub fn venice_body(arg0: RtAny /* pattern: options = empty_venice_options */, af
       let base = crate::provider_openai::body request ;
       let base =
         set_field "messages"
-          (Message.Array (rt_list_filter_map lower_venice_message messages))
+          (crate::message::Array (rt_list_filter_map lower_venice_message messages))
           base
       ;
       let base = remove_field "store" base ;
@@ -730,7 +730,7 @@ pub fn venice_body(arg0: RtAny /* pattern: options = empty_venice_options */, af
       ;
       let base =
         opt_set "max_completion_tokens"
-          (rt_option_map (fun i -> Message.Int i) max_completion)
+          (rt_option_map (fun i -> crate::message::Int i) max_completion)
           base
       ;
       let reasoning =
@@ -749,11 +749,11 @@ pub fn venice_body(arg0: RtAny /* pattern: options = empty_venice_options */, af
                ;
                let fields =
                  crate::provider_openai::opt_field "enabled"
-                   (rt_option_map (fun b -> Message.Bool b) r.enabled)
+                   (rt_option_map (fun b -> crate::message::Bool b) r.enabled)
                    fields
                ;
                obj
-                 (crate::provider_openai::opt_field "summary"
+                 ( crate_::provider_openai::opt_field "summary"
                     (rt_option_map str r.summary)
                     fields))
              reasoning)
@@ -785,32 +785,32 @@ pub fn venice_body(arg0: RtAny /* pattern: options = empty_venice_options */, af
       ;
       let base =
         opt_set "parallel_tool_calls"
-          (rt_option_map (fun b -> Message.Bool b) parallel)
+          (rt_option_map (fun b -> crate::message::Bool b) parallel)
           base
       ;
       let float_set name value body =
-        opt_set name (rt_option_map (fun f -> Message.Float f) value) body
+        opt_set name (rt_option_map (fun f -> crate::message::Float f) value) body
       ;
       let base = float_set "min_p" options.min_p base ;
       let base =
-        opt_set "top_k" (rt_option_map (fun i -> Message.Int i) top_k) base
+        opt_set "top_k" (rt_option_map (fun i -> crate::message::Int i) top_k) base
       ;
       let base = float_set "repetition_penalty" options.repetition_penalty base ;
       let base =
         opt_set "stop_token_ids"
           (rt_option_map
-             (fun ids -> Message.Array (rt_list_map (fun i -> Message.Int i) ids))
+             (fun ids -> crate::message::Array (rt_list_map (fun i -> crate::message::Int i) ids))
              options.stop_token_ids)
           base
       ;
       let base =
         opt_set "logprobs"
-          (rt_option_map (fun b -> Message.Bool b) options.logprobs)
+          (rt_option_map (fun b -> crate::message::Bool b) options.logprobs)
           base
       ;
       let base =
         opt_set "top_logprobs"
-          (rt_option_map (fun i -> Message.Int i) options.top_logprobs)
+          (rt_option_map (fun i -> crate::message::Int i) options.top_logprobs)
           base
       ;
       let base = float_set "max_temp" options.max_temp base ;
@@ -832,13 +832,13 @@ pub struct VeniceParser {
     pub reasoning_raw: String,
     pub encrypted: bool,
     pub signature: Option<String>,
-    pub tool_signatures: (String, String) Hashtbl,
+    pub tool_signatures: std::collections::HashMap<String, String>,
     pub detail_text: String,
     pub detail_signature: Option<String>,
     pub detail_format: Option<String>,
     pub detail_index: Option<i64>,
     pub detail_seen: bool,
-    pub usage_native: Message.Option<json>,
+    pub usage_native: Option<json>,
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
@@ -920,12 +920,12 @@ pub fn venice_native(parser: RtAny, tool_id: RtAny, arg2: RtAny /* pattern: reas
                 fields
             ;
             obj
-              (crate::provider_openai::opt_field "index"
-                 (rt_option_map (fun i -> Message.Int i) parser.detail_index)
+              ( crate_::provider_openai::opt_field "index"
+                 (rt_option_map (fun i -> crate::message::Int i) parser.detail_index)
                  fields)
           ;
           crate::provider_openai::opt_field "reasoningDetails"
-            (Some (Message.Array [ detail ]))
+            (Some (crate::message::Array [ detail ]))
             venice_fields
         else venice_fields
       ;

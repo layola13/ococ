@@ -98,16 +98,17 @@ pub fn buffer_limit() {
 
 
 pub fn pty_debug() {
- lazy (crate::sys::getenv_opt "OPENCODE_PTY_DEBUG" != None)
+ lazy (crate::sys::getenv_opt("OPENCODE_PTY_DEBUG") != None)
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn debug_log<T0>(format: T0) {
-  if crate::lazy::force pty_debug { /*RT-TODO if-then*/ crate::printf::eprintf ("conpty: "  /*RT-TODO concat*/ +  /*RT-TODO concat*/ +  format  /*RT-TODO concat*/ +  /*RT-TODO concat*/ +  "\n%!")
-  } else { /*RT-TODO else*/ crate::printf::ifprintf stderr format
+  if crate::lazy::force(pty_debug) { crate::printf::eprintf(("conpty: "  /*RT-TODO concat*/ +  /*RT-TODO concat*/ +  format  /*RT-TODO concat*/ +  /*RT-TODO concat*/ +  "\n%!"))
+  } else { crate::printf::ifprintf(stderr, format)
 }
 
 
+}
 pub fn debug_poll_count() {
  0
 } // RT-TODO: value binding, call-site shape
@@ -122,68 +123,70 @@ pub fn replay_chunk() {
 
 
 pub fn now_ms() {
- int_of_float (crate::unix::gettimeofday () * 1000.0)
+ int_of_float (crate::unix::gettimeofday(()) * 1000.0)
 }
 
 
 pub fn random_uuid() {
   let hex = "0123456789abcdef" ;
-  crate::string::init 36 (|i|
-      match i /*RT-TODO with*/
-      8 | 13 | 18 | 23 => '-'
-      14 => '4'
-      19 => hex.[8 + crate::random::int 4]
-      _: > hex.[crate::random::int 16])
+  crate::string::init(36, (|i|)
+      match i {
+      8 | 13 | 18 | 23 => '-',
+      14 => '4',
+      19 => hex.[8 + crate::random::int(4)],
+      _ => hex.[crate::random::int(16)])
 
 // --- shell selection (shell/select.ts) ---
-}
+}}
 
 
 pub fn shell_name<T0>(file: T0) {
-  crate::filename::basename file |> crate::string::lowercase_ascii
+  crate::filename::basename(file) |> crate::string::lowercase_ascii
   |> |name|
-  if crate::filename::check_suffix name ".exe" { /*RT-TODO if-then*/ crate::filename::chop_suffix name ".exe"
-  } else { /*RT-TODO else*/ name
+  if crate::filename::check_suffix(name, ".exe") { crate::filename::chop_suffix(name, ".exe")
+  } else { name
 }
 
 
+}
 pub fn login_shell<T0>(file: T0) {
-  crate::list::mem (shell_name file) [ "bash"; "dash"; "fish"; "ksh"; "sh"; "zsh" ]
+  crate::list::mem((shell_name file), [ "bash", "dash", "fish", "ksh", "sh", "zsh" ])
 }
 
 
 pub fn default_command() {
- crate::tool_bash::select_shell ()
+ crate::tool_bash::select_shell(())
 }
 
 
 pub fn environment_with<T0>(overrides: T0) {
   let base =
-    crate::unix::environment ()
+    crate::unix::environment(())
     |> crate::array::to_list
-    |> crate::list::filter_map (|entry|
-           match crate::string::index_opt entry '=' /*RT-TODO with*/
-           Some i =>
+    |> crate::list::filter_map((|entry|)
+           match crate::string::index_opt(entry, '=') {
+           Some(i) =>
                Some
-                 ( crate::string::sub entry 0 i,
-                   crate::string::sub entry (i + 1)
-                     (crate::string::length entry - i - 1) )
-           None => None)
+                 ( crate::string::sub(entry, 0, i),
+                   crate::string::sub(entry, (i + 1))
+                     (crate::string::length(entry) - i - 1) ),
+           None => None),
+           }
   ;
   let merged =
     crate::list::fold_left
-      (|acc, key,, value|
-        (key, value) /*RT-TODO cons*/ :: crate::list::filter (|k,, _| k != key) acc)
+      (|(acc, key, value)|
+        (key, value) /*RT-TODO cons*/ :: crate::list::filter((|(k, _)| k != key), acc))
       base overrides
   ;
   let merged =
     crate::list::fold_left
-      (|acc, key,, value|
-        (key, value) /*RT-TODO cons*/ :: crate::list::filter (|k,, _| k != key) acc)
+      (|(acc, key, value)|
+        (key, value) /*RT-TODO cons*/ :: crate::list::filter((|(k, _)| k != key), acc))
       merged
-      [ ("TERM", "xterm-256color"); ("OPENCODE_TERMINAL", "1") ]
+      [ ("TERM", "xterm-256color"), ("OPENCODE_TERMINAL", "1") ]
   ;
-  crate::list::map (|key,, value| key  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  value) merged
+  crate::list::map((|(key, value)| key  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  value), merged)
 
 // --- process engine ---
 }
@@ -209,48 +212,49 @@ pub struct Proc {
 
 
 pub fn spawn<T0, T1, T2, T3, T4, T5>(command: T0, args: T1, cwd: T2, env: T3, cols: T4, rows: T5) {
-  if crate::platform::is_windows { /*RT-TODO if-then*/ {
+  if crate::platform::is_windows { {
     // CreateProcess does not search lpCurrentDirectory, so a
 // relative command containing a separator is made absolute
 // against the spawn cwd; a bare name is left for its PATH
 // search (which also appends .exe).
     let command =
       if
-        crate::filename::is_relative command
-        && (crate::string::contains command '/' || crate::string::contains command '\\')
-      { /*RT-TODO if-then*/ crate::filename::concat cwd command
-      } else { /*RT-TODO else*/ command
+        crate::filename::is_relative(command)
+        && (crate::string::contains(command, '/') || crate::string::contains(command, '\\'))
+      { crate::filename::concat(cwd, command)
+      } else { command
     ;
-    let argv = crate::array::of_list (command /*RT-TODO cons*/ :: args) ;
+    let argv = crate::array::of_list((command /*RT-TODO cons*/ :: args)) ;
     // Environment names are case-insensitive on Windows and a
 // duplicate in the CreateProcess block is undefined;
 // environment_with puts overrides first, so keep the first
 // of each name.
-    let seen = crate::hashtbl::create 32 ;
+    let seen = crate::hashtbl::create(32) ;
     let env =
       environment_with env
-      |> crate::list::filter (|entry|
-             match crate::string::index_opt entry '=' /*RT-TODO with*/
-             Some i =>
+      |> crate::list::filter((|entry|)
+             match crate::string::index_opt(entry, '=') {
+             Some(i) =>
                  let name =
-                   crate::string::lowercase_ascii (crate::string::sub entry 0 i)
+                   crate::string::lowercase_ascii((crate::string::sub(entry, 0, i)))
                  ;
-                 if crate::hashtbl::mem seen name { /*RT-TODO if-then*/ false
-                 } else { /*RT-TODO else*/ {
-                   crate::hashtbl::add seen name ();
+                 if crate::hashtbl::mem(seen, name) { false
+                 } else { {
+                   crate::hashtbl::add(seen, name, ());
                    true
-                 }
-             None => false)
+                 },
+             None => false),
+             }
       |> crate::array::of_list
     ;
-    let debug = crate::sys::getenv_opt "OPENCODE_PTY_DEBUG" != None ;
-    if debug { /*RT-TODO if-then*/
-      crate::printf::eprintf "conpty: ocaml spawn command={} cwd={} env={}\n%!"
-        command cwd (crate::array::length env);
+    let debug = crate::sys::getenv_opt("OPENCODE_PTY_DEBUG") != None ;
+    if debug {
+      crate::printf::eprintf("conpty: ocaml spawn command={} cwd={} env={}\n%!")
+        command cwd (crate::array::length(env));
     let pid, input_handle, master_handle, conpty, process_handle, job_handle =
       spawn_conpty_native argv env cwd cols rows
     ;
-    if debug { /*RT-TODO if-then*/
+    if debug {
       crate::printf::eprintf
         "conpty: ocaml spawn returned pid={} input=%nd master=%nd conpty=%nd process=%nd job=%nd\n%!"
         pid input_handle master_handle conpty process_handle job_handle;
@@ -279,15 +283,15 @@ pub fn spawn<T0, T1, T2, T3, T4, T5>(command: T0, args: T1, cwd: T2, env: T3, co
       eof:  false;
       closed:  false;
     } ;
-    if debug { /*RT-TODO if-then*/ crate::printf::eprintf "conpty: ocaml proc built pid={}\n%!" pid;
+    if debug { crate::printf::eprintf("conpty: ocaml proc built pid={}\n%!", pid);
     proc
   }
-  } else { /*RT-TODO else*/ {
-    let argv = crate::array::of_list (command /*RT-TODO cons*/ :: args) ;
-    let env = crate::array::of_list (environment_with env) ;
+  } else { {
+    let argv = crate::array::of_list((command /*RT-TODO cons*/ :: args)) ;
+    let env = crate::array::of_list((environment_with env)) ;
     let pid, master = spawn_native argv env cwd cols rows ;
-    crate::unix::set_nonblock master;
-    crate::unix::set_close_on_exec master;
+    crate::unix::set_nonblock(master);
+    crate::unix::set_close_on_exec(master);
     {
       pid;
       master;
@@ -304,18 +308,17 @@ pub fn spawn<T0, T1, T2, T3, T4, T5>(command: T0, args: T1, cwd: T2, env: T3, co
       exit_since:  0.0;
       eof:  false;
       closed:  false;
-    }
-  }
-}
+}}}
 
 
+}}}}}}
 pub fn kill_proc<T0>(proc: T0) {
-  if proc.exit_code = None { /*RT-TODO if-then*/
-    if crate::platform::is_windows { /*RT-TODO if-then*/
+  if proc.exit_code == None {
+    if crate::platform::is_windows {
       // ConPTY: terminate the job object, so the whole tree dies
 // (stage 4) instead of taskkill-ing the root's tree.
       /*RT-TODO try*/ kill_conpty_native proc.process_handle proc.job_handle /*RT-TODO with*/ _ -> ()
-    } else { /*RT-TODO else*/ crate::platform::process::kill_tree proc.pid crate::platform::process::hup
+    } else { crate::platform::process::kill_tree(proc.pid, crate)::platform::process::hup
 
 // Closing the HPCON is what makes the output pipe reach EOF once
 // the child has exited (conhost holds its write end until then);
@@ -324,23 +327,24 @@ pub fn kill_proc<T0>(proc: T0) {
 }
 
 
+}}
 pub fn close_conpty<T0>(proc: T0) {
-  if proc.conpty != 0n { /*RT-TODO if-then*/ {
+  if proc.conpty != 0n { {
     (/*RT-TODO try*/ close_conpty_native proc.conpty /*RT-TODO with*/ _ -> ());
     proc.conpty = 0n
-  }
+}}
+
+
 }
-
-
 pub fn close_proc<T0>(proc: T0) {
-  if !proc.closed { /*RT-TODO if-then*/ {
+  if !proc.closed { {
     proc.closed = true;
-    if crate::platform::is_windows { /*RT-TODO if-then*/ {
+    if crate::platform::is_windows { {
       // Closing the master alone does not hang up a ConPTY
 // session the way it does a Unix pty, so terminate first
 // when the child is still running (callers normally kill
 // before close; this keeps close alone from leaking).
-      if proc.exit_code = None { /*RT-TODO if-then*/ kill_proc proc;
+      if proc.exit_code == None { kill_proc proc;
       (/*RT-TODO try*/ close_handle_conpty_native proc.input_handle /*RT-TODO with*/ _ -> ());
       close_conpty proc;
       (/*RT-TODO try*/ close_handle_conpty_native proc.master_handle /*RT-TODO with*/ _ -> ());
@@ -349,57 +353,58 @@ pub fn close_proc<T0>(proc: T0) {
       (/*RT-TODO try*/ close_handle_conpty_native proc.process_handle /*RT-TODO with*/ _ -> ());
       proc.process_handle = 0n
     }
-    } else { /*RT-TODO else*/ /*RT-TODO try*/ crate::unix::close proc.master /*RT-TODO with*/ _ -> ()
-  }
-}
+    } else { /*RT-TODO try*/ crate::unix::close(proc.master) /*RT-TODO with*/ _ -> ()
+}}
 
 
+}}}
 pub fn write_proc<T0, T1>(proc: T0, data: T1) {
   debug_log "write_proc pid={} len={} exit={} closed={}" proc.pid
-    (crate::string::length data)
-    (match proc.exit_code /*RT-TODO with*/ Some c -> string_of_int c | None -> "none")
+    (crate::string::length(data))
+    (match proc.exit_code { Some(c) => string_of_int c }"none")
     proc.closed;
-  if proc.exit_code = None && !proc.closed { /*RT-TODO if-then*/
+  if proc.exit_code == None && !proc.closed {
     /*RT-TODO try*/
-      let bytes = crate::bytes::of_string data ;
+      let bytes = crate::bytes::of_string(data) ;
       let /*RT-TODO rec*/ go offset =
-        if offset < crate::bytes::length bytes { /*RT-TODO if-then*/
+        if offset < crate::bytes::length(bytes) {
           match
-            (if crate::platform::is_windows { /*RT-TODO if-then*/
+            (if crate::platform::is_windows {
                write_pipe_native proc.input_handle bytes offset
-                 (crate::bytes::length bytes - offset)
-             } else { /*RT-TODO else*/
-               crate::unix::write proc.input bytes offset
-                 (crate::bytes::length bytes - offset))
+                 (crate::bytes::length(bytes) - offset)
+             } else {
+               crate::unix::write(proc.input, bytes, offset)
+                 (crate::bytes::length(bytes) - offset))
           /*RT-TODO with*/
           n: >
               debug_log "write_proc wrote {} at {}" n offset;
               go (offset + n)
-          exception crate::unix::unix_error (crate::unix::e_a_g_a_i_n, _, _) =>
+          exception crate::unix::unix_error((crate::unix::e_a_g_a_i_n, _, _)) =>
               // Platform.Process.select is Platform.Process.select on Unix and pipe-safe
 // on Windows, where Platform.Process.select raises on pipes.
 // The Windows input pipe itself is blocking, so a
 // write larger than its buffer to a child that is
 // not reading can block here; keystroke-sized
 // writes (the terminal input path) do not.
-              if !crate::platform::is_windows { /*RT-TODO if-then*/ {
+              if !crate::platform::is_windows { {
                 let _, writable, _ =
                   crate::platform::process::select Vec::new() [ proc.input ] Vec::new() 1.0
                 ;
-                if writable != Vec::new() { /*RT-TODO if-then*/ go offset
+                if writable != Vec::new() { go offset
               }
       ;
       go 0;
       debug_log "write_proc done pid={}" proc.pid
-    /*RT-TODO with*/ exn -> debug_log "write_proc exn {}" (crate::printexc::to_string exn)
+    /*RT-TODO with*/ exn -> debug_log "write_proc exn {}" (crate::printexc::to_string(exn))
 }
 
 
+}}}}}
 pub fn resize_proc<T0, T1, T2>(proc: T0, cols: T1, rows: T2) {
-  if !proc.closed { /*RT-TODO if-then*/
+  if !proc.closed {
     /*RT-TODO try*/
-      if crate::platform::is_windows { /*RT-TODO if-then*/ resize_conpty_native proc.conpty cols rows
-      } else { /*RT-TODO else*/ resize_native proc.master cols rows
+      if crate::platform::is_windows { resize_conpty_native proc.conpty cols rows
+      } else { resize_native proc.master cols rows
     /*RT-TODO with*/ _ -> ()
 
 // Drain available output and reap exit. [on_data] fires per chunk
@@ -408,14 +413,15 @@ pub fn resize_proc<T0, T1, T2>(proc: T0, cols: T1, rows: T2) {
 }
 
 
+}}
 pub fn poll_proc<T0, T1, T2>(proc: T0, on_data: T1, on_exit: T2) {
   debug_poll_count += 1;
   let verbose = debug_poll_count <= 30 ;
-  if verbose { /*RT-TODO if-then*/
+  if verbose {
     debug_log "poll_proc #{} pid={} eof={} closed={}" debug_poll_count
       proc.pid proc.eof proc.closed;
-  if !proc.closed { /*RT-TODO if-then*/ {
-    let chunk = crate::bytes::create 65536 ;
+  if !proc.closed { {
+    let chunk = crate::bytes::create(65536) ;
     let /*RT-TODO rec*/ drain () =
       // The Windows output pipe is blocking and Platform.Process.select
 // raises on pipes, so readiness is PeekNamedPipe via
@@ -423,102 +429,105 @@ pub fn poll_proc<T0, T1, T2>(proc: T0, on_data: T1, on_exit: T2) {
 // On Unix the master is non-blocking and this is skipped,
 // keeping the historical drain exactly.
       let ready =
-        if crate::platform::is_windows { /*RT-TODO if-then*/
+        if crate::platform::is_windows {
           /*RT-TODO try*/ pipe_available_native proc.master_handle /*RT-TODO with*/ _ -> true
-        } else { /*RT-TODO else*/ true
+        } else { true
       ;
-      if verbose { /*RT-TODO if-then*/ debug_log "poll drain ready={}" ready;
-      if ready { /*RT-TODO if-then*/
+      if verbose { debug_log "poll drain ready={}" ready;
+      if ready {
         match
-          (if crate::platform::is_windows { /*RT-TODO if-then*/
+          (if crate::platform::is_windows {
              read_pipe_native proc.master_handle chunk 0
-               (crate::bytes::length chunk)
-           } else { /*RT-TODO else*/ crate::unix::read proc.master chunk 0 (crate::bytes::length chunk))
+               (crate::bytes::length(chunk))
+           } else { crate::unix::read(proc.master, chunk, 0, (crate::bytes::length(chunk))))
         /*RT-TODO with*/
         0 =>
-            if verbose { /*RT-TODO if-then*/ debug_log "poll read eof";
+            if verbose { debug_log "poll read eof";
             proc.eof = true
         n: >
-            if verbose { /*RT-TODO if-then*/ debug_log "poll read n={}" n;
-            let data = crate::bytes::sub_string chunk 0 n ;
+            if verbose { debug_log "poll read n={}" n;
+            let data = crate::bytes::sub_string(chunk, 0, n) ;
             let start = proc.cursor ;
             proc.cursor = proc.cursor + n;
-            on_data start /*RT-TODO label*/ end_: proc.cursor data;
+            on_data start , proc.cursor data;
             proc.buffer = proc.buffer  /*RT-TODO concat*/ +  data;
-            if crate::string::length proc.buffer > buffer_limit { /*RT-TODO if-then*/
+            if crate::string::length(proc.buffer) > buffer_limit {
               proc.buffer =
-                crate::string::sub proc.buffer
-                  (crate::string::length proc.buffer - buffer_limit)
+                crate::string::sub(proc.buffer)
+                  (crate::string::length(proc.buffer) - buffer_limit)
                   buffer_limit;
             drain ()
-        exception crate::unix::unix_error (crate::unix::e_a_g_a_i_n, _, _) => ()
-        exception crate::unix::unix_error (crate::unix::e_w_o_u_l_d_b_l_o_c_k, _, _) => ()
-        exception crate::unix::unix_error (crate::unix::e_i_o, _, _) => proc.eof = true
+        exception crate::unix::unix_error((crate::unix::e_a_g_a_i_n, _, _)) => ()
+        exception crate::unix::unix_error((crate::unix::e_w_o_u_l_d_b_l_o_c_k, _, _)) => ()
+        exception crate::unix::unix_error((crate::unix::e_i_o, _, _)) => proc.eof = true
         exception _ => proc.eof = true
     ;
     let note_exit code =
       debug_log "poll note_exit code={} pid={}" code proc.pid;
-      proc.exit_code = Some code;
-      proc.exit_since = crate::unix::gettimeofday ();
-      if crate::platform::is_windows { /*RT-TODO if-then*/ {
+      proc.exit_code = Some(code);
+      proc.exit_since = crate::unix::gettimeofday(());
+      if crate::platform::is_windows { {
         // conhost holds the output pipe open past the child's
 // exit; closing the HPCON flushes the final frame and
 // lets the pipe reach EOF.  [on_exit] then fires from
 // the check below once that EOF (or a grace period) is
 // seen, so subscribers get the final data first.
         close_conpty proc;
-        if !proc.eof { /*RT-TODO if-then*/ drain ()
+        if !proc.eof { drain ()
       }
-      } else { /*RT-TODO else*/ {
-        if !proc.eof { /*RT-TODO if-then*/ drain ();
+      } else { {
+        if !proc.eof { drain ();
         proc.exit_notified = true;
         on_exit code
       }
     ;
-    if !proc.eof { /*RT-TODO if-then*/ drain ();
-    if proc.exit_code = None { /*RT-TODO if-then*/ {
-      if crate::platform::is_windows { /*RT-TODO if-then*/
-        match wait_conpty_native proc.process_handle /*RT-TODO with*/
-        Some code => note_exit code
-        None => if verbose { /*RT-TODO if-then*/ debug_log "poll wait running"
+    if !proc.eof { drain ();
+    if proc.exit_code == None { {
+      if crate::platform::is_windows {
+        match wait_conpty_native proc.process_handle {
+        Some(code) => note_exit code,
+        None => if verbose { debug_log "poll wait running",
         exception exn =>
-            debug_log "poll wait exn {}" (crate::printexc::to_string exn)
-      } else { /*RT-TODO else*/
-        match crate::unix::waitpid [ crate::unix::w_n_o_h_a_n_g ] proc.pid /*RT-TODO with*/
-        0, _ => ()
-        _, crate::unix::w_e_x_i_t_e_d code => note_exit code
-        _, crate::unix::w_s_i_g_n_a_l_e_d signal => note_exit (128 + signal)
-        _, crate::unix::w_s_t_o_p_p_e_d _ => ()
-        exception crate::unix::unix_error (crate::unix::e_c_h_i_l_d, _, _) =>
-            if proc.eof { /*RT-TODO if-then*/ note_exit 0
-        exception _ => ()
+            debug_log "poll wait exn {}" (crate::printexc::to_string(exn)),
+        }
+      } else {
+        match crate::unix::waitpid [ crate::unix::w_n_o_h_a_n_g ] proc.pid {
+        0, _ => (),
+        _, crate::unix::w_e_x_i_t_e_d(code) => note_exit code,
+        _, crate::unix::w_s_i_g_n_a_l_e_d(signal) => note_exit (128 + signal),
+        _, crate::unix::w_s_t_o_p_p_e_d(_) => (),
+        exception crate::unix::unix_error((crate::unix::e_c_h_i_l_d, _, _)) =>
+            if proc.eof { note_exit 0,
+        exception _ => (),
+        }
     };
     // Deferred Windows exit notification (see note_exit).
-    (match proc.exit_code /*RT-TODO with*/
-     Some code if /*RT-TODO guard*/ !proc.exit_notified =>
-         if proc.eof || crate::unix::gettimeofday () - proc.exit_since > 1.0 { /*RT-TODO if-then*/ {
+    (match proc.exit_code {
+     Some(code) if !proc.exit_notified =>
+         if proc.eof || crate::unix::gettimeofday(()) - proc.exit_since > 1.0 { {
            proc.exit_notified = true;
            on_exit code
-         }
-     _: > ())
-  }
-}
+         },
+     _ => ()),
+}}}
 
 
+}}}}}}}}}}}}}}}}}}
 pub fn replay_from<T0, T1>(proc: T0, cursor: T1) {
   let end_ = proc.cursor ;
   let from =
-    match cursor /*RT-TODO with*/
-    Some (-1) => end_
+    match cursor {
+    Some(-1) => end_
     // A client cursor past the tail (stale/foreign) clamps to
 // the tail instead of slicing past the retained buffer.
-    Some value if /*RT-TODO guard*/ value >= 0 => min value end_
-    Some _ => 0
-    None => 0
+    Some(value) if value >= 0 => min value end_,
+    Some(_) => 0,
+    None => 0,
+    }
   ;
-  let buffer_start = end_ - crate::string::length proc.buffer ;
+  let buffer_start = end_ - crate::string::length(proc.buffer) ;
   let offset = max 0 (from - buffer_start) ;
-  ( crate::string::sub proc.buffer offset (crate::string::length proc.buffer - offset),
+  ( crate::string::sub(proc.buffer, offset, (crate::string::length(proc.buffer) - offset)),
     end_,
     max from buffer_start )
 
@@ -527,42 +536,43 @@ pub fn replay_from<T0, T1>(proc: T0, cursor: T1) {
 
 
 pub fn meta_frame<T0>(cursor: T0) {
-  "\x00"  /*RT-TODO concat*/ +  crate::json::to_string (crate::json::object [ ("cursor", crate::json::number (string_of_int cursor)) ])
+  "\x00"  /*RT-TODO concat*/ +  crate::json::to_string((crate::json::object [ ("cursor", crate::json::number((string_of_int cursor))) ]))
 }
 
 
 pub fn chunks<T0>(data: T0) {
   let /*RT-TODO rec*/ go offset acc =
-    if offset >= crate::string::length data { /*RT-TODO if-then*/ crate::list::rev acc
-    } else { /*RT-TODO else*/
-      let take = min replay_chunk (crate::string::length data - offset) ;
-      go (offset + take) (crate::string::sub data offset take /*RT-TODO cons*/ :: acc)
+    if offset >= crate::string::length(data) { crate::list::rev(acc)
+    } else {
+      let take = min replay_chunk (crate::string::length(data) - offset) ;
+      go (offset + take) (crate::string::sub(data, offset, take) /*RT-TODO cons*/ :: acc)
   ;
   go 0 Vec::new()
 }
 
 
+}
 pub fn valid_utf8<T0>(s: T0) {
-  let len = crate::string::length s ;
+  let len = crate::string::length(s) ;
   let /*RT-TODO rec*/ go i =
-    if i >= len { /*RT-TODO if-then*/ true
-    } else { /*RT-TODO else*/
-      let c = crate::char::code s.[i] ;
-      if c < 0x80 { /*RT-TODO if-then*/ go (i + 1)
-      } else { /*RT-TODO else*/
+    if i >= len { true
+    } else {
+      let c = crate::char::code(s).[i] ;
+      if c < 0x80 { go (i + 1)
+      } else {
         let width, min_value =
-          if c >= 0xc2 && c <= 0xdf { /*RT-TODO if-then*/ (2, 0x80)
-          } else { /*RT-TODO else*/ if c >= 0xe0 && c <= 0xef { /*RT-TODO if-then*/ (3, 0x800)
-          } else { /*RT-TODO else*/ if c >= 0xf0 && c <= 0xf4 { /*RT-TODO if-then*/ (4, 0x10000)
-          } else { /*RT-TODO else*/ (0, 0)
+          if c >= 0xc2 && c <= 0xdf { (2, 0x80)
+          } else { if c >= 0xe0 && c <= 0xef { (3, 0x800)
+          } else { if c >= 0xf0 && c <= 0xf4 { (4, 0x10000)
+          } else { (0, 0)
         ;
-        if width = 0 || i + width > len { /*RT-TODO if-then*/ false
-        } else { /*RT-TODO else*/
+        if width == 0 || i + width > len { false
+        } else {
           let value = (c & (0x7f >> width)) ;
           let ok = true ;
           for j = 1 to width - 1 { /*RT-TODO do*/
-            let cc = crate::char::code s.[i + j] ;
-            if cc & 0xc0 != 0x80 { /*RT-TODO if-then*/ ok = false;
+            let cc = crate::char::code(s).[i + j] ;
+            if cc & 0xc0 != 0x80 { ok = false;
             value:  (value << 6) | (cc & 0x3f)
           };
           ok && value >= min_value && value <= 0x10ffff
@@ -576,13 +586,15 @@ pub fn valid_utf8<T0>(s: T0) {
 }
 
 
+}}}}}}}
 pub fn decode_input<T0>(data: T0) {
- if valid_utf8 data { /*RT-TODO if-then*/ Some data } else { /*RT-TODO else*/ None
+ if valid_utf8 data { Some data } else { None
 
 // --- connect tickets (pty/ticket.ts) ---
 }
 
 
+}
 pub mod ticket {
     pub struct Scope {
         pub pty_id: Option<String>,
@@ -592,11 +604,11 @@ pub mod ticket {
     }
 
     pub fn scope<T0, T1, T2>(directory: T0, workspace_id: T1, pty_id: T2) {
-      { pty_id:  Some pty_id; mcp_client:  None; directory; workspace_id }
+      { pty_id:  Some(pty_id), mcp_client:  None, directory, workspace_id }
     }
 
     pub struct Stored {
-        pub scope: scope,
+        pub scope: Scope,
         pub expires: f64,
     }
 
@@ -607,44 +619,44 @@ pub mod ticket {
     }
 
     pub fn make<T0>(arg0: T0 /*RT-TODO pattern ?(ttl_seconds = 60.)*/) {
-      { tickets:  crate::hashtbl::create 64; ttl_seconds; capacity:  10_000 }
+      { tickets:  crate::hashtbl::create(64), ttl_seconds, capacity:  10_000 }
     }
 
     pub fn issue<T0, T1>(t: T0, scope: T1) {
-      if crate::hashtbl::length t.tickets >= t.capacity { /*RT-TODO if-then*/ {
-        let now = crate::unix::gettimeofday () ;
+      if crate::hashtbl::length(t.tickets) >= t.capacity { {
+        let now = crate::unix::gettimeofday(()) ;
         crate::hashtbl::filter_map_inplace
-          (|_, stored| if stored.expires > now { /*RT-TODO if-then*/ Some stored } else { /*RT-TODO else*/ None)
+          (|_, stored| if stored.expires > now { Some stored } else { None)
           t.tickets
       };
       let ticket = random_uuid () ;
-      crate::hashtbl::replace t.tickets ticket
-        { scope; expires:  crate::unix::gettimeofday () + t.ttl_seconds };
-      (ticket, max 1 (int_of_float (crate::float::round t.ttl_seconds)))
+      crate::hashtbl::replace(t.tickets, ticket)
+        { scope, expires:  crate::unix::gettimeofday(()) + t.ttl_seconds };
+      (ticket, max 1 (int_of_float (crate::float::round(t.ttl_seconds))))
     }
 
     pub fn consume<T0, T1, T2>(t: T0, scope: T1, ticket: T2) {
-      match crate::hashtbl::find_opt t.tickets ticket /*RT-TODO with*/
-      | Some stored
-        if /*RT-TODO guard*/ stored.scope = scope && stored.expires > crate::unix::gettimeofday () ->
-          crate::hashtbl::remove t.tickets ticket;
+      match crate::hashtbl::find_opt(t.tickets, ticket) {
+      | Some(stored)
+        if /*RT-TODO guard*/ stored.scope = scope && stored.expires > crate::unix::gettimeofday(()) ->
+          crate::hashtbl::remove(t.tickets, ticket);
           true
-      _: > false
-    }
+      _ => false,
+}}
 
     pub fn json<T0>(arg0: T0 /*RT-TODO pattern (ticket, expires_in)*/) {
       crate::json::object
         [
-          ("ticket", crate::json::string ticket);
-          ("expires_in", crate::json::number (string_of_int expires_in));
+          ("ticket", crate::json::string(ticket)),
+          ("expires_in", crate::json::number((string_of_int expires_in))),
         ]
     }
 
     // --- ordinary PTY registry (core/src/pty.ts) ---
-    }
+}}
+
+
 }
-
-
 pub struct Info {
     pub id: String,
     pub title: String,
@@ -660,33 +672,33 @@ pub struct Info {
 pub fn info_json<T0>(info: T0) {
   crate::json::object
     ([
-       ("id", crate::json::string info.id);
-       ("title", crate::json::string info.title);
-       ("command", crate::json::string info.command);
-       ("args", crate::json::array (crate::list::map (|arg| crate::json::string arg) info.args));
-       ("cwd", crate::json::string info.cwd);
-       ("status", crate::json::string info.status);
-       ("pid", crate::json::number (string_of_int info.pid));
+       ("id", crate::json::string(info.id)),
+       ("title", crate::json::string(info.title)),
+       ("command", crate::json::string(info.command)),
+       ("args", crate::json::array((crate::list::map((|arg| crate::json::string(arg)), info.args)))),
+       ("cwd", crate::json::string(info.cwd)),
+       ("status", crate::json::string(info.status)),
+       ("pid", crate::json::number((string_of_int info.pid))),
      ]
-    /*RT-TODO append*/ +     match info.exit_code /*RT-TODO with*/
-    Some code => [ ("exitCode", crate::json::number (string_of_int code)) ]
-    None => Vec::new())
-}
+    /*RT-TODO append*/ +     match info.exit_code {
+    Some(code) => [ ("exitCode", crate::json::number((string_of_int code))) ],
+    None => Vec::new()),
+}}
 
 
 pub struct Subscriber {
-    pub on_data: String -> i64 -> (),
-    pub on_end: Option<i64> -> (),
+    pub on_data: Box<dyn Fn(String, i64) -> ()>,
+    pub on_end: Box<dyn Fn(Option<i64>) -> ()>,
     pub active: bool,
     pub detached: bool,
-    pub pending: Vec<String ,  i64>,
-    pub ended: Option<i64> option,
+    pub pending: Vec<(String, i64)>,
+    pub ended: Option<Option<i64>>,
 }
 
 
 pub struct Session {
-    pub info: info,
-    pub proc: proc,
+    pub info: Info,
+    pub proc: Proc,
     pub subscribers: std::collections::HashMap<i64, subscriber>,
     pub next_token: i64,
 }
@@ -696,109 +708,112 @@ pub struct Attachment {
     pub replay: String,
     pub replay_start: i64,
     pub cursor: i64,
-    pub write: String -> (),
-    pub activate: () -> (),
-    pub detach: () -> (),
+    pub write: Box<dyn Fn(String) -> ()>,
+    pub activate: Box<dyn Fn(()) -> ()>,
+    pub detach: Box<dyn Fn(()) -> ()>,
 }
 
 
 pub struct Registry {
-    pub sessions: Vec<session>,
+    pub sessions: Vec<Session>,
     pub exit_order: Vec<String>,
-    pub on_event: String -> crate::json::Json -> (),
+    pub on_event: Box<dyn Fn(String, crate::json::Json) -> ()>,
     pub directory: String,
 }
 
 
 pub fn make_registry<T0, T1>(arg0: T0 /*RT-TODO pattern ?(on_event = fun _ _ -> ())*/, directory: T1) {
-  { sessions:  Vec::new(); exit_order:  Vec::new(); on_event; directory }
+  { sessions:  Vec::new(), exit_order:  Vec::new(), on_event, directory }
 }
 
 
 pub fn find_session<T0, T1>(registry: T0, id: T1) {
-  crate::list::find_opt (|session| session.info.id = id) registry.sessions
+  crate::list::find_opt((|session| session.info.id = id), registry.sessions)
 }
 
 
 pub fn notify_end<T0, T1>(session: T0, event: T1) {
   crate::hashtbl::iter
     (|_, subscriber|
-      if !subscriber.active { /*RT-TODO if-then*/ subscriber.ended = Some event
-      } else { /*RT-TODO else*/ /*RT-TODO try*/ subscriber.on_end event /*RT-TODO with*/ _ -> ())
+      if !subscriber.active { subscriber.ended = Some(event)
+      } else { /*RT-TODO try*/ subscriber.on_end event /*RT-TODO with*/ _ -> ())
     session.subscribers;
-  crate::hashtbl::clear session.subscribers
+  crate::hashtbl::clear(session.subscribers)
 }
 
 
+}
 pub fn teardown<T0>(session: T0) {
-  if session.info.status = "running" { /*RT-TODO if-then*/ kill_proc session.proc;
+  if session.info.status = "running" { kill_proc session.proc;
   notify_end session None
 }
 
 
+}
 pub fn remove_session<T0, T1>(registry: T0, id: T1) {
-  match find_session registry id /*RT-TODO with*/
-  None => ()
-  Some session =>
+  match find_session registry id {
+  None => (),
+  Some(session) =>
       registry.sessions =
-        crate::list::filter (|candidate| candidate.info.id != id) registry.sessions;
+        crate::list::filter((|candidate| candidate.info.id != id), registry.sessions);
       registry.exit_order =
-        crate::list::filter (|candidate| candidate != id) registry.exit_order;
+        crate::list::filter((|candidate| candidate != id), registry.exit_order);
       teardown session;
       close_proc session.proc;
       registry.on_event "pty.deleted"
-        (crate::json::object [ ("id", crate::json::string id) ])
-}
+        (crate::json::object [ ("id", crate::json::string(id)) ]),
+}}
 
 
 pub fn poll_session<T0, T1>(registry: T0, session: T1) {
   poll_proc session.proc
-    /*RT-TODO label*/ on_data: (|/*RT-TODO, label*/, start:, _, end_, chunk|
+    , (|/*RT-TODO, label*/, start:, _, end_, chunk|
       let dead = Vec::new() ;
       crate::hashtbl::iter
         (|token, subscriber|
-          if !subscriber.active { /*RT-TODO if-then*/
+          if !subscriber.active {
             subscriber.pending = subscriber.pending /*RT-TODO append*/ + [ (chunk, end_) ]
-          } else { /*RT-TODO else*/
+          } else {
             /*RT-TODO try*/ subscriber.on_data chunk end_
             /*RT-TODO with*/ _ -> dead = token /*RT-TODO cons*/ :: dead)
         session.subscribers;
-      crate::list::iter (crate::hashtbl::remove session.subscribers) dead)
-    /*RT-TODO label*/ on_exit: (|code|
-      if session.info.status != "exited" { /*RT-TODO if-then*/ {
+      crate::list::iter((crate::hashtbl::remove(session.subscribers)), dead))
+    , (|code|
+      if session.info.status != "exited" { {
         session.info.status = "exited";
-        session.info.exit_code = Some code;
-        notify_end session (Some code);
+        session.info.exit_code = Some(code);
+        notify_end session (Some(code));
         registry.exit_order = registry.exit_order /*RT-TODO append*/ + [ session.info.id ];
         registry.on_event "pty.exited"
           (crate::json::object
              [
-               ("id", crate::json::string session.info.id);
-               ("exitCode", crate::json::number (string_of_int code));
+               ("id", crate::json::string(session.info.id)),
+               ("exitCode", crate::json::number((string_of_int code))),
              ]);
-        while crate::list::length registry.exit_order > exited_limit { /*RT-TODO do*/
-          match registry.exit_order /*RT-TODO with*/
-          oldest /*RT-TODO cons*/ :: _ => remove_session registry oldest
-          Vec::new() => ()
-        }
+        while crate::list::length(registry.exit_order) > exited_limit { /*RT-TODO do*/
+          match registry.exit_order {
+          [oldest, _ @ ..] => remove_session registry oldest,
+          Vec::new() => (),
+}}
       })
 }
 
 
+}}
 pub fn poll<T0>(registry: T0) {
- crate::list::iter (poll_session registry) registry.sessions
+ crate::list::iter((poll_session registry), registry.sessions)
 }
 
 
-pub fn list<T0>(registry: T0) {
+pub fn list_<T0>(registry: T0) {
   poll registry;
-  crate::list::map (|session| session.info) registry.sessions
+  crate::list::map((|session| session.info), registry.sessions)
 }
 
 
 pub fn get<T0, T1>(registry: T0, id: T1) {
   poll registry;
-  crate::option::map (|session| session.info) (find_session registry id)
+  crate::option::map((|session| session.info), (find_session registry id))
 
 // PersistentPtyInfo.foregroundProcess: the tty foreground
 // process group leader's comm, for the terminals tab label
@@ -807,60 +822,66 @@ pub fn get<T0, T1>(registry: T0, id: T1) {
 
 
 pub fn foreground_process_of<T0, T1>(registry: T0, id: T1) {
-  match find_session registry id /*RT-TODO with*/
-  None => None
-  Some session =>
-      if session.info.status != "running" { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/
+  match find_session registry id {
+  None => None,
+  Some(session) =>
+      if session.info.status != "running" { None
+      } else {
         let read path =
           /*RT-TODO try*/
             let ic = open_in_bin path ;
-            let buffer = crate::buffer::create 256 ;
-            let chunk = crate::bytes::create 256 ;
+            let buffer = crate::buffer::create(256) ;
+            let chunk = crate::bytes::create(256) ;
             let /*RT-TODO rec*/ go () =
-              match input ic chunk 0 (crate::bytes::length chunk) /*RT-TODO with*/
-              0 => ()
+              match input ic chunk 0 (crate::bytes::length(chunk)) {
+              0 => (),
+              }
               n: >
-                  crate::buffer::add_subbytes buffer chunk 0 n;
+                  crate::buffer::add_subbytes(buffer, chunk, 0, n);
                   go ()
             ;
             (/*RT-TODO try*/ go () /*RT-TODO with*/ _ -> ());
             close_in ic;
-            Some (crate::buffer::contents buffer)
+            Some(crate::buffer::contents(buffer))
           /*RT-TODO with*/ _ -> None
         ;
-        (match read (crate::printf::sprintf "/proc/{}/stat" session.proc.pid) /*RT-TODO with*/
-         None => None
-         Some stat => (
-             match crate::string::rindex_opt stat ')' /*RT-TODO with*/
-             None => None
-             Some close_paren =>
+        (match read (crate::printf::sprintf("/proc/{}/stat", session.proc.pid)) {
+         None => None,
+         Some(stat) => (
+             match crate::string::rindex_opt(stat, ')') {
+             None => None,
+             Some(close_paren) =>
                  let rest =
-                   crate::string::sub stat (close_paren + 2)
-                     (crate::string::length stat - close_paren - 2)
-                   |> crate::string::split_on_char ' '
+                   crate::string::sub(stat, (close_paren + 2))
+                     (crate::string::length(stat) - close_paren - 2)
+                   |> crate::string::split_on_char(' ')
                  ;
-                 (match rest /*RT-TODO with*/
+                 (match rest {
                   _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: tpgid /*RT-TODO cons*/ :: _ => (
-                      match int_of_string_opt tpgid /*RT-TODO with*/
-                      Some group if /*RT-TODO guard*/ group > 0 => (
+                      match int_of_string_opt tpgid {
+                      Some(group) if group > 0 => (
                           match
-                            read (crate::printf::sprintf "/proc/{}/comm" group)
+                            read (crate::printf::sprintf("/proc/{}/comm", group))
                           /*RT-TODO with*/
-                          Some comm =>
-                              let comm = crate::string::trim comm ;
-                              if comm = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some comm
-                          None => None)
-                      _: > None)
-                  _: > None)))
-}
+                          Some(comm) =>
+                              let comm = crate::string::trim(comm) ;
+                              if comm = "" { None } else { Some(comm)
+                          None => None),
+                      _ => None),
+                      }
+                  _ => None))),
+                 },
+             }
+        },
+}}
 
 
+}}
 pub struct CreateInput {
     pub command: Option<String>,
     pub args: Vec<String>,
     pub cwd: Option<String>,
     pub title: Option<String>,
-    pub env: Vec<String ,  String>,
+    pub env: Vec<(String, String)>,
 }
 

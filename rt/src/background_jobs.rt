@@ -47,47 +47,34 @@ pub struct Job {
     pub command: Option<String>,
     pub path: Option<String>,
     pub model: Option<String>,
-    // RT-TODO field: /* schema/shell-persistent.ts marker: a shell job started to
-     outlive the ta
-    // RT-TODO field: run's background wait skips it
-     and quiet-cancels it on exit. */
-  persisten
-    // RT-TODO field: /* Durable background row key (job.notification_id) for jobs
-     with a recover
-    // RT-TODO field: the completion notice is admitted
-     under this id. Assigned when the job firs
-    // RT-TODO field: /* job.ts isBackgrounded: a foreground shell registers its job
-     at start (bl
-    // RT-TODO field: /* Recovery record JSON (job/recovery.ts) for durable rows
-    // RT-TODO field: [None] jobs never persist. */
-  recovery : Json.t option
+    pub persistent: bool,
+    pub notification_id: Option<String>,
+    pub backgrounded: bool,
+    pub recovery: Option<Json>,
     pub watching: bool,
-    // RT-TODO field: /* job.ts Info.progress: generic live progress (video
-     generation reports it
-    // RT-TODO field: listed in job.list and shown on
-     the jobs tab row (util/session.ts jobProgre
+    pub progress: Option<Json>,
     pub status: status,
     pub body: String,
     pub quiet_cancelled: bool,
     pub claimed: bool,
     pub started_at: f64,
     pub completed_at: Option<f64>,
-    pub cancel: () -> (),
-    pub poll: () -> (status * String) option,
+    pub cancel: fn(()) -> (),
+    pub poll: fn() -> Option<(status, String)>,
     // RT-TODO field: /* ShellResult.notification metadata entries the poll settles
-     with (truncat
+    // RT-TODO field cont: with (truncat
     // RT-TODO field: the notice hook merges them after source/shellID/jobID/state. */
-  notice_metada
+    pub notice_metadata: Option<Json>,
 }
 
-pub fn jobs(job: RtAny, list: RtAny, ref: RtAny) -> RtAny {
+pub fn jobs(job: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
-/* job.ts Event.Updated (experimental.job.updated): fired when a
+/* job.ts crate::event::Updated (experimental.job.updated): fired when a
    listed job starts, moves to background, or ends. The host
    publishes it on the serve SSE bus. */
-pub fn updated_hook(arg0: RtAny /* pattern: job -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn updated_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -112,14 +99,14 @@ pub fn with_lock(f: RtAny) -> RtAny {
 
 /* Durable-row hooks (job.ts persistBackground/completeBackground),
    installed by Job_recovery.attach: [persist_hook] upserts (or,
-   for a claimed/quiet-cancelled job, deletes) the job's recovery
+   for a claimed/quiet-cancelled job, deletes) the jobRtAny recovery
    row; [complete_hook] deletes it once the notice is admitted or
    wait claimed the result inline. */
-pub fn persist_hook(arg0: RtAny /* pattern: job -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn persist_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
-pub fn complete_hook(arg0: RtAny /* pattern: job -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn complete_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -235,7 +222,7 @@ pub fn settle(job: RtAny, status: RtAny, body: RtAny) -> RtAny {
 /* job.list / runningBackground: backgrounded jobs only. A
    foreground job is reachable by id (find/cancel) but unlisted. */
 // RT-TODO: compile-loop fix: closure
-pub fn list(session_id: RtAny) -> RtAny {
+pub fn list_(session_id: RtAny) -> RtAny {
       let mine =
         with_lock (fun () ->
             rt_list_filter (fun j -> j.session_id = session_id) *jobs)
@@ -245,7 +232,7 @@ pub fn list(session_id: RtAny) -> RtAny {
         (rt_list_filter (fun j -> j.backgrounded && not j.quiet_cancelled) mine)
 }
 
-/* The shell list (store/shells.rs session_shells, shell-tab.tsx):
+/* The Vec<shell> (store/shells.rs session_shells, shell-tab.tsx):
    running shells a session started, foreground included -- exit
    removes a shell, backgrounding is not what lists it. */
 // RT-TODO: compile-loop fix: closure
@@ -285,7 +272,7 @@ pub fn has_running_shell(session_id: RtAny) -> RtAny {
             *jobs)
 }
 
-/* ShellDisplay's data.shell.get(id): the shell store is global,
+/* ShellDisplayRtAny data.shell.get(id): the shell store is global,
    not session-scoped, so a part rendered in a parent/split view
    still finds its running shell.  Refresh only that job. */
 // RT-TODO: compile-loop fix: closure
@@ -352,7 +339,7 @@ pub fn consume(job: RtAny) -> RtAny {
    notice without waiting for a wait/list poll. The host installs
    [notify]; the watch thread claims atomically so wait-inline and
    notice never both deliver. */
-pub fn notify_hook(arg0: RtAny /* pattern: job -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn notify_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -481,7 +468,7 @@ pub fn settle_by_id(id: RtAny, status: RtAny, body: RtAny) -> RtAny {
         changed
 }
 
-/* Job.runningBackground: every session's running shell/image/video
+/* Job.runningBackground: every sessionRtAny running shell/image/video
    jobs, oldest first, refreshed. */
 // RT-TODO: compile-loop fix: closure
 pub fn all_running(_unit: ()) -> RtAny {
@@ -514,11 +501,11 @@ pub struct Blocking {
     pub b_id: String,
     pub b_type: String,
     pub b_title: String,
-    pub b_flag: bool ref,
+    pub b_flag: RtRef<bool>,
     pub b_started: f64,
 }
 
-pub fn blocking_entries(blocking: RtAny, list: RtAny, ref: RtAny) -> RtAny {
+pub fn blocking_entries(blocking: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
@@ -584,7 +571,7 @@ pub fn background_synthetic_text(backgrounded: RtAny) -> RtAny {
           ])
 }
 
-/* job.list surface: quiet-cancelled jobs are gone from the list
+/* job.list surface: quiet-cancelled jobs are gone from Vec<the>
    (their notice is suppressed, so nothing may claim them). */
 // RT-TODO: compile-loop fix: closure
 pub fn all_jobs(_unit: ()) -> RtAny {

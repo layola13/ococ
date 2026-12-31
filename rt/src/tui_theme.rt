@@ -9,41 +9,50 @@
    scales and mode overrides, $references expanded, expand.ts defaults
    applied (faint = muted, selection, feedback muted, state fallbacks). */
 
-pub type Mode = Light | Dark;
+pub type RtAny = String; // RT-TODO: placeholder type
+pub enum Mode {
+    Light,
+    Dark,
+}
 
 pub fn mode_to_string() {
     function Light -> "light" | Dark -> "dark"
 
+
 }
 pub fn mode_of_string() {
     function
-  "light" => Some Light
-  "dark" => Some Dark
+  "light" => Some(Light)
+  "dark" => Some(Dark)
   _ => None
 
 /* RGBA as in @opentui/core; alpha 0 is "transparent". */
-}
-pub struct Color {
-     r : i64; g : i64; b : i64; a : i64 }
-    
-}
-pub fn clamp_channel(v: _) {
-    max 0 (min 255 v)
 
 }
-pub fn rgb(r: _, g: _, b: _) {
+pub struct Color {
+     pub r: i64, pub g: i64, pub b: i64, pub a: i64 }
+    
+pub fn clamp_channel(v: RtAny) {
+    max 0 (min 255 v)
+
+
+}
+pub fn rgb(r: RtAny, g: RtAny, b: RtAny) {
   { r = clamp_channel r; g = clamp_channel g; b = clamp_channel b; a = 255 }
+
 
 }
 pub fn transparent() {
     { r = 0; g = 0; b = 0; a = 0 }
 
-}
-pub fn is_transparent(c: _) {
-    c.a = 0
 
 }
-pub fn hex_digit(c: _) {
+pub fn is_transparent(c: RtAny) {
+    c.a = 0
+
+
+}
+pub fn hex_digit(c: RtAny) {
   match c {
   b'0' .. b'9' => u8::code c - u8::code b'0'
   b'a' .. b'f' => u8::code c - u8::code b'a' + 10
@@ -51,15 +60,17 @@ pub fn hex_digit(c: _) {
   _ => return Err(String::from "Tui_theme.of_hex"
 
 /* Schema HexColor: #rgb, #rgba, #rrggbb or #rrggbbaa. */
-}
-pub fn of_hex(s: _) {
+
+
+}}
+pub fn of_hex(s: RtAny) {
   if s = "transparent" { transparent
   } else { if String::length s < 2 || s[0] != b'#' {
     return Err(String::from ("Tui_theme.of_hex: " + s)
   } else {
     let mut digits = String::sub s 1 (String::length s - 1);
-    let pair = |i| { (hex_digit digits[i] * 16) + hex_digit digits[i + 1] in };
-    let single = |i| { hex_digit digits[i] * 17 in };
+    let pair = |i| { (hex_digit digits[i] * 16) + hex_digit digits[i + 1] }
+    let single = |i| { hex_digit digits[i] * 17 }
     match String::length digits {
     3 => rgb (single 0) (single 1) (single 2)
     4 => { (rgb (single 0) (single 1) (single 2)) { // RT-TODO: with a = single 3 }
@@ -67,8 +78,10 @@ pub fn of_hex(s: _) {
     8 => { (rgb (pair 0) (pair 2) (pair 4)) { // RT-TODO: with a = pair 6 }
     _ => return Err(String::from ("Tui_theme.of_hex: " + s)
 
-}
-pub fn to_hex(c: _) {
+
+
+}}}}}}}}
+pub fn to_hex(c: RtAny) {
   if c.a = 255 {
     format! "#%02x%02x%02x" (clamp_channel c.r) (clamp_channel c.g)
       (clamp_channel c.b)
@@ -77,11 +90,13 @@ pub fn to_hex(c: _) {
       (clamp_channel c.g) (clamp_channel c.b) (clamp_channel c.a)
 
 /* theme/color.ts tint: overlay blended over base by alpha. */
-}
-pub fn tint(base: _, overlay: _, alpha: _) {
+
+
+}}
+pub fn tint(base: RtAny, overlay: RtAny, alpha: RtAny) {
   /* alpha outside 0..1 (or NaN) extrapolated channels past
      0..255 and crashed notty rgb_888; opentui RGBA clamps */
-  let mut alpha = 
+  let mut alpha =
     if f64::is_nan alpha { 0. } else { max 0. (min 1. alpha)
   let mix = |x, y| {  };
     clamp_channel
@@ -95,19 +110,29 @@ pub fn tint(base: _, overlay: _, alpha: _) {
 
 /* --- token shapes (packages/theme/src/tui/types.ts) --- */
 
-}
+
+
+
+}}
 pub struct Stateful {
-    pub base: color,
-    pub hovered: color,
-    pub focused: color,
-    pub pressed: color,
-    pub selected: color,
-    pub disabled: color,
+    pub base: Color,
+    pub hovered: Color,
+    pub focused: Color,
+    pub pressed: Color,
+    pub selected: Color,
+    pub disabled: Color,
+
+}
+pub enum ActionState {
+    Base,
+    Hovered,
+    Focused,
+    Pressed,
+    Selected,
+    Disabled,
 }
 
-pub type ActionState = Base | Hovered | Focused | Pressed | Selected | Disabled;
-
-pub fn stateful_get(s: _) {
+pub fn stateful_get(s: RtAny) {
     function
   Base => s.base
   Hovered => s.hovered
@@ -117,8 +142,9 @@ pub fn stateful_get(s: _) {
   Disabled => s.disabled
 
 /* expand.ts: unset states fall back to base. */
+
 }
-pub fn stateful(hovered: Option<_>, focused: Option<_>, pressed: Option<_>, selected: Option<_>, disabled: Option<_>, base: _) {
+pub fn stateful(hovered: Option<RtAny>, focused: Option<RtAny>, pressed: Option<RtAny>, selected: Option<RtAny>, disabled: Option<RtAny>, base: RtAny) {
   {
     base;
     hovered = option::value hovered /*~*/default: base;
@@ -128,125 +154,126 @@ pub fn stateful(hovered: Option<_>, focused: Option<_>, pressed: Option<_>, sele
     disabled = option::value disabled /*~*/default: base;
   }
 
+
 }
-pub struct Feedback {
-     base : color; muted : color }
+pub struct Feedback { pub base: Color, pub muted: color  }
     
-}
 pub struct Diff {
-    pub text_added: color,
-    pub text_removed: color,
-    pub text_context: color,
-    pub text_hunk_header: color,
-    pub background_added: color,
-    pub background_removed: color,
-    pub background_context: color,
-    pub highlight_added: color,
-    pub highlight_removed: color,
-    pub line_number_text: color,
-    pub line_number_background_added: color,
-    pub line_number_background_removed: color,
-}
+    pub text_added: Color,
+    pub text_removed: Color,
+    pub text_context: Color,
+    pub text_hunk_header: Color,
+    pub background_added: Color,
+    pub background_removed: Color,
+    pub background_context: Color,
+    pub highlight_added: Color,
+    pub highlight_removed: Color,
+    pub line_number_text: Color,
+    pub line_number_background_added: Color,
+    pub line_number_background_removed: Color,
 
+}
 pub struct Syntax {
-    pub comment: color,
-    pub keyword: color,
-    pub function_: color,
-    pub variable: color,
-    pub string_: color,
-    pub number: color,
-    pub type_: color,
-    pub operator: color,
-    pub punctuation: color,
-}
+    pub comment: Color,
+    pub keyword: Color,
+    pub function_: Color,
+    pub variable: Color,
+    pub string_: Color,
+    pub number: Color,
+    pub type_: Color,
+    pub operator: Color,
+    pub punctuation: Color,
 
-pub struct Markdown {
-    pub text: color,
-    pub heading: color,
-    pub link: color,
-    pub link_text: color,
-    pub code: color,
-    pub block_quote: color,
-    pub emphasis: color,
-    pub strong: color,
-    pub horizontal_rule: color,
-    pub list_item: color,
-    pub list_enumeration: color,
-    pub image: color,
-    pub image_text: color,
-    pub code_block: color,
 }
+pub struct Markdown {
+    pub text: Color,
+    pub heading: Color,
+    pub link: Color,
+    pub link_text: Color,
+    pub code: Color,
+    pub block_quote: Color,
+    pub emphasis: Color,
+    pub strong: Color,
+    pub horizontal_rule: Color,
+    pub list_item: Color,
+    pub list_enumeration: Color,
+    pub image: Color,
+    pub image_text: Color,
+    pub code_block: Color,
 
 /* Hue scales keyed by step 100..900 (schema HueStep). */
-pub type HueScale = (i64 * color) list;
+}
+pub type HueScale = Vec<(i64 , Color)>;
 
-pub fn hue_get(scale: _, step: _) {
+pub fn hue_get(scale: RtAny, step: RtAny) {
     list::assoc step scale
+
 
 }
 pub struct Hue {
-    pub gray: hue_scale,
-    pub blue: hue_scale,
-    pub orange: hue_scale,
-    pub purple: hue_scale,
-    pub red: hue_scale,
-    pub green: hue_scale,
+    pub gray: HueScale,
+    pub blue: HueScale,
+    pub orange: HueScale,
+    pub purple: HueScale,
+    pub red: HueScale,
+    pub green: HueScale,
     /* semantic aliases in the theme document */
-    pub accent: hue_scale,
-    pub interactive: hue_scale,
-    pub neutral: hue_scale,
-}
+    pub accent: HueScale,
+    pub interactive: HueScale,
+    pub neutral: HueScale,
 
+}
 pub struct T {
     pub name: String,
-    pub mode: mode,
-    pub hue: hue,
-    pub categorical: hue_scale list,
-    pub text_base: color,
-    pub text_muted: color,
-    pub text_faint: color,
-    pub text_selection: color,
-    pub text_action_primary: stateful,
-    pub text_action_secondary: stateful,
-    pub text_action_destructive: stateful,
-    pub text_formfield: stateful,
-    pub text_feedback_error: feedback,
-    pub text_feedback_warning: feedback,
-    pub text_feedback_success: feedback,
-    pub text_feedback_info: feedback,
-    pub background_base: color,
-    pub background_selection: color,
-    pub background_raised_base: color,
-    pub background_raised_high: color,
-    pub background_raised_max: color,
-    pub background_action_primary: stateful,
-    pub background_action_secondary: stateful,
-    pub background_action_destructive: stateful,
-    pub background_formfield: stateful,
-    pub background_feedback_error: color,
-    pub background_feedback_warning: color,
-    pub background_feedback_success: color,
-    pub background_feedback_info: color,
-    pub border_base: color,
-    pub scrollbar_base: color,
-    pub diff: diff,
-    pub find_text_current: color,
-    pub find_background_match: color,
-    pub find_background_current: color,
-    pub syntax: syntax,
-    pub markdown: markdown,
-    pub dialog_background_base: color,
-    pub dialog_background_raised_high: color,
-    pub dialog_action_hovered: color,
-    pub dialog_footer_text_muted: color,
-}
+    pub mode: Mode,
+    pub hue: Hue,
+    pub categorical: Vec<HueScale>,
+    pub text_base: Color,
+    pub text_muted: Color,
+    pub text_faint: Color,
+    pub text_selection: Color,
+    pub text_action_primary: Stateful,
+    pub text_action_secondary: Stateful,
+    pub text_action_destructive: Stateful,
+    pub text_formfield: Stateful,
+    pub text_feedback_error: Feedback,
+    pub text_feedback_warning: Feedback,
+    pub text_feedback_success: Feedback,
+    pub text_feedback_info: Feedback,
+    pub background_base: Color,
+    pub background_selection: Color,
+    pub background_raised_base: Color,
+    pub background_raised_high: Color,
+    pub background_raised_max: Color,
+    pub background_action_primary: Stateful,
+    pub background_action_secondary: Stateful,
+    pub background_action_destructive: Stateful,
+    pub background_formfield: Stateful,
+    pub background_feedback_error: Color,
+    pub background_feedback_warning: Color,
+    pub background_feedback_success: Color,
+    pub background_feedback_info: Color,
+    pub border_base: Color,
+    pub scrollbar_base: Color,
+    pub diff: Diff,
+    pub find_text_current: Color,
+    pub find_background_match: Color,
+    pub find_background_current: Color,
+    pub syntax: Syntax,
+    pub markdown: Markdown,
+    pub dialog_background_base: Color,
+    pub dialog_background_raised_high: Color,
+    pub dialog_action_hovered: Color,
+    pub dialog_footer_text_muted: Color,
 
-pub fn scale(hexes: _) {
+}
+pub fn scale(hexes: RtAny) {
   list::map2 (fun step hex -> (step, of_hex hex))
     [ 100; 200; 300; 400; 500; 600; 700; 800; 900 ]
     hexes
 
 /* assets/v2/opencode.json light.hue / dark.hue, verbatim. */
+
 }
 pub fn light_hue() {
   let mut gray = scale [ "#101010"; "#505050"; "#808080"; "#b5b5b5"; "#e6e6e6"; "#eeeeee"; "#f2f2f2"; "#fafafa"; "#ffffff" ];
@@ -262,6 +289,7 @@ pub fn light_hue() {
     interactive = blue;
     neutral = gray;
   }
+
 
 }
 pub fn dark_hue() {
@@ -279,8 +307,9 @@ pub fn dark_hue() {
     neutral = gray;
   }
 
+
 }
-pub fn dark_diff(background_context: _) {
+pub fn dark_diff(background_context: RtAny) {
   {
     text_added = of_hex "#4fd6be";
     text_removed = of_hex "#c53b53";
@@ -296,8 +325,9 @@ pub fn dark_diff(background_context: _) {
     line_number_background_removed = of_hex "#2d1f26";
   }
 
+
 }
-pub fn light_diff(background_context: _) {
+pub fn light_diff(background_context: RtAny) {
   {
     text_added = of_hex "#1e725c";
     text_removed = of_hex "#c53b53";
@@ -313,6 +343,7 @@ pub fn light_diff(background_context: _) {
     line_number_background_removed = of_hex "#e7c8cb";
   }
 
+
 }
 pub fn dark_syntax() {
   {
@@ -327,6 +358,7 @@ pub fn dark_syntax() {
     punctuation = of_hex "#eeeeee";
   }
 
+
 }
 pub fn light_syntax() {
   {
@@ -340,6 +372,7 @@ pub fn light_syntax() {
     operator = of_hex "#318795";
     punctuation = of_hex "#1a1a1a";
   }
+
 
 }
 pub fn dark_markdown() {
@@ -359,6 +392,7 @@ pub fn dark_markdown() {
     image_text = of_hex "#56b6c2";
     code_block = of_hex "#eeeeee";
   }
+
 
 }
 pub fn light_markdown() {
@@ -382,11 +416,12 @@ pub fn light_markdown() {
 /* Resolve the built-in "opencode" theme for a mode: base tokens { // RT-TODO: with
    $hue/$text/$background references expanded against the mode's hues,
    then light overrides where the document defines them. */
+
 }
-pub fn opencode(mode: _) {
-  let mut hue = match mode with Light -> light_hue | Dark -> dark_hue;
-  let neutral = |step| { hue_get hue.neutral step in };
-  let interactive = |step| { hue_get hue.interactive step in };
+pub fn opencode(mode: RtAny) {
+  let mut hue = match mode { Light -> light_hue | Dark -> dark_hue;
+  let neutral = |step| { hue_get hue.neutral step }
+  let interactive = |step| { hue_get hue.interactive step }
   let mut text_base = neutral 100;
   let mut text_muted = neutral 300;
   let mut background_base = neutral 900;
@@ -404,7 +439,7 @@ pub fn opencode(mode: _) {
   let mut background_action_primary = 
     stateful /*~*/hovered: raised_base /*~*/focused: (interactive 600)
       /*~*/selected: transparent transparent
-  let feedback = |base| { { base; muted = base } in };
+  let feedback = |base| { { base; muted = base } }
   {
     name = "opencode";
     mode;
@@ -425,7 +460,7 @@ pub fn opencode(mode: _) {
         /*~*/selected: primary /*~*/disabled: text_muted text_base;
     text_feedback_error = feedback (hue_get hue.red 400);
     text_feedback_warning =
-      feedback (of_hex (match mode with Dark -> "#f5a742" | Light -> "#d68c27"));
+      feedback (of_hex (match mode { Dark -> "#f5a742" | Light -> "#d68c27"));
     text_feedback_success = feedback (hue_get hue.green 400);
     text_feedback_info = feedback (hue_get hue.blue 400);
     background_base;
@@ -442,9 +477,9 @@ pub fn opencode(mode: _) {
     background_feedback_success = background_base;
     background_feedback_info = background_base;
     border_base =
-      of_hex (match mode with Dark -> "#484848" | Light -> "#b8b8b8");
+      of_hex (match mode { Dark -> "#484848" | Light -> "#b8b8b8");
     scrollbar_base =
-      of_hex (match mode with Dark -> "#606060" | Light -> "#a0a0a0");
+      of_hex (match mode { Dark -> "#606060" | Light -> "#a0a0a0");
     diff =
       (match mode {
        Dark => dark_diff raised_base
@@ -453,36 +488,42 @@ pub fn opencode(mode: _) {
     find_text_current = text_action_primary.focused;
     find_background_match = raised_max;
     find_background_current = background_action_primary.focused;
-    syntax = (match mode with Dark -> dark_syntax | Light -> light_syntax);
+    syntax = (match mode { Dark -> dark_syntax | Light -> light_syntax);
     markdown =
-      (match mode with Dark -> dark_markdown | Light -> light_markdown);
+      (match mode { Dark -> dark_markdown | Light -> light_markdown);
     /* base.@dialog, { // RT-TODO: with light overrides */
     dialog_background_base =
-      (match mode with Dark -> raised_base | Light -> neutral 800);
+      (match mode { Dark -> raised_base | Light -> neutral 800);
     dialog_background_raised_high =
-      (match mode with Dark -> raised_high | Light -> neutral 700);
+      (match mode { Dark -> raised_high | Light -> neutral 700);
     dialog_action_hovered =
-      (match mode with Dark -> raised_max | Light -> neutral 600);
+      (match mode { Dark -> raised_max | Light -> neutral 600);
     dialog_footer_text_muted = neutral 200;
   }
 
-}
+
+
+
+}}}}}}}}}}}
 pub fn opencode_dark() {
     opencode Dark
+
 
 }
 pub fn opencode_light() {
     opencode Light
 
 /* context/theme.tsx initial store: mode dark, active "opencode". */
+
 }
 pub fn default() {
     opencode_dark
 
 /* resolve.ts increase/decrease: shift a hue-sourced color along its
    scale by whole steps, clamped; non-hue colors pass through. */
+
 }
-pub fn shift(theme: _, color: _, amount: _) {
+pub fn shift(theme: RtAny, color: RtAny, amount: RtAny) {
   let mut scales = 
     [
       theme.hue.gray; theme.hue.blue; theme.hue.orange; theme.hue.purple;
@@ -492,43 +533,50 @@ pub fn shift(theme: _, color: _, amount: _) {
   let mut find = match __arg { // RT-TODO: function
     [] => color
     | scale /*RT-TODO: cons ::*/ , rest => (
-        match
-          list::fold_left
+        Vec<Match>::fold_left
             (fun acc (index, (_, c)) ->
-              match acc with Some _ -> acc | None -> if c = color { Some index } else { None)
+              match acc { Some(_) -> acc | None -> if c = color { Some(index) } else { None)
             None
-            (list::mapi (fun index item -> (index, item)) scale)
+            (list_::mapi (fun index item -> (index, Item)) scale)
         { // RT-TODO: with
         None => find rest
-        Some index => 
+        Some(index) => 
             let mut clamped = 
-              max 0 (min (list::length steps - 1) (index + amount))
-            hue_get scale (list::nth steps clamped))
+              max 0 (min (list_::length steps - 1) (index + amount))
+            hue_get scale (list_::nth steps clamped))
   find scales
 
-}
-pub fn increase(theme: _, color: _, amount: _) {
+
+
+
+}}}}}
+pub fn increase(theme: RtAny, color: RtAny, amount: RtAny) {
     shift theme color amount
 
+
 }
-pub fn decrease(theme: _, color: _, amount: _) {
+pub fn decrease(theme: RtAny, color: RtAny, amount: RtAny) {
     shift theme color (-amount)
 
 /* --- ANSI rendering --- */
+
 
 }
 pub fn reset() {
     "\027[0m"
 
+
 }
-pub fn fg_code(c: _) {
+pub fn fg_code(c: RtAny) {
   if is_transparent c { ""
   } else {
     format! "\027[38;2;%d;%d;%dm" (clamp_channel c.r)
       (clamp_channel c.g) (clamp_channel c.b)
 
-}
-pub fn bg_code(c: _) {
+
+
+}}
+pub fn bg_code(c: RtAny) {
   if is_transparent c { ""
   } else {
     format! "\027[48;2;%d;%d;%dm" (clamp_channel c.r)
@@ -545,11 +593,13 @@ pub fn bg_code(c: _) {
    default background -- the dark ghost bands trailing the logo and
    prompt rows on terminals whose default bg differs from the
    theme background.base. */
-}
-pub fn style((enabled: Option<_>) {
-    true) ?fg ?bg ?(bold = false) ?(dim = false)
-    ?(italic = false) ?(underline = false) ?(strike = false) text =
-  if (*enabled) || text = "" { text
+
+
+}}
+pub fn style(enabled: Option<RtAny>) {
+    true) ?fg ?bg bold: RtAny dim: RtAny
+    italic: RtAny underline: RtAny strike: RtAny text =
+  if /*enabled) || text = "" { text
   } else {
     /* Buffer-built SGR, byte-identical to the Printf/list form:
        style runs per segment per frame (sidebar, footer, prompt,
@@ -558,17 +608,17 @@ pub fn style((enabled: Option<_>) {
     let mut first = ref true;
     let param = |text| {  };
       if *first { {
-        buffer::add_string buf "\027[";
+        pub buffer: :add_string buf "\027[",
         first = false
 }
       } else { buffer::add_char buf b';';
       buffer::add_string buf text
     let color_param = |kind, c| {  };
       param kind;
-      buffer::add_string buf ";2;";
-      buffer::add_string buf (string_of_int (clamp_channel c.r));
+      pub buffer: :add_string buf ";2;",
+      pub buffer: :add_string buf (string_of_int (clamp_channel c.r)),
       buffer::add_char buf b';';
-      buffer::add_string buf (string_of_int (clamp_channel c.g));
+      pub buffer: :add_string buf (string_of_int (clamp_channel c.g)),
       buffer::add_char buf b';';
       buffer::add_string buf (string_of_int (clamp_channel c.b))
     if bold { param "1";
@@ -577,16 +627,16 @@ pub fn style((enabled: Option<_>) {
     if underline { param "4";
     if strike { param "9";
     (match fg {
-     Some c if !(is_transparent c) => color_param "38" c
+     Some(c) if !(is_transparent c) => color_param "38" c
      _ => ());
     (match bg {
-     Some c if !(is_transparent c) => color_param "48" c
+     Some(c) if !(is_transparent c) => color_param "48" c
      _ => ());
     if *first { text
     } else { {
-      buffer::add_char buf b'm';
-      buffer::add_string buf text;
-      buffer::add_string buf reset;
+      pub buffer: :add_char buf b'm',
+      pub buffer: :add_string buf text,
+      pub buffer: :add_string buf reset,
       buffer::contents buf
     }
 
@@ -615,7 +665,7 @@ pub fn oklch_hue_chroma(c: color) {
   ((if hue < 0. { hue + 360. } else { hue), chroma)
 
 }
-pub fn terminal_hue(theme: _, target: _) {
+pub fn terminal_hue(theme: RtAny, target: RtAny) {
   let mut scales = 
     [
       theme.hue.gray; theme.hue.blue; theme.hue.orange; theme.hue.purple;
@@ -649,7 +699,7 @@ pub fn terminal_hue(theme: _, target: _) {
    in /theme, keep the original theme-derived palette
    untouched (last theme selection wins). */
 }
-pub fn cxu_terminal_mode_cache(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (float * ((float * int) option * (float * int) option) * string option)*/, ref: _) {
+pub fn cxu_terminal_mode_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (float * ((float * int) option * (float * int) option) * string option)*/, ref: RtAny) {
   ref (0., (None, None), None)
 
 }
@@ -660,7 +710,7 @@ pub fn cxu_terminal_mode() {
   } else {
     let mut path = 
       match sys::getenv_opt "CXU_THEME_STORE" {
-      Some path if path != "" => path
+      Some(path) if path != "" => path
       _ => filename::concat (crate::i18n::config_dir ()) "cxu-theme.json"
     let mut cli_path = 
       filename::concat (crate::i18n::config_dir ()) "cli.json"
@@ -682,16 +732,16 @@ pub fn cxu_terminal_mode() {
             really_input_string ic (in_channel_length ic)
           close_in ic;
           match crate::json::parse text {
-          Ok (crate::json::Object fields) => Some fields
+          Ok (crate::json::Object(fields)) => Some(fields)
           _ => None
         { // RT-TODO: with _ -> None
       let mut cxu_active = 
         match read_json cli_path {
-        Some fields => (
-            match list::assoc_opt "theme" fields {
-            Some (crate::json::Object theme_fields) => (
-                match list::assoc_opt "name" theme_fields {
-                Some (crate::json::String name) => 
+        Some(fields) => (
+            Vec<match>::assoc_opt "theme" fields {
+            Some (crate::json::Object(theme_fields)) => (
+                Vec<match>::assoc_opt "name" theme_fields {
+                Some (crate::json::String(name)) => 
                     String::length name > 4
                     && String::sub name 0 4 = "cxu-"
                 _ => false)
@@ -702,14 +752,14 @@ pub fn cxu_terminal_mode() {
         } else {
           match fst stamp' {
           None => None
-          Some _ => (
+          Some(_) => (
               match read_json path {
-              Some fields => (
-                  match list::assoc_opt "terminalMode" fields {
+              Some(fields) => (
+                  Vec<match>::assoc_opt "terminalMode" fields {
                   Some (crate::json::String ("cli" | "web" as mode)) => 
-                      Some mode
-                  _ => Some "cli")
-              None => Some "cli")
+                      Some(mode)
+                  _ => Some("cli"))
+              None => Some("cli"))
       cxu_terminal_mode_cache = (now, stamp', mode');
       mode'
 
@@ -729,9 +779,9 @@ pub fn cli_terminal_palette() {
 
 /* Returns (ansi16, foreground, background). */
 }
-pub fn terminal_palette(theme: _) {
+pub fn terminal_palette(theme: RtAny) {
   match cxu_terminal_mode () {
-  Some "cli" => cli_terminal_palette
+  Some("cli") => cli_terminal_palette
   _ => terminal_palette_of_theme theme
 
 and terminal_palette_of_theme theme =
@@ -763,7 +813,7 @@ and terminal_palette_of_theme theme =
    foreground, OSC 11 background, ST-terminated, written into the
    embedded terminal on mount/theme change/checkpoint restore */
 }
-pub fn terminal_palette_osc(theme: _) {
+pub fn terminal_palette_osc(theme: RtAny) {
   let palette = |__arg0, __arg1, bg| { terminal_palette theme in };
   let hex = |color| { to_hex { color { // RT-TODO: with a = 255 } in };
   String::concat ""
@@ -776,4 +826,13 @@ pub fn terminal_palette_osc(theme: _) {
         format! "\027]11;%s\027\\" (hex bg);
       ])
 
+}
+
+}
+}
+}
+}
+}
+}
+}
 }

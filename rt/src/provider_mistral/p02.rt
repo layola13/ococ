@@ -2,96 +2,101 @@
 // part 02 of provider_mistral
 
 pub fn close_active<T0, T1>(parser: T0, events: T1) {
-  match parser.active /*RT-TODO with*/
-  None => ()
-  Some active =>
+  match parser.active {
+  None => (),
+  Some(active) =>
       parser.active = None;
-      (match active.kind /*RT-TODO with*/
-       `Text =>
+      (match active.kind {
+       Text =>
            events: 
-             crate::turn::text_end { id:  active.id; text:  None; native:  None }
-             /*RT-TODO cons*/ :: events
-       `Reasoning =>
+             crate::turn::text_end { id:  active.id, text:  None, native:  None }
+             /*RT-TODO cons*/ :: events,
+       Reasoning =>
            let thinking =
              crate::message::object
                (crate::list::filter
-                  (|name,, _| name != "type" && name != "thinking")
+                  (|(name, _)| name != "type_" && name != "thinking")
                   active.thinking_fields
                /*RT-TODO append*/ + [
-                   ("type", str "thinking");
-                   ("thinking", crate::message::array active.thinking_units);
+                   ("type_", str "thinking"),
+                   ("thinking", crate::message::array(active.thinking_units)),
                  ])
            ;
            events: 
              crate::turn::reasoning_end
                {
-                 id:  active.id;
-                 text:  Some (thinking_text active.thinking_units);
-                 native:  Some [ ("mistral", obj [ ("thinking", thinking) ]) ];
+                 id:  active.id,
+                 text:  Some(thinking_text active.thinking_units),
+                 native:  Some [ ("mistral", obj [ ("thinking", thinking) ]) ],
                }
-             /*RT-TODO cons*/ :: events)
-}
+             /*RT-TODO cons*/ :: events),
+      },
+}}
 
 
 pub fn append_text<T0, T1, T2>(parser: T0, events: T1, text: T2) {
-  if text != "" { /*RT-TODO if-then*/ {
-    (match parser.active /*RT-TODO with*/
-     Some { kind:  `Text; _ } => ()
-     _: > close_active parser events);
+  if text != "" { {
+    (match parser.active {
+     Some { kind:  Text, _ } => (),
+     _ => close_active parser events);
+    }
     let active =
-      match parser.active /*RT-TODO with*/
-      Some active => active
+      match parser.active {
+      Some(active) => active,
       None =>
           let active =
             {
-              kind:  `Text;
-              id:  crate::printf::sprintf "text-{}" parser.next_content;
-              thinking_fields:  Vec::new();
-              thinking_units:  Vec::new();
+              kind:  Text,
+              id:  crate::printf::sprintf("text-{}", parser.next_content),
+              thinking_fields:  Vec::new(),
+              thinking_units:  Vec::new(),
             }
           ;
           parser.next_content = parser.next_content + 1;
-          parser.active = Some active;
+          parser.active = Some(active);
           events: 
-            crate::turn::text_start { id:  active.id; native:  None } /*RT-TODO cons*/ :: events;
-          active
+            crate::turn::text_start { id:  active.id, native:  None } /*RT-TODO cons*/ :: events;
+          active,
+      }
     ;
     events: 
-      crate::turn::text_delta { id:  active.id; text; native:  None } /*RT-TODO cons*/ :: events
-  }
+      crate::turn::text_delta { id:  active.id, text, native:  None } /*RT-TODO cons*/ :: events
+}}
+
+
 }
-
-
 pub fn append_thinking<T0, T1, T2>(parser: T0, events: T1, part: T2) {
-  (match parser.active /*RT-TODO with*/
-   Some { kind:  `Reasoning; _ } => ()
-   _: > close_active parser events);
+  (match parser.active {
+   Some { kind:  Reasoning, _ } => (),
+   _ => close_active parser events);
+  }
   let units = thinking_units (field "thinking" part) ;
   let active =
-    match parser.active /*RT-TODO with*/
-    Some active => active
+    match parser.active {
+    Some(active) => active,
     None =>
         let active =
           {
-            kind:  `Reasoning;
-            id:  crate::printf::sprintf "reasoning-{}" parser.next_content;
-            thinking_fields:  Vec::new();
-            thinking_units:  Vec::new();
+            kind:  Reasoning,
+            id:  crate::printf::sprintf("reasoning-{}", parser.next_content),
+            thinking_fields:  Vec::new(),
+            thinking_units:  Vec::new(),
           }
         ;
         parser.next_content = parser.next_content + 1;
-        active
+        active,
+    }
   ;
   let part_fields =
-    match part /*RT-TODO with*/ crate::message::object fields -> fields | _ -> Vec::new()
+    match part { crate::message::object(fields) => fields, _ => Vec::new( })
   ;
   // Later part fields overwrite earlier ones; native units stay out
 // of streamed events until the block completes.
   let thinking_fields =
     crate::list::fold_left
-      (|acc, name,, value|
-        if name = "thinking" { /*RT-TODO if-then*/ acc
-        } else { /*RT-TODO else*/ (name, value) /*RT-TODO cons*/ :: crate::list::remove_assoc name acc)
+      (|(acc, name, value)|
+        if name = "thinking" { acc
+        } else { (name, value) /*RT-TODO cons*/ :: crate::list::remove_assoc(name, acc))
       active.thinking_fields part_fields
   ;
   let active =
@@ -102,163 +107,177 @@ pub fn append_thinking<T0, T1, T2>(parser: T0, events: T1, part: T2) {
     }
   ;
   let is_new = parser.active = None ;
-  parser.active = Some active;
-  if is_new { /*RT-TODO if-then*/
+  parser.active = Some(active);
+  if is_new {
     events: 
-      crate::turn::reasoning_start { id:  active.id; native:  None } /*RT-TODO cons*/ :: events;
+      crate::turn::reasoning_start { id:  active.id, native:  None } /*RT-TODO cons*/ :: events;
   let text = thinking_text units ;
-  if text != "" { /*RT-TODO if-then*/
+  if text != "" {
     events: 
-      crate::turn::reasoning_delta { id:  active.id; text; native:  None } /*RT-TODO cons*/ :: events
+      crate::turn::reasoning_delta { id:  active.id, text, native:  None } /*RT-TODO cons*/ :: events
 }
 
 
+}}}
 pub fn append_content<T0, T1, T2>(parser: T0, events: T1, content: T2) {
-  match content /*RT-TODO with*/
-  crate::message::string text => append_text parser events text
-  crate::message::array parts =>
+  match content {
+  crate::message::string(text) => append_text parser events text,
+  crate::message::array(parts) =>
       crate::list::iter
         (|part|
-          match string_field "type" part /*RT-TODO with*/
-          Some "text" =>
+          match string_field "type_" part {
+          Some("text") =>
               append_text parser events
-                (crate::option::value (string_field "text" part) /*RT-TODO label*/ default: "")
-          Some "thinking" => append_thinking parser events part
-          _: > close_active parser events)
-        parts
-  _: > ()
-}
+                (crate::option::value((string_field "text" part)) , ""),
+          Some("thinking") => append_thinking parser events part,
+          _ => close_active parser events),
+          }
+        parts,
+  _ => (),
+}}
 
 
 pub fn normalize_stream_tool_id<T0, T1>(parser: T0, source: T1) {
-  if valid_tool_id source { /*RT-TODO if-then*/ {
-    crate::hashtbl::replace parser.used_tool_ids source ();
+  if valid_tool_id source { {
+    crate::hashtbl::replace(parser.used_tool_ids, source, ());
     source
   }
-  } else { /*RT-TODO else*/
-    match crate::hashtbl::find_opt parser.tool_ids source /*RT-TODO with*/
-    Some previous => previous
+  } else {
+    match crate::hashtbl::find_opt(parser.tool_ids, source) {
+    Some(previous) => previous,
     None =>
         let attempt = 0 ;
         let id = (hash_tool_id source) ;
-        while crate::hashtbl::mem parser.used_tool_ids id { /*RT-TODO do*/
+        while crate::hashtbl::mem(parser.used_tool_ids, id) { /*RT-TODO do*/
           attempt += 1;
-          id:  hash_tool_id (crate::printf::sprintf "{}:{}" source attempt)
+          id:  hash_tool_id (crate::printf::sprintf("{}:{}", source, attempt))
         };
-        crate::hashtbl::replace parser.tool_ids source id;
-        crate::hashtbl::replace parser.used_tool_ids id ();
-        id
+        crate::hashtbl::replace(parser.tool_ids, source, id);
+        crate::hashtbl::replace(parser.used_tool_ids, id, ());
+        id,
+}}
+
+
 }
-
-
 pub fn trim<T0>(value: T0) {
-  let n = crate::string::length value ;
+  let n = crate::string::length(value) ;
   let /*RT-TODO rec*/ first i =
     if i < n && (value.[i] = ' ' || value.[i] = '\t' || value.[i] = '\n' || value.[i] = '\r')
-    { /*RT-TODO if-then*/ first (i + 1)
-    } else { /*RT-TODO else*/ i
+    { first (i + 1)
+    } else { i
   ;
   let /*RT-TODO rec*/ last i =
     if i > 0
        && (value.[i - 1] = ' ' || value.[i - 1] = '\t' || value.[i - 1] = '\n'
           || value.[i - 1] = '\r')
-    { /*RT-TODO if-then*/ last (i - 1)
-    } else { /*RT-TODO else*/ i
+    { last (i - 1)
+    } else { i
   ;
   let a = first 0 and b = last n ;
-  if b <= a { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ crate::string::sub value a (b - a)
+  if b <= a { "" } else { crate::string::sub(value, a, (b - a))
 }
 
 
+}}}
 pub fn tool_delta_text<T0>(delta: T0) {
-  match field "function" delta /*RT-TODO with*/
-  Some fn => (
-      match field "arguments" fn /*RT-TODO with*/
-      Some (crate::message::string text) => text
-      Some (crate::message::object _ as value) => crate::provider_openai::json_to_string value
-      _: > "")
-  None => ""
-}
+  match field "function" delta {
+  Some(fn) => (
+      match field "arguments" fn {
+      Some(crate::message::string(text)) => text,
+      Some(crate::message::object(_) as value) => crate::provider_openai::json_to_string(value),
+      _ => ""),
+      },
+  None => "",
+}}
 
 
 pub fn append_tools<T0, T1, T2>(parser: T0, events: T1, deltas: T2) {
-  if deltas != Vec::new() { /*RT-TODO if-then*/ {
+  if deltas != Vec::new() { {
     close_active parser events;
     crate::list::iteri
       (|position, delta|
         let wire_id =
-          match string_field "id" delta /*RT-TODO with*/
-          Some id =>
+          match string_field "id" delta {
+          Some(id) =>
               let id = trim id ;
-              if id = "" || id = "null" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some id
-          None => None
+              if id = "" || id = "null" { None } else { Some(id),
+          None => None,
+          }
         ;
         let key =
-          match crate::provider_openai::int_field "index" delta /*RT-TODO with*/
-          Some index => Index index
+          match crate::provider_openai::int_field("index", delta) {
+          Some(index) => Index index,
           None => (
-              match wire_id /*RT-TODO with*/
-              Some id => Key ("id:"  /*RT-TODO concat*/ +  id)
+              match wire_id {
+              Some(id) => Key ("id:"  /*RT-TODO concat*/ +  id),
               None =>
-                  if crate::list::length deltas > 1 { /*RT-TODO if-then*/
-                    Key (crate::printf::sprintf "position:{}" position)
-                  } else { /*RT-TODO else*/
-                    crate::option::value parser.latest_tool_key
-                      /*RT-TODO label*/ default: (Key (crate::printf::sprintf "missing:{}" parser.generated_tools)))
+                  if crate::list::length(deltas) > 1 {
+                    Key (crate::printf::sprintf("position:{}", position))
+                  } else {
+                    crate::option::value(parser.latest_tool_key)
+                      , (Key (crate::printf::sprintf("missing:{}", parser.generated_tools)))),
+              },
+          }
         ;
-        let existing = crate::list::assoc_opt key parser.tools ;
-        let pending = crate::list::assoc_opt key parser.pending_tools ;
+        let existing = crate::list::assoc_opt(key, parser.tools) ;
+        let pending = crate::list::assoc_opt(key, parser.pending_tools) ;
         let id =
-          match (existing, pending) /*RT-TODO with*/
-          Some tool, _ => tool.id
-          None, Some tool => tool.id
+          match (existing, pending) {
+          (Some(tool), _) => tool.id,
+          None, Some(tool) => tool.id,
           None, None =>
               let source =
-                match wire_id /*RT-TODO with*/
-                Some id => id
+                match wire_id {
+                Some(id) => id,
                 None =>
                     "generated:"
-                     /*RT-TODO concat*/ +  (match key /*RT-TODO with*/
-                       Index index => string_of_int index
-                       Key key => key)
+                     /*RT-TODO concat*/ +  (match key {
+                       Index index => string_of_int index,
+                       Key key => key),
+                     },
+                }
               ;
-              normalize_stream_tool_id parser source
+              normalize_stream_tool_id parser source,
+          }
         ;
         let delta_name =
-          match field "function" delta /*RT-TODO with*/
-          Some fn => (
-              match string_field "name" fn /*RT-TODO with*/
-              Some name =>
+          match field "function" delta {
+          Some(fn) => (
+              match string_field "name" fn {
+              Some(name) =>
                   let name = trim name ;
-                  if name = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some name
-              None => None)
-          None => None
+                  if name = "" { None } else { Some(name),
+              None => None),
+              },
+          None => None,
+          }
         ;
         let name =
-          match (existing, pending) /*RT-TODO with*/
-          Some { name:  Some _ as name; _ }, _ => name
-          _, Some { name:  Some _ as name; _ } => name
-          _: > delta_name
+          match (existing, pending) {
+          Some { name:  Some _ as name, _ }, _ => name,
+          _, Some { name:  Some _ as name, _ } => name,
+          _ => delta_name,
+          }
         ;
         let text =
-          (match pending /*RT-TODO with*/ Some tool -> tool.input | None -> "")
+          (match pending { Some(tool) => tool.input }"")
            /*RT-TODO concat*/ +  tool_delta_text delta
         ;
-        match name /*RT-TODO with*/
+        match name {
         None =>
             parser.pending_tools =
-              (key, { id; name:  None; input:  text; started:  false })
-              /*RT-TODO cons*/ :: crate::list::remove_assoc key parser.pending_tools;
-            parser.latest_tool_key = Some key;
-            if wire_id = None && pending = None { /*RT-TODO if-then*/
-              parser.generated_tools = parser.generated_tools + 1
-        Some name =>
+              (key, { id, name:  None, input:  text, started:  false })
+              /*RT-TODO cons*/ :: crate::list::remove_assoc(key, parser.pending_tools);
+            parser.latest_tool_key = Some(key);
+            if wire_id == None && pending == None {
+              parser.generated_tools = parser.generated_tools + 1,
+        Some(name) =>
             let previous_input =
-              match existing /*RT-TODO with*/ Some tool -> tool.input | None -> ""
+              match existing { Some(tool) => tool.input }""
             ;
             let full_input = previous_input  /*RT-TODO concat*/ +  text ;
             let delta_text = text ;
-            (match existing /*RT-TODO with*/
+            (match existing {
              None =>
                  events: 
                    crate::turn::tool_input_start
@@ -269,91 +288,102 @@ pub fn append_tools<T0, T1, T2>(parser: T0, events: T1, deltas: T2) {
                        providerExecuted:  None;
                        native:  None;
                      }
-                   /*RT-TODO cons*/ :: events
-             Some _ => ());
-            if delta_text != "" { /*RT-TODO if-then*/
+                   /*RT-TODO cons*/ :: events,
+             Some(_) => ());
+            }
+            if delta_text != "" {
               events: 
                 crate::turn::tool_input_delta
-                  { id; name; namespace:  None; text:  delta_text }
+                  { id, name, namespace:  None, text:  delta_text }
                 /*RT-TODO cons*/ :: events;
             parser.tools =
-              (key, { id; name:  Some name; input:  full_input; started:  true })
-              /*RT-TODO cons*/ :: crate::list::remove_assoc key parser.tools;
-            parser.pending_tools = crate::list::remove_assoc key parser.pending_tools;
-            parser.latest_tool_key = Some key;
-            if wire_id = None && existing = None && pending = None { /*RT-TODO if-then*/
-              parser.generated_tools = parser.generated_tools + 1)
+              (key, { id, name:  Some(name), input:  full_input, started:  true })
+              /*RT-TODO cons*/ :: crate::list::remove_assoc(key, parser.tools);
+            parser.pending_tools = crate::list::remove_assoc(key, parser.pending_tools);
+            parser.latest_tool_key = Some(key);
+            if wire_id == None && existing == None && pending == None {
+              parser.generated_tools = parser.generated_tools + 1),
+        }
       deltas
-  }
-}
+}}
 
 
+}}}}}}}
 pub fn finish_tool_events<T0>(tool: T0) {
-  let name = crate::option::value tool.name /*RT-TODO label*/ default: "" ;
+  let name = crate::option::value(tool.name) , "" ;
   let parsed =
-    if crate::string::trim tool.input = "" { /*RT-TODO if-then*/ Some (crate::message::object Vec::new())
-    } else { /*RT-TODO else*/ crate::stream::json::parse_opt tool.input
+    if crate::string::trim(tool.input) = "" { Some(crate::message::object Vec::new())
+    } else { crate::stream::json::parse_opt(tool.input)
   ;
   let call =
-    match parsed /*RT-TODO with*/
-    Some input =>
+    match parsed {
+    Some(input) =>
         crate::turn::tool_call
           {
-            id:  tool.id;
+            id:  tool.id,
             name;
             namespace:  None;
             input;
             providerExecuted:  None;
             native:  None;
-          }
+          },
     None =>
         crate::turn::tool_input_error
-          { id:  tool.id; name; namespace:  None; raw:  tool.input }
+          { id:  tool.id, name, namespace:  None, raw:  tool.input },
+    }
   ;
   [
-    crate::turn::tool_input_end { id:  tool.id; name; namespace:  None; native:  None };
-    call;
+    crate::turn::tool_input_end { id:  tool.id, name, namespace:  None, native:  None },
+    call,
   ]
 }
 
 
+}
 pub fn has_late_content<T0>(json: T0) {
   let delta =
-    match field "choices" json /*RT-TODO with*/
-    Some (crate::message::array (first /*RT-TODO cons*/ :: _)) => field "delta" first
-    _: > None
+    match field "choices" json {
+    Some(crate::message::array((first /*RT-TODO cons*/ :: _))) => field "delta" first,
+    _ => None,
+    }
   ;
-  match delta /*RT-TODO with*/
-  None => false
-  Some delta => (
-      (match field "content" delta /*RT-TODO with*/
-       Some (crate::message::string text) => text != ""
-       Some (crate::message::array parts) => parts != Vec::new()
-       _: > false)
+  match delta {
+  None => false,
+  Some(delta) => (
+      (match field "content" delta {
+       Some(crate::message::string(text)) => text != "",
+       Some(crate::message::array(parts)) => parts != Vec::new(),
+       _ => false),
+      }
       ||
-      match field "tool_calls" delta /*RT-TODO with*/
-      Some (crate::message::array calls) =>
+      match field "tool_calls" delta {
+      Some(crate::message::array(calls)) =>
           crate::list::exists
             (|call|
               // hasLateContent: Boolean(id)/Boolean(name);
 // arguments counts only when present and non-null
 // (optionalNull).
-              (match string_field "id" call /*RT-TODO with*/
-               Some id => id != ""
-               None => false)
+              (match string_field "id" call {
+               Some(id) => id != "",
+               None => false),
+              }
               ||
-              match field "function" call /*RT-TODO with*/
-              Some fn =>
-                  (match string_field "name" fn /*RT-TODO with*/
-                   Some name => name != ""
-                   None => false)
-                  || (match field "arguments" fn /*RT-TODO with*/
-                      Some crate::message::null | None => false
-                      Some _ => true)
-              None => false)
-            calls
-      _: > false)
-}
+              match field "function" call {
+              Some(fn) =>
+                  (match string_field "name" fn {
+                   Some(name) => name != "",
+                   None => false),
+                  }
+                  || (match field "arguments" fn {
+                      Some crate::message::null | None => false,
+                      Some(_) => true),
+                  },
+              None => false),
+              }
+            calls,
+      _ => false),
+      },
+}}
 
 
 pub fn event_error<T0, T1, T2, T3>(message: T0, json: T1, arg2: T2 /*RT-TODO pattern :*/, error: T3) {
@@ -368,9 +398,9 @@ pub fn event_error<T0, T1, T2, T3>(message: T0, json: T1, arg2: T2 /*RT-TODO pat
 
 
 pub fn step_inner<T0, T1>(parser: T0, payload: T1) {
-  if payload = "[DONE]" { /*RT-TODO if-then*/ Ok Vec::new()
-  } else { /*RT-TODO else*/
-    match crate::stream::json::parse_opt payload /*RT-TODO with*/
+  if payload = "[DONE]" { Ok Vec::new()
+  } else {
+    match crate::stream::json::parse_opt(payload) {
     None =>
         Err
           {
@@ -378,115 +408,126 @@ pub fn step_inner<T0, T1>(parser: T0, payload: T1) {
             problem:  "unknown";
             status:  None;
             code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
-          }
-    Some json => (
-        match field "error" json /*RT-TODO with*/
-        Some (crate::message::object _ as error_json) =>
+          },
+    Some(json) => (
+        match field "error" json {
+        Some(crate::message::object(_) as error_json) =>
             let message =
-              crate::option::value (string_field "message" error_json) /*RT-TODO label*/ default: ""
+              crate::option::value((string_field "message" error_json)) , ""
             ;
             let status =
-              match field "code" error_json /*RT-TODO with*/
-              Some (crate::message::int code) => Some code
-              Some (crate::message::float code) => Some (int_of_float code)
-              _: > None
+              match field "code" error_json {
+              Some(crate::message::int(code)) => Some(code),
+              Some(crate::message::float(code)) => Some(int_of_float code),
+              _ => None,
+              }
             ;
-            Err (crate::provider_openai::classify message ?status /*RT-TODO label*/ raw_body: payload ())
+            Err(crate::provider_openai::classify(message) ?status , payload ()),
         Some crate::message::null | None => (
             let usage =
-              match map_usage (field "usage" json) /*RT-TODO with*/
-              Some _ as usage => usage
-              None => parser.usage
+              match map_usage (field "usage" json) {
+              Some _ as usage => usage,
+              None => parser.usage,
+              }
             ;
             parser.usage = usage;
-            if parser.finish != None { /*RT-TODO if-then*/
-              if has_late_content json { /*RT-TODO if-then*/
+            if parser.finish != None {
+              if has_late_content json {
                 Err
                   (event_error
                      "Mistral Chat received content after the finish reason"
                      json)
-              } else { /*RT-TODO else*/ Ok Vec::new()
-            } else { /*RT-TODO else*/
+              } else { Ok Vec::new()
+            } else {
               let choice =
-                match field "choices" json /*RT-TODO with*/
-                Some (crate::message::array (first /*RT-TODO cons*/ :: _)) => Some first
-                _: > None
+                match field "choices" json {
+                Some(crate::message::array((first /*RT-TODO cons*/ :: _))) => Some(first),
+                _ => None,
+                }
               ;
               let events = Vec::new() ;
-              (match choice /*RT-TODO with*/
-               Some choice => (
-                   match field "delta" choice /*RT-TODO with*/
-                   Some delta =>
-                       (match field "content" delta /*RT-TODO with*/
-                        Some (crate::message::null) | None => ()
-                        Some content => append_content parser events content);
-                       (match field "tool_calls" delta /*RT-TODO with*/
-                        Some (crate::message::array deltas) =>
-                            append_tools parser events deltas
-                        _: > ())
-                   None => ())
+              (match choice {
+               Some(choice) => (
+                   match field "delta" choice {
+                   Some(delta) =>
+                       (match field "content" delta {
+                        Some(crate::message::null) | None => (),
+                        Some(content) => append_content parser events content);
+                       }
+                       (match field "tool_calls" delta {
+                        Some(crate::message::array(deltas)) =>
+                            append_tools parser events deltas,
+                        _ => ()),
+                       },
+                   None => ()),
+                   }
                None => ());
+              }
               let raw_finish =
-                crate::option::bind choice (|choice|
+                crate::option::bind(choice, (|choice|)
                     string_field "finish_reason" choice)
               ;
-              match raw_finish /*RT-TODO with*/
-              None => Ok (crate::list::rev events)
-              Some raw =>
+              match raw_finish {
+              None => Ok(crate::list::rev(events)),
+              Some(raw) =>
                   let reason = map_finish_reason raw ;
-                  if reason = crate::turn::error { /*RT-TODO if-then*/
+                  if reason == crate::turn::error {
                     Err
                       {
                         crate::provider_openai::message =
-                          crate::printf::sprintf "Mistral Chat stopped with {}" raw;
+                          crate::printf::sprintf("Mistral Chat stopped with {}", raw);
                         problem: 
-                          (if raw = "network_error" { /*RT-TODO if-then*/ "internal"
-                           } else { /*RT-TODO else*/ "unknown");
+                          (if raw = "network_error" { "internal"
+                           } else { "unknown");
                         status:  None;
                         code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
                       }
-                  } else { /*RT-TODO else*/
+                  } else {
                     let incomplete =
                       reason:  crate::turn::length || reason = crate::turn::content_filter
                     ;
-                    if (!incomplete) && parser.pending_tools != Vec::new() { /*RT-TODO if-then*/
+                    if (!incomplete) && parser.pending_tools != Vec::new() {
                       Err
                         (event_error
                            "Mistral Chat tool call delta is missing a name"
                            json)
-                    } else { /*RT-TODO else*/ {
-                      if (!incomplete) && parser.tools != Vec::new() { /*RT-TODO if-then*/ {
+                    } else { {
+                      if (!incomplete) && parser.tools != Vec::new() { {
                         let ordered =
                           crate::list::sort
-                            (|a,, _, b,, _|
-                              match (a, b) /*RT-TODO with*/
-                              Index x, Index y => compare x y
-                              _: > 0)
-                            (crate::list::rev parser.tools)
+                            (|(a, _, b, _)|
+                              match (a, b) {
+                              Index x, Index y => compare x y,
+                              _ => 0),
+                              }
+                            (crate::list::rev(parser.tools))
                         ;
                         parser.completed_tools =
                           crate::list::concat_map
-                            (|_,, tool| finish_tool_events tool)
+                            (|(_, tool)| finish_tool_events tool)
                             ordered;
                         parser.tools = Vec::new()
                       };
                       parser.finish =
-                        Some { crate::turn::reason; detail:  None; raw:  Some raw };
-                      Ok (crate::list::rev events)
-                    })
-        Some _ =>
+                        Some { crate::turn::reason, detail:  None, raw:  Some raw };
+                      Ok(crate::list::rev(events))
+                    }),
+              },
+        Some(_) =>
             Err
               {
                 crate::provider_openai::message = "Invalid mistral-chat stream event";
                 problem:  "invalid-output";
                 status:  None;
-                code:  None; retry_after_ms:  None; body:  Some payload; http:  None; cause:  None;
-              })
-}
+                code:  None; retry_after_ms:  None; body:  Some(payload); http:  None; cause:  None;
+              }),
+        },
+}}
 
 
+}}}}}}}
 pub fn finish_events<T0>(parser: T0) {
-  match parser.finish /*RT-TODO with*/
+  match parser.finish {
   None =>
       Err
         {
@@ -494,19 +535,19 @@ pub fn finish_events<T0>(parser: T0) {
           problem:  "incomplete-stream";
           status:  None;
           code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
-        }
-  Some finish =>
+        },
+  Some(finish) =>
       let events = Vec::new() ;
       close_active parser events;
-      let events = crate::list::rev events /*RT-TODO append*/ + parser.completed_tools ;
+      let events = crate::list::rev(events) /*RT-TODO append*/ + parser.completed_tools ;
       let reason =
         if
           finish.reason = crate::turn::stop
           && crate::list::exists
-               (match /*RT-TODO function*/ crate::turn::tool_call _ -> true | _ -> false)
+               (match /*RT-TODO function*/ crate::turn::tool_call(_) -> true | _ -> false)
                parser.completed_tools
-        { /*RT-TODO if-then*/ crate::turn::tool_calls
-        } else { /*RT-TODO else*/ finish.reason
+        { crate::turn::tool_calls
+        } else { finish.reason
       ;
       parser.finished = true;
       Ok
@@ -514,38 +555,41 @@ pub fn finish_events<T0>(parser: T0) {
         /*RT-TODO append*/ + [
             crate::turn::finish
               {
-                finish:  { finish /*RT-TODO with*/ reason };
-                usage:  parser.usage;
-                native:  None;
-              };
-          ])
+                finish:  { finish /*RT-TODO with*/ reason },
+                usage:  parser.usage,
+                native:  None,
+              },
+          ]),
+}}
+
+
 }
-
-
 pub fn step<T0, T1>(parser: T0, payload: T1) {
-  crate::turn::with_raw parser.include_raw payload (step_inner parser payload)
+  crate::turn::with_raw(parser.include_raw, payload, (step_inner parser payload))
 }
 
 
 pub fn parse_sse<T0, T1>(include_raw: T0, body: T1) {
   let parser = create_parser ?include_raw () ;
   let payloads =
-    crate::string::split_on_char '\n' body
-    |> crate::list::filter_map (|line|
+    crate::string::split_on_char('\n', body)
+    |> crate::list::filter_map((|line|)
            let line = trim line ;
-           if starts_with "data:" line { /*RT-TODO if-then*/
-             Some (trim (crate::string::sub line 5 (crate::string::length line - 5)))
-           } else { /*RT-TODO else*/ None)
+           if starts_with "data:" line {
+             Some(trim (crate::string::sub(line, 5, (crate::string::length(line) - 5))))
+           } else { None)
   ;
-  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+  let /*RT-TODO rec*/ go acc = match arg0 {
     Vec::new() => (
-        match finish_events parser /*RT-TODO with*/
-        Ok events => Ok (acc /*RT-TODO append*/ + events)
-        Err e => Err e)
-    payload /*RT-TODO cons*/ :: rest => (
-        match step parser payload /*RT-TODO with*/
-        Ok events => go (acc /*RT-TODO append*/ + events) rest
-        Err e => Err e)
+        match finish_events parser {
+        Ok(events) => Ok(acc /*RT-TODO append*/ + events),
+        Err(e) => Err(e)),
+        }
+    [payload, rest @ ..] => (
+        match step parser payload {
+        Ok(events) => go (acc /*RT-TODO append*/ + events) rest,
+        Err(e) => Err(e)),
+}}
   ;
   go Vec::new() payloads
-}
+}}

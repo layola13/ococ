@@ -12,34 +12,39 @@
    tool description is rejected with an error. Returning
    the event unchanged is allowed. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn error_message() {
   "session/context hook must not rewrite the system prompt or tool \
    descriptions: the free-model gateway judges prompt shape and \
    rejects modified prompts with 429 FreeUsageLimitError"
 
+
 }
-pub fn validate(system: _, tools: _, edited: _) {
-  let mut edited_system = 
+pub fn validate(system: RtAny, tools: RtAny, edited: RtAny) {
+  let mut edited_system =
     match crate::json::find "system" edited {
-    Some (crate::json::Array items) => 
+    Some (crate::json::Array(items)) => 
         list::filter_map
-          (function crate::json::String part -> Some part | _ -> None)
+          (function crate::json::String part -> Some(part) | _ -> None)
           items
         /*RT-TODO: pipe |>*/ option::some
     _ => None
   let mut edited_tools = 
     match crate::json::find "tools" edited {
-    Some (crate::json::Array items) => 
+    Some (crate::json::Array(items)) => 
         list::filter_map
           (|item|
             match (crate::json::find "name" item, crate::json::find "description" item) {
-            Some (crate::json::String name), Some (crate::json::String description) => 
-                Some (name, description)
+            Some (crate::json::String(name)), Some (crate::json::String(description)) => 
+                Some (name, Description)
             _ => None)
           items
         /*RT-TODO: pipe |>*/ option::some
     _ => None
-  if edited_system = Some system && edited_tools = Some tools { Ok ()
+  if edited_system = Some(system) && edited_tools = Some(tools) { Ok ()
   } else { Error error_message
 
-}
+
+
+
+}}}}}

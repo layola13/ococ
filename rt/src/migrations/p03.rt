@@ -560,25 +560,24 @@ pub fn session_asset<Arg0>(ctx: Arg0) {
     //     earlier IDs, one without environment_id. Only discard those
     //     caches. The first list rebuilds them from messages and blob
     //     references.
-      let* draft ==
+      let draft =
         exists_row ctx [ "id" ]
           "FROM migration WHERE id IN ('20261210185440_session_asset', \
        '20261211110435_session_asset')"
-      ;
-      let* () ==
+      ?;
+      let () =
         if draft {
-          let* () == exec ctx "DROP TABLE IF EXISTS session_asset;" ;
+          let () = exec ctx "DROP TABLE IF EXISTS session_asset;" ?;
           // The second draft also dropped timeout, even if its ADD
     //         migration was already recorded.
-          let* columns == table_columns ctx "automation" ;
+          let columns = table_columns ctx "automation" ?;
           if List::mem "timeout" columns { Ok ()
           } else { exec ctx "ALTER TABLE automation ADD timeout text;"
-        } else { Ok ()
-      ;
+        } else { Ok(()) }?;
       run_statements ctx session_asset_statements
     }
     }
-}
+
 
 // OCaml top-level let () = ... (module init / entry point)
 pub fn init_migrations() {
@@ -598,9 +597,9 @@ pub fn execute<Arg0, Arg1>(ctx: Arg0, migration: Arg1) {
 
 pub fn apply_one<Arg0, Arg1>(ctx: Arg0, migration: Arg1) {
     let run = |_|
-        let* () == exec ctx "BEGIN IMMEDIATE;" ;
+        let () = exec ctx "BEGIN IMMEDIATE;" ?;
         let result =
-          let* () == execute ctx migration ;
+          let () = execute ctx migration ?;
           exec ctx
             ("INSERT INTO \"migration\" (id, time_completed) VALUES ("
             + crate::sqlite_store::sql_text migration.id + ", "
@@ -619,9 +618,9 @@ pub fn apply_one<Arg0, Arg1>(ctx: Arg0, migration: Arg1) {
       ;
       if migration.foreign_keys { run ()
       } else {
-        let* () == exec ctx "PRAGMA foreign_keys = OFF;" ;
+        let () = exec ctx "PRAGMA foreign_keys = OFF;" ?;
         let result = run () ;
-        let* () == exec ctx "PRAGMA foreign_keys = ON;" ;
+        let () = exec ctx "PRAGMA foreign_keys = ON;" ?;
         result
     }
     }
@@ -630,14 +629,14 @@ pub fn apply_one<Arg0, Arg1>(ctx: Arg0, migration: Arg1) {
 // Seed the journal from a legacy Drizzle journal, once, when the
 //   journal is empty (migration.ts applyOnly).
 pub fn seed_from_drizzle<Arg0>(ctx: Arg0) {
-    let* has_drizzle ==
+    let has_drizzle =
         exists_row ctx [ "name" ]
           "FROM sqlite_master WHERE type = 'table' AND name = \
        '__drizzle_migrations'"
-      ;
+      ?;
       if ! has_drizzle { Ok ()
       } else {
-        let* columns == table_columns ctx "__drizzle_migrations" ;
+        let columns = table_columns ctx "__drizzle_migrations" ?;
         if List::mem "name" columns {
           exec ctx
             ("INSERT OR IGNORE INTO \"migration\" (id, time_completed) \
@@ -645,17 +644,17 @@ pub fn seed_from_drizzle<Arg0>(ctx: Arg0) {
             + Int64::to_string (crate::message::now_ms ())
             + " FROM \"__drizzle_migrations\" WHERE name IS NOT NULL;")
         } else {
-          let* entries ==
+          let entries =
             query ctx
               [
                 "created_at",
                 "strftime('%Y%m%d%H%M%S', created_at / 1000, 'unixepoch')",
               ]
               "FROM \"__drizzle_migrations\" WHERE created_at IS NOT NULL"
-          ;
+          ?;
           List::fold_left
             (|acc, row|
-              let* () == acc ;
+              let () = acc ?;
               match row {
                [ Some created_at, Some prefix ] => (
                   match
@@ -687,7 +686,7 @@ pub fn seed_from_drizzle<Arg0>(ctx: Arg0) {
 }
 
 pub fn completed_ids<Arg0>(ctx: Arg0) {
-    let* rows == query ctx [ "id" ] "FROM \"migration\"" ;
+    let rows = query ctx [ "id" ] "FROM \"migration\"" ?;
       Ok (List::filter_map (match __arg { vec![ Some id ] => Some id , _ => None) rows)
     }
 }
@@ -699,30 +698,28 @@ pub fn apply<Arg0, Arg1>(data_dir: Arg0, db: Arg1) {
         {
           db,
           data_dir :
-            Option::value data_dir
-              default:(crate::platform::paths::current ()).crate::platform::paths::data,
+            Option::value(data_dir, crate::platform::paths::current().data),
         }
       ;
-      let* () ==
+      let () =
         exec ctx
           "CREATE TABLE IF NOT EXISTS \"migration\" (id TEXT PRIMARY KEY, \
        time_completed INTEGER NOT NULL);"
-      ;
-      let* completed == completed_ids ctx ;
-      let* completed ==
+      ?;
+      let completed = completed_ids ctx ?;
+      let completed =
         if completed == vec![] {
-          let* () == seed_from_drizzle ctx ;
+          let () = seed_from_drizzle ctx ?;
           completed_ids ctx
-        } else { Ok completed
-      ;
+        } else { Ok(completed) }?;
       List::fold_left
         (|acc, migration|
-          let* applied == acc ;
+          let applied = acc ?;
           if List::mem migration.id completed { Ok applied
           } else {
-            let* () == apply_one ctx migration ;
+            let () = apply_one ctx migration ?;
             Ok (applied + vec![ migration.id ]))
         (Ok []) all
     }
     }
-}
+

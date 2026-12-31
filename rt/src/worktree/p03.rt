@@ -75,7 +75,7 @@ pub fn creating_dots_next(dots: RtAny) -> RtAny {
     /* Gaps: plugin-registered strategies load through the location/plugin
        activation path (load_settings is the seam); git repo discovery is
        rev-parse based, not the original fingerprint/discover walk; the start
-       command failure message is the process layer's, approximated here;
+       command failure message is the process layerRtAny, approximated here;
        dialog rendering (DialogSelect layout, spinner, toasts) stays with
        the TUI layer — this module carries its semantics/texts, and
        Worktree_wire.filtered carries the DialogSelect fuzzy scoring. */

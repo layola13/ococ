@@ -12,8 +12,7 @@ match __arg { Some(field) if (field.field_type == super::FormFieldType::F_string
 pub fn form_move<T0, T1>(state: T0, form: super::Form, dir: T1) {
 
 { let field = super::form_current(form, state); { let total = (((super::form_rows(field)).len() as i64) + if super::form_custom(field) { 1 } else { 0 });
-            if (total == 0) { state } else { super::FormState { selected: ((((state.selected + dir))(mod_,
-                                total) + total))(mod_, total), error: "", ..state.clone() } } } }
+            if (total == 0) { state } else { super::FormState { selected: ((((((state.selected + dir)) % total) + total)) % total), error: "", ..state.clone() } } } }
 }
 
 pub fn form_set_field<T0>(state: T0, form: super::Form, index: i64) {

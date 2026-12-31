@@ -4,20 +4,20 @@
    variable snapshots. [set] replaces the whole snapshot for a session
    (a copy, so later mutation of the caller's record cannot leak in);
    [clear] drops it. */
-pub type Variables = (String , String) list;
+pub type Variables = Vec<(String , String)>;
 pub struct SessionEnvironment {
     pub environments: std::collections::HashMap<String, variables>,
 }
 pub fn create() {
 { environments: hashtbl_create 16 }
 }
-pub fn get(t: _, session_id: _) {
+pub fn get<T0, T1>(t: T0, session_id: T1) {
 hashtbl_find_opt t.environments session_id
 }
-pub fn set(t: _, session_id: _, variables: _) {
+pub fn set<T0, T1, T2>(t: T0, session_id: T1, variables: T2) {
 hashtbl_replace t.environments session_id (list_map (|pair| pair) variables)
 }
-pub fn clear(t: _, session_id: _) {
+pub fn clear<T0, T1>(t: T0, session_id: T1) {
 hashtbl_remove t.environments session_id
 
 /* Process-global instance the server routes and session removal

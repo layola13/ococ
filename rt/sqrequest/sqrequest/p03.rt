@@ -228,7 +228,7 @@ pub enum Wrapper {
 pub enum InflateStage {
     Need_wrapper_header,
     Need_block_header,
-    Stored(Int ref),
+    Stored(std::cell::RefCell<i64>),
     Compressed(Huff, Huff),
     Need_trailer,
     Done,
@@ -600,50 +600,73 @@ pub fn inflate_source<Arg0, Arg1>(wrapper: Arg0, src: Arg1) {
 // br/zstd through dlopen (sq_stubs.c), bridged to a pull source
 //   with a pipe + thread so it composes with the inflate source
 //   and streams with bounded memory (pipe buffer backpressure).
-pub fn dl_decoder_source<Arg0, Arg1>(kind: Arg0, src: Arg1) {
-    let pipe_r, pipe_w == Unix::pipe cloexec:true () ;
-      let error = std::cell::RefCell::new None ;
-      let worker =
-        Thread::create
-          (|_|
-            (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-               decode_dl kind
-                 (|buf| src.read buf 0 (Bytes::length buf))
-                 (|chunk|
-                   let b = Bytes::unsafe_of_string chunk ;
-                   /*RT-TODO: local recursive fn*/ let go = |off|
-                     if off < Bytes::length b {
-                       go
-                         (off
-                          + Unix::write pipe_w b off
-                              (Bytes::length b - off))
-                   ;
-                   go 0)
-             { e => error = Some e);
-            (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::close pipe_w { _ => ()))
-          ()
-      ;
-      let joined = std::cell::RefCell::new false ;
-      {
-        read :
-          (|out, off, len|
-            let n = Unix::read pipe_r out off len ;
-            if n == 0 && ! *joined { {
-              joined = true;
-              Thread::join worker;
-              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::close pipe_r { _ => ());
-              match *error {
-               Some e => panic! e
-              , None => ()
+pub fn dl_decoder_source(kind: &str, mut src: Source) -> Source {
+    let (mut pipe_r, mut pipe_w) = match std::io::pipe() {
+        Ok(pair) => pair,
+        Err(e) => panic!("{}", e),
+    };
+    let error: std::sync::Arc<std::sync::Mutex<Option<String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let error_worker = error.clone();
+    let kind = kind.to_string();
+    let worker = std::thread::spawn(move || {
+        use std::io::Write;
+        // OCaml: try decode_dl ... with e -> error := Some e;
+        // then close pipe_w ignoring errors (drop here).
+        let result = std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                decode_dl(
+                    &kind,
+                    Box::new(move |buf: &mut [u8]| {
+                        let len = buf.len() as i64;
+                        (src.read)(buf, 0, len)
+                    }),
+                    Box::new(move |chunk: String| {
+                        // OCaml: loop Unix.write until the chunk
+                        // is out; write_all errors instead of
+                        // spinning on a zero write.
+                        if let Err(e) = pipe_w.write_all(chunk.as_bytes()) {
+                            panic!("{}", e);
+                        }
+                    }),
+                )
+            }),
+        );
+        if let Err(payload) = result {
+            let message = match payload.downcast_ref::<String>() {
+                Some(message) => message.clone(),
+                None => match payload.downcast_ref::<&str>() {
+                    Some(message) => message.to_string(),
+                    None => "sqrequest: decode_dl worker panicked".to_string(),
+                },
             };
-            n),
-      }
+            *error_worker.lock().unwrap() = Some(message);
+        }
+    });
+    let worker = std::rc::Rc::new(std::cell::RefCell::new(Some(worker)));
+    let joined = std::rc::Rc::new(std::cell::RefCell::new(false));
+    Source {
+        read: Box::new(move |out: &mut [u8], off: i64, len: i64| -> i64 {
+            use std::io::Read;
+            let n = match pipe_r.read(&mut out[off as usize..(off + len) as usize])
+            {
+                Ok(n) => n as i64,
+                Err(e) => panic!("{}", e),
+            };
+            if n == 0 && !*joined.borrow() {
+                *joined.borrow_mut() = true;
+                if let Some(worker) = worker.borrow_mut().take() {
+                    let _ = worker.join();
+                }
+                // OCaml: close pipe_r ignoring errors (the
+                // PipeReader drops with this closure).
+                if let Some(e) = error.lock().unwrap().take() {
+                    panic!("{}", e);
+                }
+            }
+            n
+        }),
     }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    })() /*RT-TODO: catch arms*/ { }
 }
 
 pub fn decoder_source<Arg0, Arg1>(encoding: Arg0, src: Arg1) {
@@ -673,10 +696,10 @@ pub fn decoded_source<Arg0, Arg1>(headers: Arg0, src: Arg1) {
 
 // ---------- perform one request, streaming ----------
 pub struct Callbacks {
-    pub on_head: Box<dyn Fn(i64, String, Vec<(String, String)>) -> ()>,
-    pub on_chunk: Box<dyn Fn(String) -> ()>,
-    pub is_cancelled: Box<dyn Fn(()) -> bool>,
-    pub register_close: Box<dyn Fn(Box<dyn Fn(()) -> ()>) -> ()>,
+    pub on_head: Box<dyn FnMut(i64, String, Vec<(String, String)>) + Send>,
+    pub on_chunk: Box<dyn FnMut(String) + Send>,
+    pub is_cancelled: Box<dyn FnMut() -> bool + Send>,
+    pub register_close: Box<dyn FnMut(Box<dyn FnMut() + Send>) + Send>,
 }
 
 pub fn check_cancelled<Arg0>(cb: Arg0) {

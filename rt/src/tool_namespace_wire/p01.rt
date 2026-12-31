@@ -170,7 +170,7 @@ pub fn local_environment() -> &'static std::sync::Mutex<(bool, bool)> {
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
 pub fn skill_virtual() -> &'static std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>>> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| std::sync::Mutex::new(((|_: String /* RT-TODO: param type */| { false }))))
+    CELL.get_or_init(|| std::sync::Mutex::new(|_: String /* RT-TODO: param type */| { false }))
 }
 
 pub fn ok(mut output: Option<String>, mut content: String) -> Outcome { Ok((content, output, None)) }
@@ -206,7 +206,7 @@ pub fn json_of_message(__arg: String /* RT-TODO: param type */) -> std::sync::Ar
         crate::message::Message::String(text) => { Json::String(text) },
         crate::message::Message::Array(items) => { Json::Array((list_map(json_of_message, items))) },
         crate::message::Message::Object(fields) => {
-            Json::Object((list_map(((|(key, value): String /* RT-TODO: param type */| { (key, json_of_message(value)) })), fields)))
+            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| { (key, json_of_message(value)) }, fields)))
         }
     }
 }
@@ -229,9 +229,9 @@ pub fn message_of_json(__arg: String /* RT-TODO: param type */) -> std::sync::Ar
         Json::String(text) => { crate::message::Message::String(text) },
         Json::Array(items) => { crate::message::Message::Array((list_map(message_of_json, items))) },
         Json::Object(fields) => {
-            crate::message::Message::Object((list_map(((|(key, value): String /* RT-TODO: param type */| {
+            crate::message::Message::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
                 (key, message_of_json(value))
-            })), fields)))
+            }, fields)))
         }
     }
 }
@@ -444,23 +444,23 @@ pub fn worktree_remove(mut env: Env, mut input: String /* RT-TODO: param type */
 
 // ---------- opencode.models ----------
 pub fn models(mut env: Env, mut input: String /* RT-TODO: param type */) {
-    let mut own = option_bind((crate::session_store::get(env.store, env.session_id)), ((|mut session: String| {
-        option_map(((|mut ref_: crate::message::ModelRef| { ref_.providerID })), session.model)
-    })));
+    let mut own = option_bind((crate::session_store::get(env.store, env.session_id)), (|mut session: String| {
+        option_map(|mut ref_: crate::message::ModelRef| { ref_.providerID }, session.model)
+    }));
     let mut type_ = option_value((string_field(input, "type")), "chat");
-    let mut entries = list_concat_map(((|mut snapshot: crate::models_catalog::Snapshot| {
-        list_map(((|mut model: crate::models_catalog::ModelInfo| {
+    let mut entries = list_concat_map(|mut snapshot: crate::models_catalog::Snapshot| {
+        list_map(|mut model: crate::models_catalog::ModelInfo| {
             (/* RT-TODO: record type */ RtRecord {
                                 provider_id: model.provider_id, provider_name: snapshot.provider.name,
                     id: model.id, name: model.name, released: int_of_float(model.released), family: model.family
             },
-            list_map(((|mut variant: crate::models_catalog::Variant| {
+            list_map(|mut variant: crate::models_catalog::Variant| {
                 variant.id
-            })), model.variants), message_of_json((Json::Array((list_map(crate::models_catalog::cost_to_json, model.cost))))), model.status)
-        })), list_filter(((|mut model: crate::models_catalog::ModelInfo| {
+            }, model.variants), message_of_json((Json::Array((list_map(crate::models_catalog::cost_to_json, model.cost))))), model.status)
+        }, list_filter(|mut model: crate::models_catalog::ModelInfo| {
             ((((model.type_ == type_) || (((type_ == "chat") && (model.type_ == ""))))) && model.enabled)
-        })), snapshot.models))
-    })), env.catalog);
+        }, snapshot.models))
+    }, env.catalog);
     output_only((json_of_message((crate::tool_namespace::models_output_json(own, (string_field(input, "query")), (string_field(input, "provider")), (option_value((bool_field(input, "all")), false)), (option_value((int_field(input, "limit")), 20)), (option_value((int_field(input, "offset")), 0)), entries)))))
 }
 
@@ -509,9 +509,9 @@ pub fn session_create(mut env: Env, mut input: String /* RT-TODO: param type */)
                                         env.persist(session);
                                         {
                                             let mut prompt = string_field(input, "prompt");
-                                            option_iter(((|mut text: String| {
+                                            option_iter(|mut text: String| {
                                                 env.deliver_prompt(session.id, text, "steer", from.id)
-                                            })), prompt);
+                                            }, prompt);
                                                                                         ok((crate::message::Message::Object(vec![("sessionID", crate::message::Message::String(session.id)), ("directory", crate::message::Message::String(directory))])),
                                                 (crate::tool_namespace::session_created_content(session.id,
                                                 directory, ((prompt != None)))))
@@ -589,7 +589,7 @@ pub fn contains_ci(mut haystack: String, mut needle: String) {
 
 pub fn snippet(mut text: String, mut terms: Vec<String>) {
     let mut lower = string_lowercase_ascii(text);
-    let mut index = option_value(list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut term: String| {
+    let mut index = option_value(list_fold_left(|mut acc: String /* RT-TODO: param type */, mut term: String| {
         let mut term = string_lowercase_ascii(term);
         fn find(mut i: i64) {
             if ((i + string_length(term)) > string_length(lower)) { None }
@@ -601,7 +601,7 @@ pub fn snippet(mut text: String, mut terms: Vec<String>) {
             (a @ Some(_), None) => { a },
             (None, found) => { found }
         }
-    })), None, terms), 0);
+    }, None, terms), 0);
     let mut start = max_generic(0, ((index - 120)));
     let mut length = min_generic(((string_length(text) - start)), 240);
     string_sub(text, start, length)
@@ -651,7 +651,7 @@ pub fn session_search_memory(mut env: Env, mut input: String /* RT-TODO: param t
     let mut directory = string_field(input, "directory");
     let mut subagents = bool_field(input, "subagents");
     let mut offset = max_generic(0, (option_value((int_field(input, "offset")), 0)));
-    let mut sessions = list_filter(((|mut session: crate::session::Session| {
+    let mut sessions = list_filter(|mut session: crate::session::Session| {
         ((match only_session {
             Some(id) => { (session.id == id) },
             None => { (scope_all || (session.projectID == env.project_id)) }
@@ -660,40 +660,40 @@ pub fn session_search_memory(mut env: Env, mut input: String /* RT-TODO: param t
                 ((session.location.directory == directory) || string_starts_with((string_cat(directory, "/")), session.location.directory))
             }
         })
-    })), crate::session_store::list(env.store, max_int, ()));
+    }, crate::session_store::list(env.store, max_int, ()));
     match query {
         None | Some("") => {
             let mut sessions = if option_value(subagents, false) { sessions }
-            else { list_filter(((|mut session: crate::session::Session| { (session.parentID == None) })), sessions) };
+            else { list_filter(|mut session: crate::session::Session| { (session.parentID == None) }, sessions) };
             let mut limit = {
                 let mut limit = option_value((int_field(input, "limit")), 20);
                 max_generic(1, (min_generic(100, limit)))
             };
-            let mut page = list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| {
+            let mut page = list_filteri(|mut i: i64, _: String /* RT-TODO: param type */| {
                 ((i >= offset) && (i < (offset + limit)))
-            })), sessions);
+            }, sessions);
             let mut next = if ((offset + limit) < list_length(sessions)) { Json::Number((string_of_int(((offset + limit))))) }
             else { Json::Null };
             output_only((Json::Object(vec![("next", next), ("sessions", Json::Array((list_map(session_summary, page))))])))
         },
         Some(query) => {
-            let mut terms = list_filter(((|mut term: String| { (term != "") })), string_split_on_char(' ', query));
-            let mut results = list_sort(((|(a_count, a, _): String /* RT-TODO: param type */, (b_count, b, _): String /* RT-TODO: param type */| {
+            let mut terms = list_filter(|mut term: String| { (term != "") }, string_split_on_char(' ', query));
+            let mut results = list_sort(|(a_count, a, _): String /* RT-TODO: param type */, (b_count, b, _): String /* RT-TODO: param type */| {
                 match compare_generic(b_count, a_count) {
                     0 => { int64_compare(b.time_updated, a.time_updated) },
                     order => { order }
                 }
-            })), list_filter_map(((|mut session: crate::session::Session| {
-                let mut title_match = option_fold(false, ((|mut title: String| {
+            }, list_filter_map(|mut session: crate::session::Session| {
+                let mut title_match = option_fold(false, (|mut title: String| {
                     list_exists((contains_ci(title)), terms)
-                })), session.title);
-                let mut matches = list_map(((|mut message: String| {
+                }), session.title);
+                let mut matches = list_map(|mut message: String| {
                                         Json::Object(vec![("messageID", Json::String((message_id(message)))),
                         ("type", Json::String((crate::message::type_name(message)))), ("time", Json::String((iso_of_ms((message_time(message)))))),
                         ("snippet", Json::String((snippet((message_text(message)), terms))))])
-                })), list_filter(((|mut message: String| { let mut text = message_text(message);
+                }, list_filter(|mut message: String| { let mut text = message_text(message);
                     ((text != "") && list_exists((contains_ci(text)), terms))
-                })), (match crate::session_store::load_uncached(env.store, session.id) {
+                }, (match crate::session_store::load_uncached(env.store, session.id) {
                     Some(full) => { crate::session::history(full) },
                     None => { crate::session::history(session) }
                 })));
@@ -704,22 +704,22 @@ pub fn session_search_memory(mut env: Env, mut input: String /* RT-TODO: param t
                 else { matches };
                 if (matches == Vec::new()) { None }
                 else {
-                    Some((list_length(matches), session, list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| {
+                    Some((list_length(matches), session, list_filteri(|mut i: i64, _: String /* RT-TODO: param type */| {
                         (i < 3)
-                    })), matches)))
+                    }, matches)))
                 }
-            })), sessions));
+            }, sessions));
             let mut limit = {
                 let mut limit = option_value((int_field(input, "limit")), 5);
                 max_generic(1, (min_generic(20, limit)))
             };
-            let mut page = list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| { (i < limit) })), results);
-            output_only((Json::Object(vec![("results", Json::Array((list_map(((|(_, session, matches): String /* RT-TODO: param type */| {
+            let mut page = list_filteri(|mut i: i64, _: String /* RT-TODO: param type */| { (i < limit) }, results);
+            output_only((Json::Object(vec![("results", Json::Array((list_map(|(_, session, matches): String /* RT-TODO: param type */| {
                 match session_summary(session) {
                     Json::Object(fields) => { Json::Object((list_append(fields, vec![("matches", Json::Array(matches))]))) },
                     other => { other }
                 }
-            })), page))))])))
+            }, page))))])))
         }
     }
 }
@@ -748,11 +748,11 @@ pub fn call_summary(mut full: String /* RT-TODO: param type */, mut part: crate:
                 let mut (output, error) = match state {
                     crate::message::Message::Completed { content, _ }
                     => {
-                        (Some((string_concat("\n", (list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                        (Some((string_concat("\n", (list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                             crate::message::Message::ToolText { text }
                             => { Some(text) },
                             crate::message::Message::ToolFile(_) => { None }
-                        })), content))))), None)
+                        }, content))))), None)
                     },
                     crate::message::Message::Error { error, _ }
                     => { (None, Some(error.message)) },

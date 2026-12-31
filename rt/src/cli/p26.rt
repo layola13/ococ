@@ -38,15 +38,15 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                          else
                            match
                              crate::frontend_plugin::capability renderer "context"
-                               [ ("sessionID", Json.String session_id) ]
+                               [ ("sessionID", crate::json::String session_id) ]
                            with
                            | Some fields ->
                                let definitions =
                                  match rt_list_assoc_opt "tools" fields with
-                                 | Some (Json.Array items) ->
+                                 | Some (crate::json::Array items) ->
                                      rt_list_filter_map
                                        (function
-                                         | Json.Object tool_fields ->
+                                         | crate::json::Object tool_fields ->
                                              let name =
                                                action_str tool_fields "name"
                                              ;
@@ -65,7 +65,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                                              "inputSchema"
                                                              tool_fields)
                                                           default: 
-                                                            (Json.Object []));
+                                                            (crate::json::Object []));
                                                    async_ = None;
                                                    native = None;
                                                    freeform = None;
@@ -81,7 +81,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                      (match
                                         rt_list_assoc_opt "instruction" fields
                                       with
-                                      | Some (Json.String text)
+                                      | Some (crate::json::String text)
                                         when text != "" ->
                                           Some text
                                       | _ -> None);
@@ -91,32 +91,32 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                            | None -> None)
                | _ -> ());
               let handle_action = function
-                | Mini_live.Exit -> exit_now = true
-                | Mini_live.Clear_screen -> clear_and_repaint ()
-                | Mini_live.Agent_cycle -> cycle_agent ()
-                | Mini_live.Settings -> paint_current ()
-                | Mini_live.Agent_select name ->
+                | crate::mini_live::Exit -> exit_now = true
+                | crate::mini_live::Clear_screen -> clear_and_repaint ()
+                | crate::mini_live::Agent_cycle -> cycle_agent ()
+                | crate::mini_live::Settings -> paint_current ()
+                | crate::mini_live::Agent_select name ->
                     apply_switch_agent entry: false name;
                     paint_current ()
-                | Mini_live.Model_select (provider, model) ->
+                | crate::mini_live::Model_select (provider, model) ->
                     apply_switch_model entry: false
-                      [ ("provider", Json.String provider);
-                        ("model", Json.String model);
-                        ("name", Json.String model) ];
+                      [ ("provider", crate::json::String provider);
+                        ("model", crate::json::String model);
+                        ("name", crate::json::String model) ];
                     paint_current ()
-                | Mini_live.Variant_select variant ->
+                | crate::mini_live::Variant_select variant ->
                     apply_switch_variant entry: false variant;
                     paint_current ()
-                | Mini_live.Setting_changed _key ->
+                | crate::mini_live::Setting_changed _key ->
                     persist_mini_settings ();
                     paint_current ()
-                | Mini_live.Editor -> open_editor ()
-                | Mini_live.New_session ->
+                | crate::mini_live::Editor -> open_editor ()
+                | crate::mini_live::New_session ->
                     /* scrollback is append-only (runtime.ts): /new
                        appends its system row below the old
                        conversation, never clears the terminal */
                     paint_current ()
-                | Mini_live.Memory args ->
+                | crate::mini_live::Memory args ->
                     let message =
                       match apply_memory_command ctx args with
                       | Ok message -> message
@@ -132,7 +132,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                 state.crate::mini_live::mini.crate::mini::entries
                                 @ [
                                     {
-                                      crate::mini::kind = Mini.System;
+                                      crate::mini::kind = crate::mini::System;
                                       text = message;
                                       detail = "";
                                     };
@@ -140,7 +140,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                             };
                         });
                     paint_current ()
-                | Mini_live.Fps args ->
+                | crate::mini_live::Fps args ->
                     let message =
                       match apply_fps_command args with
                       | Ok message -> message
@@ -156,7 +156,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                 state.crate::mini_live::mini.crate::mini::entries
                                 @ [
                                     {
-                                      crate::mini::kind = Mini.System;
+                                      crate::mini::kind = crate::mini::System;
                                       text = message;
                                       detail = "";
                                     };
@@ -164,9 +164,9 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                             };
                         });
                     paint_current ()
-                | Mini_live.Compact ->
+                | crate::mini_live::Compact ->
                     compact_session_now ctx
-                      (crate::mini_live::engine_state engine).crate::mini_live::mini.Mini
+                      ( crate_::mini_live::engine_state engine).crate::mini_live::mini.Mini
                         .session.crate::session::id;
                     paint_current ()
                 | _ -> ()
@@ -193,7 +193,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                  without this they fell to terminal_form, which hangs
                  against raw-mode input */
               crate::form_present::presenter =
-                Some (crate::mini_live::engine_present_form engine);
+                Some ( crate_::mini_live::engine_present_form engine);
               (try
                  if options.crate::mini::show_timing then
                    crate::mini_live::engine_update engine (fun state ->
@@ -212,7 +212,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                state.crate::mini_live::mini.crate::mini::entries
                                @ [
                                    {
-                                     crate::mini::kind = Mini.System;
+                                     crate::mini::kind = crate::mini::System;
                                      text = format! "startup %dms" ms; detail = "";
                                    };
                                  ];
@@ -227,7 +227,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                       with
                       | Some fields -> (
                           match rt_list_assoc_opt "text" fields with
-                          | Some (Json.String text) when text != "" ->
+                          | Some (crate::json::String text) when text != "" ->
                               crate::mini_live::engine_update engine (fun state ->
                                   let mini = state.crate::mini_live::mini ;
                                   {
@@ -239,7 +239,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                           mini.crate::mini::entries
                                           @ [
                                               {
-                                                crate::mini::kind = Mini.System;
+                                                crate::mini::kind = crate::mini::System;
                                                 text;
                                                 detail = "";
                                               };
@@ -253,16 +253,16 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                  (match initial with
                   | Some text when rt_string_trim text != "" ->
                       if not (plugin_frontend && frontend_submit text) then
-                        handle_action (crate::mini_live::engine_submit engine text)
+                        handle_action ( crate_::mini_live::engine_submit engine text)
                   | _ -> ());
                  while not *exit_now do
                    rt_list_iter handle_action
-                     (crate::mini_live::engine_drain_events engine);
+                     ( crate_::mini_live::engine_drain_events engine);
                    (if
                       *frontend_pending_reset
                       && not
-                           (crate::mini_live::is_running
-                              (crate::mini_live::engine_state engine))
+                           ( crate_::mini_live::is_running
+                              ( crate_::mini_live::engine_state engine))
                     then {
                       frontend_pending_reset = false;
                       frontend_reset *frontend_pending_reset_notice
@@ -281,20 +281,20 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                            | Some renderer when plugin_frontend ->
                                let name =
                                  match key with
-                                 | Mini.Ctrl_t -> Some "ctrl+t"
-                                 | Mini.Ctrl_p -> Some "ctrl+p"
-                                 | Mini.Ctrl_l -> Some "ctrl+l"
-                                 | Mini.Ctrl_k -> Some "ctrl+k"
-                                 | Mini.Ctrl_u -> Some "ctrl+u"
-                                 | Mini.Tab -> Some "tab"
-                                 | Mini.Shift_tab -> Some "shift+tab"
-                                 | Mini.Ctrl_space -> Some "ctrl+space"
-                                 | Mini.Ctrl_f -> Some "ctrl+f"
-                                 | Mini.Ctrl_n -> Some "ctrl+n"
-                                 | Mini.Function_key n ->
+                                 | crate::mini::Ctrl_t -> Some "ctrl+t"
+                                 | crate::mini::Ctrl_p -> Some "ctrl+p"
+                                 | crate::mini::Ctrl_l -> Some "ctrl+l"
+                                 | crate::mini::Ctrl_k -> Some "ctrl+k"
+                                 | crate::mini::Ctrl_u -> Some "ctrl+u"
+                                 | crate::mini::Tab -> Some "tab"
+                                 | crate::mini::Shift_tab -> Some "shift+tab"
+                                 | crate::mini::Ctrl_space -> Some "ctrl+space"
+                                 | crate::mini::Ctrl_f -> Some "ctrl+f"
+                                 | crate::mini::Ctrl_n -> Some "ctrl+n"
+                                 | crate::mini::Function_key n ->
                                      Some ("f" + string_of_int n)
-                                 | Mini.Wheel_up -> Some "wheel-up"
-                                 | Mini.Wheel_down -> Some "wheel-down"
+                                 | crate::mini::Wheel_up -> Some "wheel-up"
+                                 | crate::mini::Wheel_down -> Some "wheel-down"
                                  | _ -> None
                                ;
                                /* while the renderer owns a modal
@@ -306,39 +306,39 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                       forward navigation, search typing,
                                       selection and wheel events */
                                    match key with
-                                   | Mini.Up -> Some "up"
-                                   | Mini.Down -> Some "down"
-                                   | Mini.Left -> Some "left"
-                                   | Mini.Right -> Some "right"
-                                   | Mini.Page_up -> Some "pageup"
-                                   | Mini.Page_down -> Some "pagedown"
-                                   | Mini.Home -> Some "home"
-                                   | Mini.End -> Some "end"
-                                   | Mini.Escape -> Some "esc"
-                                   | Mini.Enter | Mini.Newline -> Some "enter"
-                                   | Mini.Backspace -> Some "backspace"
-                                   | Mini.Ctrl_c -> Some "ctrl+c"
-                                   | Mini.Ctrl_u -> Some "ctrl+u"
-                                   | Mini.Ctrl_d -> Some "ctrl+d"
-                                   | Mini.Ctrl_n -> Some "ctrl+n"
-                                   | Mini.Ctrl_p -> Some "ctrl+p"
-                                   | Mini.Ctrl_f -> Some "ctrl+f"
-                                   | Mini.Ctrl_space -> Some "ctrl+space"
-                                   | Mini.Function_key n ->
+                                   | crate::mini::Up -> Some "up"
+                                   | crate::mini::Down -> Some "down"
+                                   | crate::mini::Left -> Some "left"
+                                   | crate::mini::Right -> Some "right"
+                                   | crate::mini::Page_up -> Some "pageup"
+                                   | crate::mini::Page_down -> Some "pagedown"
+                                   | crate::mini::Home -> Some "home"
+                                   | crate::mini::End -> Some "end"
+                                   | crate::mini::Escape -> Some "esc"
+                                   | crate::mini::Enter | crate::mini::Newline -> Some "enter"
+                                   | crate::mini::Backspace -> Some "backspace"
+                                   | crate::mini::Ctrl_c -> Some "ctrl+c"
+                                   | crate::mini::Ctrl_u -> Some "ctrl+u"
+                                   | crate::mini::Ctrl_d -> Some "ctrl+d"
+                                   | crate::mini::Ctrl_n -> Some "ctrl+n"
+                                   | crate::mini::Ctrl_p -> Some "ctrl+p"
+                                   | crate::mini::Ctrl_f -> Some "ctrl+f"
+                                   | crate::mini::Ctrl_space -> Some "ctrl+space"
+                                   | crate::mini::Function_key n ->
                                        Some ("f" + string_of_int n)
-                                   | Mini.Wheel_up -> Some "wheel-up"
-                                   | Mini.Wheel_down -> Some "wheel-down"
-                                   | Mini.Shift_up -> Some "shift+up"
-                                   | Mini.Shift_down -> Some "shift+down"
-                                   | Mini.Shift_left -> Some "shift+left"
-                                   | Mini.Shift_right -> Some "shift+right"
-                                   | Mini.Mouse (button, x, y, pressed) ->
+                                   | crate::mini::Wheel_up -> Some "wheel-up"
+                                   | crate::mini::Wheel_down -> Some "wheel-down"
+                                   | crate::mini::Shift_up -> Some "shift+up"
+                                   | crate::mini::Shift_down -> Some "shift+down"
+                                   | crate::mini::Shift_left -> Some "shift+left"
+                                   | crate::mini::Shift_right -> Some "shift+right"
+                                   | crate::mini::Mouse (button, x, y, pressed) ->
                                        Some
                                          (format! "mouse:%d:%d:%d:%s"
                                             button x y
                                             (if pressed then "press"
                                              else "release"))
-                                   | Mini.Char c -> Some c
+                                   | crate::mini::Char c -> Some c
                                    | _ -> None
                                  else None
                                ;
@@ -368,7 +368,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                             renderer asks the host (tty
                                             owner) to copy plain text */
                                          ignore
-                                           (crate::tui_effects::copy_to_clipboard
+                                           ( crate_::tui_effects::copy_to_clipboard
                                               (rt_string_sub action 5
                                                  (rt_string_length action - 5)))
                                      | _ -> ());
@@ -398,15 +398,15 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                          else
                          let frontend_esc =
                            plugin_frontend
-                           && (key = Mini.Escape
+                           && (key = crate::mini::Escape
                               /* coalesced ESC ESC: busy interrupt
                                  press, idle stays inert */
-                              || (key = Mini.Alt_escape
+                              || (key = crate::mini::Alt_escape
                                  && crate::mini_live::is_running
-                                      (crate::mini_live::engine_state engine)))
+                                      ( crate_::mini_live::engine_state engine)))
                            && not
-                                (crate::mini_live::awaiting_blocker
-                                   (crate::mini_live::engine_state engine))
+                                ( crate_::mini_live::awaiting_blocker
+                                   ( crate_::mini_live::engine_state engine))
                          ;
                          if frontend_esc then {
                            /* plugin frontend esc: busy -> interrupt
@@ -416,7 +416,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                               path above. */
                            let state = crate::mini_live::engine_state engine ;
                            if crate::mini_live::is_running state then {
-                             ignore (crate::mini_live::engine_interrupt engine);
+                             ignore ( crate_::mini_live::engine_interrupt engine);
                              crate::mini_live::engine_update engine (fun state ->
                                  {
                                    state with
@@ -437,7 +437,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                                        state.crate::mini_live::mini with
                                        crate::mini::input = "";
                                        cursor = 0;
-                                       mode = Mini.Normal;
+                                       mode = crate::mini::Normal;
                                        interrupt_armed = false;
                                        exit_armed = false;
                                      };
@@ -445,17 +445,17 @@ pub fn mini_live_terminal_cont3() -> RtAny {
                          }
                          else
                            let consumed =
-                             plugin_frontend && key = Mini.Enter
+                             plugin_frontend && key = crate::mini::Enter
                              && not
-                                  (crate::mini_live::awaiting_blocker
-                                     (crate::mini_live::engine_state engine))
+                                  ( crate_::mini_live::awaiting_blocker
+                                     ( crate_::mini_live::engine_state engine))
                              && frontend_submit
-                                  (crate::mini_live::engine_state engine)
+                                  ( crate_::mini_live::engine_state engine)
                                     .crate::mini_live::mini.crate::mini::input
                            ;
                            if not consumed then
                              handle_action
-                               (crate::mini_live::engine_step_key engine key)
+                               ( crate_::mini_live::engine_step_key engine key)
                  done
                with e ->
                  crate::mini_live::engine_close engine;
@@ -474,7 +474,7 @@ pub fn mini_live_terminal_cont3() -> RtAny {
               then {
                 let width, _ = crate::mini::terminal_size () ;
                 rt_list_iter print_endline
-                  (crate::mini::exit_splash_lines ~width final_state.crate::mini_live::mini)
+                  ( crate_::mini::exit_splash_lines ~width final_state.crate::mini_live::mini)
               };
               0
             }
@@ -582,7 +582,7 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                            | Some session -> session
                            | None ->
                                crate::session_store::put ctx.store
-                                 (crate::session::create
+                                 ( crate_::session::create
                                     location: 
                                       {
                                         crate::session::directory = rt_sys_getcwd ();
@@ -614,8 +614,8 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                              if fork then Error "Session not found"
                              else
                                Ok
-                                 (crate::session_store::put ctx.store
-                                    (crate::session::create
+                                 ( crate_::session_store::put ctx.store
+                                    ( crate_::session::create
                                        location: 
                                          {
                                            crate::session::directory = rt_sys_getcwd ();
@@ -627,7 +627,7 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                          then
                            match
                              crate::session_store::list ctx.store
-                               parent: Session_store.Root
+                               parent: crate::session_store::Root
                                directory: (rt_sys_getcwd ()) archived: false
                                limit: 1 ()
                            with
@@ -637,7 +637,7 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                                   (with history) before continuing/forking */
                                let session =
                                  rt_option_value
-                                   (crate::session_store::get ctx.store listed.crate::session::id)
+                                   ( crate_::session_store::get ctx.store listed.crate::session::id)
                                    default: listed
                                ;
                                Ok
@@ -649,8 +649,8 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                                if fork then Error "Session not found"
                                else
                                  Ok
-                                   (crate::session_store::put ctx.store
-                                      (crate::session::create_new
+                                   ( crate_::session_store::put ctx.store
+                                      ( crate_::session::create_new
                                          location: 
                                            {
                                              crate::session::directory = rt_sys_getcwd ();
@@ -659,8 +659,8 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                                          ()))
                          else
                            Ok
-                             (crate::session_store::put ctx.store
-                                (crate::session::create_new
+                             ( crate_::session_store::put ctx.store
+                                ( crate_::session::create_new
                                    location: 
                                      {
                                        crate::session::directory = rt_sys_getcwd ();
@@ -679,7 +679,7 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                       OPENCODE_CLI_CONFIG_CONTENT); the other mini
                       settings come from the same config section. The
                       last of --replay/--no-replay wins, as the boolean
-                      flag's final occurrence. */
+                      flagRtAny final occurrence. */
                    let flag_replay =
                      rt_list_fold_left
                        (fun acc arg ->
@@ -708,7 +708,7 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                      let decoded text =
                        match crate::json::parse text with
                        | Ok json ->
-                           rt_option_bind (crate::tui_effects::decode_cli_config json)
+                           rt_option_bind ( crate_::tui_effects::decode_cli_config json)
                              crate::mini::mini_config_of_json
                        | Error _ -> None
                      ;
@@ -771,12 +771,12 @@ pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: 
                    })
 }
 
-/* Installed plugin inventory (plugin list / plugins panel):
+/* Installed plugin inventory (Vec<plugin> / plugins panel):
    config entries resolved against the config directory plus
    discovered plugin files in config and project .opencode. */
 /* TUI plugin setup failures by id, recorded by the startup
    activation / toggle paths; home footer counts them */
-pub fn tui_plugin_failed(arg0: RtAny /* pattern: string, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn tui_plugin_failed(arg0: RtAny /* pattern: String, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 16
 }
 
@@ -805,8 +805,8 @@ pub fn plugins_of_ctx(ctx: RtAny) -> RtAny {
                | Error _ -> None)
         |> crate::plugin::apply_operations
         |> rt_list_filter_map (function
-             | Plugin.Add { target; _ }
-               when not (crate::plugin::is_skipped_target target) ->
+             | crate::plugin::Add { target; _ }
+               when not ( crate_::plugin::is_skipped_target target) ->
                  Some target
              | _ -> None)
         |> dedup_targets
@@ -814,19 +814,19 @@ pub fn plugins_of_ctx(ctx: RtAny) -> RtAny {
       let info_of_local path =
         if is_directory path then
           {
-            crate::plugin::id = Some (crate::plugin::package_id path);
-            source = Plugin.Local (crate::plugin::normalize_path path);
+            crate::plugin::id = Some ( crate_::plugin::package_id path);
+            source = crate::plugin::Local ( crate_::plugin::normalize_path path);
             features =
-              crate::plugin::features_of_entrypoints (crate::plugin::resolve_entrypoints path);
-            state = Plugin.Active;
+              crate::plugin::features_of_entrypoints ( crate_::plugin::resolve_entrypoints path);
+            state = crate::plugin::Active;
           }
         else
           /* a discovered/configured source file is a server plugin */
           {
             crate::plugin::id = None;
-            source = Plugin.Local (crate::plugin::normalize_path path);
+            source = crate::plugin::Local ( crate_::plugin::normalize_path path);
             features = { crate::plugin::no_features with server = true };
-            state = Plugin.Active;
+            state = crate::plugin::Active;
           }
       ;
       let info_of_target target =
@@ -839,12 +839,12 @@ pub fn plugins_of_ctx(ctx: RtAny) -> RtAny {
           {
             crate::plugin::id = None;
             source =
-              Plugin.Package
+              crate::plugin::Package
                 { target; version = None; outdated = false; updating = false };
             /* config plugin entries are server plugins until the
                installed package entrypoints say otherwise */
             features = { crate::plugin::no_features with server = true };
-            state = Plugin.Active;
+            state = crate::plugin::Active;
           }
       ;
       let discovered =
@@ -868,9 +868,9 @@ pub fn plugins_of_ctx(ctx: RtAny) -> RtAny {
             rt_list_filter_map
               (fun (info : crate::plugin::info) ->
                 match info.state with
-                | Plugin.Failed { error; _ } -> Some (info.id, error)
-                | Plugin.Active -> None)
-              (crate::plugin_wiring::infos wiring)
+                | crate::plugin::Failed { error; _ } -> Some (info.id, error)
+                | crate::plugin::Active -> None)
+              ( crate_::plugin_wiring::infos wiring)
         | None -> []
       ;
       rt_list_map
@@ -894,7 +894,7 @@ pub fn plugins_of_ctx(ctx: RtAny) -> RtAny {
 }
 
 /* Plugins panel rows (feature-plugins/system/plugins.tsx):
-   the same inventory the plugin list command prints. */
+   the same inventory the Vec<plugin> command prints. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn plugin_panel_lines(ctx: RtAny) -> RtAny {
       match crate::plugin::format_list (plugins_of_ctx ctx) [] with
@@ -907,7 +907,7 @@ pub fn plugin_panel_lines(ctx: RtAny) -> RtAny {
    empty state. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
 pub fn terminal_panel_lines(_unit: ()) -> RtAny {
-      match crate::pty::list (crate::server_gap::pty_registry crate::server_gap::default_state) with
+      match crate::pty::list ( crate_::server_gap::pty_registry crate::server_gap::default_state) with
       | [] -> []
       | terminals ->
           "+ New terminal"
@@ -917,22 +917,22 @@ pub fn terminal_panel_lines(_unit: ()) -> RtAny {
                terminals
 }
 
-pub fn config_watcher_hook(arg0: RtAny /* pattern: context -> paths:Platform.Paths.t -> directory:string -> uni */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn config_watcher_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> paths:crate::platform::Paths -> directory:string -> uni */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* location.reload (app.tsx): synchronous config reload over the
    same domain rebuild the watcher performs; installed where the
    watcher is defined below. */
-pub fn config_reload_hook(arg0: RtAny /* pattern: context -> paths:Platform.Paths.t -> directory:string ->
-    */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn config_reload_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> paths:crate::platform::Paths -> directory:string ->
+    */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* Serve wiring installs this so a watcher/reload rebuild also
-   refreshes the server context's config.get snapshot and flags
+   refreshes the server contextRtAny config.get snapshot and flags
    (dual-serve par176: the watcher rebuilt ctx entries but
    config.get kept serving the startup snapshot). */
-pub fn config_reloaded_hook(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn config_reloaded_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }

@@ -15,7 +15,14 @@
    to the other) and by the same route family on the serve
    port. Read-only; sensitive files are refused visibly; text
    is capped, media streams. */
-pub type Kind = Markdown | Text | Image | Video | Audio | Binary;
+pub enum Kind {
+    Markdown,
+    Text,
+    Image,
+    Video,
+    Audio,
+    Binary,
+}
 pub fn text_cap() {
 2 * 1024 * 1024
 }
@@ -25,19 +32,19 @@ pub fn media_cap() {
 pub fn lower() {
 string_lowercase_ascii
 }
-pub fn extension_of(path: _) {
+pub fn extension_of<T0>(path: T0) {
 let base = filename_basename path;
   match string_rindex_opt base '.' { /* RT-TODO: match arms/close */
-  Some i when i > 0 && i < string_length base - 1 =>       Some (lower (string_sub base (i + 1) (string_length base - i - 1)))
+  Some(i) if i > 0 && i < string_length base - 1 =>       Some (lower (string_sub base (i + 1) (string_length base - i - 1))),
   _ => None
-}
-pub fn kind_of_path(path: _) {
+}}
+pub fn kind_of_path<T0>(path: T0) {
 match extension_of path { /* RT-TODO: match arms/close */
   Some ("md" | "markdown" | "mdx") => Markdown
   Some
       ( "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif"
-      "ico" ) =>       Image
-  Some ("mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v") => Video
+      "ico" ) =>       Image,
+  Some ("mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v") => Video,
   Some ("mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac") => Audio
   Some
       ( "txt" | "text" | "log" | "json" | "jsonl" | "yaml" | "yml" | "toml"
@@ -47,45 +54,45 @@ match extension_of path { /* RT-TODO: match arms/close */
       "swift" | "rb" | "php" | "sh" | "bash" | "zsh" | "fish" | "lua"
       "sql" | "diff" | "patch" | "ex" | "exs" | "erl" | "hs" | "clj"
       "scala" | "pl" | "r" | "jl" | "vim" | "el" | "lisp" | "svelte"
-      "vue" ) =>       Text
+      "vue" ) =>       Text,
   _ => Binary
-}
-pub fn mime_of_path(path: _) {
+}}
+pub fn mime_of_path<T0>(path: T0) {
 match extension_of path { /* RT-TODO: match arms/close */
-  Some "png" => "image/png"
-  Some ("jpg" | "jpeg") => "image/jpeg"
-  Some "gif" => "image/gif"
-  Some "webp" => "image/webp"
-  Some "bmp" => "image/bmp"
-  Some "svg" => "image/svg+xml"
-  Some "avif" => "image/avif"
-  Some "ico" => "image/x-icon"
-  Some "mp4" => "video/mp4"
-  Some "webm" => "video/webm"
-  Some "mov" => "video/quicktime"
-  Some "mkv" => "video/x-matroska"
-  Some "mp3" => "audio/mpeg"
-  Some "wav" => "audio/wav"
-  Some "ogg" => "audio/ogg"
-  Some "pdf" => "application/pdf"
-  Some ("md" | "markdown" | "txt" | "log") => "text/plain; charset=utf-8"
+  Some("png") => "image/png",
+  Some ("jpg" | "jpeg") => "image/jpeg",
+  Some("gif") => "image/gif",
+  Some("webp") => "image/webp",
+  Some("bmp") => "image/bmp",
+  Some("svg") => "image/svg+xml",
+  Some("avif") => "image/avif",
+  Some("ico") => "image/x-icon",
+  Some("mp4") => "video/mp4",
+  Some("webm") => "video/webm",
+  Some("mov") => "video/quicktime",
+  Some("mkv") => "video/x-matroska",
+  Some("mp3") => "audio/mpeg",
+  Some("wav") => "audio/wav",
+  Some("ogg") => "audio/ogg",
+  Some("pdf") => "application/pdf",
+  Some ("md" | "markdown" | "txt" | "log") => "text/plain; charset=utf-8",
   _ => "application/octet-stream"
 
 /* Sensitive names never preview, locally or over the web route:
    the click still resolves (the path paints), the panel/page
    shows the refusal instead of the content. */
-}
-pub fn is_sensitive_path(path: _) {
+}}
+pub fn is_sensitive_path<T0>(path: T0) {
 let base = lower (filename_basename path);
-  let contains needle =
-    let h = string_length base and n = string_length needle;
+  let contains = |needle|
+    let h = string_length base; let n = string_length needle;
     let /* RT-TODO: local rec fn */ go i =
       i + n <= h && (string_sub base i n = needle || go (i + 1));
     go 0;
-  let starts prefix =
+  let starts = |prefix|
     string_length base >= string_length prefix
     && string_sub base 0 (string_length prefix) = prefix;
-  let ends suffix =
+  let ends = |suffix|
     string_length base >= string_length suffix
     && string_sub base (string_length base - string_length suffix)
          (string_length suffix)
@@ -99,7 +106,7 @@ let base = lower (filename_basename path);
   || contains "passwd" || contains "private_key" || contains "apikey"
   || contains "api_key" || contains "access_key"
 }
-pub fn sensitive_message(path: _) {
+pub fn sensitive_message<T0>(path: T0) {
 printf_sprintf
     "Sensitive file, preview refused: %s\n\
      Files matching .env / *.key / *.pem / id_rsa / *token* / \
@@ -114,37 +121,37 @@ printf_sprintf
    versions (1.2.3) and bare words are not candidates; existence
    (resolve) is the final gate before anything paints. */
 }
-pub fn is_path_char(c: _) {
+pub fn is_path_char<T0>(c: T0) {
 (c >= 'a' && c <= 'z')
   || (c >= 'A' && c <= 'Z')
   || (c >= '0' && c <= '9')
   || string_contains "_-./~+@%" c
 }
-pub fn known_extension(ext: _) {
+pub fn known_extension<T0>(ext: T0) {
 kind_of_path ("x." + ext) != Binary
   || list_mem ext
-       [ "pdf"; "zip"; "tar"; "gz"; "tgz"; "xz"; "bz2"; "7z"; "rar";
-         "doc"; "docx"; "xls"; "xlsx"; "ppt"; "pptx"; "odt"; "epub";
-         "bin"; "exe"; "dmg"; "iso"; "db"; "sqlite"; "parquet"; "onnx";
-         "pt"; "pth"; "safetensors"; "gguf" ]
+       [ "pdf", "zip", "tar", "gz", "tgz", "xz", "bz2", "7z", "rar",
+         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "epub",
+         "bin", "exe", "dmg", "iso", "db", "sqlite", "parquet", "onnx",
+         "pt", "pth", "safetensors", "gguf" ]
 
 /* Candidate starting exactly at [i], if any: (end, candidate).
    The caller checks the left boundary. */
 }
-pub fn candidate_at(text: _, i: _) {
+pub fn candidate_at<T0, T1>(text: T0, i: T1) {
 let n = string_length text;
-  if i >= n || not (is_path_char text.[i]) { None
+  if i >= n || !(is_path_char text[i]) { None
   } else {
-    let mut j = i;
-    while j < n && is_path_char text.[j] {
+    let mut = |j| i;
+    while j < n && is_path_char text[j] {
       j += 1
     };
     /* trim trailing sentence punctuation / dangling separators */
-    let mut stop = j;
+    let mut = |stop| j;
     while
       stop > i
-      && string_contains ".,;:!?/)" text.[stop - 1]
-    do
+      && string_contains ".,;:!?/)" text[stop - 1]
+    {
       stop -= 1
     };
     if stop <= i { None
@@ -154,13 +161,13 @@ let n = string_length text;
       let has_scheme =
         let /* RT-TODO: local rec fn */ find k =
           k + 2 < string_length cand
-          && ((cand.[k] = ':' && cand.[k + 1] = '/' && cand.[k + 2] = '/')
+          && ((cand[k] = ':' && cand[k + 1] = '/' && cand[k + 2] = '/')
               || find (k + 1));
         find 0;
       if has_scheme || string_contains cand ':' { None
       } else {
         match extension_of cand { /* RT-TODO: match arms/close */
-        Some ext when known_extension ext =>             /* a bare "a.md" or any slashed path; reject pure
+        Some(ext) if known_extension ext =>             /* a bare "a.md" or any slashed path; reject pure
                numbers/dots like 1.2.3 (ext would be numeric) */
             let base = filename_basename cand;
             if
@@ -169,221 +176,223 @@ let n = string_length text;
                    (string_for_all
                       (|c| (c >= '0' && c <= '9') || c = '.')
                       base)
-            then Some (stop, cand)
-            } else { None
+            { Some (stop, cand) }
+            else { None
         _ => None
-}
-pub fn boundary_before(text: _, i: _) {
+}}}}
+}}
+pub fn boundary_before<T0, T1>(text: T0, i: T1) {
 i = 0
   || not
-       (is_path_char text.[i - 1]
-       && text.[i - 1] != '(' && text.[i - 1] != '[')
+       (is_path_char text[i - 1]
+       && text[i - 1] != '(' && text[i - 1] != '[')
 }
-pub fn candidates(text: _) {
-let n = string_length text;
+pub fn candidates<T0>(text: T0) {
+let n = string_length text,
   let /* RT-TODO: local rec fn */ go i acc =
     if i >= n { list_rev acc
-    } } else { if boundary_before text i {
+    } else { if boundary_before text i {
       match candidate_at text i { /* RT-TODO: match arms/close */
-      Some (stop, cand) => go stop ((i, stop, cand)  /* RT-TODO: cons */ +  acc)
+      Some (stop, cand) => go stop ((i, stop, cand)  /* RT-TODO: cons */ +  acc),
       None => go (i + 1) acc
-    } else { go (i + 1) acc;
+    } else { go (i + 1) acc,
   go 0 Vec::new()
 
 /* ---------- resolve ---------- */
-}
-pub fn normalize(path: _) {
-let absolute = not (filename_is_relative path);
+}}}}
+pub fn normalize<T0>(path: T0) {
+let absolute = !(filename_is_relative path),
   let parts =
     string_split_on_char '/' path
-    > list_fold_left
+    list_fold_left
          (|acc part|            match part { /* RT-TODO: match arms/close */
-           "" | "." => acc
+           "" | "." => acc,
            ".." => (
-               match acc { /* RT-TODO: match arms/close */ _  /* RT-TODO: cons */ +  rest => rest | Vec::new() => acc)
+               match acc { /* RT-TODO: match arms/close */ _  /* RT-TODO: cons */ +  rest => rest | Vec::new() => acc),
            part => part  /* RT-TODO: cons */ +  acc)
          Vec::new()
-    > list_rev;
+    list_rev,
   (if absolute { "/" } else { "") + string_concat "/" parts
-}
-pub fn expand_home(path: _) {
-if path = "~" { option_value (sys_getenv_opt "HOME") ~default:path
-  } } else { if string_length path >= 2 && string_sub path 0 2 = "~/" {
+}}}}
+pub fn expand_home<T0>(path: T0) {
+if path == "~" { option_value (sys_getenv_opt "HOME") path
+  } else { if string_length path >= 2 && string_sub path 0 2 = "~/" {
     match sys_getenv_opt "HOME" { /* RT-TODO: match arms/close */
-    Some home => filename_concat home (string_sub path 2 (string_length path - 2))
+    Some(home) => filename_concat home (string_sub path 2 (string_length path - 2)),
     None => path
   } else { path
-}
-pub fn is_regular_file(path: _) {
+}}}}
+pub fn is_regular_file<T0>(path: T0) {
 /* RT-TODO: try/exception => Result match */ { (unix_stat path).unix_st_kind = unix_S_REG { /* RT-TODO: match arms/close */ _ => false
 
 /* Existing regular file for [candidate], absolute and
    normalized; [None] when missing (the path then never paints)
    or not a plain file path at all (URL, scheme). */
-}
-pub fn resolve(directory: _, candidate: _) /* RT-TODO: labelled/optional params */ {
-let cand = string_trim candidate;
+}}}
+pub fn resolve<T0, T1>(directory: T0, candidate: T1) /* RT-TODO: labelled/optional params */ {
+let cand = string_trim candidate,
   if
     cand = "" || string_contains cand '\000'
-    || (let lower_cand = lower cand;
+    || (let lower_cand = lower cand,
         list_exists
           (|scheme|             string_length lower_cand > string_length scheme
             && string_sub lower_cand 0 (string_length scheme) = scheme)
-          [ "http://"; "https://"; "ftp://"; "file://"; "data:"; "mailto:" ])
-  then None
-  } else {
-    let expanded = expand_home cand;
+          [ "http://", "https://", "ftp://", "file://", "data:", "mailto:" ])
+  { None }
+  else {
+    let expanded = expand_home cand,
     let joined =
       if filename_is_relative expanded { filename_concat directory expanded
-      } else { expanded;
-    let path = normalize joined;
-    if is_regular_file path { Some path } else { None
+      } else { expanded,
+    let path = normalize joined,
+    if is_regular_file path { Some(path) } else { None
 
 /* Memoized resolver for the render path: painting checks every
    candidate on every frame through the markdown cache
    fingerprint, so existence answers are cached briefly. */
+}}}
 }
-pub fn resolver_cache(string: _, float: _, option: _, ashtbl: _, t: _) {
+pub fn resolver_cache<T0, T1, T2, T3, T4>(string_arg0: T0, float: T1, option_arg2: T2, ashtbl: T3, t: T4) {
 hashtbl_create 64
 }
-pub fn resolver(directory: _, candidate: _) /* RT-TODO: labelled/optional params */ {
-let key = directory + "\000" + candidate;
-  let now = unix_gettimeofday ();
+pub fn resolver<T0, T1>(directory: T0, candidate: T1) /* RT-TODO: labelled/optional params */ {
+let key = directory + "\000" + candidate,
+  let now = unix_gettimeofday (),
   match hashtbl_find_opt resolver_cache key { /* RT-TODO: match arms/close */
-  Some (at, result) when now - at < 1.0 => result
-  _ =>       let result = resolve ~directory candidate;
+  Some (at, result) if now - at < 1.0 => result,
+  _ =>       let result = resolve directory candidate,
       if hashtbl_length resolver_cache > 4096 {
-        hashtbl_clear resolver_cache;
-      hashtbl_replace resolver_cache key (now, result);
+        hashtbl_clear resolver_cache,
+      hashtbl_replace resolver_cache key (now, result),
       result
 
 /* Files mentioned across transcript [texts] (oldest first),
    newest first, deduplicated, existing only. */
-}
-pub fn recent_files(directory: _, texts: _) /* RT-TODO: labelled/optional params */ {
-let mut seen = Vec::new();
-  let add path =
-    if not (list_mem path seen) { seen: path  /* RT-TODO: cons */ +  seen;
+}}}
+pub fn recent_files<T0, T1>(directory: T0, texts: T1) /* RT-TODO: labelled/optional params */ {
+let mut = |seen| Vec::new(),
+  let add = |path|
+    if !(list_mem path seen) { seen: path  /* RT-TODO: cons */ +  seen,
   list_iter
     (|text|       list_iter
-        (|(_, _, cand)|           match resolve ~directory cand { /* RT-TODO: match arms/close */
-          Some path => add path
+        (|(_, _, cand)|           match resolve directory cand { /* RT-TODO: match arms/close */
+          Some(path) => add path,
           None => ())
         (candidates text))
-    texts;
+    texts,
   let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Vec::new()
-    _  /* RT-TODO: cons */ +  _ when n <= 0 => Vec::new()
-    x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
+    Vec::new() => Vec::new(),
+    _  /* RT-TODO: cons */ +  _ if n <= 0 => Vec::new(),
+    x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest,
   take 50 seen
-}
-pub fn human_size(bytes: _) {
+}}}}
+pub fn human_size<T0>(bytes: T0) {
 if bytes < 1024 { printf_sprintf "%d B" bytes
-  } } else { if bytes < 1024 * 1024 {
+  } else { if bytes < 1024 * 1024 {
     printf_sprintf "%.1f KiB" (float_of_int bytes / 1024.)
-  } } else { if bytes < 1024 * 1024 * 1024 {
+  } else { if bytes < 1024 * 1024 * 1024 {
     printf_sprintf "%.1f MiB" (float_of_int bytes / (1024. * 1024.))
   } else {
     printf_sprintf "%.2f GiB"
       (float_of_int bytes / (1024. * 1024. * 1024.))
-}
-pub fn file_size(path: _) {
+}}}}
+pub fn file_size<T0>(path: T0) {
 /* RT-TODO: try/exception => Result match */ { (unix_stat path).unix_st_size { /* RT-TODO: match arms/close */ _ => 0
 
 /* ---------- local preview content ---------- */
-}
+}}}
 pub enum Load {
-    Text({ lines : Vec<String>; note : Option<String> }),
+    Text { lines: Vec<String>, note: Option<String> },
     Info(Vec<String>),
     Refused(String),
 }
-pub fn read_capped(path: _, cap: _) {
-let ic = open_in_bin path;
-  let size = in_channel_length ic;
-  let want = min size cap;
-  let body = really_input_string ic want;
-  close_in ic;
+pub fn read_capped<T0, T1>(path: T0, cap: T1) {
+let ic = open_in_bin path,
+  let size = in_channel_length ic,
+  let want = min size cap,
+  let body = really_input_string ic want,
+  close_in ic,
   (body, size)
 }
-pub fn looks_binary(body: _) {
-let n = min (string_length body) 8192;
-  let /* RT-TODO: local rec fn */ go i = i < n && (body.[i] = '\000' || go (i + 1));
+pub fn looks_binary<T0>(body: T0) {
+let n = min (string_length body) 8192,
+  let /* RT-TODO: local rec fn */ go i = i < n && (body[i] = '\000' || go (i + 1)),
   go 0
 }
-pub fn load(path: _) {
+pub fn load<T0>(path: T0) {
 if is_sensitive_path path { Refused (sensitive_message path)
-  } } else { if not (is_regular_file path) {
+  } else { if !(is_regular_file path) {
     Refused (printf_sprintf "File not found: %s" path)
   } else {
     match kind_of_path path { /* RT-TODO: match arms/close */
     Markdown | Text => (
         /* RT-TODO: try/exception => Result match */ {
-          let body, size = read_capped path text_cap;
+          let body, size = read_capped path text_cap,
           if looks_binary body {
             Info
-              [ filename_basename path;
-                printf_sprintf "%s · %s" path (human_size size);
-                "Binary content, no text preview.";
+              [ filename_basename path,
+                printf_sprintf "%s · %s" path (human_size size),
+                "Binary content, no text preview.",
                 "Press o to open externally." ]
           } else {
             let lines =
               string_split_on_char '\n' body
-              > list_map (|line|                      let len = string_length line;
-                     if len > 0 && line.[len - 1] = '\r' {
+              list_map (|line|                      let len = string_length line,
+                     if len > 0 && line[len - 1] == '\r' {
                        string_sub line 0 (len - 1)
-                     } else { line);
+                     } else { line),
             let note =
               if size > text_cap {
                 Some
                   (printf_sprintf
                      "Truncated at %s of %s (preview cap)."
                      (human_size text_cap) (human_size size))
-              } else { None;
-            Text { lines; note }
+              } else { None,
+            Text { lines, note }
         with error =>           Refused
             (printf_sprintf "Cannot read %s: %s" path
                (printexc_to_string error)))
-    Image | Video | Audio | Binary =>         let size = file_size path;
+    Image | Video | Audio | Binary =>         let size = file_size path,
         Info
-          [ filename_basename path;
+          [ filename_basename path,
             printf_sprintf "%s · %s · %s" path (mime_of_path path)
-              (human_size size);
+              (human_size size),
             (match kind_of_path path { /* RT-TODO: match arms/close */
-             Video => "Video: press o to open externally."
-             Audio => "Audio: press o to open externally."
-             Image => "Image preview."
+             Video => "Video: press o to open externally.",
+             Audio => "Audio: press o to open externally.",
+             Image => "Image preview.",
              _ => "Binary file: press o to open externally.") ]
 
 /* External open (xdg-open / open / start), detached; a spawn
    failure is reported, never silent. */
-}
-pub fn open_external(path: _) {
+}}}}}}}}}
+pub fn open_external<T0>(path: T0) {
 let program, args =
     match sys_os_type { /* RT-TODO: match arms/close */
-    "Win32" => ("cmd", [ "/c"; "start"; ""; path ])
-    "Darwin" => ("open", [ path ])
-    _ => ("xdg-open", [ path ]);
+    "Win32" => ("cmd", [ "/c", "start", "", path ]),
+    "Darwin" => ("open", [ path ]),
+    _ => ("xdg-open", [ path ]),
   /* RT-TODO: try/exception => Result match */ {
     let pid =
       unix_create_process program
         (array_of_list (program  /* RT-TODO: cons */ +  args))
-        unix_stdin unix_stdout unix_stderr;
-    let _ = pid;
+        unix_stdin unix_stdout unix_stderr,
+    let _ = pid,
     Ok ()
   with error =>     Err
       (printf_sprintf "Cannot open %s with %s: %s" path program
          (printexc_to_string error))
 
 /* ---------- markdown -> HTML (web page) ---------- */
-}
-pub fn html_escape(s: _) {
-let buffer = buffer_create (string_length s);
+}}}
+pub fn html_escape<T0>(s: T0) {
+let buffer = buffer_create (string_length s),
   string_iter
     (match _arg { /* RT-TODO: function arms/close */
-      '&' => buffer_add_string buffer "&amp;"
-      '<' => buffer_add_string buffer "&lt;"
+      '&' => buffer_add_string buffer "&amp;",
+      '<' => buffer_add_string buffer "&lt;",
       '>' => buffer_add_string buffer "&gt;"
-      '"' => buffer_add_string buffer "&quot;"
+      '"' => buffer_add_string buffer "&quot,"
       c => buffer_add_char buffer c)
     s;
   buffer_contents buffer
@@ -391,11 +400,11 @@ let buffer = buffer_create (string_length s);
 /* Inline: code spans, links, strong/em, everything else
    escaped. Deliberately small: the page is a readable preview,
    not a second markdown engine. */
-}
+}}
 pub fn md_inline_html(text: _) {
 let n = string_length text;
   let buf = buffer_create (n + 32);
-  let find_from needle start =
+  let find_from = |needle, start|
     let m = string_length needle;
     let /* RT-TODO: local rec fn */ go i =
       if i + m > n { None
@@ -427,103 +436,105 @@ let n = string_length text;
                     (html_escape url) (html_escape label)
                 } else { buffer_add_string buf (html_escape label);
                 go (k + 1)
-            None =>                 buffer_add_char buf '[';
+            None =>                 buffer_add_char buf '[',
                 go (i + 1))
-        None =>             buffer_add_char buf '[';
+        None =>             buffer_add_char buf '[',
             go (i + 1)
-      } } else { if i + 1 < n && string_sub text i 2 = "**" {
+      } else { if i + 1 < n && string_sub text i 2 = "**" {
         match find_from "**" (i + 2) { /* RT-TODO: match arms/close */
-        Some j =>             buffer_add_string buf "<strong>";
+        Some(j) =>             buffer_add_string buf "<strong>",
             buffer_add_string buf
-              (html_escape (string_sub text (i + 2) (j - i - 2)));
-            buffer_add_string buf "</strong>";
+              (html_escape (string_sub text (i + 2) (j - i - 2))),
+            buffer_add_string buf "</strong>",
             go (j + 2)
-        None =>             buffer_add_string buf "**";
+        None =>             buffer_add_string buf "**",
             go (i + 2)
-      } } else { if text.[i] = '*' || text.[i] = '_' {
-        let marker = string_make 1 text.[i];
+      } else { if text[i] = '*' || text[i] = '_' {
+        let marker = string_make 1 text[i],
         match find_from marker (i + 1) { /* RT-TODO: match arms/close */
-        Some j when j > i + 1 =>             buffer_add_string buf "<em>";
+        Some(j) if j > i + 1 =>             buffer_add_string buf "<em>",
             buffer_add_string buf
-              (html_escape (string_sub text (i + 1) (j - i - 1)));
-            buffer_add_string buf "</em>";
+              (html_escape (string_sub text (i + 1) (j - i - 1))),
+            buffer_add_string buf "</em>",
             go (j + 1)
-        _ =>             buffer_add_string buf (html_escape marker);
+        _ =>             buffer_add_string buf (html_escape marker),
             go (i + 1)
       } else { {
-        buffer_add_string buf (html_escape (string_make 1 text.[i]));
+        buffer_add_string buf (html_escape (string_make 1 text[i])),
         go (i + 1)
-      };
-  go 0;
+      },
+  go 0,
   buffer_contents buf
-}
-pub fn md_to_html(text: _) {
-let lines = string_split_on_char '\n' text;
-  let buf = buffer_create (string_length text + 256);
-  let mut in_code = false;
-  let mut in_list = false;
+}}}}}}
+}}}}}
+pub fn md_to_html<T0>(text: T0) {
+let lines = string_split_on_char '\n' text,
+  let buf = buffer_create (string_length text + 256),
+  let mut = |in_code| false,
+  let mut = |in_list| false,
   let close_list () =
     if in_list { {
-      buffer_add_string buf "</ul>\n";
+      buffer_add_string buf "</ul>\n",
       in_list = false
-    };
-  let heading_level line =
-    let n = string_length line;
+    },
+  let heading_level = |line|
+    let n = string_length line,
     let /* RT-TODO: local rec fn */ count i =
-      if i < n && line.[i] = '#' { count (i + 1) } else { i;
-    let level = count 0;
-    if level >= 1 && level <= 6 && level < n && line.[level] = ' ' {
+      if i < n && line[i] == '#' { count (i + 1) } else { i,
+    let level = count 0,
+    if level >= 1 && level <= 6 && level < n && line[level] == ' ' {
       Some (level, string_trim (string_sub line level (n - level)))
-    } else { None;
+    } else { None,
   list_iter
-    (|line|       let trimmed = string_trim line;
-      if string_length trimmed >= 3 && string_sub trimmed 0 3 = "```" { {
-        close_list ();
+    (|line|       let trimmed = string_trim line,
+      if string_length trimmed >= 3 && string_sub trimmed 0 3 == "```" { {
+        close_list (),
         if in_code { buffer_add_string buf "</code></pre>\n"
-        } else { buffer_add_string buf "<pre><code>";
-        in_code = not in_code
-      }
-      } } else { if in_code { {
-        buffer_add_string buf (html_escape line);
+        } else { buffer_add_string buf "<pre><code>",
+        in_code = !in_code
+}
+      else { if in_code { {
+        buffer_add_string buf (html_escape line),
         buffer_add_char buf '\n'
-      }
-      } } else { if trimmed = "" { close_list ()
+}
+      else { if trimmed = "" { close_list ()
       } else {
         match heading_level trimmed { /* RT-TODO: match arms/close */
-        Some (level, title) =>             close_list ();
+        Some (level, title) =>             close_list (),
             printf_bprintf buf "<h%d>%s</h%d>\n" level
               (md_inline_html title) level
         None =>             if
               string_length trimmed >= 2
               && (string_sub trimmed 0 2 = "- "
                  || string_sub trimmed 0 2 = "* ")
-            then {
-              if not in_list { {
-                buffer_add_string buf "<ul>\n";
+            { { }
+              if !in_list { {
+                buffer_add_string buf "<ul>\n",
                 in_list = true
-              };
+              },
               printf_bprintf buf "<li>%s</li>\n"
                 (md_inline_html
                    (string_sub trimmed 2 (string_length trimmed - 2)))
-            }
-            } } else { if trimmed = "---" || trimmed = "***" { {
-              close_list ();
+}
+            else { if trimmed = "---" || trimmed = "***" { {
+              close_list (),
               buffer_add_string buf "<hr>\n"
-            }
-            } else { {
-              close_list ();
+}
+            else { {
+              close_list (),
               printf_bprintf buf "<p>%s</p>\n" (md_inline_html trimmed)
             })
-    lines;
-  close_list ();
-  if in_code { buffer_add_string buf "</code></pre>\n";
+    lines,
+  close_list (),
+  if in_code { buffer_add_string buf "</code></pre>\n",
   buffer_contents buf
 
 /* ---------- token-gated registry + route ----------
    Only explicitly registered files serve, under a random
    per-preview token; the request never carries a path, so
    traversal has nothing to traverse. */
-}
+}}}}}}}}}}}}
+}}}}
 pub struct Entry {
     pub token: String,
     pub file: String,
@@ -532,67 +543,67 @@ pub fn registry() {
 hashtbl_create 8
 }
 pub fn counter() {
-ref 0
+std::sync::Arc::new(std::sync::Mutex::new(0))
 }
 pub fn registry_lock() {
 mutex_create ()
 }
 pub fn random_token() {
-let state = random_State.make_self_init ();
-  string_init 24 (|_|       "abcdefghijklmnopqrstuvwxyz0123456789".[random_State.int state 36])
+let state = random_State.make_self_init (),
+  string_init 24 (|_|       "abcdefghijklmnopqrstuvwxyz0123456789"[random_State.int state 36])
 }
-pub fn register(file: _) {
-mutex_lock registry_lock;
-  counter += 1;
-  let id = printf_sprintf "f%d" counter;
-  let token = random_token ();
-  hashtbl_replace registry id { token; file };
-  mutex_unlock registry_lock;
+pub fn register<T0>(file: T0) {
+mutex_lock registry_lock,
+  counter += 1,
+  let id = printf_sprintf "f%d" counter,
+  let token = random_token (),
+  hashtbl_replace registry id { token, file },
+  mutex_unlock registry_lock,
   (id, token)
 }
-pub fn unregister(id: _) {
-mutex_lock registry_lock;
-  hashtbl_remove registry id;
+pub fn unregister<T0>(id: T0) {
+mutex_lock registry_lock,
+  hashtbl_remove registry id,
   mutex_unlock registry_lock
 }
-pub fn preview_path(id: _, token: _) {
+pub fn preview_path<T0, T1>(id: T0, token: T1) {
 printf_sprintf "/file-preview/%s?token=%s" id token
 }
-pub fn page_html(id: _, token: _, file: _) /* RT-TODO: labelled/optional params */ {
-let name = filename_basename file;
+pub fn page_html<T0, T1, T2>(id: T0, token: T1, file: T2) /* RT-TODO: labelled/optional params */ {
+let name = filename_basename file,
   let raw =
-    printf_sprintf "/file-preview/%s/raw?token=%s" id token;
+    printf_sprintf "/file-preview/%s/raw?token=%s" id token,
   let body =
     match kind_of_path file { /* RT-TODO: match arms/close */
     Markdown => (
         /* RT-TODO: try/exception => Result match */ {
-          let text, size = read_capped file text_cap;
+          let text, size = read_capped file text_cap,
           md_to_html text
           + if size > text_cap {
               printf_sprintf
                 "<p><em>Truncated at %s of %s (preview cap).</em></p>"
                 (human_size text_cap) (human_size size)
             } else { ""
-        with _ => "<p>Cannot read file.</p>")
+        with _ => "<p>Cannot read file.</p>"),
     Text => (
         /* RT-TODO: try/exception => Result match */ {
-          let text, size = read_capped file text_cap;
+          let text, size = read_capped file text_cap,
           "<pre>" + html_escape text + "</pre>"
           + if size > text_cap {
               printf_sprintf
                 "<p><em>Truncated at %s of %s (preview cap).</em></p>"
                 (human_size text_cap) (human_size size)
             } else { ""
-        with _ => "<p>Cannot read file.</p>")
+        with _ => "<p>Cannot read file.</p>"),
     Image =>         printf_sprintf "<img src=\"%s\" alt=\"%s\" style=\"max-width:100%%\">"
           raw (html_escape name)
     Video =>         printf_sprintf
           "<video controls src=\"%s\" style=\"max-width:100%%\"></video>"
           raw
-    Audio => printf_sprintf "<audio controls src=\"%s\"></audio>" raw
+    Audio => printf_sprintf "<audio controls src=\"%s\"></audio>" raw,
     Binary =>         printf_sprintf
           "<p>Binary file (%s). <a href=\"%s\">Download</a></p>"
-          (human_size (file_size file)) raw;
+          (human_size (file_size file)) raw,
   "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta \
    name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>"
   + html_escape name
@@ -602,78 +613,79 @@ let name = filename_basename file;
      a{color:#7ab8ff}h1,h2,h3{color:#fff}</style></head><body><p \
      style=\"color:#999;font-size:13px\">"
   + html_escape file + "</p>" + body + "</body></html>"
-}
-pub fn token_of_query(query: _) {
+}}}}}}
+pub fn token_of_query<T0>(query: T0) {
 query  /* RT-TODO: pipe */  string_split_on_char '&'
-  > list_find_map (|pair|          match string_split_on_char '=' pair { /* RT-TODO: match arms/close */
-         [ "token"; value ] => Some value
+  list_find_map (|pair|          match string_split_on_char '=' pair { /* RT-TODO: match arms/close */
+         [ "token", value ] => Some(value),
          _ => None)
 
 /* Validated entry for [path]/[query], or the refusal to serve.
    Shared by [handle] (serve port, body in memory) and the
    loopback listener (raw media streams from disk). */
-}
+}}
 pub enum Route {
     Page(String , String , String /* id, token, file */),
     Raw(String /* file */),
     Refuse(i64 , String),
     Not_ours,
 }
-pub fn route(path: _, query: _) /* RT-TODO: labelled/optional params */ {
-let prefix = "/file-preview/";
+pub fn route<T0, T1>(path: T0, query: T1) /* RT-TODO: labelled/optional params */ {
+let prefix = "/file-preview/",
   if
     string_length path <= string_length prefix
     || string_sub path 0 (string_length prefix) != prefix
-  then Not_ours
-  } else {
+  { Not_ours }
+  else {
     let rest =
       string_sub path (string_length prefix)
-        (string_length path - string_length prefix);
-    let parts = string_split_on_char '/' rest;
-    let token = token_of_query query;
-    let lookup id =
-      mutex_lock registry_lock;
-      let found = hashtbl_find_opt registry id;
-      mutex_unlock registry_lock;
+        (string_length path - string_length prefix),
+    let parts = string_split_on_char '/' rest,
+    let token = token_of_query query,
+    let lookup = |id|
+      mutex_lock registry_lock,
+      let found = hashtbl_find_opt registry id,
+      mutex_unlock registry_lock,
       match (found, token) { /* RT-TODO: match arms/close */
-      Some entry, Some t when t = entry.token => Some entry
-      _ => None;
+      Some(entry), Some(t) if t = entry.token => Some(entry),
+      _ => None,
     match parts { /* RT-TODO: match arms/close */
     [ id ] => (
         match lookup id { /* RT-TODO: match arms/close */
-        None => Refuse (403, "forbidden")
-        Some entry =>             if is_sensitive_path entry.file {
+        None => Refuse (403, "forbidden"),
+        Some(entry) =>             if is_sensitive_path entry.file {
               Refuse (403, sensitive_message entry.file)
-            } } else { if not (is_regular_file entry.file) {
+            } else { if !(is_regular_file entry.file) {
               Refuse (404, "file not found: " + entry.file)
-            } else { Page (id, entry.token, entry.file))
-    [ id; "raw" ] => (
+            } else { Page (id, entry.token, entry.file) }
+    [ id, "raw" ] => (
         match lookup id { /* RT-TODO: match arms/close */
-        None => Refuse (403, "forbidden")
-        Some entry =>             if is_sensitive_path entry.file {
+        None => Refuse (403, "forbidden"),
+        Some(entry) =>             if is_sensitive_path entry.file {
               Refuse (403, sensitive_message entry.file)
-            } } else { if not (is_regular_file entry.file) {
+            } else { if !(is_regular_file entry.file) {
               Refuse (404, "file not found: " + entry.file)
-            } } else { if file_size entry.file > media_cap {
+            } else { if file_size entry.file > media_cap {
               Refuse
                 ( 413,
                   printf_sprintf "file too large to preview (%s, cap %s)"
                     (human_size (file_size entry.file))
                     (human_size media_cap) )
-            } else { Raw entry.file)
+            } else { Raw(entry).file }
     _ => Refuse (404, "not found")
 
 /* Route handler for the serve Web UI port, same shape as
    Image_web_preview.handle. */
+}}}}}}}}
 }
-pub fn handle(path: _, query: _) /* RT-TODO: labelled/optional params */ {
-match route ~path ~query { /* RT-TODO: match arms/close */
-  Not_ours => None
-  Refuse (status, message) => Some (status, "text/plain; charset=utf-8", message)
-  Page (id, token, file) =>       Some (200, "text/html; charset=utf-8", page_html ~id ~token file)
-  Raw file => (
+pub fn handle<T0, T1>(path: T0, query: T1) /* RT-TODO: labelled/optional params */ {
+match route path query { /* RT-TODO: match arms/close */
+  Not_ours => None,
+  Refuse (status, message) => Some (status, "text/plain; charset=utf-8", message),
+  Page (id, token, file) =>       Some (200, "text/html; charset=utf-8", page_html id token file),
+  Raw(file) => (
       /* RT-TODO: try/exception => Result match */ {
-        let body, _ = read_capped file media_cap;
+        let body, _ = read_capped file media_cap,
         Some (200, mime_of_path file, body)
       with _ => Some (404, "text/plain", "file not found: " + file))
 
@@ -682,125 +694,125 @@ match route ~path ~query { /* RT-TODO: match arms/close */
    reach a live port in this process, whether or not a serve
    is running elsewhere. Loopback only; only the two preview
    route families answer, everything else 404. */
-}
+}}}
 pub fn listener_port() {
-ref None
+std::sync::Arc::new(std::sync::Mutex::new(None))
 }
 pub fn listener_lock() {
 mutex_create ()
 }
 pub fn status_text() {
 match _arg { /* RT-TODO: function arms/close */
-  200 => "200 OK"
-  403 => "403 Forbidden"
-  404 => "404 Not Found"
-  413 => "413 Payload Too Large"
+  200 => "200 OK",
+  403 => "403 Forbidden",
+  404 => "404 Not Found",
+  413 => "413 Payload Too Large",
   _ => "500 Internal Server Error"
-}
-pub fn write_all(fd: _, text: _) {
-let bytes = bytes_of_string text;
+}}
+pub fn write_all<T0, T1>(fd: T0, text: T1) {
+let bytes = bytes_of_string text,
   let /* RT-TODO: local rec fn */ go offset =
     if offset < bytes_length bytes {
-      let written = unix_write fd bytes offset (bytes_length bytes - offset);
-      go (offset + written);
+      let written = unix_write fd bytes offset (bytes_length bytes - offset),
+      go (offset + written),
   go 0
-}
-pub fn serve_connection(fd: _) {
+}}
+pub fn serve_connection<T0>(fd: T0) {
 /* RT-TODO: try/exception => Result match */ {
-    let buffer = bytes_create 8192;
-    let read = unix_read fd buffer 0 (bytes_length buffer);
-    let request = bytes_sub_string buffer 0 read;
+    let buffer = bytes_create 8192,
+    let read = unix_read fd buffer 0 (bytes_length buffer),
+    let request = bytes_sub_string buffer 0 read,
     let first_line =
       match string_split_on_char '\n' request { /* RT-TODO: match arms/close */
-      line  /* RT-TODO: cons */ +  _ => string_trim line
-      Vec::new() => "";
+      line  /* RT-TODO: cons */ +  _ => string_trim line,
+      Vec::new() => "",
     let target =
       match string_split_on_char ' ' first_line { /* RT-TODO: match arms/close */
-      _  /* RT-TODO: cons */ +  target  /* RT-TODO: cons */ +  _ => target
-      _ => "/";
+      _  /* RT-TODO: cons */ +  target  /* RT-TODO: cons */ +  _ => target,
+      _ => "/",
     let path, query =
       match string_index_opt target '?' { /* RT-TODO: match arms/close */
-      Some i =>           ( string_sub target 0 i,
+      Some(i) =>           ( string_sub target 0 i,
             string_sub target (i + 1) (string_length target - i - 1) )
-      None => (target, "");
-    let respond status content_type body =
+      None => (target, ""),
+    let respond = |status, content_type, body|
       write_all fd
         (printf_sprintf
            "HTTP/1.1 %s\r\ncontent-type: %s\r\ncontent-length: %d\r\n\
             cache-control: no-store\r\nconnection: close\r\n\r\n"
-           (status_text status) content_type (string_length body));
-      write_all fd body;
-    (match route ~path ~query { /* RT-TODO: match arms/close */
-     Page (id, token, file) =>          respond 200 "text/html; charset=utf-8" (page_html ~id ~token file)
-     Raw file =>          /* stream media from disk; never whole-file in memory */
-         let size = file_size file;
+           (status_text status) content_type (string_length body)),
+      write_all fd body,
+    (match route path query { /* RT-TODO: match arms/close */
+     Page (id, token, file) =>          respond 200 "text/html; charset=utf-8" (page_html id token file),
+     Raw(file) =>          /* stream media from disk; never whole-file in memory */
+         let size = file_size file,
          write_all fd
            (printf_sprintf
               "HTTP/1.1 200 OK\r\ncontent-type: %s\r\ncontent-length: \
                %d\r\ncache-control: no-store\r\nconnection: close\r\n\r\n"
-              (mime_of_path file) size);
-         let ic = open_in_bin file;
-         let chunk = bytes_create 65536;
+              (mime_of_path file) size),
+         let ic = open_in_bin file,
+         let chunk = bytes_create 65536,
          let /* RT-TODO: local rec fn */ pump () =
-           let got = input ic chunk 0 (bytes_length chunk);
+           let got = input ic chunk 0 (bytes_length chunk),
            if got > 0 { {
              let /* RT-TODO: local rec fn */ write_from offset =
                if offset < got {
                  write_from
-                   (offset + unix_write fd chunk offset (got - offset));
-             write_from 0;
+                   (offset + unix_write fd chunk offset (got - offset)),
+             write_from 0,
              pump ()
-           };
-         (/* RT-TODO: try/exception => Result match */ { pump () { /* RT-TODO: match arms/close */ _ => ());
+           },
+         (/* RT-TODO: try/exception => Result match */ { pump () { /* RT-TODO: match arms/close */ _ => ()),
          close_in_noerr ic
-     Refuse (status, message) =>          respond status "text/plain; charset=utf-8" message
+     Refuse (status, message) =>          respond status "text/plain; charset=utf-8" message,
      Not_ours => (
-         match crate::image_web_preview::handle ~path ~query { /* RT-TODO: match arms/close */
-         Some (status, content_type, body) => respond status content_type body
-         None => respond 404 "text/plain" "not found"));
+         match crate::image_web_preview::handle path query { /* RT-TODO: match arms/close */
+         Some (status, content_type, body) => respond status content_type body,
+         None => respond 404 "text/plain" "not found")),
     unix_close fd
   with _ => (/* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ _ => ())
-}
+}}}}}}}}}}}}}
 pub fn ensure_listener() {
-mutex_lock listener_lock;
+mutex_lock listener_lock,
   let result =
     match listener_port { /* RT-TODO: match arms/close */
-    Some port => Some port
+    Some(port) => Some(port),
     None => (
         /* RT-TODO: try/exception => Result match */ {
-          let socket = unix_socket unix_PF_INET unix_SOCK_STREAM 0;
-          unix_setsockopt socket unix_SO_REUSEADDR true;
+          let socket = unix_socket unix_PF_INET unix_SOCK_STREAM 0,
+          unix_setsockopt socket unix_SO_REUSEADDR true,
           let wanted =
             match sys_getenv_opt "OPENCODE_FILE_PREVIEW_PORT" { /* RT-TODO: match arms/close */
-            Some value => int_of_string_opt value
-            None => None;
+            Some(value) => int_of_string_opt value,
+            None => None,
           unix_bind socket
             (unix_ADDR_INET
-               (unix_inet_addr_loopback, option_value wanted ~default:0));
-          unix_listen socket 16;
+               (unix_inet_addr_loopback, option_value wanted 0)),
+          unix_listen socket 16,
           let port =
             match unix_getsockname socket { /* RT-TODO: match arms/close */
-            unix_ADDR_INET (_, port) => port
-            _ => 0;
+            unix_ADDR_INET (_, port) => port,
+            _ => 0,
           if port < 2000 || port > 65000 { {
-            unix_close socket;
+            unix_close socket,
             None
-          }
-          } else { {
-            listener_port = Some port;
+}
+          else { {
+            listener_port = Some(port),
             let _ =
               (thread_create
                  (|()|                    while true {
                      /* RT-TODO: try/exception => Result match */ {
-                       let fd, _ = unix_accept socket;
+                       let fd, _ = unix_accept socket,
                        let _ = (thread_create serve_connection fd)
                      with _ => unix_sleepf 0.05
                    })
-                 ());
-            Some port
-          }
-        with _ => None);
-  mutex_unlock listener_lock;
+                 ()),
+            Some(port)
+}
+        with _ => None),
+  mutex_unlock listener_lock,
   result
 
 /* Public preview URL for [file] in a web container: register
@@ -808,24 +820,27 @@ mutex_lock listener_lock;
    proxy URL. [None] outside a container or when the listener
    cannot start (the caller falls back to the local panel and
    says so). */
+}}}}}}}
 }
-pub fn web_preview_url(file: _) {
-if not (crate::image_web_preview::is_web_container ()) { None
+pub fn web_preview_url<T0>(file: T0) {
+if !(crate::image_web_preview::is_web_container ()) { None
   } else {
     match ensure_listener () { /* RT-TODO: match arms/close */
-    None => None
-    Some port =>         let id, token = register file;
-        crate::image_web_preview::preview_url ~port ~path:(preview_path id token)
+    None => None,
+    Some(port) =>         let id, token = register file,
+        crate::image_web_preview::preview_url port (preview_path id token)
 
 /* Same for the image gallery route family (the dialog
    auto-URL): register the shown images, return the URL. */
-}
-pub fn web_gallery_url(files: _) {
-if files = Vec::new() || not (crate::image_web_preview::is_web_container ()) { None
+}}}
+pub fn web_gallery_url<T0>(files: T0) {
+if files == Vec::new() || !(crate::image_web_preview::is_web_container ()) { None
   } else {
     match ensure_listener () { /* RT-TODO: match arms/close */
-    None => None
-    Some port =>         let id, token = crate::image_web_preview::register files;
-        crate::image_web_preview::preview_url ~port
-          ~path:(crate::image_web_preview::gallery_path id token)
+    None => None,
+    Some(port) =>         let id, token = crate::image_web_preview::register files,
+        crate::image_web_preview::preview_url port
+          (crate::image_web_preview::gallery_path id token)
 }
+
+}}

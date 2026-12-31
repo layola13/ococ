@@ -7,6 +7,9 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p39_fragment() {
+if false {
  } else if state.live.app.pasting {
 /* bracketed paste: literal text, no keybinding meaning */
      let text = if crate::tui_notty::is_return(event) || crate::tui_notty::is_newline(event) {
@@ -953,3 +956,12 @@ asking layer, not while typing a reason. */
                      };
                      lines(view.execute_code) + lines(view.execute_output) + 5
                      }
+}
+}
+}
+}
+}
+}
+}
+}
+}

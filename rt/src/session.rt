@@ -3,78 +3,80 @@
    (Session.Info), location.ts (Location.Ref), session-fork.ts,
    session-revert.ts, token-usage.ts and money.ts. */
 
-pub struct Location {
-     directory : String; workspaceID : Option<String> }
+pub type RtAny = String; // RT-TODO: placeholder type
+pub struct Location { pub directory: String, pub workspaceID: Option<String>  }
     
-}
 pub struct Fork {
     pub sessionID: String,
-    pub boundary_type: String; /* before | through */,
+    pub boundary_type: String, /* before | through */
     pub boundary_messageID: String,
-}
 
+}
 pub struct Revert {
     pub messageID: String,
     pub partID: Option<String>,
     pub snapshot: Option<String>,
-    pub files: crate::json::t list option,
-}
+    pub files: Option<Vec<crate::json::Json>>,
 
+}
 pub struct Tokens {
     pub input: i64,
     pub output: i64,
     pub reasoning: i64,
     pub cache_read: i64,
     pub cache_write: i64,
-}
 
+}
 pub fn zero_tokens() {
   { input = 0; output = 0; reasoning = 0; cache_read = 0; cache_write = 0 }
+
 
 }
 pub struct T {
     pub id: String,
     pub parentID: Option<String>,
-    pub fork: fork option,
+    pub fork: Option<Fork>,
     pub projectID: String,
     pub agent: Option<String>,
-    pub model: crate::message::model_ref option,
+    pub model: Option<crate::message::ModelRef>,
     pub cost: f64,
-    pub tokens: tokens,
-    pub outcome: Option<String>; /* succeeded | failed | interrupted */,
+    pub tokens: Tokens,
+    pub outcome: Option<String>, /* succeeded | failed | interrupted */
     pub title: Option<String>,
-    pub location: location,
+    pub location: Location,
     pub subpath: Option<String>,
-    pub metadata: (String * crate::json::t) list option,
-    pub permissions: crate::json::t option,
-    pub revert: revert option,
+    pub metadata: Option<Vec<(String , crate::json::Json)>>,
+    pub permissions: Option<crate::json::Json>,
+    pub revert: Option<Revert>,
     pub time_created: i64,
     pub time_updated: i64,
     pub time_busy: Option<i64>,
     pub time_idle: Option<i64>,
     pub time_viewed: Option<i64>,
     pub time_archived: Option<i64>,
-    pub messages_rev: crate::message::t list,
-    pub history_cache: (crate::message::t list * crate::message::t list) option,
-}
+    pub messages_rev: Vec<crate::message::Message>,
+    pub history_cache: Option<(Vec<crate::message::Message> , Vec<crate::message::Message>)>,
 
 /* core/src/agent.ts: defaultID = "build" */
+}
 pub fn default_agent() {
     "build"
 
 /* schema/src/project-id.ts: Project.ID.global */
+
 }
 pub fn global_project_id() {
     "global"
 
+
 }
-pub fn create(parentID: Option<_>, fork: Option<_>, (projectID: Option<_>) {
+pub fn create(parentID: Option<RtAny>, fork: Option<RtAny>, projectID: Option<RtAny>) {
     global_project_id) ?agent ?model
-    ?(cost = 0.) ?(tokens = zero_tokens) ?outcome ?title
-    ?(location = { directory = sys::getcwd (); workspaceID = None }) ?subpath
+    cost: RtAny tokens: RtAny ?outcome ?title
+    location: RtAny; workspaceID = None }) ?subpath
     ?metadata ?permissions ?revert ?time_created ?time_updated ?time_busy
     ?time_idle ?time_viewed ?time_archived id =
-  let mut now = crate::message::now_ms ();
+  pub const NOW: RtAny = crate::message::now_ms ();
   {
     id;
     parentID;
@@ -101,82 +103,90 @@ pub fn create(parentID: Option<_>, fork: Option<_>, (projectID: Option<_>) {
     history_cache = None;
   }
 
-}
-pub fn create_new(parentID: Option<_>, fork: Option<_>, projectID: Option<_>, agent: Option<_>, model: Option<_>, cost: Option<_>, tokens: Option<_>, outcome: Option<_>, title: Option<_>, location: Option<_>, subpath: Option<_>, metadata: Option<_>, permissions: Option<_>, revert: Option<_>) {
+pub fn create_new(parentID: Option<RtAny>, fork: Option<RtAny>, projectID: Option<RtAny>, agent: Option<RtAny>, model: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>, outcome: Option<RtAny>, title: Option<RtAny>, location: Option<RtAny>, subpath: Option<RtAny>, metadata: Option<RtAny>, permissions: Option<RtAny>, revert: Option<RtAny>) {
   create ?parentID ?fork ?projectID ?agent ?model ?cost ?tokens ?outcome
     ?title ?location ?subpath ?metadata ?permissions ?revert
     (crate::message::create_session_id ())
 
+
 }
-pub fn id(session: _) {
+pub fn id(session: RtAny) {
     session.id
 
 /* session/cwd-store.ts: the session cwd lives in metadata under
    $opencode_experimental_cwd as an Environment.Place
    {absolute, environment:{id}}; public metadata strips it. */
+
 }
 pub fn cwd_metadata_key() {
     "$opencode_experimental_cwd"
 
+
 }
-pub fn cwd(session: _) {
+pub fn cwd(session: RtAny) {
   match session.metadata {
-  Some fields => (
-      match list::assoc_opt cwd_metadata_key fields {
-      Some (crate::json::Object place) => (
+  Some(fields) => (
+      Vec<Match>::assoc_opt cwd_metadata_key fields {
+      Some (crate::json::Object(place)) => (
           match
-            ( list::assoc_opt "absolute" place,
-              list::assoc_opt "environment" place )
+            ( list_::assoc_opt "absolute" place,
+              list_::assoc_opt "environment" place )
           { // RT-TODO: with
-          Some (crate::json::String absolute), Some (crate::json::Object env) => (
-              match list::assoc_opt "id" env {
-              Some (crate::json::String id) => Some (absolute, id)
+          Some (crate::json::String(absolute)), Some (crate::json::Object(env)) => (
+              Vec<Match>::assoc_opt "id" env {
+              Some (crate::json::String(id)) => Some (absolute, Id)
               _ => None)
           _ => None)
       _ => None)
   None => None
 
-}
-pub fn set_cwd(session: _, place: _) {
-  let mut clean = 
+
+
+}}}}}
+pub fn set_cwd(session: RtAny, place: RtAny) {
+  let mut clean =
     match session.metadata {
-    Some fields => 
-        list::filter (fun (key, _) -> key != cwd_metadata_key) fields
+    Some(fields) => 
+        list::filter (|key, _| key != cwd_metadata_key) fields
     None => []
   let mut fields = 
     match place {
     None => clean
-    Some (absolute, environment_id) => 
+    Some (absolute, EnvironmentId) => 
         clean
         /*RT-TODO: list append @*/ + [
             ( cwd_metadata_key,
               crate::json::Object
                 [
-                  ("absolute", crate::json::String absolute);
+                  ("absolute", crate::json::String(absolute));
                   ( "environment",
-                    crate::json::Object [ ("id", crate::json::String environment_id) ] );
+                    crate::json::Object [ ("id", crate::json::String(environment_id)) ] ),
                 ] );
           ]
-  session.metadata <- (if fields = [] { None } else { Some fields)
+  session.metadata <- (if fields = [] { None } else { Some(fields))
 
-}
-pub fn public_metadata(session: _) {
+
+
+
+}}}}
+pub fn public_metadata(session: RtAny) {
   match session.metadata {
   Some [] => Some []
-  Some fields => (
-      match
-        list::filter (fun (key, _) -> key != cwd_metadata_key) fields
+  Some(fields) => (
+      Vec<Match>::filter (|key, _| key != cwd_metadata_key) fields
       { // RT-TODO: with
       [] => None
-      fields => Some fields)
+      fields => Some(fields))
   None => None
 
 /* new Date(ms).toISOString() for the fallback title: the
    millisecond field is the Euclidean remainder, so a negative
    created time still reads ".999" in the second before the
    epoch, never ".-01". */
-}
-pub fn fallback_stamp(time_created: _) {
+
+
+}}}
+pub fn fallback_stamp(time_created: RtAny) {
   /* floor, not truncation: gmtime(-0.001) reads the epoch
      second, but -1ms is the last millisecond of 1969 */
   let mut seconds = 
@@ -193,11 +203,13 @@ pub fn fallback_stamp(time_created: _) {
 /* util/session-title-fallback.ts isExactRootFallback: no title, or
    exactly "New session - <created as ISO8601 UTC with millis>".
    A user title merely starting with that prefix is a real title. */
-}
-pub fn is_exact_root_fallback(session: _) {
+
+
+}}
+pub fn is_exact_root_fallback(session: RtAny) {
   match session.title {
   None => true
-  Some title => 
+  Some(title) => 
       title = "New session - " + fallback_stamp session.time_created
 
 /* util/session-title-fallback.ts withTimestampedFallback:
@@ -207,19 +219,23 @@ pub fn is_exact_root_fallback(session: _) {
    parentID truthiness, so an empty parentID is a root ("New"),
    matching sidebar_is_child / family_costs; an empty title is
    kept as-is (title ?? fallback). */
-}
-pub fn with_timestamped_fallback(session: _) {
+
+
+}}
+pub fn with_timestamped_fallback(session: RtAny) {
   match session.title {
-  Some title => title
+  Some(title) => title
   None => 
       format! "%s session - %s"
         (match session.parentID {
-         None | Some "" => "New"
-         Some _ => "Child")
+         None | Some("") => "New"
+         Some(_) => "Child")
         (fallback_stamp session.time_created)
 
-}
-pub fn touch(session: _) {
+
+
+}}}
+pub fn touch(session: RtAny) {
     session.time_updated <- crate::message::now_ms ()
 
 /* Idempotent by message id: the same admitted prompt can reach
@@ -228,11 +244,11 @@ pub fn touch(session: _) {
    TUI drive, settle persist + reload). Re-adding an id already
    in history replaces it in place instead of duplicating the
    row (user prompt sent twice, 0.1.57). */
+
 }
-pub fn add_message(session: _, message: _) {
+pub fn add_message(session: RtAny, message: RtAny) {
   let mut id = crate::message::id message;
-  if
-    list::exists
+  Vec<If>::exists
       (|existing| crate::message::id existing = id)
       session.messages_rev
   {
@@ -245,8 +261,10 @@ pub fn add_message(session: _, message: _) {
   touch session;
   message
 
-}
-pub fn replace_message(session: _, message: _) {
+
+
+}}}
+pub fn replace_message(session: RtAny, message: RtAny) {
   let mut id = crate::message::id message;
   session.messages_rev <-
     list::map
@@ -259,18 +277,20 @@ pub fn replace_message(session: _, message: _) {
    lands a model-switched message (Switched variant/model line)
    before the prompt that commits it. First selection on a fresh
    session only records the model. */
-}
-pub fn switch_model(session: _, model: Message.model_ref) {
-  let norm = |variant| { option::value variant /*~*/default: "default" in };
+
+
+}}
+pub fn switch_model(session: RtAny, model: crate::message::ModelRef) {
+  let norm = |variant| { option::value variant /*~*/default: "default" }
   match session.model {
-  Some current
+  Some(current)
     when current.providerID = model.providerID && current.id = model.id
          && norm current.variant = norm model.variant ->
       false
   previous => 
-      session.model <- Some model;
+      session.model <- Some(model);
       (match previous {
-       Some _ => 
+       Some(_) => 
            ignore
              (add_message session
                 (crate::message::model_selected ?previous model))
@@ -280,48 +300,53 @@ pub fn switch_model(session: _, model: Message.model_ref) {
 /* session.switchAgent: same agent (stored, or last assistant's
    when unset) is a no-op; a change records the selection.
    Shared by serve, TUI and ocmini conversation commands. */
-}
-pub fn switch_agent(session: _, agent: _) {
+
+
+}}}
+pub fn switch_agent(session: RtAny, agent: RtAny) {
   let mut current = 
     match session.agent {
-    Some _ as value => value
+    Some(_) as value => value
     None => 
         session.messages_rev
         /*RT-TODO: pipe |>*/ list::find_map (match __arg { // RT-TODO: function
-             crate::message::Assistant { agent; _ } => Some agent
+             crate::message::Assistant { agent; _ } => Some(agent)
              _ => None)
-  if current = Some agent { false
+  if current = Some(agent) { false
   } else { {
-    session.agent <- Some agent;
+    session.agent <- Some(agent);
     touch session;
     true
-}
 
-pub fn add_user(id: Option<_>, time_created: Option<_>, session: _, text: _) {
+
+}}}}}
+pub fn add_user(id: Option<RtAny>, time_created: Option<RtAny>, session: RtAny, text: RtAny) {
   let mut _ = (add_message session (crate::message::user ?id ?time_created text))
 
+
 }
-pub fn add_system(session: _, text: _) {
+pub fn add_system(session: RtAny, text: RtAny) {
   let mut _ = (add_message session (crate::message::system text))
 
 /* Turn failure record (session-message.ts Assistant.error + Idle
    outcome "failed"): an assistant message carrying the error,
    then the idle marker. Not a system message. */
+
 }
-pub fn record_turn_failure(agent: Option<_>, model: Option<_>, error: Option<_>, session: _, message: _) {
+pub fn record_turn_failure(agent: Option<RtAny>, model: Option<RtAny>, error: Option<RtAny>, session: RtAny, message: RtAny) {
   let mut agent = 
     match agent {
-    Some agent => agent
+    Some(agent) => agent
     None => option::value session.agent /*~*/default: default_agent
   let mut model = 
     match model {
-    Some model => model
+    Some(model) => model
     None => 
         option::value session.model
           /*~*/default: { crate::message::id = ""; providerID = ""; variant = None }
   let mut error = 
     match error {
-    Some error => error
+    Some(error) => error
     None => crate::message::error_of_message message
   ignore
     (add_message session
@@ -334,19 +359,21 @@ pub fn record_turn_failure(agent: Option<_>, model: Option<_>, error: Option<_>,
   session.time_idle <-
     Some
       (match session.time_idle {
-       Some previous if previous >= now => i64::add previous 1i64
+       Some(previous) if previous >= now => i64::add previous 1i64
        _ => now);
-  session.outcome <- Some outcome
+  session.outcome <- Some(outcome)
 
-}
-pub fn add_assistant(agent: Option<_>, model: Option<_>, session: _, text: _) {
+
+
+}}}}}}
+pub fn add_assistant(agent: Option<RtAny>, model: Option<RtAny>, session: RtAny, text: RtAny) {
   let mut agent = 
     match agent {
-    Some agent => agent
+    Some(agent) => agent
     None => option::value session.agent /*~*/default: default_agent
   let mut model = 
     match model {
-    Some model => model
+    Some(model) => model
     None => 
         option::value session.model
           /*~*/default: { crate::message::id = ""; providerID = ""; variant = None }
@@ -355,21 +382,26 @@ pub fn add_assistant(agent: Option<_>, model: Option<_>, session: _, text: _) {
        (crate::message::assistant_text agent model
           /*~*/time_completed: (crate::message::now_ms ()) text))
 
-}
-pub fn history(session: _) {
+
+
+}}}
+pub fn history(session: RtAny) {
   match session.history_cache {
-  Some (rev, cached) if rev == session.messages_rev => cached
+  Some (rev, Cached) if rev == session.messages_rev => cached
   _ => 
       let mut cached = list::rev session.messages_rev;
-      session.history_cache <- Some (session.messages_rev, cached);
+      session.history_cache <- Some (session.messages_rev, Cached);
       cached
 
-}
-pub fn count(session: _) {
+
+
+}}
+pub fn count(session: RtAny) {
     list::length session.messages_rev
 
+
 }
-pub fn clear(session: _) {
+pub fn clear(session: RtAny) {
   session.messages_rev <- [];
   touch session
 
@@ -377,8 +409,9 @@ pub fn clear(session: _) {
    separate archived session, then reset this session in place --
    same id, same model/agent/location selection, empty history.
    Returns the archived copy for the caller to persist. */
+
 }
-pub fn archive_and_reset(session: _) {
+pub fn archive_and_reset(session: RtAny) {
   let mut now = crate::message::now_ms ();
   let mut archived = 
     create_new /*~*/projectID: session.projectID /*~*/location: session.location
@@ -386,10 +419,10 @@ pub fn archive_and_reset(session: _) {
       /*~*/tokens: session.tokens
       /*~*/title: 
         (match session.title {
-         Some title => "ocmini 归档：" + title
+         Some(title) => "ocmini 归档：" + title
          None => "ocmini 归档")
       ()
-  archived.time_archived <- Some now;
+  archived.time_archived <- Some(now);
   archived.messages_rev <- session.messages_rev;
   session.messages_rev <- [];
   session.history_cache <- None;
@@ -404,26 +437,32 @@ pub fn archive_and_reset(session: _) {
 
 /* --- Session.Info JSON (schema field order) --- */
 
-}
-pub fn opt(name: _, value: _, fields: _) {
-  match value with None -> fields | Some v -> fields /*RT-TODO: list append @*/ + [ (name, v) ]
 
-}
-pub fn int64_json(value: _) {
+
+}}
+pub fn opt(name: RtAny, value: RtAny, fields: RtAny) {
+  match value { None -> fields | Some(v) -> fields /*RT-TODO: list append @*/ + [ (name, v) ]
+
+
+
+}}
+pub fn int64_json(value: RtAny) {
     crate::json::Number (i64::to_string value)
 
 /* session/info.ts fromRow: variant defaults to "default" in Info */
+
 }
-pub fn model_json(ref: Message.model_ref) {
+pub fn model_json(ref_: crate::message::ModelRef) {
   crate::json::Object
     [
       ("id", crate::json::String ref.id);
       ("providerID", crate::json::String ref.providerID);
-      ("variant", crate::json::String (option::value ref.variant /*~*/default: "default"));
+      ("variant", crate::json::String (option_::value ref.variant /*~*/default: "default"));
     ]
 
+
 }
-pub fn fork_json(fork: _) {
+pub fn fork_json(fork: RtAny) {
   crate::json::Object
     [
       ("sessionID", crate::json::String fork.sessionID);
@@ -435,16 +474,18 @@ pub fn fork_json(fork: _) {
           ] );
     ]
 
-}
-pub fn revert_json(revert: _) {
-  crate::json::Object
-    ([ ("messageID", crate::json::String revert.messageID) ]
-    /*RT-TODO: pipe |>*/ opt "partID" (option::map (|v| crate::json::String v) revert.partID)
-    /*RT-TODO: pipe |>*/ opt "snapshot" (option::map (|v| crate::json::String v) revert.snapshot)
-    /*RT-TODO: pipe |>*/ opt "files" (option::map (|v| crate::json::Array v) revert.files))
 
 }
-pub fn tokens_json(tokens: _) {
+pub fn revert_json(revert: RtAny) {
+  crate::json::Object
+    ([ ("messageID", crate::json::String revert.messageID) ]
+    /*RT-TODO: pipe |>*/ opt "partID" (option_::map (|v| crate::json::String(v)) revert.partID)
+    /*RT-TODO: pipe |>*/ opt "snapshot" (option_::map (|v| crate::json::String(v)) revert.snapshot)
+    /*RT-TODO: pipe |>*/ opt "files" (option_::map (|v| crate::json::Array(v)) revert.files))
+
+
+}
+pub fn tokens_json(tokens: RtAny) {
   crate::json::Object
     [
       ("input", crate::json::Number (string_of_int tokens.input));
@@ -458,29 +499,32 @@ pub fn tokens_json(tokens: _) {
           ] );
     ]
 
+
 }
-pub fn cost_json(cost: _) {
+pub fn cost_json(cost: RtAny) {
   crate::json::Number
     (if f64::is_integer cost { format! "%.0f" cost
      } else { format! "%g" cost)
 
-}
-pub fn info_json(project_id: Option<_>, directory: Option<_>, session: _) {
+
+
+}}
+pub fn info_json(project_id: Option<RtAny>, directory: Option<RtAny>, session: RtAny) {
   let mut fields = [ ("id", crate::json::String session.id) ];
   let mut fields = 
     opt "parentID"
-      (option::map (|v| crate::json::String v) session.parentID)
+      (option_::map (|v| crate::json::String(v)) session.parentID)
       fields
-  let mut fields = opt "fork" (option::map fork_json session.fork) fields;
+  let mut fields = opt "fork" (option_::map fork_json session.fork) fields;
   let mut fields = 
     fields
     /*RT-TODO: list append @*/ + [
         ( "projectID",
-          crate::json::String (option::value project_id /*~*/default: session.projectID) );
+          crate::json::String (option_::value project_id /*~*/default: session.projectID) ),
       ]
   let mut fields = 
-    opt "agent" (option::map (|v| crate::json::String v) session.agent) fields
-  let mut fields = opt "model" (option::map model_json session.model) fields;
+    opt "agent" (option_::map (|v| crate::json::String(v)) session.agent) fields
+  let mut fields = opt "model" (option_::map model_json session.model) fields;
   /* Info.tokens aggregates assistant usage (session.ts); the
      stored column is only a fallback for imported sessions whose
      messages carry no usage. */
@@ -492,7 +536,7 @@ pub fn info_json(project_id: Option<_>, directory: Option<_>, session: _) {
     list::fold_left
       (fun acc message ->
         match message {
-        crate::message::Assistant { tokens = Some tokens; _ }
+        crate::message::Assistant { tokens = Some(tokens); _ }
           when session.fork = None
                || crate::message::time_created message >= session.time_created ->
             {
@@ -513,17 +557,17 @@ pub fn info_json(project_id: Option<_>, directory: Option<_>, session: _) {
     fields
     /*RT-TODO: list append @*/ + [ ("cost", cost_json session.cost); ("tokens", tokens_json tokens) ]
   let mut fields = 
-    opt "outcome" (option::map (|v| crate::json::String v) session.outcome) fields
+    opt "outcome" (option_::map (|v| crate::json::String(v)) session.outcome) fields
   let mut time = 
     [ ("created", int64_json session.time_created);
       ("updated", int64_json session.time_updated) ]
-    /*RT-TODO: pipe |>*/ opt "busy" (option::map int64_json session.time_busy)
-    /*RT-TODO: pipe |>*/ opt "idle" (option::map int64_json session.time_idle)
-    /*RT-TODO: pipe |>*/ opt "viewed" (option::map int64_json session.time_viewed)
-    /*RT-TODO: pipe |>*/ opt "archived" (option::map int64_json session.time_archived)
-  let mut fields = fields /*RT-TODO: list append @*/ + [ ("time", crate::json::Object time) ];
+    /*RT-TODO: pipe |>*/ opt "busy" (option_::map int64_json session.time_busy)
+    /*RT-TODO: pipe |>*/ opt "idle" (option_::map int64_json session.time_idle)
+    /*RT-TODO: pipe |>*/ opt "viewed" (option_::map int64_json session.time_viewed)
+    /*RT-TODO: pipe |>*/ opt "archived" (option_::map int64_json session.time_archived)
+  let mut fields = fields /*RT-TODO: list append @*/ + [ ("time", crate::json::Object(time)) ];
   let mut fields = 
-    opt "title" (option::map (|v| crate::json::String v) session.title) fields
+    opt "title" (option_::map (|v| crate::json::String(v)) session.title) fields
   /* Wire order is PublicSessionInfo (protocol/src/groups/session.ts):
      Session.Info fields with location omitted, then location
      appended last: ..., time, title, subpath, metadata,
@@ -532,15 +576,15 @@ pub fn info_json(project_id: Option<_>, directory: Option<_>, session: _) {
     /* Info omits the empty (root) subpath; created carries "". */
     opt "subpath"
       (match session.subpath {
-      Some subpath if subpath != "" => Some (crate::json::String subpath)
+      Some(subpath) if subpath != "" => Some (crate::json::String(subpath))
       _ => None)
       fields
   let mut fields = 
     opt "metadata"
-      (option::map (|v| crate::json::Object v) (public_metadata session))
+      (option_::map (|v| crate::json::Object(v)) (public_metadata session))
       fields
   let mut fields = opt "permissions" session.permissions fields;
-  let mut fields = opt "revert" (option::map revert_json session.revert) fields;
+  let mut fields = opt "revert" (option_::map revert_json session.revert) fields;
   /* PublicSessionInfo location is Location.PublicRef
      (protocol/src/groups/session.ts, schema/src/location.ts):
      the stored Location.Ref minus workspaceID, so a stored-row
@@ -552,8 +596,10 @@ pub fn info_json(project_id: Option<_>, directory: Option<_>, session: _) {
     [
       ( "directory",
         crate::json::String
-          (option::value directory /*~*/default: session.location.directory) );
+          (option_::value directory /*~*/default: session.location.directory) );
     ]
-  crate::json::Object (fields /*RT-TODO: list append @*/ + [ ("location", crate::json::Object location) ])
+  crate::json::Object (fields /*RT-TODO: list append @*/ + [ ("location", crate::json::Object(location)) ])
 
-}
+
+
+}}}}}

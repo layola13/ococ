@@ -1,53 +1,51 @@
 // Ported from lib/browser_stream_mux.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn feed_binary(mux: _, raw: _) {
+pub fn feed_binary<T0, T1>(mux: T0, raw: T1) {
 let closed = with_mux mux (|()| mux.closed);
-  if not closed { {
+  if !closed { {
     heard mux;
-    match (/* RT-TODO: try/exception => Result match */ { Ok (crate::browser_stream_wire::decode_frame raw) { /* RT-TODO: match arms/close */ crate::browser_stream_wire::Wire_protocol_error message => Err message)
+    match (/* RT-TODO: try/exception => Result match */ { Ok (crate::browser_stream_wire::decode_frame raw) { /* RT-TODO: match arms/close */ crate::browser_stream_wire::Wire_protocol_error message => Err(message))
     with
-    Err message => protocol_fail mux message
-    Ok frame => (
+    Err(message) => protocol_fail mux message,
+    Ok(frame) => (
         match frame { /* RT-TODO: match arms/close */
         crate::browser_stream_wire::Open { stream_id; host; port; initial_window }
-          =>             handle_open mux ~stream_id ~host ~port ~initial_window
-        crate::browser_stream_wire::Data { stream_id; data } =>             handle_data mux ~stream_id ~data
-        crate::browser_stream_wire::Window_update { stream_id; delta } =>             handle_window_update mux ~stream_id ~delta
-        crate::browser_stream_wire::Fin { stream_id } => handle_fin mux ~stream_id
-        crate::browser_stream_wire::Reset { stream_id; _ } =>             handle_reset mux ~stream_id
+          =>             handle_open mux stream_id host port initial_window,
+        crate::browser_stream_wire::Data { stream_id; data } =>             handle_data mux stream_id data,
+        crate::browser_stream_wire::Window_update { stream_id; delta } =>             handle_window_update mux stream_id delta,
+        crate::browser_stream_wire::Fin { stream_id } => handle_fin mux stream_id,
+        crate::browser_stream_wire::Reset { stream_id; _ } =>             handle_reset mux stream_id,
         crate::browser_stream_wire::Ping { token } =>             with_mux mux (|()|                 enqueue_control_locked mux
                   (crate::browser_stream_wire::Pong { token }))
-        crate::browser_stream_wire::Pong _ => ()
+        crate::browser_stream_wire::Pong(_) => (),
         crate::browser_stream_wire::Goaway { reason; _ } =>             shutdown mux 1000
-              (if reason = "" { "peer goaway" } else { reason)
+              (if reason = "" { "peer goaway" } else { reason }
               false
-        crate::browser_stream_wire::Opened _ =>             protocol_fail mux "Client may not send OPENED frames.")
-  }
-}
-pub fn feed_text(mux: _) {
+        crate::browser_stream_wire::Opened(_) =>             protocol_fail mux "Client may not send OPENED frames.")
+}}}}}}
+pub fn feed_text<T0>(mux: T0) {
 let closed = with_mux mux (|()| mux.closed);
-  if not closed { {
+  if !closed { {
     heard mux;
     protocol_fail mux
       "Text WebSocket frames are not permitted on browser stream tunnel."
-  }
-}
-pub fn socket_closed(mux: _, code: _, reason: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn socket_closed<T0, T1, T2>(mux: T0, code: T1, reason: T2) /* RT-TODO: labelled/optional params */ {
 shutdown mux code reason false
 }
-pub fn socket_error(mux: _, message: _) {
+pub fn socket_error<T0, T1>(mux: T0, message: T1) {
 shutdown mux 1006 message true
 }
-pub fn pong(mux: _) {
+pub fn pong<T0>(mux: T0) {
 heard mux
 
 /** ServerMux.close: best-effort GOAWAY, then shutdown with the
     attachment close code. */
 }
-pub fn close(code: _, close_attachment_closed: _, reason: _, mux: _) /* RT-TODO: labelled/optional params */ {
+pub fn close<T0, T1, T2, T3>(code: T0, close_attachment_closed: T1, reason: T2, mux: T3) /* RT-TODO: labelled/optional params */ {
 let closed = with_mux mux (|()| mux.closed);
-  if not closed { {
-    if mux.socket.ready_state () = ws_open {
+  if !closed { {
+    if mux.socket.ready_state () == ws_open {
       (/* RT-TODO: try/exception => Result match */ {
          let _ =
            (mux.socket.send
@@ -60,5 +58,6 @@ let closed = with_mux mux (|()| mux.closed);
                     })))
        with _ => ());
     shutdown mux code reason false
-  }
-}
+}}
+
+}}}

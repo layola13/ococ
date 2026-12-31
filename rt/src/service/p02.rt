@@ -3,7 +3,7 @@
 use super::*;
 pub type RtAny = String;
 
-/* probeResult: classify a registered owner's /api/info answer. */
+/* probeResult: classify a registered ownerRtAny /api/info answer. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn probe(arg0: RtAny /* pattern: timeout_ms = 2_000 */, info: info) -> RtAny {
       let endpoint = endpoint_of_info info ;
@@ -22,8 +22,8 @@ pub fn probe(arg0: RtAny /* pattern: timeout_ms = 2_000 */, info: info) -> RtAny
           match crate::json::parse body with
           | Error _ -> None
           | Ok json -> (
-              match (crate::json::find "version" json, crate::json::find "pid" json) with
-              | Some (Json.String version), Some pid_value -> (
+              match ( crate_::json::find "version" json, crate_::json::find "pid" json) with
+              | Some (crate::json::String version), Some pid_value -> (
                   match crate::json::as_int pid_value with
                   | Some pid when pid >= 0 ->
                       if pid != info.pid then None
@@ -58,7 +58,7 @@ pub fn matches_version(version: RtAny, required: RtAny) -> RtAny {
 pub fn discover(file: RtAny, version: RtAny, _unit: ()) -> RtAny {
       let file =
         rt_option_value file
-          default: (registration_file (crate::platform::paths::current ()) ())
+          default: (registration_file ( crate_::platform::paths::current ()) ())
       ;
       match read_info file with
       | None -> None
@@ -77,7 +77,7 @@ pub fn discover(file: RtAny, version: RtAny, _unit: ()) -> RtAny {
 pub fn incumbent(file: RtAny, version: RtAny, url: RtAny, _unit: ()) -> RtAny {
       let file =
         rt_option_value file
-          default: (registration_file (crate::platform::paths::current ()) ())
+          default: (registration_file ( crate_::platform::paths::current ()) ())
       ;
       match read_info file with
       | None -> None
@@ -92,7 +92,7 @@ pub fn incumbent(file: RtAny, version: RtAny, url: RtAny, _unit: ()) -> RtAny {
 pub enum Decision {
     Reuse,
     Wait,
-    Replace([ `Handoff),
+    Replace(RtAny) // RT-TODO poly variant Handoff,
     // RT-TODO variant: `Clear ]
     Fail(String),
 }
@@ -150,22 +150,22 @@ pub fn default_timing() -> RtAny {
 }
 
 pub fn sleep_ms(ms: RtAny) -> RtAny {
-      if ms > 0 then ignore (crate::platform::process::select [] [] [] (float_of_int ms / 1000.0))
+      if ms > 0 then ignore ( crate_::platform::process::select [] [] [] (float_of_int ms / 1000.0))
 }
 
 // RT-TODO: compile-loop fix: exception handling, match arms/application
 pub fn process_running(pid: RtAny) -> RtAny {
       /* Reap our own child first: a zombie still answers kill(pid, 0). */
-      match rt_unix_waitpid [ Unix.WNOHANG ] pid with
+      match rt_unix_waitpid [ crate::unix::WNOHANG ] pid with
       | 0, _ -> true
       | _, _ -> false
-      | exception Unix.Unix_error (Unix.ECHILD, _, _) -> (
+      | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) -> (
           try
-            crate::platform::process::kill pid Platform.Process.Probe;
+            crate::platform::process::kill pid crate::platform::Process.Probe;
             true
-          with Unix.Unix_error (Unix.ESRCH, _, _) -> false
-               | Unix.Unix_error (Unix.EPERM, _, _) -> true
-               | Unix.Unix_error _ -> false)
+          with crate::unix::Unix_error (crate::unix::ESRCH, _, _) -> false
+               | crate::unix::Unix_error (crate::unix::EPERM, _, _) -> true
+               | crate::unix::Unix_error _ -> false)
 }
 
 /* Unix signals the server alone, as before; Windows ends the
@@ -174,9 +174,9 @@ pub fn process_running(pid: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: exception handling
 pub fn signal(pid: RtAny, signum: RtAny) -> RtAny {
       try
-        if crate::platform::is_windows then crate::platform::process::kill_tree pid (Platform.Process.Number signum)
-        else crate::platform::process::kill pid (Platform.Process.Number signum)
-      with Unix.Unix_error _ -> ()
+        if crate::platform::is_windows then crate::platform::process::kill_tree pid (crate::platform::Process.Number signum)
+        else crate::platform::process::kill pid (crate::platform::Process.Number signum)
+      with crate::unix::Unix_error _ -> ()
 }
 
 pub fn wait_stopped(timing: RtAny, pid: RtAny) -> RtAny {
@@ -211,7 +211,7 @@ pub fn terminate(arg0: RtAny /* pattern: timing = default_timing */, file: RtAny
 pub fn stop(file: RtAny, arg1: RtAny /* pattern: timing = default_timing */, _unit: ()) -> RtAny {
       let file =
         rt_option_value file
-          default: (registration_file (crate::platform::paths::current ()) ())
+          default: (registration_file ( crate_::platform::paths::current ()) ())
       ;
       match read_info file with
       | None -> ()
@@ -223,7 +223,7 @@ pub fn stop(file: RtAny, arg1: RtAny /* pattern: timing = default_timing */, _un
 pub struct Contender {
     pub pid: i64,
     pub stderr_file: String,
-    pub exited: (i64, i64) Option<result>,
+    pub exited: Option<Result<(i64, i64), RtAny>>,
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
@@ -236,10 +236,10 @@ pub fn spawn_contender(command: RtAny, env: RtAny) -> RtAny {
               rt_filename_temp_file "opencode-service-" ".stderr"
             ;
             let stderr_fd =
-              rt_unix_openfile stderr_file [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_TRUNC ] 0o600
+              rt_unix_openfile stderr_file [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY; crate::unix::O_TRUNC ] 0o600
             ;
             let devnull =
-              rt_unix_openfile crate::platform::process::devnull_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+              rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_CLOEXEC; crate::unix::O_RDONLY ] 0
             ;
             let environment =
               let inherited = rt_unix_environment () |> rt_array_to_list ;
@@ -265,7 +265,7 @@ pub fn spawn_contender(command: RtAny, env: RtAny) -> RtAny {
             rt_unix_close devnull;
             rt_unix_close stderr_fd;
             Ok { pid; stderr_file; exited = None }
-          with Unix.Unix_error (error, _, _) ->
+          with crate::unix::Unix_error (error, _, _) ->
             Error ("Failed to start server: " + rt_unix_error_message error))
 }
 
@@ -274,16 +274,16 @@ pub fn contender_finished(contender: RtAny) -> RtAny {
       match contender.exited with
       | Some _ -> true
       | None -> (
-          match rt_unix_waitpid [ Unix.WNOHANG ] contender.pid with
+          match rt_unix_waitpid [ crate::unix::WNOHANG ] contender.pid with
           | 0, _ -> false
-          | _, Unix.WEXITED code ->
+          | _, crate::unix::WEXITED code ->
               contender.exited <- Some (Ok code);
               true
-          | _, Unix.WSIGNALED signum ->
+          | _, crate::unix::WSIGNALED signum ->
               contender.exited <- Some (Error signum);
               true
-          | _, Unix.WSTOPPED _ -> false
-          | exception Unix.Unix_error (Unix.ECHILD, _, _) ->
+          | _, crate::unix::WSTOPPED _ -> false
+          | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) ->
               contender.exited <- Some (Ok 0);
               true)
 }
@@ -331,7 +331,7 @@ pub fn contender_failure(contender: RtAny) -> RtAny {
 pub fn ensure(file: RtAny, version: RtAny, arg2: RtAny /* pattern: command = [ "opencode"; "serve"; "--service" ] */, arg3: RtAny /* pattern: env = [] */, on_start: RtAny, arg5: RtAny /* pattern: timing = default_timing */, _unit: ()) -> RtAny {
       let file =
         rt_option_value file
-          default: (registration_file (crate::platform::paths::current ()) ())
+          default: (registration_file ( crate_::platform::paths::current ()) ())
       ;
       let deadline =
         rt_unix_gettimeofday () + (float_of_int timing.promise_timeout_ms / 1000.0)
@@ -447,23 +447,23 @@ pub fn config_key(key: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn service_get(paths: RtAny, channel: RtAny, key: RtAny, name: RtAny, _unit: ()) -> RtAny {
-      let ( let* ) = crate::result::bind ;
+// RT-TODO bind: let (let, ) = crate::result::bind ;
       match key with
       | None ->
           let* config = read_config paths ?channel () ;
           let safe = { config with password = None } ;
           let json =
             match config_to_json safe with
-            | Json.Object fields ->
-                Json.Object
+            | crate::json::Object fields ->
+                crate::json::Object
                   (rt_list_map
                      (fun (name, value) ->
-                       if name = "remote" then (name, Json.Object [])
+                       if name = "remote" then (name, crate::json::Object [])
                        else (name, value))
                      fields)
             | other -> other
           ;
-          Ok (crate::json::to_string_pretty json)
+          Ok ( crate_::json::to_string_pretty json)
       | Some key ->
           let* key = config_key key ;
           if key != "env" && name != None then
@@ -483,26 +483,26 @@ pub fn service_get(paths: RtAny, channel: RtAny, key: RtAny, name: RtAny, _unit:
              | "password" -> config_password paths ?channel ()
              | "cors" ->
                  Ok
-                   (crate::json::to_string_pretty
-                      (Json.Array
+                   ( crate_::json::to_string_pretty
+                      (crate::json::Array
                          (rt_list_map
-                            (fun value -> Json.String value)
+                            (fun value -> crate::json::String value)
                             (rt_option_value config.cors default: []))))
              | "env" ->
                  let env = rt_option_value config.env default: [] ;
                  (match name with
                   | None ->
                       Ok
-                        (crate::json::to_string_pretty
-                           (Json.Object
+                        ( crate_::json::to_string_pretty
+                           (crate::json::Object
                               (rt_list_map
-                                 (fun (k, v) -> (k, Json.String v))
+                                 (fun (k, v) -> (k, crate::json::String v))
                                  env)))
                   | Some name -> Ok (rt_option_value (rt_list_assoc_opt name env) default: ""))
              | _ -> Error ("Unknown service config key: " + key))
 }
 
-/* service-config.ts: URL.parse(origin) with http/https protocol and
+/* service-config.ts: crate::url::Parse(origin) with http/https protocol and
    url.origin === origin (no path, query, fragment, userinfo, or
    default port). */
 // RT-TODO: compile-loop fix: closure, match arms/application
@@ -548,7 +548,7 @@ pub fn valid_cors_origin(origin: RtAny) -> RtAny {
           && (starts_with "[" host
               || rt_string_for_all
                    (fun c ->
-                     (c >= 'a' && c <= 'z')
+                     (c >= RtAny' && c <= RtAny')
                      || (c >= '0' && c <= '9')
                      || c = '-' || c = '.')
                    host)
@@ -566,7 +566,7 @@ pub fn valid_cors_origin(origin: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
 pub fn service_set(paths: RtAny, channel: RtAny, arg2: RtAny /* pattern: stop_service = fun () -> () */, key: RtAny, value: RtAny, nested_value: RtAny, _unit: ()) -> RtAny {
-      let ( let* ) = crate::result::bind ;
+// RT-TODO bind: let (let, ) = crate::result::bind ;
       let* key = config_key key ;
       if key != "env" && nested_value != None then
         Error ("Usage: opencode service set " + key + " <value>")
@@ -636,7 +636,7 @@ pub fn service_set(paths: RtAny, channel: RtAny, arg2: RtAny /* pattern: stop_se
             if rt_list_exists (fun origin -> not (valid_cors_origin origin)) cors
             then
               Error
-                "CORS must be a comma-separated list of HTTP(S) origins without \
+                "CORS must be a comma-Vec<separated> of HTTP(S) origins without \
                  paths or trailing slashes"
             else begin
               stop_service ();
@@ -647,7 +647,7 @@ pub fn service_set(paths: RtAny, channel: RtAny, arg2: RtAny /* pattern: stop_se
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn service_unset(paths: RtAny, channel: RtAny, arg2: RtAny /* pattern: stop_service = fun () -> () */, key: RtAny, name: RtAny, _unit: ()) -> RtAny {
-      let ( let* ) = crate::result::bind ;
+// RT-TODO bind: let (let, ) = crate::result::bind ;
       let* key = config_key key ;
       if key != "env" && name != None then
         Error ("Usage: opencode service unset " + key)
@@ -706,7 +706,7 @@ pub fn is_opencode_origin(origin: RtAny) -> RtAny {
       && rt_string_for_all
            (fun c ->
              match c with
-             | 'a' .. 'z' | '0' .. '9' | '-' | '.' -> true
+             | RtAny' .. RtAny' | '0' .. '9' | '-' | '.' -> true
              | _ -> false)
            host
 }
@@ -856,7 +856,7 @@ pub fn request_pathname(url: RtAny) -> RtAny {
         let hex c =
           match c with
           | '0' .. '9' -> rt_char_code c - rt_char_code '0'
-          | 'a' .. 'f' -> rt_char_code c - rt_char_code 'a' + 10
+          | RtAny' .. RtAny' -> rt_char_code c - rt_char_code RtAny' + 10
           | 'A' .. 'F' -> rt_char_code c - rt_char_code 'A' + 10
           | _ -> -1
         ;

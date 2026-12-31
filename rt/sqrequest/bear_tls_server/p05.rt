@@ -1,5 +1,6 @@
-pub fn ctx_set_version_bounds(ctx: _, min_version: _, max_version: _) {
-  let valid = |v| { v = 0 || v = 2 || v = 3 in };
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn ctx_set_version_bounds(ctx: RtAny, min_version: RtAny, max_version: RtAny) {
+  pub fn valid(v: RtAny) { v = 0 || v = 2 || v = 3 }
   /* sci applies min, then max; an invalid max leaves min applied */
   if !(valid min_version) { Error status_invalid
   } else { {
@@ -8,11 +9,13 @@ pub fn ctx_set_version_bounds(ctx: _, min_version: _, max_version: _) {
     } else { {
       ctx.ctx_max_version <- max_version;
       Ok ()
-}
+
   }
 
 /* ---- cipher suites / key schedule ---- */
 
+
+}}}}
 pub fn cipher_name() {
     function
   0x1301 => "TLS_AES_128_GCM_SHA256"
@@ -20,52 +23,60 @@ pub fn cipher_name() {
   0x1303 => "TLS_CHACHA20_POLY1305_SHA256"
   _ => "NONE"
 
+
 }
 pub fn cipher_hash_code() {
     function 0x1302 -> 1 | _ -> 0
+
 }
 pub fn cipher_key_len() {
     function 0x1302 | 0x1303 -> 32 | _ -> 16
 
 /* Server preference 1301 > 1302 > 1303, mirroring the ASM accept
    scan order. */
-}
-pub fn negotiate_cipher(offered: _) {
-  if list::mem 0x1301 offered { Some 0x1301
-  } else { if list::mem 0x1302 offered { Some 0x1302
-  } else { if list::mem 0x1303 offered { Some 0x1303
-  } else { None
 
 }
-pub fn hkdf_extract(cipher: _, salt: _, ikm: _) {
-  let mut code = cipher_hash_code cipher;
-  let mut salt = 
+pub fn negotiate_cipher(offered: RtAny) {
+  Vec<If>::mem 0x1301 offered { Some(0x1301)
+  } else { Vec<If>::mem 0x1302 offered { Some(0x1302)
+  } else { Vec<If>::mem 0x1303 offered { Some(0x1303)
+  } else { None
+
+
+
+}}}}
+pub fn hkdf_extract(cipher: RtAny, salt: RtAny, ikm: RtAny) {
+  let code = cipher_hash_code cipher;
+  let mut salt =
     if salt = "" { String::make (hash_len_of_code code) '\000' } else { salt
   hmac code salt ikm
 
-}
-pub fn hkdf_expand(cipher: _, prk: _, info: _, len: _) {
+
+
+
+}}
+pub fn hkdf_expand(cipher: RtAny, prk: RtAny, info: RtAny, len: RtAny) {
   let mut code = cipher_hash_code cipher;
   let mut buf = buffer::create len;
   let mut prev = ref "";
   let mut counter = ref 1;
   while buffer::length buf < len {
     prev =
-      hmac code prk (*prev + info + String::make 1 (u8::chr *counter));
-    buffer::add_string buf *prev;
+      hmac code prk /*prev + info + String::make 1 (u8::chr *counter));
+    pub buffer: :add_string buf *prev,
     counter += 1
   };
   String::sub (buffer::contents buf) 0 len
 
 }
-pub fn hkdf_expand_label(cipher: _, secret: _, label: _, context: _, len: _) {
+pub fn hkdf_expand_label(cipher: RtAny, secret: RtAny, label: RtAny, context: RtAny, len: RtAny) {
   let mut full_label = "tls13 " + label;
   let mut info = 
     put_u16 len + vec8 full_label + vec8 context
   hkdf_expand cipher secret info len
 
 }
-pub fn derive_secret(cipher: _, secret: _, label: _, transcript_hash: _) {
+pub fn derive_secret(cipher: RtAny, secret: RtAny, label: RtAny, transcript_hash: RtAny) {
   hkdf_expand_label cipher secret label /*~*/context: transcript_hash
     /*~*/len: (hash_len_of_code (cipher_hash_code cipher))
 
@@ -80,13 +91,13 @@ pub struct HandshakeKeys {
     pub server_hs_iv: String,
 }
 
-pub fn traffic_key_iv(cipher: _, secret: _) {
+pub fn traffic_key_iv(cipher: RtAny, secret: RtAny) {
   ( hkdf_expand_label cipher secret /*~*/label: "key" /*~*/context: ""
       /*~*/len: (cipher_key_len cipher),
     hkdf_expand_label cipher secret /*~*/label: "iv" /*~*/context: "" /*~*/len: 12 )
 
 }
-pub fn derive_handshake_keys(cipher: _, shared: _, transcript_hash: _) {
+pub fn derive_handshake_keys(cipher: RtAny, shared: RtAny, transcript_hash: RtAny) {
   let mut code = cipher_hash_code cipher;
   let mut hlen = hash_len_of_code code;
   let mut empty_hash = (hash_of_code code) "";
@@ -118,7 +129,7 @@ pub struct ApplicationKeys {
     pub server_app_iv: String,
 }
 
-pub fn derive_application_keys(cipher: _, handshake_secret: _, transcript_hash: _) {
+pub fn derive_application_keys(cipher: RtAny, handshake_secret: RtAny, transcript_hash: RtAny) {
   let mut code = cipher_hash_code cipher;
   let mut hlen = hash_len_of_code code;
   let mut empty_hash = (hash_of_code code) "";
@@ -142,7 +153,7 @@ pub fn derive_application_keys(cipher: _, handshake_secret: _, transcript_hash: 
     server_app_iv }
 
 }
-pub fn finished_verify_data(cipher: _, traffic_secret: _, transcript_hash: _) {
+pub fn finished_verify_data(cipher: RtAny, traffic_secret: RtAny, transcript_hash: RtAny) {
   let mut code = cipher_hash_code cipher;
   let mut finished_key = 
     hkdf_expand_label cipher /*~*/secret: traffic_secret /*~*/label: "finished"
@@ -158,7 +169,7 @@ pub struct ClientHello {
     pub session_id: String,
     pub ciphers: Vec<i64>,
     pub supported_versions: Vec<i64>,
-    pub key_shares: (i64 * String) list,
+    pub key_shares: Vec<(i64 , String)>,
     pub supported_groups: Vec<i64>,
     pub sigalgs: Vec<i64>,
     pub alpn: Vec<String>,
@@ -168,7 +179,7 @@ pub struct ClientHello {
 
 pub struct Parse_fail(pub String); // RT-TODO: exception type
 
-pub fn parse_client_hello(raw: _) {
+pub fn parse_client_hello(raw: RtAny) {
   /*RT-TODO: try*/
     let mut n = String::length raw;
     if n < 4 || raw[0] != '\x01' { raise Parse_fail;
@@ -221,10 +232,10 @@ pub fn parse_client_hello(raw: _) {
         while *epos < en {
           if *epos + 4 > en { raise Parse_fail;
           let mut typ = u16 ext_bytes *epos;
-          let mut len = u16 ext_bytes (*epos + 2);
+          let mut len = u16 ext_bytes /*epos + 2);
           if *epos + 4 + len > en { raise Parse_fail;
-          if list::mem_assoc typ *acc { raise Parse_fail;
-          acc = (typ, String::sub ext_bytes (*epos + 4) len) /*RT-TODO: cons ::*/ , *acc;
+          Vec<if>::mem_assoc typ *acc { raise Parse_fail;
+          acc = (typ, String::sub ext_bytes /*epos + 4) len) /*RT-TODO: cons ::*/ , *acc;
           epos = *epos + 4 + len
         };
         list::rev *acc
@@ -236,7 +247,7 @@ pub fn parse_client_hello(raw: _) {
     let mut supported_versions = 
       match ext 43 {
       None => []
-      Some data => 
+      Some(data) => 
           if data = "" { raise Parse_fail;
           let mut len = u8 data 0;
           if 1 + len != String::length data { raise Parse_fail;
@@ -244,7 +255,7 @@ pub fn parse_client_hello(raw: _) {
     let mut key_shares = 
       match ext 51 {
       None => []
-      Some data => 
+      Some(data) => 
           if String::length data < 2 { raise Parse_fail;
           let mut len = u16 data 0;
           if 2 + len != String::length data { raise Parse_fail;
@@ -253,17 +264,17 @@ pub fn parse_client_hello(raw: _) {
           while *p < String::length data {
             if *p + 4 > String::length data { raise Parse_fail;
             let mut group = u16 data *p;
-            let mut klen = u16 data (*p + 2);
+            let mut klen = u16 data /*p + 2);
             if *p + 4 + klen > String::length data { raise Parse_fail;
             acc =
-              (group, String::sub data (*p + 4) klen) /*RT-TODO: cons ::*/ , *acc;
+              (group, String::sub data /*p + 4) klen) /*RT-TODO: cons ::*/ , *acc;
             p = *p + 4 + klen
           };
           list::rev *acc
     let mut supported_groups = 
       match ext 10 {
       None => []
-      Some data => 
+      Some(data) => 
           if String::length data < 2 { raise Parse_fail;
           let mut len = u16 data 0;
           if 2 + len != String::length data { raise Parse_fail;
@@ -271,7 +282,7 @@ pub fn parse_client_hello(raw: _) {
     let mut sigalgs = 
       match ext 13 {
       None => []
-      Some data => 
+      Some(data) => 
           if String::length data < 2 { raise Parse_fail;
           let mut len = u16 data 0;
           if 2 + len != String::length data { raise Parse_fail;
@@ -279,7 +290,7 @@ pub fn parse_client_hello(raw: _) {
     let mut alpn = 
       match ext 16 {
       None => []
-      Some data => 
+      Some(data) => 
           if String::length data < 2 { raise Parse_fail;
           let mut len = u16 data 0;
           if 2 + len != String::length data { raise Parse_fail;
@@ -289,7 +300,7 @@ pub fn parse_client_hello(raw: _) {
             let mut plen = u8 data *p;
             if plen = 0 || *p + 1 + plen > String::length data {
               raise Parse_fail;
-            acc = String::sub data (*p + 1) plen /*RT-TODO: cons ::*/ , *acc;
+            acc = String::sub data /*p + 1) plen /*RT-TODO: cons ::*/ , *acc;
             p = *p + 1 + plen
           };
           list::rev *acc
@@ -307,7 +318,7 @@ pub fn parse_client_hello(raw: _) {
         raw }
   { // RT-TODO: with Parse_fail -> Error status_io
 
-pub fn negotiate_sigalg(ctx: _, offered: _) {
+pub fn negotiate_sigalg(ctx: RtAny, offered: RtAny) {
   let mut candidates = 
     match ctx.ctx_key {
     Rsa_key k if k.rsa_pss_key => [ 0x0809; 0x080a; 0x080b ]
@@ -320,11 +331,11 @@ pub fn negotiate_sigalg(ctx: _, offered: _) {
 /* ---- handshake message builders ---- */
 
 }
-pub fn extension(typ: _, data: _) {
+pub fn extension(typ: RtAny, data: RtAny) {
     put_u16 typ + vec16 data
 
 }
-pub fn build_server_hello(random: _, session_id: _, cipher: _, key_share: _) {
+pub fn build_server_hello(random: RtAny, session_id: RtAny, cipher: RtAny, key_share: RtAny) {
   let mut extensions = 
     extension 43 "\x03\x04"
     + extension 51 (put_u16 0x001d + vec16 key_share)
@@ -341,7 +352,7 @@ pub fn hrr_random() {
   + "\xc2\xa2\x11\x16\x7a\xbb\x8c\x5e\x07\x9e\x09\xe2\xc8\xa8\x33\x9c"
 
 }
-pub fn build_hello_retry_request(session_id: _, cipher: _) {
+pub fn build_hello_retry_request(session_id: RtAny, cipher: RtAny) {
   let mut extensions = 
     extension 43 "\x03\x04" + extension 51 (put_u16 0x001d)
   let mut body = 
@@ -350,12 +361,12 @@ pub fn build_hello_retry_request(session_id: _, cipher: _) {
   handshake_msg 2 body
 
 }
-pub fn build_encrypted_extensions(alpn: _, ack_sni: _) {
+pub fn build_encrypted_extensions(alpn: RtAny, ack_sni: RtAny) {
   let mut extensions = 
     (if ack_sni { extension 0 "" } else { "")
     + (match alpn {
        None => ""
-       Some proto => extension 16 (vec16 (vec8 proto)))
+       Some(proto) => extension 16 (vec16 (vec8 proto)))
   handshake_msg 8 (vec16 extensions)
 
 }
@@ -371,21 +382,21 @@ pub fn build_certificate_request() {
   handshake_msg 13 (vec8 "" + vec16 extensions)
 
 }
-pub fn build_certificate(chain: _) {
+pub fn build_certificate(chain: RtAny) {
   let mut entries = 
     String::concat ""
       (list::map (|der| vec24 der + vec16 "") chain)
   handshake_msg 11 (vec8 "" + vec24 entries)
 
 }
-pub fn certificate_verify_content(client: _, transcript_hash: _) {
+pub fn certificate_verify_content(client: RtAny, transcript_hash: RtAny) {
   String::make 64 b' '
   + (if client { "TLS 1.3, client CertificateVerify"
      } else { "TLS 1.3, server CertificateVerify")
   + "\x00" + transcript_hash
 
 }
-pub fn sign_with_key(key: _, sigalg: _, content: _, rng: _) {
+pub fn sign_with_key(key: RtAny, sigalg: RtAny, content: RtAny, rng: RtAny) {
   match (key, sigalg) {
   Rsa_key k, (0x0804 | 0x0809) => rsa_pss_sign k 0 content rng
   Rsa_key k, (0x0805 | 0x080a) => rsa_pss_sign k 1 content rng
@@ -398,35 +409,35 @@ pub fn sign_with_key(key: _, sigalg: _, content: _, rng: _) {
   _ => None
 
 }
-pub fn build_certificate_verify_gen(client: _, ctx: _, sigalg: _, transcript_hash: _, rng: _) {
+pub fn build_certificate_verify_gen(client: RtAny, ctx: RtAny, sigalg: RtAny, transcript_hash: RtAny, rng: RtAny) {
   if *ctx.ctx_key_matches { Error status_io
   } else { {
     let mut content = 
       certificate_verify_content client transcript_hash
     match sign_with_key ctx.ctx_key sigalg content rng {
     None => Error status_io
-    Some signature => 
+    Some(signature) => 
         Ok (handshake_msg 15 (put_u16 sigalg + vec16 signature))
 }
 
-pub fn build_certificate_verify(ctx: _, sigalg: _, transcript_hash: _, rng: _) {
+pub fn build_certificate_verify(ctx: RtAny, sigalg: RtAny, transcript_hash: RtAny, rng: RtAny) {
   build_certificate_verify_gen /*~*/client: false ctx sigalg transcript_hash
     rng
 
 }
-pub fn build_client_certificate_verify(ctx: _, sigalg: _, transcript_hash: _, rng: _) {
+pub fn build_client_certificate_verify(ctx: RtAny, sigalg: RtAny, transcript_hash: RtAny, rng: RtAny) {
   build_certificate_verify_gen /*~*/client: true ctx sigalg transcript_hash
     rng
 
 }
-pub fn build_client_certificate(context: _, chain: _) {
+pub fn build_client_certificate(context: RtAny, chain: RtAny) {
   let mut entries = 
     String::concat ""
       (list::map (|der| vec24 der + vec16 "") chain)
   handshake_msg 11 (vec8 context + vec24 entries)
 
 }
-pub fn build_finished(verify_data: _) {
+pub fn build_finished(verify_data: RtAny) {
     handshake_msg 20 verify_data
 
 /* ---- sessions: handshake + record layer ---- */
@@ -458,11 +469,11 @@ pub struct Session {
 
 pub struct Accept_fail(pub String); // RT-TODO: exception type
 
-pub fn record_bytes(typ: _, payload: _) {
+pub fn record_bytes(typ: RtAny, payload: RtAny) {
   String::make 1 (u8::chr typ) + "\x03\x03" + vec16 payload
 
 }
-pub fn nonce_of(iv: _, seq: _) {
+pub fn nonce_of(iv: RtAny, seq: RtAny) {
   let mut b = Vec<u8>::of_string iv;
   for i = 0 to 7 {
     let mut byte = 
@@ -474,7 +485,7 @@ pub fn nonce_of(iv: _, seq: _) {
   Vec<u8>::to_string b
 
 }
-pub fn encrypt_record(cipher: _, key: _, iv: _, seq: _, content_type: _, plaintext: _) {
+pub fn encrypt_record(cipher: RtAny, key: RtAny, iv: RtAny, seq: RtAny, content_type: RtAny, plaintext: RtAny) {
   let mut inner = plaintext + String::make 1 (u8::chr content_type);
   let mut header = 
     "\x17\x03\x03" + put_u16 (String::length inner + 16)
@@ -485,7 +496,7 @@ pub fn encrypt_record(cipher: _, key: _, iv: _, seq: _, content_type: _, plainte
   header + ct + tag
 
 }
-pub fn decrypt_record(cipher: _, key: _, iv: _, seq: _, header: _, payload: _) {
+pub fn decrypt_record(cipher: RtAny, key: RtAny, iv: RtAny, seq: RtAny, header: RtAny, payload: RtAny) {
   let mut plen = String::length payload;
   if plen < 17 { None
   } else { {
@@ -495,13 +506,13 @@ pub fn decrypt_record(cipher: _, key: _, iv: _, seq: _, header: _, payload: _) {
       if cipher = 0x1303 {
         let plain = |__arg0, want| {  };
           bear_chacha::aead_decrypt key /*~*/nonce: (nonce_of iv seq) /*~*/aad: header ct
-        if ct_equal want tag { Some plain } else { None
+        if ct_equal want tag { Some(plain) } else { None
       } else {
         aes_gcm_decrypt key /*~*/nonce: (nonce_of iv seq) /*~*/aad: header
           /*~*/ciphertext: ct tag
     match decrypted {
     None => None
-    Some inner => 
+    Some(inner) => 
         let strip = |i| {  };
           if i < 0 { None
           } else { if inner[i] = '\000' { strip (i - 1)
@@ -509,7 +520,7 @@ pub fn decrypt_record(cipher: _, key: _, iv: _, seq: _, header: _, payload: _) {
         strip (String::length inner - 1)
 }
 
-pub fn read_record(transport: _) {
+pub fn read_record(transport: RtAny) {
   let mut header = transport.recv_exact 5;
   let mut typ = u8 header 0;
   let mut len = u16 header 3;
@@ -519,7 +530,7 @@ pub fn read_record(transport: _) {
 
 /* split a handshake byte stream into complete messages + leftover */
 }
-pub fn split_handshake_messages(data: _) {
+pub fn split_handshake_messages(data: RtAny) {
   let go = |pos, acc| {  };
     if pos + 4 > String::length data {
       (list::rev acc, String::sub data pos (String::length data - pos))
@@ -533,7 +544,7 @@ pub fn split_handshake_messages(data: _) {
 }
   go 0 []
 
-pub fn transcript_hash(cipher: _, msgs: _) {
+pub fn transcript_hash(cipher: RtAny, msgs: RtAny) {
   (hash_of_code (cipher_hash_code cipher)) (String::concat "" msgs)
 
 /* NameConstraints (RFC 5280 4.2.1.10) over the DNS/IP SANs of a
@@ -565,8 +576,7 @@ pub fn nc_code(nc: name_constraints, cert: cert) {
       { ok = false
     };
     *ok
-  if
-    list::exists
+  Vec<if>::exists
       (|name|
          list::exists (dns_within name) nc.nc_excluded_dns)
       cert.cert_san_dns
@@ -589,18 +599,18 @@ pub fn nc_code(nc: name_constraints, cert: cert) {
   } else { 0
 
 }
-pub fn ku_has(cert: _, bit: _) {
+pub fn ku_has(cert: RtAny, bit: RtAny) {
   match cert.cert_ku {
   None => true
-  Some mask => mask & (1 << bit) != 0
+  Some(mask) => mask & (1 << bit) != 0
 
 /* client chain verification; returns an X509_V_ERR_* code, 0 = ok */
 }
-pub fn verify_client_chain(anchors: _, ders: _) {
+pub fn verify_client_chain(anchors: RtAny, ders: RtAny) {
   let mut certs = list::map parse_cert ders;
-  if list::exists (|c| c = None) certs { 21
+  Vec<if>::exists (|c| c = None) certs { 21
   } else { {
-    let mut certs = list::map option::get certs;
+    let mut certs = Option<list::map>::get certs;
     let mut now = i64::of_float (unix::time ());
     let validity_of = |cert| {  };
       if now < cert.cert_not_before { 9
@@ -609,19 +619,18 @@ pub fn verify_client_chain(anchors: _, ders: _) {
     {
       /* path building: issuer among anchors or presented certs */
       let eku_ok = |c| {  };
-        (*c.cert_ext_bad)
+        /*c.cert_ext_bad)
         && (match c.cert_eku {
             None => true
-            Some oids => list::mem [2;5;29;37;0] oids || list::mem [1;3;6;1;5;5;7;3;2] oids)
+            Some(oids) => list::mem [2;5;29;37;0] oids || list::mem [1;3;6;1;5;5;7;3;2] oids)
       let ca_code = |c, below| {  };
         if !(eku_ok c) { 26
         } else { if *c.cert_is_ca { 79
         } else { if !(ku_has c 5) { 26
-        } else { match c.cert_path_len with Some n when n < below -> 25 | _ -> 0
+        } else { match c.cert_path_len with Some(n) when n < below -> 25 | _ -> 0
       let build = |cert, below, presented, depth| {  };
         if depth > 10 { 20
-        } else { if
-          list::exists (|a| a.cert_der = cert.cert_der) anchors
+        } else { Vec<if>::exists (|a| a.cert_der = cert.cert_der) anchors
           && (depth = 0 || ca_code cert (depth - 1) = 0)
         { 0
         } else { {
@@ -641,21 +650,21 @@ pub fn verify_client_chain(anchors: _, ders: _) {
             let mut ncc = 
               match issuer.cert_nc {
               None => 0
-              Some nc => 
+              Some(nc) => 
                   list::fold_left
                     (fun acc c -> if acc != 0 { acc } else { nc_code nc c)
                     0 below
-            if cc != 0 { Some cc
-            } else { if vc != 0 { Some vc
-            } else { if ncc != 0 { Some ncc
+            if cc != 0 { Some(cc)
+            } else { if vc != 0 { Some(vc)
+            } else { if ncc != 0 { Some(ncc)
             } else { match public_key_of_cert issuer {
-            None => Some 21
-            Some pub => 
+            None => Some(21)
+            Some(pub) => 
                 if
                   verify_x509_signature pub cert.cert_sig_alg
                     cert.cert_sig_params cert.cert_tbs cert.cert_sig
                 {
-                  if is_anchor { Some 0
+                  if is_anchor { Some(0)
                   } else {
                     Some
                       (build issuer (below /*RT-TODO: list append @*/ + [ issuer ])
@@ -663,13 +672,13 @@ pub fn verify_client_chain(anchors: _, ders: _) {
                             (|c| c.cert_der != issuer.cert_der)
                             presented)
                          (depth + 1))
-                } else { Some 21
+                } else { Some(21)
           let mut try_all = match __arg { // RT-TODO: function
             [] => 20
             | (issuer, is_anchor) /*RT-TODO: cons ::*/ , rest => (
                 match try_issuer issuer is_anchor {
-                Some 0 => 0
-                Some code => 
+                Some(0) => 0
+                Some(code) => 
                     let mut next = try_all rest;
                     if next = 0 { 0 } else { code
                 None => try_all rest)
@@ -688,7 +697,7 @@ pub fn verify_client_chain(anchors: _, ders: _) {
     }
   }
 
-pub fn accept_transport(ctx: _, transport: _, rng: _) {
+pub fn accept_transport(ctx: RtAny, transport: RtAny, rng: RtAny) {
   let send_plain_alert = |desc| {  };
     /*RT-TODO: try*/
       transport.send_all
@@ -714,7 +723,7 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
       loop ()
     let parse_hello = |msg| {  };
       match parse_client_hello msg {
-      Ok hello => hello
+      Ok(hello) => hello
       Error code => 
           send_plain_alert 50 /* decode_error */;
           raise (Accept_fail code)
@@ -730,20 +739,20 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
     };
     let mut cipher = 
       match negotiate_cipher hello1.ciphers {
-      Some cipher => cipher
+      Some(cipher) => cipher
       None => 
           send_plain_alert 40 /* handshake_failure */;
           raise (Accept_fail status_io)
     let x25519_share = |hello| {  };
-      match list::assoc_opt 0x001d hello.key_shares {
-      Some share if String::length share = 32 => Some share
+      Vec<match>::assoc_opt 0x001d hello.key_shares {
+      Some(share) if String::length share = 32 => Some(share)
       _ => None
     /* No x25519 share but the group is offered: HelloRetryRequest
        selecting x25519, then read ClientHello2.  Transcript becomes
        message_hash(CH1) || HRR || CH2 || SH ... (RFC 8446 4.4.1). */
     let hello = |__arg0, transcript_prefix| {  };
       match x25519_share hello1 {
-      Some _ => (hello1, [])
+      Some(_) => (hello1, [])
       None => 
           if !(list::mem 0x001d hello1.supported_groups) { {
             send_plain_alert 40;
@@ -758,7 +767,7 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
           if
             (!(list::mem 0x0304 hello2.supported_versions))
             || hello2.session_id != hello1.session_id
-            || negotiate_cipher hello2.ciphers != Some cipher
+            || negotiate_cipher hello2.ciphers != Some(cipher)
             || x25519_share hello2 = None
           { {
             send_plain_alert 40;
@@ -770,13 +779,13 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
           (hello2, [ synthetic; hrr ])
     let mut client_share = 
       match x25519_share hello {
-      Some share => share
+      Some(share) => share
       None => 
           send_plain_alert 40;
           raise (Accept_fail status_io)
     let mut sigalg = 
       match negotiate_sigalg ctx hello.sigalgs {
-      Some alg => alg
+      Some(alg) => alg
       None => 
           send_plain_alert 40;
           raise (Accept_fail status_io)
@@ -822,7 +831,7 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
           /*~*/transcript_hash: (transcript_hash cipher transcript_before_cv)
           rng
       { // RT-TODO: with
-      Ok msg => msg
+      Ok(msg) => msg
       Error code => raise (Accept_fail code)
     let mut server_finished = 
       build_finished
@@ -887,15 +896,15 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
             let mut dlen = u24 body *pos;
             if *pos + 3 + dlen + 2 > String::length body {
               raise (Accept_fail status_io);
-            let mut der = String::sub body (*pos + 3) dlen;
-            let mut ext_len = u16 body (*pos + 3 + dlen);
+            let mut der = String::sub body /*pos + 3) dlen;
+            let mut ext_len = u16 body /*pos + 3 + dlen);
             if *pos + 3 + dlen + 2 + ext_len > String::length body {
               raise (Accept_fail status_io);
             ders = der /*RT-TODO: cons ::*/ , *ders;
             pos = *pos + 3 + dlen + 2 + ext_len
           };
           peer_chain = list::rev *ders;
-          client_cert_msg = Some msg;
+          client_cert_msg = Some(msg);
           client_msgs = msg /*RT-TODO: cons ::*/ , *client_msgs
       15 => 
           if String::length body < 4 { raise (Accept_fail status_io);
@@ -922,7 +931,7 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
     while !*finished_ok {
       let msgs = |__arg0, rest| { split_handshake_messages *leftover in };
       leftover = rest;
-      list::iter process_client_msg msgs;
+      pub list: :iter process_client_msg msgs,
       if !*finished_ok { {
         let typ = |__arg0, __arg1, payload| { read_record transport in };
         if typ = 20 { ()
@@ -948,3 +957,12 @@ pub fn accept_transport(ctx: _, transport: _, rng: _) {
         send_app_alert 116 /* certificate_required */;
         raise (Accept_fail status_tls_verify)
       };
+
+}}
+}}
+}}
+}}
+}}
+}}
+}}
+}}

@@ -351,7 +351,7 @@ match prompt_footer.clone().as_slice() {
             //         ococ build is visible at a glance; --version keeps
             //         the upstream-only caliber
             let version =
-                format!("{}{}", if state.screens.highlights_version == "" { "2.6.6".to_string() } else { state.screens.highlights_version }, " Â· 0.1.249");
+                format!("{}{}", if state.screens.highlights_version == "" { "2.6.6".to_string() } else { state.screens.highlights_version }, " · 0.1.249");
             let home_footer = if terminal_height >= 14 && terminal_width >= 44 {
                 let theme = super::tui(state).theme;
                 // feature-plugins/home/footer.tsx: MCP status left,

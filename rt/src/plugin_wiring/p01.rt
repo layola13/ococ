@@ -16,10 +16,10 @@ pub type RtAny = String;
      warned about ("configured plugin path must be a directory")
      and skipped, while auto-discovered standalone .ts/.js files
      are the legacy form and fail with a migration error.
-   - core/plugin/source-directory.ts: each config directory's
+   - core/plugin/source-directory.ts: each config directoryRtAny
      "plugin"/"plugins" children, sorted by target path.
    - core/plugin/module.ts: a directory loads its server
-     entrypoint; failures become Plugin.Info state failed with the
+     entrypoint; failures become crate::plugin::Info state failed with the
      original message, never abort the remaining plugins.
    - core/plugin/hooks.ts: callbacks run in registration (load)
      order over a shared mutable event; provider-scoped callbacks
@@ -30,7 +30,7 @@ pub type RtAny = String;
      built-in tools (tool/runtime.ts content normalization:
      string content becomes one text part).
 
-   Package (npm/git) specifiers install through the caller's
+   Package (npm/git) specifiers install through the callerRtAny
    installer (Cli_wire.load_plugins ~install, Npm.add) and then
    load as installed {directory, name}; without an installer they
    are reported failed with the entrypoint wording. */
@@ -43,12 +43,12 @@ pub enum TargetKind {
 // RT-TODO: compile-loop fix: nested module/functor
 pub struct PlanItem {
     pub target: String,
-    pub options: (String * Json) list,
+    pub options: Vec<(String, Json)>,
     pub kind: target_kind,
     // RT-TODO field: /* Installed package name (plugin/module.ts Host.resolve
      installed {directo
     // RT-TODO field: [None] for local targets,
-     whose manifest name only applies with declared ex
+    // RT-TODO field cont: whose manifest name only applies with declared ex
 }
 
 pub struct Plan {
@@ -90,12 +90,12 @@ pub fn is_local_path(target: RtAny) -> RtAny {
    (wildcards, builtin ids) drop out through Plugin.apply_operations
    and Plugin.is_skipped_target. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn plan(config_directories: RtAny, config_directory: RtAny, entries: Plugin.Vec<entry>) -> plan {
+pub fn plan(config_directories: RtAny, config_directory: RtAny, entries: Vec<entry>) -> plan {
       let discovered =
         rt_list_concat_map crate::plugin::discover_in config_directories
         |> rt_list_map normalize_path
         |> rt_list_map (fun target ->
-               ( Plugin.Add { target; options = [] },
+               ( crate::plugin::Add { target; options = [] },
                  { target; options = []; kind = Discovered; name = None } ))
       ;
       let diagnostics = ref [] ;
@@ -111,15 +111,15 @@ pub fn plan(config_directories: RtAny, config_directory: RtAny, entries: Plugin.
                   match
                     crate::plugin::operation_resolved ~config_directory operation
                   with
-                  | Plugin.Add { target; options } ->
-                      Plugin.Add { target = normalize_path target; options }
-                  | Plugin.Remove target -> Plugin.Remove (normalize_path target)
+                  | crate::plugin::Add { target; options } ->
+                      crate::plugin::Add { target = normalize_path target; options }
+                  | crate::plugin::Remove target -> crate::plugin::Remove (normalize_path target)
                 ;
                 let item =
                   match operation with
-                  | Plugin.Add { target; options } ->
+                  | crate::plugin::Add { target; options } ->
                       Some { target; options; kind = Configured; name = None }
-                  | Plugin.Remove _ -> None
+                  | crate::plugin::Remove _ -> None
                 ;
                 Some (operation, item))
           entries
@@ -136,15 +136,15 @@ pub fn plan(config_directories: RtAny, config_directory: RtAny, entries: Plugin.
         ;
         rt_list_find_opt (fun item -> item.target = target) pool
       ;
-      /* apply_operations keeps Add order; recover each surviving Add's
+      /* apply_operations keeps Add order; recover each surviving AddRtAny
          origin so configured-file warnings only apply to configured
          targets. A target present in both keeps the configured item
          (explicit config wins, matching source.ts layering). */
       let items =
         rt_list_filter_map
           (function
-            | Plugin.Remove _ -> None
-            | Plugin.Add { target; options } ->
+            | crate::plugin::Remove _ -> None
+            | crate::plugin::Add { target; options } ->
                 if crate::plugin::is_skipped_target target then None
                 else
                   let item =
@@ -185,12 +185,12 @@ pub fn plan(config_directories: RtAny, config_directory: RtAny, entries: Plugin.
 
 pub struct LoadedPlugin {
     pub info: PluginInfo,
-    pub loaded: Plugin_js.Option<loaded>,
+    pub loaded: Option<loaded>,
     // RT-TODO field: /* The plugin's own OCaml plugin process. */
-  host : Plugin_js.host option
+  pub host: Option<host>,
     pub plugin_target: String,
     pub plugin_revision: String,
-    pub dispose_transforms: () -> (),
+    pub dispose_transforms: fn(()) -> (),
 }
 
 pub struct Cli {
@@ -198,10 +198,10 @@ pub struct Cli {
     pub diagnostics: Vec<String>,
     pub registry: Plugin_transformDomain_registry,
     // RT-TODO field: /* Generation reuse (plugin supervisor): a retained wiring's
-     plugin process
+    // RT-TODO field cont: plugin process
     // RT-TODO field: only a superseding
      generation disposes them. */
-  retained : bool ref
+    pub retained: RtRef<bool>,
 }
 
 /* experimental.artifact reload: the host replays transform
@@ -209,17 +209,17 @@ pub struct Cli {
    artifact.reload reverse RPC; the loaded record updates in
    place and listeners (the cli artifact registry) refresh
    without waiting for the next refresh_artifact_providers. */
-pub fn artifact_loaded_by_id(arg0: RtAny /* pattern: string, Plugin_js.loaded */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn artifact_loaded_by_id(arg0: RtAny /* pattern: String, Plugin_js.loaded */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 8
 }
 
-pub fn artifact_reload_listener(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn artifact_reload_listener(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
 /* A reload issued from setup arrives before load returns and the
    plugin is registered; stash its snapshot for registration. */
-pub fn artifact_reload_pending(arg0: RtAny /* pattern: string, Json.t */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn artifact_reload_pending(arg0: RtAny /* pattern: String, Json */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 8
 }
 
@@ -233,7 +233,7 @@ pub fn on_artifact_reload(listener: RtAny) -> RtAny {
    registered publisher, to serve SSE subscribers -- the two
    consumers the original bus feeds. Cli registers the serve
    half; without it (run/TUI local) the mailbox is the channel. */
-pub fn tui_event_publisher(arg0: RtAny /* pattern: Json.t -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_event_publisher(arg0: RtAny /* hook type: RtAny /* pattern: Json -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -247,7 +247,7 @@ pub fn publish_tui_params(params: RtAny) -> RtAny {
       | Some (directory, event) ->
           crate::tui_app::notify_tui_event ?directory event;
           rt_option_iter (fun publish -> publish params) *tui_event_publisher;
-          Ok Json.Null
+          Ok crate::json::Null
       | None ->
           Error
             "event.publish expects a tui.* event \
@@ -271,7 +271,7 @@ pub fn publish_tui_params(params: RtAny) -> RtAny {
    emit back into the posting plugin would deadlock (it is
    blocked awaiting this reverse reply; the SDK stashes the
    emit_event request and serves it after), and per-event
-   threads could reorder a channel's monotonic seq. A hung
+   threads could reorder a channelRtAny monotonic seq. A hung
    plugin delays the queue by at most the emit timeout.
    Semantics are wakeup hints: seq is monotonic per
    channel, subscribers dedupe by seq, and the board log /
@@ -292,7 +292,7 @@ pub fn now_epoch_ms(_unit: ()) -> RtAny {
 }
 
 pub fn epoch_ms_json(ms: RtAny) -> RtAny {
-     Json.Number (format! "%.0f" ms)
+     crate::json::Number (format! "%.0f" ms)
 }
 
 /* Loaded plugin hosts, for board subscriptions and wakeup
@@ -303,7 +303,7 @@ pub struct HostEntry {
     pub subscriptions: Vec<String>,
 }
 
-pub fn host_registry(host_entry: RtAny, list: RtAny, ref: RtAny) -> RtAny {
+pub fn host_registry(host_entry: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
@@ -311,7 +311,7 @@ pub fn host_registry(host_entry: RtAny, list: RtAny, ref: RtAny) -> RtAny {
    replaces it (generation bump retires the old timer thread);
    cancelling removes it. Owner [None] (host-internal caller)
    broadcasts to every registered host. */
-pub fn wakeups(arg0: RtAny /* pattern: string, int * int option */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn wakeups(arg0: RtAny /* pattern: String, int * Option<i64> */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 8
 }
 
@@ -348,7 +348,7 @@ pub fn unregister_host(host: Plugin_jsHost) -> RtAny {
             rt_list_filter
               (fun entry -> entry.entry_host.crate::plugin_js::pid != host.pid)
               *host_registry;
-          /* A dead plugin's wakeups die with it. */
+          /* A dead pluginRtAny wakeups die with it. */
           let dead =
             rt_hashtbl_fold
               (fun id (_, owner) acc ->
@@ -379,7 +379,7 @@ pub fn entry_of_host_locked(host: Plugin_jsHost) -> RtAny {
 }
 
 /* Ordered async event delivery to plugin hosts. */
-pub fn delivery_queue(arg0: RtAny /* pattern: Plugin_js.host * Json.t */, ueue: RtAny, t: RtAny) -> RtAny {
+pub fn delivery_queue(arg0: RtAny /* pattern: crate::plugin_js::Host * Json */, ueue: RtAny, t: RtAny) -> RtAny {
      crate::queue::create ()
 }
 
@@ -404,7 +404,7 @@ pub fn delivery_loop(_unit: ()) -> RtAny {
         done;
         let host, event = crate::queue::pop delivery_queue ;
         rt_mutex_unlock delivery_mutex;
-        (try ignore (crate::plugin_js::emit_event timeout_ms: 5_000 host event)
+        (try ignore ( crate_::plugin_js::emit_event timeout_ms: 5_000 host event)
          with _ -> ());
         loop ()
       ;
@@ -422,7 +422,7 @@ pub fn enqueue_event_delivery(host: Plugin_jsHost, event: RtAny) -> RtAny {
            limit; oldest drops first and the seq gap is the
            signal to re-read state. */
         if crate::queue::length delivery_queue >= 4096 then
-          ignore (crate::queue::pop delivery_queue);
+          ignore ( crate_::queue::pop delivery_queue);
         crate::queue::push (host, event) delivery_queue;
         rt_condition_signal delivery_condition;
         rt_mutex_unlock delivery_mutex
@@ -434,10 +434,10 @@ pub fn enqueue_event_delivery(host: Plugin_jsHost, event: RtAny) -> RtAny {
    seq never resets while the process lives. */
 pub struct BoardChannel {
     pub seq: i64,
-    pub log: Json.Vec<t>,
+    pub log: Vec<t>,
 }
 
-pub fn board_channels(arg0: RtAny /* pattern: string, board_channel */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn board_channels(arg0: RtAny /* pattern: String, board_channel */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 8
 }
 
@@ -462,15 +462,15 @@ pub fn board_log(channel: RtAny) -> RtAny {
    success. The handler must enforce that [directory] is
    inside the workspace or a registered worktree root and
    that a spawned session inherits (never exceeds) the
-   caller's permission mode (docs/SWARM-HOOKS.md). */
+   callerRtAny permission mode (docs/SWARM-HOOKS.md). */
 pub struct SessionHandler {
-    pub spawn: Json -> (Json, String) result,
-    pub status: Json -> (Json, String) result,
-    pub abort: Json -> (Json, String) result,
-    pub list: Json -> (Json, String) result,
+    pub spawn: fn(Json) -> Result<Json, String>,
+    pub status: fn(Json) -> Result<Json, String>,
+    pub abort: fn(Json) -> Result<Json, String>,
+    Vec<pub>: Json -> Result<Json, String>,
 }
 
-pub fn session_handler_slot(session_handler: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn session_handler_slot(session_handler: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -485,8 +485,8 @@ pub fn clear_session_handler(_unit: ()) -> RtAny {
 /* Quota likewise has no data source in the wiring: without a
    registered handler the answer is one explicit
    source:"unknown" entry with null numbers, never invented
-   usage. A handler returns the full result array. */
-pub fn quota_handler_slot(arg0: RtAny /* pattern: string option -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+   usage. A handler returns the full Vec<result>. */
+pub fn quota_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: Option<String> -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -500,7 +500,7 @@ pub fn set_quota_handler(handler: RtAny) -> RtAny {
    ask instead of guessing; the model name itself is never
    whitelist-checked. Without a handler the answer is an
    explicit exists:false/source:"unknown". */
-pub fn provider_exists_handler_slot(arg0: RtAny /* pattern: string -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn provider_exists_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: String -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -512,13 +512,13 @@ pub fn clear_provider_exists_handler(_unit: ()) -> RtAny {
       provider_exists_handler_slot = None
 }
 
-/* model.list: the host's available enabled models (same
+/* model.list: the hostRtAny available enabled models (same
    caliber as /model) for plugin model pickers. Result
    {models:[{providerID, providerName, modelID, name,
-   source}]}. Without a handler the list is explicitly
+   source}]}. Without a handler Vec<the> is explicitly
    empty; plugins then fall back to their own candidates
    plus the custom entry. */
-pub fn model_list_handler_slot(arg0: RtAny /* pattern: unit -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn model_list_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: () -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -537,7 +537,7 @@ pub fn clear_model_list_handler(_unit: ()) -> RtAny {
    {ok, latencyMs, error?, errorType?, status?} with the
    upstream error verbatim. Used as the gate before enabling
    a cheap compaction model (cxu save mode test button). */
-pub fn model_probe_handler_slot(arg0: RtAny /* pattern: string -> string -> string option -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn model_probe_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: String -> String -> Option<String> -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -554,7 +554,7 @@ pub fn clear_model_probe_handler(_unit: ()) -> RtAny {
    plugin mirrors it for the indicator/panel; counting and
    triggering are host-side. Without a handler the answer is
    an explicit zero/off status. */
-pub fn save_status_handler_slot(arg0: RtAny /* pattern: string -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn save_status_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: String -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -572,7 +572,7 @@ pub fn clear_save_status_handler(_unit: ()) -> RtAny {
    mirrors it for the blue P indicator/panel; counting and
    triggering are host-side. Without a handler the answer
    is an explicit off status. */
-pub fn priten_status_handler_slot(arg0: RtAny /* pattern: string -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn priten_status_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: String -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -586,10 +586,10 @@ pub fn clear_priten_status_handler(_unit: ()) -> RtAny {
 
 /* session.upstream_id: generic upstream session id override
    hook {sessionID, action: set|clear|rotate, upstreamID?}
-   -> {upstreamID: string|null}. Memory only; the UI session
+   -> {upstreamID: String|null}. Memory only; the UI session
    is unchanged. Without a handler the answer is an explicit
    null (no override installed). */
-pub fn upstream_session_handler_slot(arg0: RtAny /* pattern: string -> string -> string option -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn upstream_session_handler_slot(arg0: RtAny /* hook type: RtAny /* pattern: String -> String -> Option<String> -> Result<Json, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -610,17 +610,17 @@ pub fn clear_quota_handler(_unit: ()) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application, object
 pub fn params_object(method_name: RtAny, params: RtAny) -> RtAny {
       match params with
-      | Json.Object _ -> Ok params
+      | crate::json::Object _ -> Ok params
       | _ -> Error (method_name + " expects an object params")
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn required_string(method_name: RtAny, params: RtAny, field: RtAny, max_length: RtAny) -> RtAny {
       match crate::json::find field params with
-      | Some (Json.String value)
+      | Some (crate::json::String value)
         when rt_string_trim value != "" && rt_string_length value <= max_length ->
           Ok value
-      | Some (Json.String value) when rt_string_length value > max_length ->
+      | Some (crate::json::String value) when rt_string_length value > max_length ->
           Error
             (format! "%s params.%s exceeds %d characters" method_name
                field max_length)
@@ -633,8 +633,8 @@ pub fn required_string(method_name: RtAny, params: RtAny, field: RtAny, max_leng
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn optional_string(method_name: RtAny, params: RtAny, field: RtAny, max_length: RtAny) -> RtAny {
       match crate::json::find field params with
-      | None | Some Json.Null -> Ok None
-      | Some (Json.String value)
+      | None | Some crate::json::Null -> Ok None
+      | Some (crate::json::String value)
         when rt_string_trim value != "" && rt_string_length value <= max_length ->
           Ok (Some value)
       | _ ->
@@ -648,8 +648,8 @@ pub fn optional_string(method_name: RtAny, params: RtAny, field: RtAny, max_leng
 // RT-TODO: compile-loop fix: match arms/application
 pub fn optional_bool(method_name: RtAny, params: RtAny, field: RtAny) -> RtAny {
       match crate::json::find field params with
-      | None | Some Json.Null -> Ok None
-      | Some (Json.Bool value) -> Ok (Some value)
+      | None | Some crate::json::Null -> Ok None
+      | Some (crate::json::Bool value) -> Ok (Some value)
       | _ ->
           Error
             (format! "%s params.%s must be a boolean when present"
@@ -662,12 +662,12 @@ pub fn is_absolute_path(path: RtAny) -> RtAny {
       || (rt_string_length path >= 3
           && path[1] = ':'
           && (path[2] = '/' || path[2] = '\\')
-          && ((path[0] >= 'a' && path[0] <= 'z')
+          && ((path[0] >= RtAny' && path[0] <= RtAny')
               || (path[0] >= 'A' && path[0] <= 'Z')))
 }
 
 // RT-TODO: pattern binding
-let ( let* ) = crate::result::bind
+// RT-TODO bind: let (let, ) = crate::result::bind
 
 
 /* ---- board ---- */
@@ -695,13 +695,13 @@ pub fn board_post(params: RtAny) -> RtAny {
             ;
             board.seq <- board.seq + 1;
             let event =
-              Json.Object
+              crate::json::Object
                 ([
-                   ("type", Json.String "board.message");
-                   ("channel", Json.String channel);
-                   ("kind", Json.String kind);
-                   ("text", Json.String text);
-                   ("seq", Json.Number (string_of_int board.seq));
+                   ("type", crate::json::String "board.message");
+                   ("channel", crate::json::String channel);
+                   ("kind", crate::json::String kind);
+                   ("text", crate::json::String text);
+                   ("seq", crate::json::Number (string_of_int board.seq));
                    ("atEpochMs", epoch_ms_json (now_epoch_ms ()));
                  ]
                 @
@@ -723,7 +723,7 @@ pub fn board_post(params: RtAny) -> RtAny {
             (board.seq, event, subscribers))
       ;
       rt_list_iter (fun host -> enqueue_event_delivery host event) subscribers;
-      Ok (Json.Object [ ("seq", Json.Number (string_of_int seq)) ])
+      Ok (crate::json::Object [ ("seq", crate::json::Number (string_of_int seq)) ])
 }
 
 /* Host-side board post (cli layer signalling worker terminal
@@ -732,11 +732,11 @@ pub fn board_post(params: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
 pub fn host_board_post(channel: RtAny, kind: RtAny, text: RtAny, meta: RtAny, _unit: ()) -> RtAny {
       board_post
-        (Json.Object
+        (crate::json::Object
            ([
-              ("channel", Json.String channel);
-              ("kind", Json.String kind);
-              ("text", Json.String text);
+              ("channel", crate::json::String channel);
+              ("kind", crate::json::String kind);
+              ("text", crate::json::String text);
             ]
            @ match meta with Some meta -> [ ("meta", meta) ] | None -> []))
 }
@@ -757,7 +757,7 @@ pub fn board_subscribe(caller: RtAny, params: RtAny) -> RtAny {
               let entry = entry_of_host_locked host ;
               if not (rt_list_mem channel entry.subscriptions) then
                 entry.subscriptions <- channel :: entry.subscriptions);
-          Ok (Json.Object [])
+          Ok (crate::json::Object [])
 }
 
 /* ---- wakeup ---- */
@@ -767,16 +767,16 @@ pub fn wakeup_toast(id: RtAny, event: RtAny) -> RtAny {
       let message =
         let from_event =
           match event with
-          | Json.Object _ -> (
+          | crate::json::Object _ -> (
               match crate::json::find "message" event with
-              | Some (Json.String text) when rt_string_trim text != "" ->
+              | Some (crate::json::String text) when rt_string_trim text != "" ->
                   Some text
               | _ -> (
                   match crate::json::find "text" event with
-                  | Some (Json.String text) when rt_string_trim text != "" ->
+                  | Some (crate::json::String text) when rt_string_trim text != "" ->
                       Some text
                   | _ -> None))
-          | Json.String text when rt_string_trim text != "" -> Some text
+          | crate::json::String text when rt_string_trim text != "" -> Some text
           | _ -> None
         ;
         match from_event with
@@ -786,14 +786,14 @@ pub fn wakeup_toast(id: RtAny, event: RtAny) -> RtAny {
       ;
       ignore
         (publish_tui_params
-           (Json.Object
+           (crate::json::Object
               [
-                ("type", Json.String "tui.toast.show");
+                ("type", crate::json::String "tui.toast.show");
                 ( "data",
-                  Json.Object
+                  crate::json::Object
                     [
-                      ("message", Json.String message);
-                      ("variant", Json.String "info");
+                      ("message", crate::json::String message);
+                      ("variant", crate::json::String "info");
                     ] );
               ]))
 }
@@ -801,10 +801,10 @@ pub fn wakeup_toast(id: RtAny, event: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn fire_wakeup(id: RtAny, owner: RtAny, event: RtAny, at_epoch_ms: RtAny) -> RtAny {
       let envelope =
-        Json.Object
+        crate::json::Object
           [
-            ("type", Json.String "wakeup");
-            ("id", Json.String id);
+            ("type", crate::json::String "wakeup");
+            ("id", crate::json::String id);
             ("event", event);
             ("atEpochMs", epoch_ms_json at_epoch_ms);
           ]
@@ -847,9 +847,9 @@ pub fn wakeup_schedule(caller: RtAny, params: RtAny) -> RtAny {
       in
       let* event =
         match Json.find "event" params with
-        | Some (Json.Object _ as event) -> Ok event
-        | Some (Json.String text) when String.trim text <> "" ->
-            Ok (Json.String text)
+        | Some (crate::json::Object _ as event) -> Ok event
+        | Some (crate::json::String text) when String.trim text <> "" ->
+            Ok (crate::json::String text)
         | _ ->
             Error
               "wakeup.schedule requires params.event as an object or a \
@@ -896,7 +896,7 @@ pub fn wakeup_schedule(caller: RtAny, params: RtAny) -> RtAny {
         wait ()
       ;
       ignore (rt_thread_create timer ());
-      Ok (Json.Object [])
+      Ok (crate::json::Object [])
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
@@ -904,7 +904,7 @@ pub fn wakeup_cancel(params: RtAny) -> RtAny {
       let* params = params_object "wakeup.cancel" params ;
       let* id = required_string "wakeup.cancel" params "id" max_length: 256 ;
       with_hooks_lock (fun () -> rt_hashtbl_remove wakeups id);
-      Ok (Json.Object [])
+      Ok (crate::json::Object [])
 }
 
 /* ---- quota ---- */
@@ -919,25 +919,25 @@ pub fn quota_query(params: RtAny) -> RtAny {
       | Some handler -> (
           match
             (try handler provider_id
-             with exn -> Error (crate::printexc::to_string exn))
+             with exn -> Error ( crate_::printexc::to_string exn))
           with
-          | Ok (Json.Array _ as result) -> Ok result
+          | Ok (crate::json::Array _ as result) -> Ok result
           | Ok _ -> Error "quota.query handler returned a non-array result"
           | Error message -> Error ("quota.query handler failed: " + message))
       | None ->
           Ok
-            (Json.Array
+            (crate::json::Array
                [
-                 Json.Object
+                 crate::json::Object
                    [
                      ( "providerID",
                        match provider_id with
-                       | Some provider_id -> Json.String provider_id
-                       | None -> Json.Null );
-                     ("used", Json.Null);
-                     ("limit", Json.Null);
-                     ("resetsAt", Json.Null);
-                     ("source", Json.String "unknown");
+                       | Some provider_id -> crate::json::String provider_id
+                       | None -> crate::json::Null );
+                     ("used", crate::json::Null);
+                     ("limit", crate::json::Null);
+                     ("resetsAt", crate::json::Null);
+                     ("source", crate::json::String "unknown");
                    ];
                ])
 }

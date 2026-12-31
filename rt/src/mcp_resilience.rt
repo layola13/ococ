@@ -4,43 +4,48 @@
    server keeps across a drop or restart (kv key mcp/tools/<sha256>,
    30-day TTL pruned once per pool). */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub struct Retained {
-    pub tools: crate::mcp::tool list,
+    pub tools: Vec<crate::mcp::Tool>,
     pub instructions: Option<String>,
-    pub skills: crate::mcp::skill list,
-}
+    pub skills: Vec<crate::mcp::Skill>,
 
-pub struct Retry {
-     failures : i64; retry_at : i64 }
-    
 }
+pub struct Retry { pub failures: i64, pub retry_at: i64  }
+    
 pub fn backoff_ms() {
     1_000
+
 }
 pub fn max_backoff_ms() {
     10_000
 
+
 }
-pub fn next_retry(previous: _, now: _) {
-  let mut failures = (match previous with Some r -> r.failures | None -> 0) + 1;
+pub fn next_retry(previous: RtAny, now: RtAny) {
+  let failures = (match previous { Some(r) -> r.failures | None -> 0) + 1;
   {
     failures;
     retry_at =
       now + min (backoff_ms * (1 << (failures - 1))) max_backoff_ms;
   }
 
-}
+
+
+}}
 pub fn cold_start_backoff_ms() {
     2_000
+
 }
 pub fn cold_start_retries() {
     6
 
 /* Backoff for a server that never connected: 2s, 8s, 32s, 128s,
    512s, 2048s, then no more retries. */
+
 }
-pub fn next_cold_start_retry(previous: _, now: _) {
-  let mut failures = (match previous with Some r -> r.failures | None -> 0) + 1;
+pub fn next_cold_start_retry(previous: RtAny, now: RtAny) {
+  let mut failures = (match previous { Some(r) -> r.failures | None -> 0) + 1;
   if failures > cold_start_retries { None
   } else {
     let mut pow4 = function 0 -> 1 | n -> 4 * pow4 (n - 1);
@@ -50,53 +55,61 @@ pub fn next_cold_start_retry(previous: _, now: _) {
         retry_at = now + (cold_start_backoff_ms * pow4 (failures - 1));
       }
 
-}
+
+
+
+}}}
 pub fn saved_prefix() {
     "mcp/tools/"
+
 }
 pub fn saved_ttl_ms() {
     30 * 24 * 60 * 60 * 1000
 
 /* Canonical JSON: object keys sorted recursively
    (util/canonical-json.ts). */
+
 }
 pub fn canonical_json() {
     function
-  crate::json::Array items => 
-      "[" + String::concat "," (list::map canonical_json items) + "]"
-  crate::json::Object fields => 
+  crate::json::Array(items) => 
+      "[" + String::concat "," (list_::map canonical_json items) + "]"
+  crate::json::Object(fields) => 
       let mut fields = 
         list::sort (fun (a, _) (b, _) -> String::compare a b) fields
       "{"
       + String::concat ","
-          (list::map
-             (fun (key, value) ->
-               crate::json::to_string (crate::json::String key) + ":" + canonical_json value)
+          (list_::map
+             (|key, value|
+               crate::json::Jsono_string (crate::json::String(key)) + ":" + canonical_json value)
              fields)
       + "}"
-  value => crate::json::to_string value
+  value => crate::json::Jsono_string(value)
+
 
 }
 pub fn non_empty() {
     function
   None => crate::json::Null
   Some [] => crate::json::Null
-  Some pairs => 
-      crate::json::Object (list::map (fun (k, v) -> (k, crate::json::String v)) pairs)
+  Some(pairs) => 
+      crate::json::Object (list_::map (|k, v| (k, crate::json::String(v))) pairs)
+
 
 }
 pub fn opt_string() {
-    function Some text -> crate::json::String text | None -> crate::json::Null
+    function Some(text) -> crate::json::String text | None -> crate::json::Null
 
 /* Cache key for a server's saved tool listing: hashes only fields
    that can change which tools or instructions are returned, leaving
    out app version, timeouts, protocol, and OAuth transport
    settings. */
+
 }
-pub fn saved_key(workspace_id: Option<_>, credential: Option<_>, cwd: Option<_>, config: Mcp.server_config) {
+pub fn saved_key(workspace_id: Option<RtAny>, credential: Option<RtAny>, cwd: Option<RtAny>, config: crate::mcp::ServerConfig) {
   let mut body = 
     match config {
-    crate::mcp::Remote remote => 
+    crate::mcp::Remote(remote) => 
         crate::json::Object
           [
             ("workspaceID", opt_string workspace_id);
@@ -104,7 +117,7 @@ pub fn saved_key(workspace_id: Option<_>, credential: Option<_>, cwd: Option<_>,
             ("url", crate::json::String remote.url);
             ("credential", opt_string credential);
             ("headers", non_empty remote.headers);
-            ("codemode", crate::json::Bool (remote.codemode != Some false));
+            ("codemode", crate::json::Bool (remote.codemode != Some(false)));
             /* Transport and enablement settings do not change which
                tools a server lists. */
             ("timeout", crate::json::Null);
@@ -115,12 +128,12 @@ pub fn saved_key(workspace_id: Option<_>, credential: Option<_>, cwd: Option<_>,
             /* Servers that use an identity save no listing, so the
                key leaves it out and stays as it was. */
           ]
-    crate::mcp::Local local => 
+    crate::mcp::Local(local) => 
         crate::json::Object
           [
             ("workspaceID", opt_string workspace_id);
             ("type", crate::json::String "local");
-            ("command", crate::json::Array (list::map (|p| crate::json::String p) local.command));
+            ("command", crate::json::Array (list_::map (|p| crate::json::String(p)) local.command));
             ("cwd", opt_string cwd);
             ("environment", non_empty local.environment);
             ("timeout", crate::json::Null);
@@ -133,65 +146,75 @@ pub fn saved_key(workspace_id: Option<_>, credential: Option<_>, cwd: Option<_>,
 
 /* ---------- saved listing codec (resilience.ts Saved schema) ---------- */
 
-}
-pub fn tool_to_json(tool: Mcp.tool) {
+
+
+}}
+pub fn tool_to_json(tool: crate::mcp::Tool) {
   crate::json::Object
     ([ ("name", crate::json::String tool.name) ]
     /*RT-TODO: list append @*/ + (match tool.title {
-       Some title => [ ("title", crate::json::String title) ]
+       Some(title) => [ ("title", crate::json::String(title)) ]
        None => [])
     /*RT-TODO: list append @*/ + (match tool.description {
-       Some description => [ ("description", crate::json::String description) ]
+       Some(description) => [ ("description", crate::json::String(description)) ]
        None => [])
     /*RT-TODO: list append @*/ + [ ("inputSchema", tool.input_schema) ]
     /*RT-TODO: list append @*/ + (match tool.output_schema {
-       Some schema => [ ("outputSchema", schema) ]
+       Some(schema) => [ ("outputSchema", Schema) ]
        None => [])
     /*RT-TODO: list append @*/ + (match tool.annotations {
-       Some annotations => [ ("annotations", annotations) ]
+       Some(annotations) => [ ("annotations", Annotations) ]
        None => [])
     /*RT-TODO: list append @*/ + (match tool.meta {
-       Some meta => [ ("_meta", meta) ]
+       Some(meta) => [ ("_meta", Meta) ]
        None => []))
 
-}
-pub fn encode_saved(updated: _, retained: retained) {
+
+
+}}}}}}
+pub fn encode_saved(updated: RtAny, retained: Retained) {
   crate::json::Object
     ([ ("updated", crate::json::Number (string_of_int updated)) ]
     /*RT-TODO: list append @*/ + (match retained.instructions {
-       Some instructions => [ ("instructions", crate::json::String instructions) ]
+       Some(instructions) => [ ("instructions", crate::json::String(instructions)) ]
        None => [])
     /*RT-TODO: list append @*/ + [
         ( "skills",
-          crate::json::Array (list::map (fun (skill : crate::mcp::skill) -> skill.raw) retained.skills) );
+          crate::json::Array (list_::map (|skill : crate::mcp::skill| skill.raw) retained.skills) ),
         ( "tools",
-          crate::json::Array (list::map tool_to_json retained.tools) );
+          crate::json::Array (list_::map tool_to_json retained.tools) ),
       ])
 
-}
-pub fn string_field(fields: _, name: _) {
-  match list::assoc_opt name fields {
-  Some (crate::json::String value) => Some value
+
+
+}}
+pub fn string_field(fields: RtAny, name: RtAny) {
+  Vec<Match>::assoc_opt name fields {
+  Some (crate::json::String(value)) => Some(value)
   _ => None
 
-}
-pub fn object_field(fields: _, name: _) {
-  match list::assoc_opt name fields {
-  Some (crate::json::Object _ as value) => Some value
+
+
+}}
+pub fn object_field(fields: RtAny, name: RtAny) {
+  Vec<Match>::assoc_opt name fields {
+  Some (crate::json::Object _ as value) => Some(value)
   _ => None
 
 /* One saved tool: name and an object inputSchema { // RT-TODO: with type object
    are required; the rest only when rightly typed. */
-}
-pub fn tool_of_json(server: _) {
+
+
+}}
+pub fn tool_of_json(server: RtAny) {
     function
-  crate::json::Object fields => (
+  crate::json::Object(fields) => (
       match (string_field fields "name", object_field fields "inputSchema") {
-      Some name, Some (crate::json::Object schema as input_schema)
-        when string_field schema "type" = Some "object" ->
+      Some(name), Some (crate::json::Object schema as input_schema)
+        when string_field schema "type" = Some("object") ->
           Some
             {
-              crate::mcp::server;
+              crate::mcp::Server,
               name;
               title = string_field fields "title";
               description = string_field fields "description";
@@ -207,20 +230,22 @@ pub fn tool_of_json(server: _) {
 /* decodeSaved: anything off-schema is a miss. Skills are checked
    against the skill schema when read back (decodeSkills drops the
    entries that do not parse). */
-}
-pub fn decode_saved(server: _) {
+
+
+}}
+pub fn decode_saved(server: RtAny) {
     function
-  Some (crate::json::Object fields) => (
-      match list::assoc_opt "updated" fields {
-      Some (crate::json::Number _) => (
-          match list::assoc_opt "tools" fields {
-          Some (crate::json::Array items) => 
+  Some (crate::json::Object(fields)) => (
+      Vec<Match>::assoc_opt "updated" fields {
+      Some (crate::json::Number(_)) => (
+          Vec<Match>::assoc_opt "tools" fields {
+          Some (crate::json::Array(items)) => 
               let mut tools = list::map (tool_of_json server) items;
-              if list::exists option::is_none tools { None
+              Vec<If>::Option<Exists>::is_none tools { None
               } else {
                 let mut skills = 
-                  match list::assoc_opt "skills" fields {
-                  Some (crate::json::Array entries) => 
+                  Vec<Match>::assoc_opt "skills" fields {
+                  Some (crate::json::Array(entries)) => 
                       list::filter_map crate::mcp::decode_skill entries
                   _ => []
                 Some
@@ -236,13 +261,15 @@ pub fn decode_saved(server: _) {
 /* Prunes expired saved tool listings: rows under the prefix last
    updated before the TTL, or with no updated stamp, that landed no
    later than the scan. */
-}
-pub fn prune(db: _) {
+
+
+}}}}}
+pub fn prune(db: RtAny) {
   let mut scanned_at = crate::sqlite_store::now_ms ();
   let mut before = i64::sub scanned_at (i64::of_int saved_ttl_ms);
   let mut end_condition = 
     match crate::kv::prefix_end saved_prefix {
-    Some end_ => " AND key < " + crate::sqlite_store::sql_text end_
+    Some(end_) => " AND key < " + crate::sqlite_store::sql_text end_
     None => ""
   ignore
     (crate::sqlite_store::exec db
@@ -251,4 +278,6 @@ pub fn prune(db: _) {
        + " AND (time_updated < " + i64::to_string before
        + " OR json_extract(value, '$.updated') IS NULL);"))
 
-}
+
+
+}}

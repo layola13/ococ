@@ -380,11 +380,11 @@ pub fn gf_mul(mut a: String, b: String) {
 
 // RT-TODO: module-level value aes_sbox needs lazy static in compile phase.
 
-pub static aes_sbox: String = (let inverse = (0..256).map(|_i| (|a| { if (a == 0) { 0 } else { { let pow = |base, exp, acc| { if (exp == 0) { acc } else { pow((gf_mul(base, base)), ((exp >> 1)), (if ((exp & 1) == 1) { gf_mul(acc, base) } else { acc })) } }; /* RT-TODO inner recursive fn -> closure */
+pub static aes_sbox: String = { let inverse = (0..256).map(|_i| (|a| { if (a == 0) { 0 } else { { let pow = |base, exp, acc| { if (exp == 0) { acc } else { pow((gf_mul(base, base)), ((exp >> 1)), (if ((exp & 1) == 1) { gf_mul(acc, base) } else { acc })) } }; /* RT-TODO inner recursive fn -> closure */
 pow(a, 254, 1) } } })(_i)).collect::<Vec<_>>();
 (0..256).map(|_i| (|i| { let x = inverse[i as usize];
 let rotl = |v, n| { (((((v << n)) | ((v >> ((8 - n)))))) & 0xff) }; /* RT-TODO inner recursive fn -> closure */
-(((((x ^ rotl(x, 1)) ^ rotl(x, 2)) ^ rotl(x, 3)) ^ rotl(x, 4)) ^ 0x63) })(_i)).collect::<Vec<_>>());
+(((((x ^ rotl(x, 1)) ^ rotl(x, 2)) ^ rotl(x, 3)) ^ rotl(x, 4)) ^ 0x63) })(_i)).collect::<Vec<_>>() };
 
 // RT-TODO: return type of aes256_round_keys to pin in compile phase.
 

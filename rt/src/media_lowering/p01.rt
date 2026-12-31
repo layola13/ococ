@@ -246,15 +246,14 @@ pub fn is_hash(value: &str) { // RT-TODO: signature types for is_hash
 pub fn stored_hash_of_uri(__arg: RtTodo) { // RT-TODO: signature types for stored_hash_of_uri
     match __arg { /*function*/
       Some(uri)
-        when rt_string_length(uri) > 6 && rt_string_sub(uri, 0, 6) == "media:"
-             && is_hash (rt_string_sub(uri, 6, (rt_string_length(uri) - 6))) ->
+        if rt_string_length(uri) > 6 && rt_string_sub(uri, 0, 6) == "media:"
+             && is_hash(rt_string_sub(uri, 6, (rt_string_length(uri) - 6))) => {
           Some (rt_string_sub(uri, 6, (rt_string_length(uri) - 6)))
       } /*close-arm*/
       _ => { None
     } /*close-arm*/
     } /*close-function*/
 }
-
 pub fn read_file_base64(path: &str) { // RT-TODO: signature types for read_file_base64
       match rt_try(|| {
         let ic = open_in_bin path;
@@ -382,7 +381,7 @@ pub fn stored_hashes(messages: Vec<RtTodo>) { // RT-TODO: signature types for st
 
 // ---------- to-llm-message attachment content ----------
 
-pub static image_mimes = vec![ "image/png", "image/jpeg", "image/gif", "image/webp" ]; // RT-TODO: lazy static init
+pub const image_mimes: &[&str] = &[ "image/png", "image/jpeg", "image/gif", "image/webp" ];
 
 pub fn is_media_attachment(file: Attachment) { // RT-TODO: signature types for is_media_attachment
       rt_list_mem(file.mime, image_mimes)
@@ -420,8 +419,7 @@ pub fn attachment_location(file: Attachment) { // RT-TODO: signature types for a
               } else {
                 match rt_string_index_opt(rest, b'/') {
                 Some(i)
-                  when rt_string_lowercase_ascii((rt_string_sub(rest(0, i))))
-                       == "localhost" ->
+                  if rt_string_lowercase_ascii(rt_string_sub(rest, 0, i)) == "localhost" => {
                     Some (rt_string_sub(rest, i, (rt_string_length(rest) - i)))
                 } /*close-arm*/
                 _ => { None
@@ -465,7 +463,8 @@ pub fn attachment_location(file: Attachment) { // RT-TODO: signature types for a
       } /*close-arm*/
       } /*close-match*/
 }
-
+}}}
+}
 pub fn text_attachment(file: Attachment) { // RT-TODO: signature types for text_attachment
       let label =
         match file.name {
@@ -550,7 +549,7 @@ pub fn media_label(file: Attachment, label_all_inline: RtTodo) { // RT-TODO: sig
         let mention_name =
           match file.mention_text {
           Some(mention)
-            when rt_string_length(mention) > 0 && mention.as_bytes()[(0) as usize] == b'@' ->
+            if rt_string_length(mention) > 0 && mention.as_bytes()[(0) as usize] == b'@' => {
               Some (rt_string_sub(mention, 1, (rt_string_length(mention) - 1)))
           } /*close-arm*/
           _ => { None
@@ -562,7 +561,7 @@ pub fn media_label(file: Attachment, label_all_inline: RtTodo) { // RT-TODO: sig
             let mention = rt_option_get(file.mention_text);
             match file.name {
             Some(name)
-              when name != mention_name && get_filename(name) != mention_name ->
+              if name != mention_name && get_filename(name) != mention_name => {
                 Some (format!("Attached file (%s): %s", mention, name))
             } /*close-arm*/
             _ => { 
@@ -597,9 +596,8 @@ pub fn media_label(file: Attachment, label_all_inline: RtTodo) { // RT-TODO: sig
             } /*close-if*/
         } /*close-arm*/
         } /*close-match*/
-      } /*close-if*/
-}
-
+       /*close-if*/
+}}
 pub fn file_extension(file: Attachment) { // RT-TODO: signature types for file_extension
       let from_name =
         match file.name /*record*/ {
@@ -608,13 +606,11 @@ pub fn file_extension(file: Attachment) { // RT-TODO: signature types for file_e
         Some(name) => { (
             match rt_string_rindex_opt(name, b'.') {
             Some(i)
-              when i > 0
+              if i > 0
                    && (match rt_string_rindex_opt(name, b'/') {
-                       Some(slash) => { i > slash + 1
-                       } /*close-arm*/
-                       None => { true) ->
-                   } /*close-arm*/
-                   } /*close-match*/
+                       Some(slash) => { i > slash + 1 }
+                       None => { true }
+                   }) => {
                 rt_string_sub(name, i, (rt_string_length(name) - i))
             } /*close-arm*/
             _ => { "")
@@ -641,9 +637,9 @@ pub fn file_extension(file: Attachment) { // RT-TODO: signature types for file_e
         let mime = crate::mime::essence(file.mime);
         match
           rt_list_find_opt((|(_, candidate)| candidate == mime)) crate::mime::extensions
-        with
-        | Some (extension, _) -> Some ("." + /*^*/ extension)
-        | None -> (
+        {
+        Some((extension, _)) => { Some("." + /*^*/ extension) }
+        None => { (
             match rt_list_assoc_opt(mime) crate::mime::extension_aliases {
             Some(extension) => { Some ("." + /*^*/ extension)
             } /*close-arm*/
@@ -651,9 +647,10 @@ pub fn file_extension(file: Attachment) { // RT-TODO: signature types for file_e
             } /*close-arm*/
             } /*close-match*/
       } /*close-if*/
-}
+
 
 // storedFile: names the read-only stored file, with the copy hint.
+}}}
 pub fn stored_file(file: Attachment, saved_path: RtTodo, viewable: RtTodo) { // RT-TODO: signature types for stored_file
       let label =
         rt_string_concat(" ")

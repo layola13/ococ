@@ -3,16 +3,16 @@
 
 pub fn write_stored_json<T0, T1>(path: T0, json: T1) {
   /*RT-TODO try*/
-    let dir = crate::filename::dirname path ;
+    let dir = crate::filename::dirname(path) ;
     let /*RT-TODO rec*/ mkdir_p dir =
-      if dir != "" && dir != "." && !(crate::sys::file_exists dir) { /*RT-TODO if-then*/ {
-        mkdir_p (crate::filename::dirname dir);
-        /*RT-TODO try*/ crate::unix::mkdir dir 0o755 /*RT-TODO with*/ crate::unix::unix_error _ -> ()
+      if dir != "" && dir != "." && !(crate::sys::file_exists(dir)) { {
+        mkdir_p (crate::filename::dirname(dir));
+        /*RT-TODO try*/ crate::unix::mkdir(dir, 0)o755 /*RT-TODO with*/ crate::unix::unix_error(_) -> ()
       }
     ;
     mkdir_p dir;
     let channel = open_out_bin path ;
-    output_string channel (crate::json::to_string json);
+    output_string channel (crate::json::to_string(json));
     close_out channel
   /*RT-TODO with*/ _ -> ()
 
@@ -30,6 +30,7 @@ pub fn write_stored_json<T0, T1>(path: T0, json: T1) {
 }
 
 
+}
 pub struct StoredLayout {
     pub vertical_tabs_width: Option<i64>,
     pub sidebar_stored_width: Option<i64>,
@@ -43,83 +44,86 @@ pub struct StoredLayout {
 
 pub fn empty_layout() {
   {
-    vertical_tabs_width:  None;
-    sidebar_stored_width:  None;
-    pane_stored_width:  None;
-    tabs_hidden:  false;
-    tabs_hidden_hinted:  false;
-    sidebar_layout:  None;
-    sidebar_locked:  false;
+    vertical_tabs_width:  None,
+    sidebar_stored_width:  None,
+    pane_stored_width:  None,
+    tabs_hidden:  false,
+    tabs_hidden_hinted:  false,
+    sidebar_layout:  None,
+    sidebar_locked:  false,
   }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn layout_file_path() {
-  let state = (crate::platform::paths::of_env crate::sys::getenv_opt).crate::platform::paths::state ;
-  crate::filename::concat state "latest/tui/layout.json"
+  let state = (crate::platform::paths::of_env(crate)::sys::getenv_opt).crate::platform::paths::state ;
+  crate::filename::concat(state, "latest/tui/layout.json")
 }
 
 
-pub fn layout_width_of_json() {
- match /*RT-TODO function*/
-  Some (crate::json::number raw) => (
+pub fn layout_width_of_json<T0>(arg0: T0) { match arg0 {
+  Some(crate::json::number(raw)) => (
       // as_u64: integer syntax only, no sign, fits u64
       let digits =
-        crate::string::length raw > 0
-        && crate::string::for_all (|c| c >= '0' && c <= '9') raw
+        crate::string::length(raw) > 0
+        && crate::string::for_all((|c| c >= '0' && c <= '9'), raw)
       ;
-      if !digits { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/
-        match crate::int64::of_string_opt raw /*RT-TODO with*/
-        Some value if /*RT-TODO guard*/ value >= 0L =>
-            Some (crate::int64::to_int (crate::int64::rem value 65536L))
-        _: > (
+      if !digits { None
+      } else {
+        match crate::int64::of_string_opt(raw) {
+        Some(value) if value >= 0L =>
+            Some(crate::int64::to_int((crate::int64::rem(value, 65536)L))),
+        _ => (
             // past i64 but inside u64: reduce the digits
             let /*RT-TODO rec*/ reduce acc i =
-              if i = crate::string::length raw { /*RT-TODO if-then*/ acc
-              } else { /*RT-TODO else*/
+              if i == crate::string::length(raw) { acc
+              } else {
                 reduce
-                  ((acc * 10 + (crate::char::code raw.[i] - crate::char::code '0'))
+                  ((acc * 10 + (crate::char::code(raw).[i] - crate::char::code('0')))
                    % 65536)
                   (i + 1)
             ;
             // serde_json reads an integer past u64::MAX as f64,
 // so as_u64 is None there, not a wrapped width
             if
-              crate::string::length raw > 20
-              || (crate::string::length raw = 20
+              crate::string::length(raw) > 20
+              || (crate::string::length(raw) = 20
                  && raw > "18446744073709551615")
-            { /*RT-TODO if-then*/ None
-            } else { /*RT-TODO else*/ Some (reduce 0 0)))
-  _: > None
+            { None
+            } else { Some(reduce 0 0))),
+        }
+  _ => None,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn layout_of_json() {
- match /*RT-TODO function*/
-  Some (crate::json::object _ as json) =>
-      let width key = layout_width_of_json (crate::json::find key json) ;
+}}}
+pub fn layout_of_json<T0>(arg0: T0) { match arg0 {
+  Some(crate::json::object(_) as json) =>
+      let width = |key| layout_width_of_json (crate::json::find(key, json)) ;
       {
-        vertical_tabs_width:  width "verticalTabsWidth";
-        sidebar_stored_width:  width "sidebarWidth";
+        vertical_tabs_width:  width "verticalTabsWidth",
+        sidebar_stored_width:  width "sidebarWidth",
         pane_stored_width: 
-          (match width "paneWidth" /*RT-TODO with*/
-           Some _ as stored => stored
+          (match width "paneWidth" {
+           Some _ as stored => stored,
            None => width "terminalWidth");
-        tabs_hidden:  crate::json::find "tabsHidden" json = Some (crate::json::bool true);
+          }
+        tabs_hidden:  crate::json::find("tabsHidden", json) = Some(crate::json::bool(true));
         tabs_hidden_hinted: 
-          crate::json::find "tabsHiddenHinted" json = Some (crate::json::bool true);
+          crate::json::find("tabsHiddenHinted", json) = Some(crate::json::bool(true));
         sidebar_layout: 
-          crate::option::bind (crate::json::find "sidebar" json) crate::json::as_string;
+          crate::option::bind((crate::json::find("sidebar", json)), crate)::json::as_string;
         sidebar_locked: 
-          crate::json::find "sidebarLocked" json = Some (crate::json::bool true);
-      }
-  _: > empty_layout
+          crate::json::find("sidebarLocked", json) = Some(crate::json::bool(true));
+      },
+  _ => empty_layout,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn load_layout<T0>(path: T0) {
-  let path = crate::option::value path /*RT-TODO label*/ default: (layout_file_path ()) ;
+  let path = crate::option::value(path) , (layout_file_path ()) ;
   layout_of_json (read_tabs_file path)
 
 // save_layout: one key merged into the stored object under the
@@ -129,34 +133,34 @@ pub fn load_layout<T0>(path: T0) {
 
 
 pub fn save_layout_value<T0, T1, T2>(path: T0, key: T1, value: T2) {
-  let path = crate::option::value path /*RT-TODO label*/ default: (layout_file_path ()) ;
-  match read_tabs_file path /*RT-TODO with*/
-  Some (crate::json::array _ as stored) => write_stored_json path stored
-  _: > write_stored_json path (merge_stored_field path key value)
+  let path = crate::option::value(path) , (layout_file_path ()) ;
+  match read_tabs_file path {
+  Some(crate::json::array(_) as stored) => write_stored_json path stored,
+  _ => write_stored_json path (merge_stored_field path key value)
 
 // sidebar/footer.tsx storage.store("getting-started",
 // {initial:{dismissed:false}}): state/<channel>/tui/
 // getting-started.json (context/storage.tsx).
-}
+}}
 
 
 pub fn onboarding_file_path() {
-  let state = (crate::platform::paths::of_env crate::sys::getenv_opt).crate::platform::paths::state ;
-  crate::filename::concat state "latest/tui/getting-started.json"
+  let state = (crate::platform::paths::of_env(crate)::sys::getenv_opt).crate::platform::paths::state ;
+  crate::filename::concat(state, "latest/tui/getting-started.json")
 }
 
 
 pub fn onboarding_dismissed<T0>(path: T0) {
-  let path = crate::option::value path /*RT-TODO label*/ default: (onboarding_file_path ()) ;
-  match read_tabs_file path /*RT-TODO with*/
-  Some json => crate::json::find "dismissed" json = Some (crate::json::bool true)
-  None => false
-}
+  let path = crate::option::value(path) , (onboarding_file_path ()) ;
+  match read_tabs_file path {
+  Some(json) => crate::json::find("dismissed", json) = Some(crate::json::bool(true)),
+  None => false,
+}}
 
 
 pub fn dismiss_onboarding<T0>(path: T0) {
-  let path = crate::option::value path /*RT-TODO label*/ default: (onboarding_file_path ()) ;
-  write_stored_json path (merge_stored_field path "dismissed" (crate::json::bool true))
+  let path = crate::option::value(path) , (onboarding_file_path ()) ;
+  write_stored_json path (merge_stored_field path "dismissed" (crate::json::bool(true)))
 
 
 // feature-plugins/sidebar/{mcp,todo}.tsx storage.store("view",
@@ -168,22 +172,22 @@ pub fn dismiss_onboarding<T0>(path: T0) {
 
 
 pub fn sidebar_view_path<T0>(plugin: T0) {
-  let state = (crate::platform::paths::of_env crate::sys::getenv_opt).crate::platform::paths::state ;
-  crate::filename::concat state ("latest/tui/plugin."  /*RT-TODO concat*/ +  plugin  /*RT-TODO concat*/ +  ".view.json")
+  let state = (crate::platform::paths::of_env(crate)::sys::getenv_opt).crate::platform::paths::state ;
+  crate::filename::concat(state, ("latest/tui/plugin."  /*RT-TODO concat*/ +  plugin  /*RT-TODO concat*/ +  ".view.json"))
 }
 
 
 pub fn load_sidebar_open<T0, T1>(path: T0, plugin: T1) {
-  let path = crate::option::value path /*RT-TODO label*/ default: (sidebar_view_path plugin) ;
-  match read_tabs_file path /*RT-TODO with*/
-  Some json => crate::json::find "open" json != Some (crate::json::bool false)
-  None => true
-}
+  let path = crate::option::value(path) , (sidebar_view_path plugin) ;
+  match read_tabs_file path {
+  Some(json) => crate::json::find("open", json) != Some(crate::json::bool(false)),
+  None => true,
+}}
 
 
 pub fn save_sidebar_open<T0, T1, T2>(path: T0, plugin: T1, open_: T2) {
-  let path = crate::option::value path /*RT-TODO label*/ default: (sidebar_view_path plugin) ;
-  write_stored_json path (merge_stored_field path "open" (crate::json::bool open_))
+  let path = crate::option::value(path) , (sidebar_view_path plugin) ;
+  write_stored_json path (merge_stored_field path "open" (crate::json::bool(open_)))
 }
 
 
@@ -232,75 +236,82 @@ pub fn save_compaction_open<T0, T1>(path: T0, open_: T1) {
 
 pub fn tab_detail<T0, T1, T2, T3>(project: T0, current: T1, default_branch: T2, worktree: T3) {
   let branch =
-    if worktree && current != default_branch { /*RT-TODO if-then*/ current } else { /*RT-TODO else*/ None
+    if worktree && current != default_branch { current } else { None
   ;
-  match (branch, project) /*RT-TODO with*/
-  Some branch, project if /*RT-TODO guard*/ branch != "" && project != "" =>
-      project  /*RT-TODO concat*/ +  " ⎇ "  /*RT-TODO concat*/ +  branch
-  Some branch, _ => branch
+  match (branch, project) {
+  Some(branch), project if branch != "" && project != "" =>
+      project  /*RT-TODO concat*/ +  " ⎇ "  /*RT-TODO concat*/ +  branch,
+  (Some(branch), _) => branch,
   None, project => project
 
 // session-tabs-model.ts openSessionTab: an existing tab only
 // refreshes a truthy, changed title, and only the first tab
 // with that id (map over position === index).
+}}
+
+
 }
-
-
 pub fn open_tab<T0, T1>(tabs: T0, tab: T1) {
-  match find_index (|t| t.session_id = tab.session_id) tabs /*RT-TODO with*/
-  Some index => (
-      match tab.title /*RT-TODO with*/
-      Some title if /*RT-TODO guard*/ title != "" =>
+  match find_index (|t| t.session_id = tab.session_id) tabs {
+  Some(index) => (
+      match tab.title {
+      Some(title) if title != "" =>
           crate::list::mapi
             (|i, t|
-              if i = index && t.title != Some title { /*RT-TODO if-then*/
-                { t /*RT-TODO with*/ title = Some title }
-              } else { /*RT-TODO else*/ t)
-            tabs
-      _: > tabs)
+              if i == index && t.title != Some title {
+                { title: Some(title), ..t }
+              } else { t)
+            tabs,
+      _ => tabs),
+      },
   None => tabs /*RT-TODO append*/ + [ tab ]
 
 // session-tabs-model.ts closeSessionTab: neighbour right then
 // left; an already-removed tab (another TUI closed it) still
 // picks the neighbour at its last known index.
+}}
+
+
 }
-
-
 pub fn close_tab<T0, T1, T2>(last_index: T0, tabs: T1, session_id: T2) {
-  let /*RT-TODO rec*/ go index = match /*RT-TODO function*/
+  let /*RT-TODO rec*/ go index = match arg0 {
     Vec::new() =>
         ( tabs,
-          match last_index /*RT-TODO with*/
-          None => None
-          Some last if /*RT-TODO guard*/ last < 0 || tabs = Vec::new() => None
-          Some last => (
+          match last_index {
+          None => None,
+          Some(last) if last < 0 || tabs = Vec::new() => None,
+          Some(last) => (
               // closeSessionTab: tabs[min(last, length - 1)] is
-// undefined for a negative index or an empty list
+// undefined for a negative index or an empty list_
               match
-                crate::list::nth_opt tabs (min last (crate::list::length tabs - 1))
+                crate::list::nth_opt(tabs, (min last (crate::list::length(tabs) - 1)))
               /*RT-TODO with*/
-              Some tab => Some tab.session_id
-              None => None) )
-    t /*RT-TODO cons*/ :: rest =>
-        if t.session_id = session_id { /*RT-TODO if-then*/
+              Some(tab) => Some(tab.session_id)
+              None => None) ),
+          }
+    [t, rest @ ..] =>
+        if t.session_id == session_id {
           let next =
-            match rest /*RT-TODO with*/
-            next /*RT-TODO cons*/ :: _ => Some next.session_id
+            match rest {
+            [next, _ @ ..] => Some(next.session_id),
             Vec::new() =>
-                if index = 0 { /*RT-TODO if-then*/ None
-                } else { /*RT-TODO else*/ Some (crate::list::nth tabs (index - 1)).session_id
+                if index == 0 { None
+                } else { Some(crate::list::nth(tabs, (index - 1))).session_id,
+            }
           ;
           // closeSessionTab filters every tab with the id, not
 // just the first match
-          (crate::list::filter (|t| t.session_id != session_id) tabs, next)
-        } else { /*RT-TODO else*/ go (index + 1) rest
+          (crate::list::filter((|t| t.session_id != session_id), tabs), next)
+        } else { go (index + 1) rest,
+  }
   ;
   go 0 tabs
 }
 
 
+}}
 pub struct ClosedTab {
-    pub tab: tab,
+    pub tab: Tab,
     pub index: i64,
 }
 
@@ -310,43 +321,46 @@ pub const CLOSED_TAB_LIMIT: i64 = 25; // RT-TODO: value closed_tab_limit
 
 pub fn record_closed<T0, T1, T2>(stack: T0, tab: T1, index: T2) {
   let kept =
-    crate::list::filter (|entry| entry.tab.session_id != tab.session_id) stack
-    /*RT-TODO append*/ + [ { tab; index } ]
+    crate::list::filter((|entry| entry.tab.session_id != tab.session_id), stack)
+    /*RT-TODO append*/ + [ { tab, index } ]
   ;
-  let excess = crate::list::length kept - closed_tab_limit ;
-  if excess <= 0 { /*RT-TODO if-then*/ kept
-  } else { /*RT-TODO else*/ crate::list::filteri (|i, _| i >= excess) kept
+  let excess = crate::list::length(kept) - closed_tab_limit ;
+  if excess <= 0 { kept
+  } else { crate::list::filteri((|i, _| i >= excess), kept)
 }
 
 
+}
 pub fn reopen_tab<T0, T1>(stack: T0, tabs: T1) {
-  let /*RT-TODO rec*/ go = match /*RT-TODO function*/
-    Vec::new() => (Vec::new(), None, None)
-    entry /*RT-TODO cons*/ :: rest =>
-        if crate::list::exists (|t| t.session_id = entry.tab.session_id) tabs
-        { /*RT-TODO if-then*/ go rest
-        } else { /*RT-TODO else*/
+  let /*RT-TODO rec*/ go = match arg0 {
+    Vec::new() => (Vec::new(), None, None),
+    [entry, rest @ ..] =>
+        if crate::list::exists((|t| t.session_id = entry.tab.session_id), tabs)
+        { go rest
+        } else {
           // reopenSessionTab splice(min(index, length)): a negative
 // index counts back from the end
           let at =
-            if entry.index < 0 { /*RT-TODO if-then*/
-              max 0 (crate::list::length tabs + entry.index)
-            } else { /*RT-TODO else*/ min entry.index (crate::list::length tabs)
+            if entry.index < 0 {
+              max 0 (crate::list::length(tabs) + entry.index)
+            } else { min entry.index (crate::list::length(tabs))
           ;
           let next =
-            crate::list::filteri (|i, _| i < at) tabs
+            crate::list::filteri((|i, _| i < at), tabs)
             /*RT-TODO append*/ + [ entry.tab ]
-            /*RT-TODO append*/ + crate::list::filteri (|i, _| i >= at) tabs
+            /*RT-TODO append*/ + crate::list::filteri((|i, _| i >= at), tabs)
           ;
-          (crate::list::rev rest, Some next, Some entry.tab.session_id)
+          (crate::list::rev(rest), Some(next), Some(entry.tab.session_id)),
+  }
   ;
-  go (crate::list::rev stack)
+  go (crate::list::rev(stack))
 
 // context/session-tabs.tsx reopen(sessionID): specific entry,
 // consumed from the stack, inserted at its old index
 }
 
 
+}}
 pub fn reopen_tab_by_id<T0, T1, T2>(stack: T0, tabs: T1, session_id: T2) {
   // reopenSessionTab(stack, tabs, sessionID): splice out the
 // first matching entry only; while the session is already
@@ -357,73 +371,77 @@ pub fn reopen_tab_by_id<T0, T1, T2>(stack: T0, tabs: T1, session_id: T2) {
       find_index (|entry| entry.tab.session_id = session_id) stack
     /*RT-TODO with*/
     None => (stack, None, None)
-    Some index =>
-        let entry = crate::list::nth stack index ;
-        let stack = crate::list::filteri (|i, _| i != index) stack ;
-        if crate::list::exists (|t| t.session_id = session_id) tabs { /*RT-TODO if-then*/
+    Some(index) =>
+        let entry = crate::list::nth(stack, index) ;
+        let stack = crate::list::filteri((|i, _| i != index), stack) ;
+        if crate::list::exists((|t| t.session_id == session_id), tabs) {
           go stack
-        } else { /*RT-TODO else*/
+        } else {
           let at =
-            if entry.index < 0 { /*RT-TODO if-then*/ max 0 (crate::list::length tabs + entry.index)
-            } else { /*RT-TODO else*/ min entry.index (crate::list::length tabs)
+            if entry.index < 0 { max 0 (crate::list::length(tabs) + entry.index)
+            } else { min entry.index (crate::list::length(tabs))
           ;
           let next =
-            crate::list::filteri (|i, _| i < at) tabs
+            crate::list::filteri((|i, _| i < at), tabs)
             /*RT-TODO append*/ + [ entry.tab ]
-            /*RT-TODO append*/ + crate::list::filteri (|i, _| i >= at) tabs
+            /*RT-TODO append*/ + crate::list::filteri((|i, _| i >= at), tabs)
           ;
-          (stack, Some next, Some session_id)
+          (stack, Some(next), Some(session_id))
   ;
   go stack
 }
 
 
+}}
 pub fn move_tab<T0, T1, T2>(tabs: T0, session_id: T1, index: T2) {
   let from =
     find_index (|t| t.session_id = session_id) tabs
   ;
-  match from /*RT-TODO with*/
-  None => tabs
-  Some from =>
-      let to_ = max 0 (min (crate::list::length tabs - 1) index) ;
-      if from = to_ { /*RT-TODO if-then*/ tabs
-      } else { /*RT-TODO else*/
-        let tab = crate::list::nth tabs from ;
+  match from {
+  None => tabs,
+  Some(from) =>
+      let to_ = max 0 (min (crate::list::length(tabs) - 1) index) ;
+      if from == to_ { tabs
+      } else {
+        let tab = crate::list::nth(tabs, from) ;
         // moveSessionTab filters every tab with the id before
 // splicing the first match back in
         let rest =
-          crate::list::filter (|t| t.session_id != session_id) tabs
+          crate::list::filter((|t| t.session_id != session_id), tabs)
         ;
-        crate::list::filteri (|i, _| i < to_) rest
+        crate::list::filteri((|i, _| i < to_), rest)
         /*RT-TODO append*/ + [ tab ]
-        /*RT-TODO append*/ + crate::list::filteri (|i, _| i >= to_) rest
+        /*RT-TODO append*/ + crate::list::filteri((|i, _| i >= to_), rest),
+}}
+
+
 }
-
-
 pub fn cycle_tab<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(matches = fun _ -> true)*/, tabs: T1, active: T2, direction: T3) {
-  let len = crate::list::length tabs ;
-  if len = 0 { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
+  let len = crate::list::length(tabs) ;
+  if len == 0 { None
+  } else {
     let index =
       find_index (|t| t.session_id = active) tabs
     ;
     let start =
-      match index /*RT-TODO with*/
-      Some i => i
-      None => if direction > 0 { /*RT-TODO if-then*/ -1 } else { /*RT-TODO else*/ 0
+      match index {
+      Some(i) => i,
+      None => if direction > 0 { -1 } else { 0,
+      }
     ;
     let /*RT-TODO rec*/ go offset =
-      if offset > len { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/
+      if offset > len { None
+      } else {
         let tab =
-          crate::list::nth tabs (((start + (direction * offset)) % len + len) % len)
+          crate::list::nth(tabs, (((start + (direction * offset)) % len + len) % len))
         ;
-        if matches tab { /*RT-TODO if-then*/ Some tab } else { /*RT-TODO else*/ go (offset + 1)
+        if matches tab { Some tab } else { go (offset + 1)
     ;
     go 1
 }
 
 
+}}}}
 pub struct TabHistory {
     pub entries: Vec<String>,
     pub index: i64,
@@ -431,32 +449,32 @@ pub struct TabHistory {
 
 
 pub fn empty_history() {
- { entries:  Vec::new(); index:  -1 }
+ { entries:  Vec::new(), index:  -1 }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn record_history<T0, T1>(history: T0, session_id: T1) {
   if
     history.index >= 0
-    && crate::list::nth_opt history.entries history.index = Some session_id
-  { /*RT-TODO if-then*/ history
-  } else { /*RT-TODO else*/
+    && crate::list::nth_opt(history.entries, history.index) = Some(session_id)
+  { history
+  } else {
     // entries.slice(0, index + 1): a negative index counts back
 // from the end, so -1 keeps nothing and -2 drops the last
     let keep =
-      let len = crate::list::length history.entries ;
+      let len = crate::list::length(history.entries) ;
       let stop = history.index + 1 ;
-      if stop >= 0 { /*RT-TODO if-then*/ min len stop } else { /*RT-TODO else*/ max 0 (len + stop)
+      if stop >= 0 { min len stop } else { max 0 (len + stop)
     ;
     let entries =
-      crate::list::filteri (|i, _| i < keep) history.entries /*RT-TODO append*/ + [ session_id ]
+      crate::list::filteri((|i, _| i < keep), history.entries) /*RT-TODO append*/ + [ session_id ]
     ;
-    let excess = crate::list::length entries - 100 ;
+    let excess = crate::list::length(entries) - 100 ;
     let entries =
-      if excess <= 0 { /*RT-TODO if-then*/ entries
-      } else { /*RT-TODO else*/ crate::list::filteri (|i, _| i >= excess) entries
+      if excess <= 0 { entries
+      } else { crate::list::filteri((|i, _| i >= excess), entries)
     ;
-    { entries; index:  crate::list::length entries - 1 }
+    { entries, index:  crate::list::length(entries) - 1 }
 
 // session-tabs-model.ts moveSessionTabHistory: with no active
 // tab, the entry at the history index itself is the target
@@ -465,48 +483,51 @@ pub fn record_history<T0, T1>(history: T0, session_id: T1) {
 }
 
 
+}}}
 pub fn move_history<T0, T1, T2, T3>(active: T0, history: T1, tabs: T2, direction: T3) {
-  match active /*RT-TODO with*/
+  match active {
   None | Some "" =>
       let session_id =
-        if history.index < 0 { /*RT-TODO if-then*/ None
-        } else { /*RT-TODO else*/ crate::list::nth_opt history.entries history.index
+        if history.index < 0 { None
+        } else { crate::list::nth_opt(history.entries, history.index)
       ;
       ( history,
-        match session_id /*RT-TODO with*/
-        | Some id
-          if /*RT-TODO guard*/ crate::list::exists (|t| t.session_id = id) tabs ->
-            Some id
-        _: > None )
-  Some active =>
+        match session_id {
+        | Some(id)
+          if /*RT-TODO guard*/ crate::list::exists((|t| t.session_id = id), tabs) ->
+            Some(id)
+        _ => None ),
+        },
+  Some(active) =>
       let candidates =
         history.entries
-        |> crate::list::mapi (|index, session_id| (index, session_id))
-        |> crate::list::filter (|index,, _|
-               if direction < 0 { /*RT-TODO if-then*/ index < history.index
-               } else { /*RT-TODO else*/ index > history.index)
+        |> crate::list::mapi((|index, session_id| (index, session_id)))
+        |> crate::list::filter((|(index, _)|)
+               if direction < 0 { index < history.index
+               } else { index > history.index)
       ;
       let candidates =
-        if direction < 0 { /*RT-TODO if-then*/ crate::list::rev candidates } else { /*RT-TODO else*/ candidates
+        if direction < 0 { crate::list::rev(candidates) } else { candidates
       ;
       match
         crate::list::find_opt
-          (|_,, session_id|
+          (|(_, session_id)|
             session_id != active
-            && crate::list::exists (|t| t.session_id = session_id) tabs)
+            && crate::list::exists((|t| t.session_id = session_id), tabs))
           candidates
       /*RT-TODO with*/
       None => (history, None)
-      Some (index, session_id) =>
-          ({ history /*RT-TODO with*/ index }, Some session_id)
-}
+      Some((index, session_id)) =>
+          ({ history /*RT-TODO with*/ index }, Some(session_id)),
+}}
 
 
+}}}
 pub struct TabsState {
-    pub tabs: Vec<tab>,
+    pub tabs: Vec<Tab>,
     pub active: String,
-    pub closed: Vec<closed_tab>,
-    pub history: tab_history,
+    pub closed: Vec<ClosedTab>,
+    pub history: TabHistory,
     pub theme: crate::tui_theme::TuiTheme,
     pub color_enabled: bool,
 }
@@ -514,14 +535,13 @@ pub struct TabsState {
 
 pub fn create_tabs<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(theme = Tui_theme.default)*/, arg1: T1 /*RT-TODO pattern ?(color_enabled = true)*/, tabs: T2, active: T3) {
   {
-    tabs:  dedupe_tabs tabs;
+    tabs:  dedupe_tabs tabs,
     active;
     closed:  Vec::new();
     history:  empty_history;
     theme;
     color_enabled;
-  }
-}
+}}
 
 
 pub enum TabAction {
@@ -533,47 +553,49 @@ pub enum TabAction {
 
 
 pub fn close_tab_by_id<T0, T1>(state: T0, session_id: T1) {
-  match find_index (|t| t.session_id = session_id) state.tabs /*RT-TODO with*/
-  None => (state, No_tab_action)
-  Some index =>
-      let tab = crate::list::nth state.tabs index ;
+  match find_index (|t| t.session_id = session_id) state.tabs {
+  None => (state, No_tab_action),
+  Some(index) =>
+      let tab = crate::list::nth(state.tabs, index) ;
       let tabs, neighbour = close_tab state.tabs session_id ;
-      if tab.draft { /*RT-TODO if-then*/
+      if tab.draft {
         let history, previous =
           move_history state.history tabs (-1)
         ;
         let next =
-          match previous /*RT-TODO with*/
-          Some _ as previous => previous
+          match previous {
+          Some _ as previous => previous,
           None =>
               crate::option::map
                 (|t, :, tab| t.session_id)
-                (crate::list::nth_opt (crate::list::rev tabs) 0)
+                (crate::list::nth_opt((crate::list::rev(tabs)), 0)),
+          }
         ;
         ( {
             state /*RT-TODO with*/
             tabs;
             history;
-            active:  crate::option::value next /*RT-TODO label*/ default: "";
+            active:  crate::option::value(next) , "";
           },
           Closed session_id )
-      } else { /*RT-TODO else*/
+      } else {
         let selected = state.active = session_id ;
         let history, previous =
-          if selected { /*RT-TODO if-then*/
-            move_history /*RT-TODO label*/ active: session_id
+          if selected {
+            move_history , session_id
               (record_history state.history session_id)
               tabs (-1)
-          } else { /*RT-TODO else*/ (state.history, None)
+          } else { (state.history, None)
         ;
         let active =
-          if selected { /*RT-TODO if-then*/
+          if selected {
             crate::option::value
-              (match previous /*RT-TODO with*/
-               Some _ as previous => previous
-               None => neighbour)
-              /*RT-TODO label*/ default: ""
-          } else { /*RT-TODO else*/ state.active
+              (match previous {
+               Some _ as previous => previous,
+               None => neighbour),
+              }
+              , ""
+          } else { state.active
         ;
         ( {
             state /*RT-TODO with*/
@@ -589,20 +611,21 @@ pub fn close_tab_by_id<T0, T1>(state: T0, session_id: T1) {
 // deleted session), without recording a reopen entry. The
 // caller owns navigation (app.tsx goes home for the viewed
 // session); a removed active tab simply clears.
-}
+}}
 
 
+}}}
 pub fn remove_tab<T0, T1>(state: T0, session_id: T1) {
   {
     state /*RT-TODO with*/
     tabs: 
-      crate::list::filter (|tab| tab.session_id != session_id) state.tabs;
+      crate::list::filter((|tab| tab.session_id != session_id), state.tabs);
     closed: 
       crate::list::filter
         (|entry| entry.tab.session_id != session_id)
         state.closed;
     active: 
-      (if state.active = session_id { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ state.active);
+      (if state.active = session_id { "" } else { state.active);
   }
 
 // context/session-tabs.tsx select/cycle/selectIndex navigate
@@ -612,9 +635,10 @@ pub fn remove_tab<T0, T1>(state: T0, session_id: T1) {
 }
 
 
+}
 pub fn activate<T0, T1>(state: T0, session_id: T1) {
-  match crate::list::find_opt (|t| t.session_id = session_id) state.tabs /*RT-TODO with*/
-  Some tab =>
+  match crate::list::find_opt((|t| t.session_id = session_id), state.tabs) {
+  Some(tab) =>
       ( {
           state /*RT-TODO with*/
           active:  session_id;
@@ -622,14 +646,15 @@ pub fn activate<T0, T1>(state: T0, session_id: T1) {
 // navigating home records no tab history
 // (context/session-tabs.tsx route effect)
           history: 
-            (if tab.draft { /*RT-TODO if-then*/ state.history
-             } else { /*RT-TODO else*/ record_history state.history session_id);
+            (if tab.draft { state.history
+             } else { record_history state.history session_id);
         },
-        Activate session_id )
-  None => (state, No_tab_action)
+        Activate session_id ),
+  None => (state, No_tab_action),
+}}
+
+
 }
-
-
 pub fn activate_cyclic() {
  activate
 } // RT-TODO: value binding, call-site shape
@@ -655,46 +680,48 @@ pub enum Key {
 
 
 pub fn real_tabs<T0>(state: T0) {
- crate::list::filter (|tab| !tab.draft) state.tabs
+ crate::list::filter((|tab| not tab.draft), state.tabs)
 }
 
 
 pub fn step_tabs<T0>(state: T0) {
- match /*RT-TODO function*/
+ match arg0 {
   Ctrl_tab | Alt_down => (
-      match cycle_tab (real_tabs state) state.active 1 /*RT-TODO with*/
-      Some tab => activate state tab.session_id
-      None => (state, No_tab_action))
+      match cycle_tab (real_tabs state) state.active 1 {
+      Some(tab) => activate state tab.session_id,
+      None => (state, No_tab_action)),
+      }
   Ctrl_shift_tab | Alt_up => (
-      match cycle_tab (real_tabs state) state.active (-1) /*RT-TODO with*/
-      Some tab => activate state tab.session_id
-      None => (state, No_tab_action))
+      match cycle_tab (real_tabs state) state.active (-1) {
+      Some(tab) => activate state tab.session_id,
+      None => (state, No_tab_action)),
+      }
   Alt_shift_down => (
       match
         cycle_tab
-          /*RT-TODO label*/ matches: (|t| t.unread != None || t.attention != None)
+          , (|t| t.unread != None || t.attention != None)
           (real_tabs state) state.active 1
       /*RT-TODO with*/
-      Some tab => activate state tab.session_id
-      None => (state, No_tab_action))
+      Some(tab) => activate state tab.session_id
+      None => (state, No_tab_action)),
   Alt_shift_up => (
       match
         cycle_tab
-          /*RT-TODO label*/ matches: (|t| t.unread != None || t.attention != None)
+          , (|t| t.unread != None || t.attention != None)
           (real_tabs state) state.active (-1)
       /*RT-TODO with*/
-      Some tab => activate state tab.session_id
-      None => (state, No_tab_action))
+      Some(tab) => activate state tab.session_id
+      None => (state, No_tab_action)),
   Leader_digit n => (
       match
-        (if n < 1 { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ crate::list::nth_opt (real_tabs state) (n - 1))
+        (if n < 1 { None } else { crate::list::nth_opt((real_tabs state), (n - 1)))
       /*RT-TODO with*/
-      Some tab => activate state tab.session_id
-      None => (state, No_tab_action))
+      Some(tab) => activate state tab.session_id
+      None => (state, No_tab_action)),
   Leader_w =>
-      if crate::list::exists (|t| t.session_id = state.active) state.tabs
-      { /*RT-TODO if-then*/ close_tab_by_id state state.active
-      } else { /*RT-TODO else*/
+      if crate::list::exists((|t| t.session_id = state.active), state.tabs)
+      { close_tab_by_id state state.active
+      } else {
         // context/session-tabs.tsx close() with no current tab
 // (home without the promoted slot): return to the
 // latest history entry still open, else the last tab
@@ -702,52 +729,56 @@ pub fn step_tabs<T0>(state: T0) {
           move_history state.history (real_tabs state) (-1)
         ;
         let next =
-          match previous /*RT-TODO with*/
-          Some _ as previous => previous
+          match previous {
+          Some _ as previous => previous,
           None =>
               crate::option::map
                 (|t, :, tab| t.session_id)
-                (crate::list::nth_opt (crate::list::rev (real_tabs state)) 0)
+                (crate::list::nth_opt((crate::list::rev((real_tabs state))), 0)),
+          }
         ;
-        (match next /*RT-TODO with*/
-         Some session_id =>
+        (match next {
+         Some(session_id) =>
              ( { state /*RT-TODO with*/ history; active:  session_id },
-               Activate session_id )
-         None => ({ state /*RT-TODO with*/ history }, No_tab_action))
+               Activate session_id ),
+         None => ({ state /*RT-TODO with*/ history }, No_tab_action)),
+        },
   Ctrl_shift_t => (
-      match reopen_tab state.closed state.tabs /*RT-TODO with*/
-      closed, Some tabs, Some session_id =>
+      match reopen_tab state.closed state.tabs {
+      closed, Some(tabs), Some(session_id) =>
           let state, _ = activate { state /*RT-TODO with*/ tabs; closed } session_id ;
-          (state, Reopened session_id)
-      closed, _, _ => ({ state /*RT-TODO with*/ closed }, No_tab_action))
+          (state, Reopened session_id),
+      closed, _, _ => ({ state /*RT-TODO with*/ closed }, No_tab_action)),
+      }
   Ctrl_i => (
       match
-        move_history /*RT-TODO label*/ active: state.active state.history (real_tabs state) 1
+        move_history , state.active state.history (real_tabs state) 1
       /*RT-TODO with*/
-      history, Some session_id =>
+      history, Some(session_id) =>
           ({ state /*RT-TODO with*/ history; active:  session_id }, Activate session_id)
-      history, None => ({ state /*RT-TODO with*/ history }, No_tab_action))
+      history, None => ({ state /*RT-TODO with*/ history }, No_tab_action)),
   History_back => (
       match
         if
           crate::list::exists
             (|t| t.session_id = state.active)
             (real_tabs state)
-        { /*RT-TODO if-then*/
-          move_history /*RT-TODO label*/ active: state.active state.history (real_tabs state)
+        {
+          move_history , state.active state.history (real_tabs state)
             (-1)
-        } else { /*RT-TODO else*/ move_history state.history (real_tabs state) (-1)
+        } else { move_history state.history (real_tabs state) (-1)
       /*RT-TODO with*/
-      history, Some session_id =>
+      history, Some(session_id) =>
           ({ state /*RT-TODO with*/ history; active:  session_id }, Activate session_id)
-      history, None => ({ state /*RT-TODO with*/ history }, No_tab_action))
+      history, None => ({ state /*RT-TODO with*/ history }, No_tab_action)),
   Leader_b | Escape | Ctrl_c | Other_key => (state, No_tab_action)
 
 // util/marquee.ts: GAP " \u{00b7} ", cycle = title+gap, offset
-// scrolls the loop; offset<=0 or fitting title truncates.
-}
+// scrolls the loop_; offset<=0 or fitting title truncates.
+}}
 
 
+}}}
 pub fn marquee_gap() {
  " \u{00b7} "
 } // RT-TODO: value binding, call-site shape
@@ -768,7 +799,7 @@ pub fn marquee_cycle_width<T0>(title: T0) {
 
 
 pub fn marquee_text<T0, T1, T2>(title: T0, width: T1, offset: T2) {
-  crate::tui_util::marquee_text title width offset
+  crate::tui_util::marquee_text(title, width, offset)
 
 // component/session-tabs.tsx fadeTitleColor (FADE_WIDTH 4): a
 // long title/detail fades out over its last cells instead of
@@ -784,8 +815,8 @@ pub const TAB_FADE_WIDTH: i64 = 4; // RT-TODO: value tab_fade_width
 
 pub fn fade_title_color<T0, T1, T2, T3, T4>(color: T0, background: T1, index: T2, length: T3, leading: T4) {
   let fade position =
-    if position <= 0 { /*RT-TODO if-then*/ 0.0
-    } else { /*RT-TODO else*/
+    if position <= 0 { 0.0
+    } else {
       0.2
       + (0.72
           * (float_of_int (position - 1)
@@ -794,62 +825,65 @@ pub fn fade_title_color<T0, T1, T2, T3, T4>(color: T0, background: T1, index: T2
   // Math.floor((length - 1) / 2): a zero length floors to -1
   let width =
     min tab_fade_width
-      (if length <= 0 { /*RT-TODO if-then*/ -1 } else { /*RT-TODO else*/ (length - 1) / 2)
+      (if length <= 0 { -1 } else { (length - 1) / 2)
   ;
-  let start = if index < width { /*RT-TODO if-then*/ tab_fade_width - index } else { /*RT-TODO else*/ 0 ;
+  let start = if index < width { tab_fade_width - index } else { 0 ;
   let end_ =
-    if index >= length - width { /*RT-TODO if-then*/ index - (length - tab_fade_width) + 1
-    } else { /*RT-TODO else*/ 0
+    if index >= length - width { index - (length - tab_fade_width) + 1
+    } else { 0
   ;
   let opacity = max (fade start * leading) (fade end_) ;
-  if opacity = 0.0 { /*RT-TODO if-then*/ color
-  } else { /*RT-TODO else*/ crate::tui_theme::tint color background opacity
+  if opacity == 0.0 { color
+  } else { crate::tui_theme::tint(color, background, opacity)
 
 // Per-grapheme tab title/detail segments: titleColor /
 // detailTextColor fade toward the tab background when the text
 // overflows its width (titleFades/detailFades, width > 4), and
 // a marquee separator grapheme tints toward the background
-// whenever it scrolls past, faded or not. Runs of one color
+// whenever it scrolls past, faded or not. Runs color
 // coalesce so a fitting title stays a single segment.
 }
 
 
+}}}}}
 pub fn faded_tab_segments<T0, T1, T2, T3, T4, T5>(fg: T0, background: T1, bold: T2, fades: T3, leading: T4, parts: T5) {
-  let length = crate::list::length parts ;
+  let length = crate::list::length(parts) ;
   let colored =
     crate::list::mapi
       (|index, part, :, crate::tui_util::marquee_part|
         let faded =
-          if fades { /*RT-TODO if-then*/ fade_title_color fg background index length leading
-          } else { /*RT-TODO else*/ fg
+          if fades { fade_title_color fg background index length leading
+          } else { fg
         ;
         let color =
-          if part.separator { /*RT-TODO if-then*/ crate::tui_theme::tint faded background 0.55
-          } else { /*RT-TODO else*/ faded
+          if part.separator { crate::tui_theme::tint(faded, background, 0.55)
+          } else { faded
         ;
         (part.value, color, bold))
       parts
   ;
-  match colored /*RT-TODO with*/
-  Vec::new() => [ ("", fg, bold) ]
-  first /*RT-TODO cons*/ :: rest =>
-      let /*RT-TODO rec*/ go acc (text, color, bold) = match /*RT-TODO function*/
-        Vec::new() => crate::list::rev ((text, color, bold) /*RT-TODO cons*/ :: acc)
+  match colored {
+  Vec::new() => [ ("", fg, bold) ],
+  [first, rest @ ..] =>
+      let /*RT-TODO rec*/ go acc (text, color, bold) = match arg0 {
+        Vec::new() => crate::list::rev(((text, color, bold) /*RT-TODO cons*/ :: acc)),
         (next, next_color, _) /*RT-TODO cons*/ :: rest =>
-            if next_color = color { /*RT-TODO if-then*/
+            if next_color == color {
               go acc (text  /*RT-TODO concat*/ +  next, color, bold) rest
-            } else { /*RT-TODO else*/ go ((text, color, bold) /*RT-TODO cons*/ :: acc) (next, next_color, bold) rest
+            } else { go ((text, color, bold) /*RT-TODO cons*/ :: acc) (next, next_color, bold) rest,
+      }
       ;
-      go Vec::new() first rest
-}
+      go Vec::new() first rest,
+}}
 
 
+}}}
 pub fn tab_title_parts<T0, T1, T2, T3>(scrolling: T0, offset: T1, title: T2, title_width: T3) {
-  if scrolling { /*RT-TODO if-then*/ crate::tui_util::marquee_text_parts title title_width offset
-  } else { /*RT-TODO else*/
+  if scrolling { crate::tui_util::marquee_text_parts(title, title_width, offset)
+  } else {
     crate::list::map
-      (|value| { crate::tui_util::value; separator:  false })
-      (crate::tui_util::graphemes (truncate title_width title))
+      (|value| { crate::tui_util::value, separator:  false })
+      (crate::tui_util::graphemes((truncate title_width title)))
 
 // component/session-tabs.tsx VerticalSessionTabs +
 // session-tabs-rail.tsx: paddingTop 1; compact (< 12) shows the
@@ -864,51 +898,56 @@ pub fn tab_title_parts<T0, T1, T2, T3>(scrolling: T0, offset: T1, title: T2, tit
 }
 
 
+}
 pub fn vertical_head_rows<T0>(width: T0) {
-  if width < tabs_compact_breakpoint { /*RT-TODO if-then*/ 3 } else { /*RT-TODO else*/ 1
+  if width < tabs_compact_breakpoint { 3 } else { 1
 }
 
 
+}
 pub fn vertical_item_rows<T0, T1>(width: T0, tab: T1) {
-  if width < tabs_compact_breakpoint { /*RT-TODO if-then*/ 1
-  } else { /*RT-TODO else*/ if tab.draft { /*RT-TODO if-then*/ 1
-  } else { /*RT-TODO else*/ 2
+  if width < tabs_compact_breakpoint { 1
+  } else { if tab.draft { 1
+  } else { 2
 
-// Rows the item list occupies below the head, add slot included.
+// Rows the item list_ occupies below the head, add slot included.
 }
 
 
+}}
 pub fn vertical_content_rows<T0, T1>(width: T0, state: T1) {
   let items =
-    crate::list::map (vertical_item_rows width) state.tabs
-    /*RT-TODO append*/ + (if crate::list::exists (|tab| tab.draft) state.tabs { /*RT-TODO if-then*/ Vec::new()
-       } else { /*RT-TODO else*/ [ 1 ])
+    crate::list::map((vertical_item_rows width), state.tabs)
+    /*RT-TODO append*/ + (if crate::list::exists((|tab| tab.draft), state.tabs) { Vec::new()
+       } else { [ 1 ])
   ;
-  match items /*RT-TODO with*/
-  Vec::new() => 0
-  _: >
-      crate::list::fold_left ( + ) 0 items + crate::list::length items - 1
+  match items {
+  Vec::new() => 0,
+  _ =>
+      crate::list::fold_left(( + ), 0, items) + crate::list::length(items) - 1
 
 // Scroll offset revealing the active tab (the original
 // scrollbox reveal effect), shared by render and hit-testing.
+}}
+
+
 }
-
-
 pub fn vertical_scroll_top<T0, T1, T2>(width: T0, height: T1, state: T2) {
   let view = max 1 (height - vertical_head_rows width) ;
   let total = vertical_content_rows width state ;
-  if total <= view { /*RT-TODO if-then*/ 0
-  } else { /*RT-TODO else*/
-    let /*RT-TODO rec*/ find row = match /*RT-TODO function*/
-      Vec::new() => None
-      tab /*RT-TODO cons*/ :: rest =>
+  if total <= view { 0
+  } else {
+    let /*RT-TODO rec*/ find row = match arg0 {
+      Vec::new() => None,
+      [tab, rest @ ..] =>
           let rows = vertical_item_rows width tab ;
-          if tab.session_id = state.active { /*RT-TODO if-then*/ Some (row, rows)
-          } else { /*RT-TODO else*/ find (row + rows + 1) rest
+          if tab.session_id == state.active { Some((row, rows))
+          } else { find (row + rows + 1) rest,
+    }
     ;
-    match find 0 state.tabs /*RT-TODO with*/
-    None => 0
-    Some (row, rows) =>
+    match find 0 state.tabs {
+    None => 0,
+    Some((row, rows)) =>
         let scroll = max 0 (row + rows - view) ;
         min scroll (total - view)
 
@@ -919,19 +958,21 @@ pub fn vertical_scroll_top<T0, T1, T2>(width: T0, height: T1, state: T2) {
 // half row), top clamped to hoverY - 1 within the frame.
 // Title Locale.truncateWidth, detail Locale.takeWidth, both
 // at tooltipWidth - 2 (paddingX 1).
-}
+}}
 
 
+}}
 pub fn compact_tab_tooltip<T0, T1, T2, T3, T4>(terminal_width: T0, terminal_height: T1, rail_width: T2, hover_y: T3, tab: T4) {
   let tooltip_width = min 54 (terminal_width - rail_width) ;
-  if tooltip_width <= 2 || terminal_height < 4 { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
+  if tooltip_width <= 2 || terminal_height < 4 { None
+  } else {
     let top = max 0 (min (hover_y - 1) (terminal_height - 4)) ;
     Some
       ( rail_width,
         top,
         tooltip_width,
-        crate::tui_util::truncate_width (tab_title tab) (tooltip_width - 2),
-        crate::tui_util::take_width tab.detail (tooltip_width - 2) )
+        crate::tui_util::truncate_width((tab_title tab), (tooltip_width - 2)),
+        crate::tui_util::take_width(tab.detail, (tooltip_width - 2)) )
 }
 
+}

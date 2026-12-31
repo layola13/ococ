@@ -357,7 +357,7 @@ pub use crate::tui_util::timing_log as timing_log;
 // session. The optional descriptor is the layout.frontend
 // object the plugin supplied with the mode request.
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn pending_mode() -> &' static std::sync::Mutex<Option<(String, Option<Json>) >> {
+pub fn pending_mode() -> &'static std::sync::Mutex<Option<(String, Option<Json>) >> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<Option<(String, Option<Json>) >>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
@@ -375,7 +375,7 @@ pub fn take_pending_mode(_unit: ()) { { let mut mode = pending_mode().lock().unw
 // active and/or a local update installed); the host prints
 // Tui.epilogue_text after [run] returns.
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn epilogue_result() -> &' static std::sync::Mutex<Option<(Option<(String, String)>, Option<String>) >> {
+pub fn epilogue_result() -> &'static std::sync::Mutex<Option<(Option<(String, String)>, Option<String>) >> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<Option<(Option<(String, String)>, Option<String>) >>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
@@ -393,7 +393,7 @@ pub fn take_epilogue(_unit: ()) { { let mut result = epilogue_result().lock().un
 // commands) at module load; [Error message] is the dialog's
 // failed state wording.
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn update_apply_hook() -> &' static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
+pub fn update_apply_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
 String> + Send + Sync >>> { static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
     String> + Send + Sync >> >> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))

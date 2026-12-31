@@ -1,6 +1,6 @@
 // Ported from lib/mcp_wiring.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn recovering(registry: _, server: _, operation: _) {
+pub fn recovering<T0, T1, T2>(registry: T0, server: T1, operation: T2) {
 match operation server.connection { /* RT-TODO: match arms/close */
   Err
       (crate::mcp_remote::Session_expired _ | crate::mcp_remote::Request_interrupted _)
@@ -8,21 +8,21 @@ match operation server.connection { /* RT-TODO: match arms/close */
       match connect registry server { /* RT-TODO: match arms/close */
       Ok () => (
           match server.connection { /* RT-TODO: match arms/close */
-          Some _ => operation server.connection
-          None => failure)
-      Err _ => failure)
+          Some(_) => operation server.connection,
+          None => failure),
+      Err(_) => failure),
   Err (crate::mcp_remote::Needs_auth _ as error) =>       server.status = crate::mcp_remote::status_of_error error;
-      Err error
+      Err(error)
   result => result
-}
-pub fn app_call(registry: _, authorize: _, server: _, server_name: _, name: _, input: _) /* RT-TODO: labelled/optional params */ {
-if not registry.apps { Err "MCP Apps are not enabled"
+}}}}
+pub fn app_call<T0, T1, T2, T3, T4, T5>(registry: T0, authorize: T1, server: T2, server_name: T3, name: T4, input: T5) /* RT-TODO: labelled/optional params */ {
+if !registry.apps { Err("MCP Apps are not enabled")
   } else {
     match find registry server_name { /* RT-TODO: match arms/close */
     None =>         Err
           (printf_sprintf "MCP server %S has no tool %S its app can call"
              server_name name)
-    Some server => (
+    Some(server) => (
         ensure_ready registry server;
         let tool =
           list_find_opt
@@ -30,139 +30,141 @@ if not registry.apps { Err "MCP Apps are not enabled"
               && list_mem "app" (crate::mcp::app_view tool).crate::mcp::visibility)
             server.tools;
         match (tool, server.connection) { /* RT-TODO: match arms/close */
-        Some tool, Some _ => (
+        Some(tool), Some(_) => (
             let metadata =
-              crate::json::Object [ ("input", input); ("app", crate::json::Bool true) ];
+              crate::json::Object [ ("input", input), ("app", crate::json::bool true) ];
             match
-              authorize ~action:(effective_name tool) ~resources:[ "*" ]
-                ~save:[ "*" ] ~metadata
+              authorize (effective_name tool) [ "*" ]
+                [ "*" ] metadata
             with
-            `Declined => Err "The user declined the request"
-            `Blocked message => Err message
+            `Declined => Err("The user declined the request"),
+            `Blocked(message) => Err(message),
             `Allow =>                 let timeout = execution_timeout registry server;
                 let elicitation = elicitation_handler registry;
-                let operation connection =
+                let operation = |connection|
                   match connection { /* RT-TODO: match arms/close */
-                  Some (Local_client client) =>                       result_map_error
+                  Some (Local_client(client)) =>                       result_map_error
                         (|message| crate::mcp_remote::Rpc message)
-                        (crate::mcp::tools_call ?elicitation ~timeout_ms:timeout client
-                           ~name ~arguments:(Some input))
-                  Some (Remote_client client) =>                       crate::mcp_remote::tools_call ?elicitation ~timeout_ms:timeout
-                        client ~name ~arguments:(Some input)
+                        (crate::mcp::tools_call elicitation timeout client
+                           name (Some(input)))
+                  Some (Remote_client(client)) =>                       crate::mcp_remote::tools_call elicitation timeout
+                        client name (Some(input))
                   None => Err (crate::mcp_remote::Rpc "MCP server is not connected");
                 (match recovering registry server operation { /* RT-TODO: match arms/close */
-                 Ok result =>                      Ok
+                 Ok(result) =>                      Ok
                        (crate::json::Object
-                          ([ ("isError", crate::json::Bool result.crate::mcp::is_error);
+                          ([ ("isError", crate::json::bool result.crate::mcp::is_error),
                              ("content", crate::json::Array result.crate::mcp::blocks) ]
                           + (match result.crate::mcp::structured { /* RT-TODO: match arms/close */
-                             Some structured =>                                  [ ("structuredContent", structured) ]
+                             Some(structured) =>                                  [ ("structuredContent", structured) ],
                              None => Vec::new())
                           +                           match result.crate::mcp::meta { /* RT-TODO: match arms/close */
-                          Some meta => [ ("_meta", meta) ]
-                          None => Vec::new()))
-                 Err error =>                      Ok
+                          Some(meta) => [ ("_meta", meta) ],
+                          None => Vec::new())),
+                 Err(error) =>                      Ok
                        (crate::json::Object
                           [
-                            ("isError", crate::json::Bool true);
+                            ("isError", crate::json::bool true),
                             ( "content",
                               crate::json::Array
                                 [
                                   crate::json::Object
                                     [
-                                      ("type", crate::json::String "text");
+                                      ("type", crate::json::String "text"),
                                       ( "text",
                                         crate::json::String
-                                          (crate::mcp_remote::error_to_string error) );
-                                    ];
-                                ] );
+                                          (crate::mcp_remote::error_to_string error) ),
+                                    ],
+                                ] ),
                           ])))
         _ =>             Err
               (printf_sprintf "MCP server %S has no tool %S its app can call"
                  server_name name))
-}
-pub fn app_resource(registry: _, authorize: _, server: _, server_name: _, uri: _) /* RT-TODO: labelled/optional params */ {
-if not registry.apps { Err "MCP Apps are not enabled"
+}}}}}}}}
+pub fn app_resource<T0, T1, T2, T3, T4>(registry: T0, authorize: T1, server: T2, server_name: T3, uri: T4) /* RT-TODO: labelled/optional params */ {
+if !registry.apps { Err("MCP Apps are not enabled")
   } else {
   match find registry server_name { /* RT-TODO: match arms/close */
-  None => Err (not_found server_name)
-  Some _server => (
+  None => Err (not_found server_name),
+  Some(_server) => (
       let allowed =
-        if string_length uri >= 5 && string_sub uri 0 5 = "ui://" { `Allow
+        if string_length uri >= 5 && string_sub uri 0 5 == "ui://" { `Allow
         } else {
-          authorize ~action:"opencode_read_mcp_resource"
-            ~resources:[ server_name + ":" + uri ]
-            ~save:[ server_name + ":*" ]
-            ~metadata:(crate::json::Object [ ("server", crate::json::String server_name); ("uri", crate::json::String uri) ]);
+          authorize "opencode_read_mcp_resource"
+            [ server_name + ":" + uri ]
+            [ server_name + ":*" ]
+            (crate::json::Object [ ("server", crate::json::String server_name), ("uri", crate::json::String uri) ]);
       match allowed { /* RT-TODO: match arms/close */
-      `Declined => Err "The user declined the request"
-      `Blocked message => Err message
+      `Declined => Err("The user declined the request"),
+      `Blocked(message) => Err(message),
       `Allow => (
-          match read_resource registry ~server:server_name ~uri { /* RT-TODO: match arms/close */
-          Ok (Some content) => Ok content
-          Ok None =>               Err
+          match read_resource registry server_name uri { /* RT-TODO: match arms/close */
+          Ok (Some(content)) => Ok(content),
+          Ok(None) =>               Err
                 (printf_sprintf "MCP server %S offers no resources"
                    server_name)
           Err _ as error => error))
-}
-pub fn skills(registry: _) {
+}}}}}}
+pub fn skills<T0>(registry: T0) {
 list_concat_map
     (|server|       list_map (|skill| (server.name, skill)) server.skills)
     registry.servers
 }
-pub fn get_skill(registry: _, server: _, server_name: _, uri: _) /* RT-TODO: labelled/optional params */ {
+pub fn get_skill<T0, T1, T2, T3>(registry: T0, server: T1, server_name: T2, uri: T3) /* RT-TODO: labelled/optional params */ {
 match find registry server_name { /* RT-TODO: match arms/close */
-  None => Err (not_found server_name)
-  Some server => (
+  None => Err (not_found server_name),
+  Some(server) => (
       ensure_ready registry server;
       let timeout = catalog_timeout_of registry server;
-      let operation connection =
+      let operation = |connection|
         match connection { /* RT-TODO: match arms/close */
-        Some (Local_client client) =>             result_map_error
+        Some (Local_client(client)) =>             result_map_error
               (|message| crate::mcp_remote::Rpc message)
-              (crate::mcp::skills_get ~timeout_ms:timeout client ~uri)
-        Some (Remote_client client) =>             crate::mcp_remote::skills_get ~timeout_ms:timeout client ~uri
+              (crate::mcp::skills_get timeout client uri)
+        Some (Remote_client(client)) =>             crate::mcp_remote::skills_get timeout client uri,
         None => Err (crate::mcp_remote::Rpc "MCP server is not connected");
       result_map_error crate::mcp_remote::error_to_string
         (recovering registry server operation))
-}
-pub fn read_skill(registry: _, server: _, server_name: _, skill: _, cp: _, ref: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn read_skill<T0, T1, T2, T3, T4, T5>(registry: T0, server: T1, server_name: T2, skill: T3, cp: T4, ref_arg5: T5) /* RT-TODO: labelled/optional params */ {
 match find registry server_name { /* RT-TODO: match arms/close */
-  None => Err (`Failed (not_found server_name))
-  Some server => (
+  None => Err (`Failed (not_found server_name)),
+  Some(server) => (
       ensure_ready registry server;
       let timeout = execution_timeout registry server;
       match server.connection { /* RT-TODO: match arms/close */
-      Some (Local_client client) =>           crate::mcp::skills_read ~timeout_ms:timeout client skill ?ref ()
-      Some (Remote_client client) =>           crate::mcp_remote::skills_read ~timeout_ms:timeout client skill ?ref ()
+      Some (Local_client(client)) =>           crate::mcp::skills_read timeout client skill ref (),
+      Some (Remote_client(client)) =>           crate::mcp_remote::skills_read timeout client skill ref (),
       None => Err (`Failed "MCP server is not connected"))
-}
-pub fn events_list(registry: _, server: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn events_list<T0, T1>(registry: T0, server: T1) /* RT-TODO: labelled/optional params */ {
 match find registry server_name { /* RT-TODO: match arms/close */
-  None => Err (not_found server_name)
-  Some server => (
+  None => Err (not_found server_name),
+  Some(server) => (
       ensure_ready registry server;
       let timeout = catalog_timeout_of registry server;
-      let operation connection =
+      let operation = |connection|
         match connection { /* RT-TODO: match arms/close */
-        Some (Local_client client) =>             result_map_error
+        Some (Local_client(client)) =>             result_map_error
               (|message| crate::mcp_remote::Rpc message)
-              (crate::mcp::events_list ~timeout_ms:timeout client)
-        Some (Remote_client client) =>             crate::mcp_remote::events_list ~timeout_ms:timeout client
+              (crate::mcp::events_list timeout client)
+        Some (Remote_client(client)) =>             crate::mcp_remote::events_list timeout client,
         None => Err (crate::mcp_remote::Rpc "MCP server is not connected");
       result_map_error crate::mcp_remote::error_to_string
         (recovering registry server operation))
-}
-pub fn events_stream(registry: _, server: _, server_name: _, name: _, arguments: _, cursor: _, max_age_ms: _, on_message: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn events_stream<T0, T1, T2, T3, T4, T5, T6, T7>(registry: T0, server: T1, server_name: T2, name: T3, arguments: T4, cursor: T5, max_age_ms: T6, on_message: T7) /* RT-TODO: labelled/optional params */ {
 match find registry server_name { /* RT-TODO: match arms/close */
-  None => Err (crate::mcp::Event_failed (not_found server_name))
-  Some server => (
+  None => Err (crate::mcp::Event_failed (not_found server_name)),
+  Some(server) => (
       ensure_ready registry server;
       let timeout = execution_timeout registry server;
       match server.connection { /* RT-TODO: match arms/close */
-      Some (Local_client client) =>           crate::mcp::events_stream ~timeout_ms:timeout client ~name ?arguments
-            ?cursor ?max_age_ms ~on_message ()
-      Some (Remote_client client) =>           crate::mcp_remote::events_stream ~timeout_ms:timeout client ~name
-            ?arguments ?cursor ?max_age_ms ~on_message ()
+      Some (Local_client(client)) =>           crate::mcp::events_stream timeout client name arguments
+            cursor max_age_ms on_message ()
+      Some (Remote_client(client)) =>           crate::mcp_remote::events_stream timeout client name
+            arguments cursor max_age_ms on_message ()
       None => Err (crate::mcp::Event_failed "MCP server is not connected"))
 }
+
+}}

@@ -124,7 +124,7 @@ pub fn entry_info(__rt_arg: super::RtTodo) -> super::RtTodo {
 // ConfigIntegration.suppliers: the well-known origin whose
 // document last defines each provider.
 pub fn suppliers(entries: super::RtTodo) -> super::RtTodo {
-    rt_fold_left((|acc, entry| match entry {
+    rt_fold_left(|acc, entry| match entry {
         Wellknown { integration_id, info, .. } => {
             rt_fold_left(
                 (
@@ -137,7 +137,7 @@ pub fn suppliers(entries: super::RtTodo) -> super::RtTodo {
             )
         }
         _ => acc,
-    }), Vec::new(), entries)
+    }, Vec::new(), entries)
 }
 
 // par186 dual-serve: config numbers decode as JS doubles.
@@ -251,7 +251,7 @@ pub fn js_normalize_json(__rt_arg: super::RtTodo) -> super::RtTodo {
             }
         }
         Json::Array(items) => Json::Array((rt_map(js_normalize_json, items))),
-        Json::Object(fields) => Json::Object((rt_map((|(k, v)| ((k, js_normalize_json(v)))), fields))),
+        Json::Object(fields) => Json::Object((rt_map(|(k, v)| ((k, js_normalize_json(v))), fields))),
         value => value,
     }
 }

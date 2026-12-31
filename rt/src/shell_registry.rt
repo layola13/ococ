@@ -16,17 +16,22 @@
    also where timeout/stop escalation (SIGTERM, SIGKILL after 3s)
    is enforced. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn exited_limit() {
     25
+
 }
 pub fn retention_seconds() {
     7. * 24. * 3600.
+
 }
 pub fn directory_name() {
     "shell"
+
 }
 pub fn stop_grace_seconds() {
     3.0
+
 
 }
 pub struct Info {
@@ -42,12 +47,12 @@ pub struct Info {
     /* Why the command was killed when no exit/signal tells
      (daemon stopped / worker lost), ShellResult capture.killed. */
     pub killed: Option<String>,
-    pub metadata: crate::json::t,
+    pub metadata: crate::json::Json,
     pub started: i64,
     pub completed: Option<i64>,
-}
 
-pub fn info_json(info: _) {
+}
+pub fn info_json(info: RtAny) {
   crate::json::Object
     ([
        ("id", crate::json::String info.id);
@@ -58,13 +63,13 @@ pub fn info_json(info: _) {
        ("file", crate::json::String info.file);
      ]
     /*RT-TODO: list append @*/ + (match info.pid {
-       Some pid => [ ("pid", crate::json::Number (string_of_int pid)) ]
+       Some(pid) => [ ("pid", crate::json::Number (string_of_int pid)) ]
        None => [])
     /*RT-TODO: list append @*/ + (match info.exit {
-       Some exit => [ ("exit", crate::json::Number (string_of_int exit)) ]
+       Some(exit) => [ ("exit", crate::json::Number (string_of_int exit)) ]
        None => [])
     /*RT-TODO: list append @*/ + (match info.signal {
-       Some signal => [ ("signal", crate::json::String signal) ]
+       Some(signal) => [ ("signal", crate::json::String(signal)) ]
        None => [])
     /*RT-TODO: list append @*/ + [
         ("metadata", info.metadata);
@@ -75,51 +80,56 @@ pub fn info_json(info: _) {
              ]
             /*RT-TODO: list append @*/ +
             match info.completed {
-            Some completed => 
+            Some(completed) => 
                 [ ("completed", crate::json::Number (string_of_int completed)) ]
             None => []) );
       ])
 
-}
+
+
+}}}}}
 pub struct Run {
-    pub info: info,
+    pub info: Info,
     pub pid: i64,
     pub stop_reason: Option<String>,
     pub deadline: Option<f64>,
     pub kill_at: Option<f64>,
     pub retain: bool,
-}
 
+}
 pub struct Registry {
-    pub runs: run list,
+    pub runs: Vec<Run>,
     pub exit_order: Vec<String>,
     pub output_dir: String,
     pub directory: String,
-    pub on_event: String -> crate::json::t -> (),
-}
+    pub on_event: RtAny,
 
-pub fn make((on_event: Option<_>) {
-    fun _ _ -> ()) output_dir directory () =
+}
+pub fn make(on_event: Option<RtAny>) {
+    fun _ _ ) output_dir directory () =
   { runs = []; exit_order = []; output_dir; directory; on_event }
 
+
 }
-pub fn find(registry: _, id: _) {
+pub fn find(registry: RtAny, id: RtAny) {
   list::find_opt (|run| run.info.id = id) registry.runs
 
 /* WSIGNALED carries OCaml Sys codes; name them like the tool. */
+
 }
 pub fn signal_name() {
     crate::tool_bash::signal_name
 
+
 }
-pub fn forget(registry: _, run: _, remove_file: _) {
+pub fn forget(registry: RtAny, run: RtAny, remove_file: RtAny) {
   registry.runs <-
     list::filter (|candidate| candidate.info.id != run.info.id)
       registry.runs;
   registry.exit_order <-
-    list::filter (|id| id != run.info.id) registry.exit_order;
+    list::filter (|id| id != run.info.id) registry.exit_order,
   if run.info.status = "running" { {
-    crate::platform::process::kill_tree run.pid crate::platform::process::Term;
+    crate::platform::process::kill_tree run.pid crate::platform::process::Term,
     registry.on_event "shell.exited"
       (crate::json::Object
          [
@@ -131,26 +141,31 @@ pub fn forget(registry: _, run: _, remove_file: _) {
   registry.on_event "shell.deleted"
     (crate::json::Object [ ("id", crate::json::String run.info.id) ])
 
-}
-pub fn evict(registry: _) {
-  let mut evictable = 
+
+
+}}}}
+pub fn evict(registry: RtAny) {
+  let mut evictable =
     list::filter
       (|id|
         match find registry id {
-        Some run => *run.retain
+        Some(run) => *run.retain
         None => false)
       registry.exit_order
-  if list::length evictable > exited_limit {
+  Vec<If>::length evictable > exited_limit {
     evictable
     /*RT-TODO: pipe |>*/ list::filteri (fun index _ ->
            index < list::length evictable - exited_limit)
     /*RT-TODO: pipe |>*/ list::iter (|id|
            match find registry id {
-           Some run => forget registry run /*~*/remove_file: false
+           Some(run) => forget registry run /*~*/remove_file: false
            None => ())
 
-}
-pub fn finish(registry: _, run: _, status: _, exit: _, signal: _) {
+
+
+
+}}}}
+pub fn finish(registry: RtAny, run: RtAny, status: RtAny, exit: RtAny, signal: RtAny) {
   if run.info.status = "running" { {
     run.info.status <- status;
     run.info.exit <- exit;
@@ -162,31 +177,33 @@ pub fn finish(registry: _, run: _, status: _, exit: _, signal: _) {
       (crate::json::Object
          ([ ("id", crate::json::String run.info.id) ]
          /*RT-TODO: list append @*/ + (match exit {
-            Some exit => [ ("exit", crate::json::Number (string_of_int exit)) ]
+            Some(exit) => [ ("exit", crate::json::Number (string_of_int exit)) ]
             None => [])
-         /*RT-TODO: list append @*/ + [ ("status", crate::json::String status) ]));
+         /*RT-TODO: list append @*/ + [ ("status", crate::json::String(status)) ]));
     registry.exit_order <- registry.exit_order /*RT-TODO: list append @*/ + [ run.info.id ];
     evict registry
-}
 
-pub fn stop_run(run: _, reason: _) {
+
+}}}}
+pub fn stop_run(run: RtAny, reason: RtAny) {
   if run.stop_reason = None && run.info.status = "running" { {
-    run.stop_reason <- Some reason;
+    run.stop_reason <- Some(reason);
     run.deadline <- None;
     run.kill_at <- Some (unix::gettimeofday () + stop_grace_seconds);
     crate::platform::process::kill_tree run.pid crate::platform::process::Term
-}
 
-pub fn poll(registry: _) {
+
+}}}
+pub fn poll(registry: RtAny) {
   let mut now = unix::gettimeofday ();
   list::iter
     (|run|
       if run.info.status = "running" { {
         (match run.deadline {
-         Some deadline if now >= deadline => stop_run run "timeout"
+         Some(deadline) if now >= deadline => stop_run run "timeout"
          _ => ());
         (match run.kill_at {
-         Some kill_at if now >= kill_at => 
+         Some(kill_at) if now >= kill_at => 
              run.kill_at <- None;
              crate::platform::process::kill_tree run.pid crate::platform::process::Kill
          _ => ());
@@ -194,53 +211,60 @@ pub fn poll(registry: _) {
         0, _ => ()
         _, unix::WEXITED code => 
             finish registry run
-              /*~*/status: (option::value run.stop_reason /*~*/default: "exited")
-              /*~*/exit: (Some code) /*~*/signal: None
+              /*~*/status: (option_::value run.stop_reason /*~*/default: "exited")
+              /*~*/exit: (Some(code)) /*~*/signal: None
         _, unix::WSIGNALED signal => 
             finish registry run
-              /*~*/status: (option::value run.stop_reason /*~*/default: "exited")
+              /*~*/status: (option_::value run.stop_reason /*~*/default: "exited")
               /*~*/exit: None /*~*/signal: (Some (signal_name signal))
         _, unix::WSTOPPED _ => ()
         exception unix::Unix_error (unix::ECHILD, _, _) => 
             if run.stop_reason = None {
               run.info.killed <-
-                Some "Command was killed: the process daemon stopped";
+                Some("Command was killed: the process daemon stopped");
             finish registry run
-              /*~*/status: (option::value run.stop_reason /*~*/default: "killed")
+              /*~*/status: (option_::value run.stop_reason /*~*/default: "killed")
               /*~*/exit: None /*~*/signal: None
         exception _ => ()
       })
-    (list::rev registry.runs)
+    (list_::rev registry.runs)
 
-}
-pub fn list(registry: _) {
+
+
+}}}}}}
+pub fn list(registry: RtAny) {
   poll registry;
   registry.runs
   /*RT-TODO: pipe |>*/ list::filter (|run| run.info.status = "running")
   /*RT-TODO: pipe |>*/ list::map (|run| run.info)
 
+
+
 }
-pub fn get(registry: _, id: _) {
+pub fn get(registry: RtAny, id: RtAny) {
   poll registry;
   option::map (|run| run.info) (find registry id)
 
+
 }
-pub fn mkdir_p(dir: _) {
+pub fn mkdir_p(dir: RtAny) {
   let go = |path| {  };
     if path != "/" && path != "." && !(sys::file_exists path) { {
       go (filename::dirname path);
       unix::mkdir path 0o700
-}
+
   go dir
 
+
+}}}
 pub struct CreateInput {
     pub command: String,
     pub cwd: Option<String>,
     pub timeout_ms: Option<i64>,
-    pub metadata: crate::json::t,
-}
+    pub metadata: crate::json::Json,
 
-pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
+}
+pub fn create(shell: Option<RtAny>, env: Option<RtAny>, registry: RtAny, input: RtAny) {
   /* shell.ts resolves the cwd { // RT-TODO: with path.resolve against the
      location directory after expanding a leading ~ (only "~" and
      "~/...", not "~user"): "."/".."/duplicate-slash/trailing-slash
@@ -248,11 +272,11 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
      par177). */
   let mut cwd = 
     match input.cwd {
-    Some cwd if cwd != "" => 
+    Some(cwd) if cwd != "" => 
         let mut expanded = 
           if cwd = "~" { crate::platform::paths::os_home sys::getenv_opt
           } else { if String::length cwd >= 2 && String::sub cwd 0 2 = "~/" {
-            crate::platform::paths::join (crate::platform::paths::os_home sys::getenv_opt)
+            crate::platform::paths::join (crate::platform::paths::os_home sys::GetenvOpt)
               (String::sub cwd 2 (String::length cwd - 2))
           } else { cwd
         crate::platform::paths::resolve_path registry.directory expanded
@@ -294,7 +318,7 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
            input.command shell)
     } else { None
   match spawn_error {
-  Some message => Error message
+  Some(message) => Error message
   None => 
   let mut id = "sh_" + crate::message::identifier::ascending ();
   /*RT-TODO: try*/
@@ -306,7 +330,7 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
     let mut devnull = unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_RDONLY ] 0;
     let mut env = 
       option::value env
-        /*~*/default: (crate::pty::environment_with [] /*RT-TODO: pipe |>*/ array::of_list)
+        /*~*/default: (crate::pty::environment_with [] /*RT-TODO: pipe |>*/ array::OfList)
     let mut pid = 
       /* Platform.Process.spawn: Unix keeps fork+setsid+chdir+exec (failure
          exits 127 in the child); Windows CreateProcess raises
@@ -318,11 +342,11 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
       { // RT-TODO: with
       pid => pid
       exception exn => 
-          unix::close out_fd;
-          unix::close devnull;
+          unix::close out_fd,
+          unix::close devnull,
           raise exn
-    unix::close out_fd;
-    unix::close devnull;
+    unix::close out_fd,
+    unix::close devnull,
     let mut info = 
       {
         id;
@@ -331,7 +355,7 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
         cwd;
         shell;
         file;
-        pid = Some pid;
+        pid = Some(pid);
         exit = None;
         signal = None;
         killed = None;
@@ -353,7 +377,7 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
         retain = false;
       }
     registry.runs <- registry.runs /*RT-TODO: list append @*/ + [ run ];
-    if timeout = 0 && input.timeout_ms = Some 0 {
+    if timeout = 0 && input.timeout_ms = Some(0) {
       /* An explicit zero timeout stops immediately (shell.ts
          attach: duration 0 arms stop, not no timeout). Only the
          tool layer passes waited timeouts; the HTTP CreateInput
@@ -361,64 +385,74 @@ pub fn create(shell: Option<_>, env: Option<_>, registry: _, input: _) {
       ();
     registry.on_event "shell.created"
       (crate::json::Object [ ("info", info_json info) ]);
-    Ok info
+    Ok(info)
   { // RT-TODO: with
   unix::Unix_error (error, _, _) => Error (unix::error_message error)
   Sys_error message => Error message
 
-}
-pub fn stop(registry: _, id: _, reason: _) {
-  poll registry;
-  match find registry id {
-  None => None
-  Some run => 
-      stop_run run reason;
-      Some run.info
 
-}
-pub fn set_timeout(registry: _, id: _, duration_ms: _) {
+
+}}}}}}}}}}}}}}
+pub fn stop(registry: RtAny, id: RtAny, reason: RtAny) {
   poll registry;
   match find registry id {
   None => None
-  Some run => 
+  Some(run) => 
+      stop_run run reason;
+      Some(run).info
+
+
+
+}}
+pub fn set_timeout(registry: RtAny, id: RtAny, duration_ms: RtAny) {
+  poll registry;
+  match find registry id {
+  None => None
+  Some(run) => 
       if run.stop_reason = None && run.info.status = "running" {
         run.deadline <-
           (if duration_ms > 0 {
              Some
                (unix::gettimeofday () + (float_of_int duration_ms / 1000.))
            } else { None);
-      Some run.info
+      Some(run).info
 
-}
-pub fn release(registry: _, id: _) {
+
+
+}}}}
+pub fn release(registry: RtAny, id: RtAny) {
   poll registry;
   match find registry id {
   None => false
-  Some run => 
+  Some(run) => 
       if run.retain { {
         run.retain <- false;
         evict registry
       };
       true
 
-}
-pub fn remove(registry: _, id: _) {
+
+
+}}}
+pub fn remove(registry: RtAny, id: RtAny) {
   poll registry;
   match find registry id {
   None => false
-  Some run => 
+  Some(run) => 
       forget registry run /*~*/remove_file: true;
       true
 
 /* Output paging (shell.ts output): absolute byte cursor, default
    limit 65536, UTF-8 characters never split at either edge while
    running; truncated is always false on this surface. */
-}
-pub fn output(registry: _, id: _, cursor: _, limit: _) {
+
+
+}}
+pub fn output(registry: RtAny, id: RtAny, cursor: RtAny, limit: RtAny) {
   poll registry;
   match find registry id {
   None => None
-  Some run => 
+  Some(run) => 
       let mut cursor = option::value cursor /*~*/default: 0;
       let mut limit = option::value limit /*~*/default: 65536;
       let mut contents = 
@@ -436,7 +470,7 @@ pub fn output(registry: _, id: _, cursor: _, limit: _) {
                ("output", crate::json::String "");
                ("cursor", crate::json::Number (string_of_int size));
                ("size", crate::json::Number (string_of_int size));
-               ("truncated", crate::json::Bool false);
+               ("truncated", crate::json::Bool(false));
              ])
       } else { if limit <= 0 {
         Some
@@ -445,7 +479,7 @@ pub fn output(registry: _, id: _, cursor: _, limit: _) {
                ("output", crate::json::String "");
                ("cursor", crate::json::Number (string_of_int (max 0 cursor)));
                ("size", crate::json::Number (string_of_int size));
-               ("truncated", crate::json::Bool false);
+               ("truncated", crate::json::Bool(false));
              ])
       } else {
         let mut start = max 0 cursor;
@@ -467,10 +501,10 @@ pub fn output(registry: _, id: _, cursor: _, limit: _) {
           (crate::json::Object
              [
                ( "output",
-                 crate::json::String (String::sub contents from (upto - from)) );
+                 crate::json::String (String::sub contents from (upto - from)) ),
                ("cursor", crate::json::Number (string_of_int upto));
                ("size", crate::json::Number (string_of_int size));
-               ("truncated", crate::json::Bool false);
+               ("truncated", crate::json::Bool(false));
              ])
 
 /* 7-day retention sweep over <data>/shell/<project>/*.out
@@ -502,3 +536,12 @@ let cleanup registry =
   | exception _ -> ()
 
 }
+
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}

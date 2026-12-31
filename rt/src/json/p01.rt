@@ -252,7 +252,7 @@ pub fn syntax_error_string(text: &str, e: Error) { // RT-TODO: signature types f
     ;
       "SyntaxError: JSON Parse error: " + /*^*/ detail
 }
-
+}}}}}
 pub fn find(key: &str) { // RT-TODO: signature types for find
      match __arg /*record*/ { /*function*/
       Object(fields) => { 
@@ -357,7 +357,7 @@ pub fn wtf8_surrogate_at(s: &str, i: i64) { // RT-TODO: signature types for wtf8
            | (rt_char_code s.as_bytes()[(i + 2) as usize] & 0x3F))
       } else { None
 }
-
+}
 pub fn has_lone_surrogate(s: &str) { // RT-TODO: signature types for has_lone_surrogate
       let go = |i|
         i < rt_string_length(s)
@@ -471,7 +471,7 @@ pub fn escape_into(buf: &mut String, s: &str) { // RT-TODO: signature types for 
       go(0);
       rt_buffer_add_char(buf, b'"')
 }
-
+}}}}}}}
 pub fn to_buffer(buf: &mut String, value: &str) { // RT-TODO: signature types for to_buffer
       let /*rec*/ go = match __arg { /*function*/
         Null => { rt_buffer_add_string(buf, "null")

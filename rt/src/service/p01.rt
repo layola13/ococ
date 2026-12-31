@@ -43,7 +43,7 @@ pub fn mkdir_p(dir: RtAny) -> RtAny {
         else if rt_sys_file_exists path then ()
         else {
           go (rt_filename_dirname path);
-          try rt_unix_mkdir path 0o777 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+          try rt_unix_mkdir path 0o777 with crate::unix::Unix_error (crate::unix::EEXIST, _, _) -> ()
         }
       ;
       go dir
@@ -71,7 +71,7 @@ pub fn write_file_atomic(path: RtAny, contents: RtAny) -> RtAny {
         format! "%s.%d.tmp" path (rt_unix_getpid ())
       ;
       let fd =
-        rt_unix_openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+        rt_unix_openfile temp [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY; crate::unix::O_CREAT; crate::unix::O_TRUNC ] 0o600
       ;
       rt_unix_fchmod fd 0o600;
       crate::http_server::write_all fd contents;
@@ -80,7 +80,7 @@ pub fn write_file_atomic(path: RtAny, contents: RtAny) -> RtAny {
 }
 
 pub fn random_bytes(n: RtAny) -> RtAny {
-     crate::bytes::to_string (crate::platform::process::random_bytes n)
+     crate::bytes::to_string ( crate_::platform::process::random_bytes n)
 }
 
 pub fn base64url_encode(s: RtAny) -> RtAny {
@@ -147,10 +147,10 @@ pub fn random_route(_unit: ()) -> RtAny {
 pub fn random_uuid(_unit: ()) -> RtAny {
       let bytes = crate::bytes::of_string (random_bytes 16) ;
       crate::bytes::set bytes 6
-        (rt_char_chr ((rt_char_code (crate::bytes::get bytes 6) land 0x0f) lor 0x40));
+        (rt_char_chr ((rt_char_code ( crate_::bytes::get bytes 6) land 0x0f) lor 0x40));
       crate::bytes::set bytes 8
-        (rt_char_chr ((rt_char_code (crate::bytes::get bytes 8) land 0x3f) lor 0x80));
-      let hex i = format! "%02x" (rt_char_code (crate::bytes::get bytes i)) ;
+        (rt_char_chr ((rt_char_code ( crate_::bytes::get bytes 8) land 0x3f) lor 0x80));
+      let hex i = format! "%02x" (rt_char_code ( crate_::bytes::get bytes i)) ;
       rt_string_concat ""
         [
           hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6; hex 7; "-";
@@ -163,7 +163,7 @@ pub fn random_uuid(_unit: ()) -> RtAny {
 // RT-TODO: compile-loop fix: closure
 pub fn sha1_hex(input: RtAny) -> RtAny {
       let len = rt_string_length input ;
-      let bitlen = crate::int64::mul (crate::int64::of_int len) 8L ;
+      let bitlen = crate::i64::mul ( crate_::i64::of_int len) 8L ;
       let padded_len = ((len + 9 + 63) / 64) * 64 ;
       let msg = crate::bytes::make padded_len '\000' ;
       crate::bytes::blit_string input 0 msg 0 len;
@@ -171,10 +171,10 @@ pub fn sha1_hex(input: RtAny) -> RtAny {
       for i = 0 to 7 do
         crate::bytes::set msg (padded_len - 1 - i)
           (rt_char_chr
-             (crate::int64::to_int (crate::int64::shift_right_logical bitlen (8 * i)) land 0xff))
+             ( crate_::i64::to_int ( crate_::i64::shift_right_logical bitlen (8, i)) land 0xff))
       done;
       let ( <<< ) x n =
-        crate::int32::logor (crate::int32::shift_left x n) (crate::int32::shift_right_logical x (32 - n))
+        crate::int32::logor ( crate_::int32::shift_left x n) ( crate_::int32::shift_right_logical x (32 - n))
       ;
       let h =
         vec![
@@ -187,21 +187,21 @@ pub fn sha1_hex(input: RtAny) -> RtAny {
           let o = (chunk * 64) + (i * 4) ;
           w.(i) <-
             crate::int32::logor
-              (crate::int32::shift_left (crate::int32::of_int (rt_char_code (crate::bytes::get msg o))) 24)
-              (crate::int32::logor
-                 (crate::int32::shift_left
-                    (crate::int32::of_int (rt_char_code (crate::bytes::get msg (o + 1))))
+              ( crate_::int32::shift_left ( crate_::int32::of_int (rt_char_code ( crate_::bytes::get msg o))) 24)
+              ( crate_::int32::logor
+                 ( crate_::int32::shift_left
+                    ( crate_::int32::of_int (rt_char_code ( crate_::bytes::get msg (o + 1))))
                     16)
-                 (crate::int32::logor
-                    (crate::int32::shift_left
-                       (crate::int32::of_int (rt_char_code (crate::bytes::get msg (o + 2))))
+                 ( crate_::int32::logor
+                    ( crate_::int32::shift_left
+                       ( crate_::int32::of_int (rt_char_code ( crate_::bytes::get msg (o + 2))))
                        8)
-                    (crate::int32::of_int (rt_char_code (crate::bytes::get msg (o + 3))))))
+                    ( crate_::int32::of_int (rt_char_code ( crate_::bytes::get msg (o + 3))))))
         done;
         for i = 16 to 79 do
           w.(i) <-
-            (crate::int32::logxor w.(i - 3)
-               (crate::int32::logxor w.(i - 8) (crate::int32::logxor w.(i - 14) w.(i - 16))))
+            ( crate_::int32::logxor w.(i - 3)
+               ( crate_::int32::logxor w.(i - 8) ( crate_::int32::logxor w.(i - 14) w.(i - 16))))
             <<< 1
         done;
         let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) ;
@@ -209,23 +209,23 @@ pub fn sha1_hex(input: RtAny) -> RtAny {
         for i = 0 to 79 do
           let f, k =
             if i < 20 then
-              ( crate::int32::logor
-                  (crate::int32::logand *b *c)
-                  (crate::int32::logand (crate::int32::lognot *b) *d),
+              ( crate_::int32::logor
+                  (crate_::int32::logand, b, c)
+                  ( crate_::int32::logand (crate_::int32::lognot, b) *d),
                 0x5A827999l )
             else if i < 40 then
-              (crate::int32::logxor *b (crate::int32::logxor *c *d), 0x6ED9EBA1l)
+              ( crate_::int32::logxor *b (crate_::int32::logxor, c, d), 0x6ED9EBA1l)
             else if i < 60 then
-              ( crate::int32::logor (crate::int32::logand *b *c)
-                  (crate::int32::logor (crate::int32::logand *b *d) (crate::int32::logand *c *d)),
+              ( crate_::int32::logor (crate_::int32::logand, b, c)
+                  ( crate_::int32::logor (crate_::int32::logand, b, d) (crate_::int32::logand, c, d)),
                 0x8F1BBCDCl )
-            else (crate::int32::logxor *b (crate::int32::logxor *c *d), 0xCA62C1D6l)
+            else ( crate_::int32::logxor *b (crate_::int32::logxor, c, d), 0xCA62C1D6l)
           ;
           let temp =
             crate::int32::add
-              (crate::int32::add
-                 (crate::int32::add (*a <<< 5) f)
-                 (crate::int32::add *e k))
+              ( crate_::int32::add
+                 ( crate_::int32::add (, a <<< 5) f)
+                 (crate_::int32::add, e k))
               w.(i)
           ;
           e = *d;
@@ -262,7 +262,7 @@ pub fn filename(arg0: RtAny /* pattern: channel = default_channel */, _unit: ())
             rt_string_map
               (fun c ->
                 match c with
-                | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '.' | '_' | '-' -> c
+                | RtAny' .. RtAny' | 'A' .. 'Z' | '0' .. '9' | '.' | RtAny' | '-' -> c
                 | _ -> '-')
               channel
           ;
@@ -302,7 +302,7 @@ pub fn config_file(paths: RtAny, channel: RtAny, _unit: ()) -> RtAny {
 }
 
 /* ServiceConfig.storageKey (2.6.6): explicit connections to the
-   registered service share the managed TUI's existing layout
+   registered service share the managed TUIRtAny existing layout
    (no key); any other explicit --server gets a per-server
    storage key, sha256 of origin + pathname with trailing
    slashes stripped. URL origin normalization lowercases scheme
@@ -399,7 +399,7 @@ pub fn storage_key(paths: RtAny, channel: RtAny, server: RtAny) -> RtAny {
             match crate::json::parse text with
             | Ok json -> (
                 match crate::json::find "url" json with
-                | Some (Json.String url) -> Some url
+                | Some (crate::json::String url) -> Some url
                 | _ -> None)
             | Error _ -> None
       ;
@@ -411,10 +411,10 @@ pub fn storage_key(paths: RtAny, channel: RtAny, server: RtAny) -> RtAny {
               rt_string_sub url 0 (strip (rt_string_length url)))
              = address ->
           None
-      | _ -> Some (crate::provider_bedrock::sha256_hex address)
+      | _ -> Some ( crate_::provider_bedrock::sha256_hex address)
 }
 
-/* --- service configuration (ServiceConfig.Info) --- */
+/* --- service configuration (crate::serviceconfig::Info) --- */
 
 pub struct Config {
     pub disabled: Option<bool>,
@@ -423,8 +423,8 @@ pub struct Config {
     pub hostname: Option<String>,
     pub port: Option<i64>,
     pub password: Option<String>,
-    pub cors: Vec<String> option,
-    pub env: (String * String) Option<list>,
+    pub cors: Option<Vec<String>>,
+    pub env: Option<Vec<(String, String)>>,
 }
 
 pub fn empty_config() -> RtAny {
@@ -449,32 +449,32 @@ pub fn config_to_json(config: RtAny) -> RtAny {
       let fields = ref [] ;
       let add name value = fields = (name, value) :: *fields ;
       (match config.disabled with
-       | Some value -> add "disabled" (Json.Bool value)
+       | Some value -> add "disabled" (crate::json::Bool value)
        | None -> ());
       (match config.remote_route with
        | Some route ->
-           add "remote" (Json.Object [ ("route", Json.String route) ])
+           add "remote" (crate::json::Object [ ("route", crate::json::String route) ])
        | None -> ());
-      if config.remote_accepted then add "remoteAccepted" (Json.Bool true);
+      if config.remote_accepted then add "remoteAccepted" (crate::json::Bool true);
       (match config.hostname with
-       | Some value -> add "hostname" (Json.String value)
+       | Some value -> add "hostname" (crate::json::String value)
        | None -> ());
       (match config.port with
-       | Some value -> add "port" (Json.Number (string_of_int value))
+       | Some value -> add "port" (crate::json::Number (string_of_int value))
        | None -> ());
       (match config.password with
-       | Some value -> add "password" (Json.String value)
+       | Some value -> add "password" (crate::json::String value)
        | None -> ());
       (match config.cors with
        | Some values ->
-           add "cors" (Json.Array (rt_list_map (fun v -> Json.String v) values))
+           add "cors" (crate::json::Array (rt_list_map (fun v -> crate::json::String v) values))
        | None -> ());
       (match config.env with
        | Some values ->
            add "env"
-             (Json.Object (rt_list_map (fun (k, v) -> (k, Json.String v)) values))
+             (crate::json::Object (rt_list_map (fun (k, v) -> (k, crate::json::String v)) values))
        | None -> ());
-      Json.Object (rt_list_rev *fields)
+      crate::json::Object (rt_list_rev *fields)
 }
 
 /* Returns (config, legacy_remote) where legacy_remote is [Some enabled]
@@ -482,25 +482,25 @@ pub fn config_to_json(config: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application, object
 pub fn config_of_json(json: RtAny) -> RtAny {
       match json with
-      | Json.Object _ ->
+      | crate::json::Object _ ->
           let bool_field name =
             match crate::json::find name json with
             | None -> Ok None
-            | Some (Json.Bool value) -> Ok (Some value)
+            | Some (crate::json::Bool value) -> Ok (Some value)
             | Some _ -> Error (name + " must be a boolean")
           ;
           let string_field name =
             match crate::json::find name json with
             | None -> Ok None
-            | Some (Json.String value) -> Ok (Some value)
+            | Some (crate::json::String value) -> Ok (Some value)
             | Some _ -> Error (name + " must be a string")
           ;
-          let ( let* ) = crate::result::bind ;
+// RT-TODO bind: let (let, ) = crate::result::bind ;
           let* disabled = bool_field "disabled" ;
           let* remote_accepted =
             match crate::json::find "remoteAccepted" json with
             | None -> Ok false
-            | Some (Json.Bool true) -> Ok true
+            | Some (crate::json::Bool true) -> Ok true
             | Some _ -> Error "remoteAccepted must be true"
           ;
           let* hostname = string_field "hostname" ;
@@ -516,22 +516,22 @@ pub fn config_of_json(json: RtAny) -> RtAny {
           let* cors =
             match crate::json::find "cors" json with
             | None -> Ok None
-            | Some (Json.Array items) ->
+            | Some (crate::json::Array items) ->
                 let go acc = function
                   | [] -> Ok (Some (rt_list_rev acc))
-                  | Json.String value :: rest -> go (value :: acc) rest
-                  | _ -> Error "cors must be an array of strings"
+                  | crate::json::String value :: rest -> go (value :: acc) rest
+                  | _ -> Error "cors must be Vec<an> of strings"
                 ;
                 go [] items
-            | Some _ -> Error "cors must be an array of strings"
+            | Some _ -> Error "cors must be Vec<an> of strings"
           ;
           let* env =
             match crate::json::find "env" json with
             | None -> Ok None
-            | Some (Json.Object fields) ->
+            | Some (crate::json::Object fields) ->
                 let go acc = function
                   | [] -> Ok (Some (rt_list_rev acc))
-                  | (key, Json.String value) :: rest -> go ((key, value) :: acc) rest
+                  | (key, crate::json::String value) :: rest -> go ((key, value) :: acc) rest
                   | _ -> Error "env must be a record of strings"
                 ;
                 go [] fields
@@ -540,10 +540,10 @@ pub fn config_of_json(json: RtAny) -> RtAny {
           let* remote_route, legacy_remote =
             match crate::json::find "remote" json with
             | None -> Ok (None, None)
-            | Some (Json.Bool enabled) -> Ok (None, Some enabled)
-            | Some (Json.Object _ as remote) -> (
+            | Some (crate::json::Bool enabled) -> Ok (None, Some enabled)
+            | Some (crate::json::Object _ as remote) -> (
                 match crate::json::find "route" remote with
-                | Some (Json.String route) -> Ok (Some route, None)
+                | Some (crate::json::String route) -> Ok (Some route, None)
                 | _ -> Error "remote.route must be a string")
             | Some _ -> Error "remote must be an object with a route"
           ;
@@ -563,7 +563,7 @@ pub fn config_of_json(json: RtAny) -> RtAny {
 }
 
 pub fn write_config_file(path: RtAny, config: RtAny) -> RtAny {
-      write_file_atomic path (crate::json::to_string_pretty (config_to_json config) + "\n")
+      write_file_atomic path ( crate_::json::to_string_pretty (config_to_json config) + "\n")
 }
 
 // RT-TODO: compile-loop fix: match arms/application
@@ -575,7 +575,7 @@ pub fn read_config_file(path: RtAny) -> RtAny {
           | Error parse_error ->
               Error
                 (format! "Invalid service config at %s: %s" path
-                   (crate::json::error_to_string parse_error))
+                   ( crate_::json::error_to_string parse_error))
           | Ok json -> (
               match config_of_json json with
               | Error issue ->
@@ -623,7 +623,7 @@ pub fn config_password(paths: RtAny, channel: RtAny, value: RtAny, _unit: ()) ->
               Ok next)
 }
 
-/* --- registration file (Service.Info) --- */
+/* --- registration file (crate::service::Info) --- */
 
 pub struct Info {
     pub id: Option<String>,
@@ -646,27 +646,27 @@ pub fn endpoint_of_info(info: info) -> endpoint {
 pub fn info_to_json(info: RtAny) -> RtAny {
       let fields = ref [] ;
       let add name value = fields = (name, value) :: *fields ;
-      (match info.id with Some id -> add "id" (Json.String id) | None -> ());
+      (match info.id with Some id -> add "id" (crate::json::String id) | None -> ());
       (match info.version with
-       | Some version -> add "version" (Json.String version)
+       | Some version -> add "version" (crate::json::String version)
        | None -> ());
-      add "url" (Json.String info.url);
-      add "pid" (Json.Number (string_of_int info.pid));
+      add "url" (crate::json::String info.url);
+      add "pid" (crate::json::Number (string_of_int info.pid));
       (match info.password with
-       | Some password -> add "password" (Json.String password)
+       | Some password -> add "password" (crate::json::String password)
        | None -> ());
-      Json.Object (rt_list_rev *fields)
+      crate::json::Object (rt_list_rev *fields)
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn info_of_json(json: RtAny) -> RtAny {
-      match (crate::json::find "url" json, crate::json::find "pid" json) with
-      | Some (Json.String url), Some pid_value -> (
+      match ( crate_::json::find "url" json, crate_::json::find "pid" json) with
+      | Some (crate::json::String url), Some pid_value -> (
           match crate::json::as_int pid_value with
           | Some pid when pid > 0 ->
               let string_field name =
                 match crate::json::find name json with
-                | Some (Json.String value) -> Some value
+                | Some (crate::json::String value) -> Some value
                 | _ -> None
               ;
               Some
@@ -698,10 +698,10 @@ pub fn write_info(file: RtAny, info: RtAny) -> RtAny {
         + ".tmp"
       ;
       let fd =
-        rt_unix_openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+        rt_unix_openfile temp [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY; crate::unix::O_CREAT; crate::unix::O_TRUNC ] 0o600
       ;
       rt_unix_fchmod fd 0o600;
-      crate::http_server::write_all fd (crate::json::to_string (info_to_json info));
+      crate::http_server::write_all fd ( crate_::json::to_string (info_to_json info));
       rt_unix_close fd;
       rt_unix_rename temp file
 }
@@ -820,11 +820,11 @@ pub fn http_get(timeout_ms: RtAny, url: RtAny, headers: RtAny, path: RtAny) -> R
             let address =
               (rt_unix_gethostbyname host).rt_unix_h_addr_list.(0)
             ;
-            let fd = rt_unix_socket Unix.PF_INET Unix.SOCK_STREAM 0 ;
+            let fd = rt_unix_socket crate::unix::PF_INET crate::unix::SOCK_STREAM 0 ;
             rt_unix_set_close_on_exec fd;
             rt_unix_set_nonblock fd;
-            (try rt_unix_connect fd (Unix.ADDR_INET (address, port))
-             with Unix.Unix_error (Unix.EINPROGRESS, _, _) -> ());
+            (try rt_unix_connect fd (crate::unix::ADDR_INET (address, port))
+             with crate::unix::Unix_error (crate::unix::EINPROGRESS, _, _) -> ());
             let timeout = float_of_int timeout_ms / 1000.0 ;
             let _, writable, _ = crate::platform::process::select [] [ fd ] [] timeout ;
             if writable = [] then {
@@ -832,7 +832,7 @@ pub fn http_get(timeout_ms: RtAny, url: RtAny, headers: RtAny, path: RtAny) -> R
               raise Exit
             };
             (match rt_unix_getsockopt_error fd with
-             | Some error -> raise (Unix.Unix_error (error, "connect", ""))
+             | Some error -> raise (crate::unix::Unix_error (error, "connect", ""))
              | None -> ());
             rt_unix_clear_nonblock fd;
             /* Generated client joins relative to baseUrl: a trailing
@@ -863,7 +863,7 @@ pub fn http_get(timeout_ms: RtAny, url: RtAny, headers: RtAny, path: RtAny) -> R
               if remaining <= 0.0 then raise Exit;
               let readable, _, _ = crate::platform::process::select [ fd ] [] [] remaining ;
               if readable = [] then raise Exit;
-              let n = rt_unix_read fd chunk 0 (crate::bytes::length chunk) ;
+              let n = rt_unix_read fd chunk 0 ( crate_::bytes::length chunk) ;
               if n > 0 then {
                 rt_buffer_add_subbytes buf chunk 0 n;
                 loop ()

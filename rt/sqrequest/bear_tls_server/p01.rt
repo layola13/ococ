@@ -16,101 +16,126 @@
    the X25519 ladder, ECDSA nonce handling and RSA exponentiation
    follow the same posture as interp's client crypto. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn status_ok() {
     0
+
 }
 pub fn status_unsupported() {
     -1
+
 }
 pub fn status_io() {
     -5
+
 }
 pub fn status_no_memory() {
     -12
+
 }
 pub fn status_invalid() {
     -22
+
 }
 pub fn status_tls_verify() {
     -100
 
+
 }
 pub fn supported() {
     true
+
 
 }
 pub fn status_json() {
   "{\"module\":\"tls_server\",\"backend\":\"native-ocaml\",\
    \"supported\":true,\"protocolMachine\":true}"
 
+
 }
 pub fn sq_random_bytes() {
     sq_platform::random::Vec<u8>
+
 }
 pub fn sq_system_ca_pem() {
     sq_platform::ca::system_store_pem
 
+
 }
-pub fn random_bytes(n: _) {
+pub fn random_bytes(n: RtAny) {
   /*RT-TODO: try*/ Vec<u8>::to_string (sq_random_bytes n)
   { // RT-TODO: with e -> raise (Failure ("tls_server: random_bytes: " + printexc::to_string e))
 
 /* ---- small helpers ---- */
 
-}
-pub fn u8(s: _, i: _) {
+
+
+}}
+pub fn u8(s: RtAny, i: RtAny) {
     u8::code s[i]
+
 }
-pub fn u16(s: _, i: _) {
+pub fn u16(s: RtAny, i: RtAny) {
     (u8 s i << 8) | u8 s (i + 1)
+
 }
-pub fn u24(s: _, i: _) {
+pub fn u24(s: RtAny, i: RtAny) {
     (u8 s i << 16) | (u8 s (i + 1) << 8) | u8 s (i + 2)
 
+
 }
-pub fn put_u16(v: _) {
+pub fn put_u16(v: RtAny) {
   String::init 2 (|i| u8::chr ((v >> (8 * (1 - i))) & 0xff))
 
+
 }
-pub fn put_u24(v: _) {
+pub fn put_u24(v: RtAny) {
   String::init 3 (|i| u8::chr ((v >> (8 * (2 - i))) & 0xff))
 
+
 }
-pub fn vec8(s: _) {
+pub fn vec8(s: RtAny) {
     String::make 1 (u8::chr (String::length s)) + s
+
 }
-pub fn vec16(s: _) {
+pub fn vec16(s: RtAny) {
     put_u16 (String::length s) + s
+
 }
-pub fn vec24(s: _) {
+pub fn vec24(s: RtAny) {
     put_u24 (String::length s) + s
 
-}
-pub fn handshake_msg(typ: _, body: _) {
-  String::make 1 (u8::chr typ) + vec24 body
 
 }
-pub fn xor_bytes(a: _, b: _) {
+pub fn handshake_msg(typ: RtAny, body: RtAny) {
+  String::make 1 (u8::chr typ) + vec24 body
+
+
+}
+pub fn xor_bytes(a: RtAny, b: RtAny) {
   String::init (String::length a) (|i|
       u8::chr (u8 a i ^ u8 b i))
 
+
 }
-pub fn hex_upper((colon: Option<_>) {
+pub fn hex_upper(colon: Option<RtAny>) {
     false) s =
-  let mut digits = "0123456789ABCDEF";
-  let mut buf = buffer::create (String::length s * 3);
+  let digits = "0123456789ABCDEF";
+  let buf = buffer::create (String::length s * 3);
   String::iteri
     (fun i ch ->
        if colon && i > 0 { buffer::add_char buf b':';
        let mut b = u8::code ch;
-       buffer::add_char buf digits[b >> 4];
+       buffer::add_char buf digits[b >> 4],
        buffer::add_char buf digits[b & 15])
     s;
   buffer::contents buf
 
-}
-pub fn json_escape(s: _) {
-  let mut buf = buffer::create (String::length s + 8);
+
+
+}}
+pub fn json_escape(s: RtAny) {
+  let buf = buffer::create (String::length s + 8);
   String::iter
     (|ch|
        match ch {
@@ -125,20 +150,24 @@ pub fn json_escape(s: _) {
     s;
   buffer::contents buf
 
-}
-pub fn negotiated_json_of(version: _, cipher: _, alpn: _) {
+
+
+}}
+pub fn negotiated_json_of(version: RtAny, cipher: RtAny, alpn: RtAny) {
   format! "{\"version\":\"%s\",\"cipher\":\"%s\",\"alpn\":\"%s\"}"
     (json_escape version) (json_escape cipher) (json_escape alpn)
 
 /* ---- SHA-256 / SHA-512 family ---- */
 
+
 }
-pub fn rotr32(x: _, n: _) {
+pub fn rotr32(x: RtAny, n: RtAny) {
   i32::logor (i32::shift_right_logical x n) (i32::shift_left x (32 - n))
+
 
 }
 pub fn sha256_k() {
-  [| 0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
+  vec![ 0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
      0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
      0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
      0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
@@ -150,12 +179,13 @@ pub fn sha256_k() {
      0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
      0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
      0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
-     0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l |]
+     0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l ];
+
 
 }
-pub fn sha256(data: _) {
-  let mut len = String::length data;
-  let mut pad_len = 
+pub fn sha256(data: RtAny) {
+  let len = String::length data;
+  let mut pad_len =
     let mut rem = (len + 1) % 64;
     if rem <= 56 { 56 - rem } else { 120 - rem
   let mut total = len + 1 + pad_len + 8;
@@ -172,8 +202,8 @@ pub fn sha256(data: _) {
                0xffL)))
   };
   let mut h = 
-    [| 0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
-       0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l |]
+    vec![ 0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
+       0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l ];
   let mut w = array::make 64 0i32;
   let be32 = |i| {  };
     i32::of_int
@@ -183,7 +213,7 @@ pub fn sha256(data: _) {
        u8::code (Vec<u8>::get msg (i + 3)))
   let mut off = ref 0;
   while *off < total {
-    for t = 0 to 15 { w.(t) <- be32 (*off + (t * 4)) };
+    for t = 0 to 15 { w[t] <- be32 /*off + (t * 4)) };
     for t = 16 to 63 {
       let mut x = w.(t - 15) and y = w.(t - 2);
       let mut s0 = 
@@ -236,7 +266,7 @@ pub fn sha256(data: _) {
               0xffl)))
 
 }
-pub fn rotr64(x: _, n: _) {
+pub fn rotr64(x: RtAny, n: RtAny) {
   i64::logor (i64::shift_right_logical x n) (i64::shift_left x (64 - n))
 
 }
@@ -270,7 +300,7 @@ pub fn sha512_k() {
      0x5fcb6fab3ad6faecL; 0x6c44198c4a475817L |]
 
 }
-pub fn sha512_gen(h0: _, out_words: _, data: _) {
+pub fn sha512_gen(h0: RtAny, out_words: RtAny, data: RtAny) {
   let mut len = String::length data;
   let mut pad_len = 
     let mut rem = (len + 1) % 128;
@@ -297,7 +327,7 @@ pub fn sha512_gen(h0: _, out_words: _, data: _) {
       for j = 0 to 7 {
         v =
           i64::logor (i64::shift_left *v 8)
-            (i64::of_int (u8::code (Vec<u8>::get msg (*off + (t * 8) + j))))
+            (i64::of_int (u8::code (Vec<u8>::get msg /*off + (t * 8) + j))))
       };
       w.(t) <- *v
     };
@@ -384,7 +414,7 @@ pub fn hash_block_of_code() {
     function 0 -> 64 | _ -> 128
 
 }
-pub fn hmac(code: _, key: _, msg: _) {
+pub fn hmac(code: RtAny, key: RtAny, msg: RtAny) {
   let mut digest = hash_of_code code;
   let mut block = hash_block_of_code code;
   let mut key = 
@@ -396,15 +426,15 @@ pub fn hmac(code: _, key: _, msg: _) {
   digest (Vec<u8>::to_string opad + digest (Vec<u8>::to_string ipad + msg))
 
 }
-pub fn mgf1(code: _, seed: _, len: _) {
+pub fn mgf1(code: RtAny, seed: RtAny, len: RtAny) {
   let mut digest = hash_of_code code;
   let mut buf = buffer::create len;
   let mut counter = ref 0;
   while buffer::length buf < len {
     let mut c = 
       String::init 4 (|i|
-          u8::chr ((*counter >> (8 * (3 - i))) & 0xff))
-    buffer::add_string buf (digest (seed + c));
+          u8::chr (/*counter >> (8 * (3 - i))) & 0xff))
+    pub buffer: :add_string buf (digest (seed + c)),
     counter += 1
   };
   String::sub (buffer::contents buf) 0 len
@@ -418,12 +448,11 @@ pub fn aes_sbox() {
     let mut r = ref 0 and a = ref a and b = ref b;
     while *b > 0 {
       if *b & 1 = 1 { r = *r ^ *a;
-      a = if *a & 0x80 != 0 { ((*a << 1) ^ 0x11b) & 0xff
-           } else { (*a << 1) & 0xff;
+      a = if *a & 0x80 != 0 { (/*a << 1) ^ 0x11b) & 0xff
+           } else { /*a << 1) & 0xff;
       b = *b >> 1
     };
-    *r
-  array::init 256 (|i|
+    *Vec<r>::init 256 (|i|
       let mut inv = 
         if i = 0 { 0
         } else { {
@@ -435,12 +464,12 @@ pub fn aes_sbox() {
       inv ^ rot inv 1 ^ rot inv 2 ^ rot inv 3 ^ rot inv 4
       ^ 0x63)
 
-pub fn aes_xtime(x: _) {
+pub fn aes_xtime(x: RtAny) {
   let mut x = x << 1;
   if x & 0x100 != 0 { (x ^ 0x11b) & 0xff } else { x & 0xff
 
 }
-pub fn aes_expand_key(key: _) {
+pub fn aes_expand_key(key: RtAny) {
   let mut nk = String::length key / 4;
   let mut nr = nk + 6;
   let mut w = Vec<u8>::make (16 * (nr + 1)) '\000';
@@ -467,7 +496,7 @@ pub fn aes_expand_key(key: _) {
   w
 
 }
-pub fn aes_encrypt_block(expanded: _, block: _) {
+pub fn aes_encrypt_block(expanded: RtAny, block: RtAny) {
   let mut nr = (Vec<u8>::length expanded / 16) - 1;
   let mut s = array::init 16 (|i| u8::code block[i]);
   let add_rk = |round| {  };
@@ -501,7 +530,7 @@ pub fn aes_encrypt_block(expanded: _, block: _) {
   String::init 16 (|i| u8::chr s.(i))
 
 }
-pub fn ghash_mul(x: _, h: _) {
+pub fn ghash_mul(x: RtAny, h: RtAny) {
   let mut z = Vec<u8>::make 16 '\000';
   let mut v = Vec<u8>::of_string h;
   for i = 0 to 127 {
@@ -524,7 +553,7 @@ pub fn ghash_mul(x: _, h: _) {
   Vec<u8>::to_string z
 
 }
-pub fn ghash(h: _, aad: _, ct: _) {
+pub fn ghash(h: RtAny, aad: RtAny, ct: RtAny) {
   let mut y = ref (String::make 16 '\000');
   let feed = |data| {  };
     let mut len = String::length data;
@@ -554,7 +583,7 @@ pub fn ghash(h: _, aad: _, ct: _) {
     h
 
 }
-pub fn aes_gcm_crypt(key: _, nonce: _, aad: _, data: _, encrypt: _) {
+pub fn aes_gcm_crypt(key: RtAny, nonce: RtAny, aad: RtAny, data: RtAny, encrypt: RtAny) {
   let mut expanded = aes_expand_key key;
   let mut h = aes_encrypt_block expanded (String::make 16 '\000');
   let mut j0 = nonce + "\000\000\000\001";
@@ -581,7 +610,7 @@ pub fn aes_gcm_crypt(key: _, nonce: _, aad: _, data: _, encrypt: _) {
 /* AES-CTR (128-bit big-endian counter) for OpenSSH aes256-ctr
    private-key decryption; encrypt and decrypt are the same. */
 }
-pub fn aes_ctr_crypt(key: _, iv: _, data: _) {
+pub fn aes_ctr_crypt(key: RtAny, iv: RtAny, data: RtAny) {
   let mut expanded = aes_expand_key key;
   let mut out = Vec<u8>::make (String::length data) '\000';
   let mut ctr = Vec<u8>::of_string iv;
@@ -603,13 +632,13 @@ pub fn aes_ctr_crypt(key: _, iv: _, data: _) {
   };
   Vec<u8>::to_string out
 
-pub fn aes_gcm_encrypt(key: _, nonce: _, aad: _, data: _) {
+pub fn aes_gcm_encrypt(key: RtAny, nonce: RtAny, aad: RtAny, data: RtAny) {
   aes_gcm_crypt key nonce aad data true
 
 /* Constant-time equality for MAC/tag/Finished values: xor-fold
    every byte; length mismatch still scans the longer input. */
 }
-pub fn ct_equal(a: _, b: _) {
+pub fn ct_equal(a: RtAny, b: RtAny) {
   let mut la = String::length a and lb = String::length b;
   let mut diff = ref (la ^ lb);
   for i = 0 to max la lb - 1 {
@@ -620,9 +649,9 @@ pub fn ct_equal(a: _, b: _) {
   *diff = 0
 
 }
-pub fn aes_gcm_decrypt(key: _, nonce: _, aad: _, ciphertext: _, tag: _) {
+pub fn aes_gcm_decrypt(key: RtAny, nonce: RtAny, aad: RtAny, ciphertext: RtAny, tag: RtAny) {
   let plain = |__arg0, want| { aes_gcm_crypt key nonce aad ciphertext false in };
-  if ct_equal want tag { Some plain } else { None
+  if ct_equal want tag { Some(plain) } else { None
 
 /* ---- bignum: base 2^30 limbs, Montgomery multiplication ----
    Fixed limb length per modulus; values are always reduced (< n)
@@ -635,7 +664,7 @@ pub fn limb_mask() {
     0x3fffffff
 
 }
-pub fn bn_of_bytes_be(bytes: string, l: int, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_of_bytes_be(bytes: String, l: i64, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut limbs = array::make l 0;
   let mut n = String::length Vec<u8>;
   for i = 0 to n - 1 {
@@ -651,7 +680,7 @@ pub fn bn_of_bytes_be(bytes: string, l: int, __arg2: _ /*RT-TODO: pattern :*/, b
   };
   limbs
 
-pub fn bn_to_bytes_be(limbs: bn, k: int, __arg2: _ /*RT-TODO: pattern :*/, string: _) {
+pub fn bn_to_bytes_be(limbs: bn, k: i64, __arg2: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
   String::init k (|idx|
       let mut i = k - 1 - idx;
       let mut bit = i * 8;
@@ -665,17 +694,17 @@ pub fn bn_to_bytes_be(limbs: bn, k: int, __arg2: _ /*RT-TODO: pattern :*/, strin
       u8::chr ((lo | hi) & 0xff))
 
 }
-pub fn bn_of_bytes_le(bytes: string, l: int, __arg2: _ /*RT-TODO: pattern :*/, bn: _) {
+pub fn bn_of_bytes_le(bytes: String, l: i64, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
   let mut n = String::length Vec<u8>;
   bn_of_bytes_be (String::init n (|i| Vec<u8>[n - 1 - i])) l
 
 }
-pub fn bn_to_bytes_le(limbs: bn, k: int, __arg2: _ /*RT-TODO: pattern :*/, string: _) {
+pub fn bn_to_bytes_le(limbs: bn, k: i64, __arg2: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
   let mut be = bn_to_bytes_be limbs k;
   String::init k (|i| be[k - 1 - i])
 
 }
-pub fn bn_cmp(a: bn, b: bn, __arg2: _ /*RT-TODO: pattern :*/, int: _) {
+pub fn bn_cmp(a: bn, b: bn, __arg2: RtAny /*RT-TODO: pattern :*/, int: RtAny) {
   let mut la = array::length a and lb = array::length b;
   let go = |i| {  };
     if i < 0 { 0
@@ -686,19 +715,28 @@ pub fn bn_cmp(a: bn, b: bn, __arg2: _ /*RT-TODO: pattern :*/, int: _) {
   go (max la lb - 1)
 
 }
-pub fn bn_is_zero(a: _) {
+pub fn bn_is_zero(a: RtAny) {
     array::for_all (fun x -> x = 0) a
 
 }
-pub fn bn_of_int(v: _, l: _) {
+pub fn bn_of_int(v: RtAny, l: RtAny) {
   let mut a = array::make l 0;
   a.(0) <- v & limb_mask;
   if l > 1 { a.(1) <- (v >> 30) & limb_mask;
   a
 
 }
-pub fn bn_bit(a: _, i: _) {
+pub fn bn_bit(a: RtAny, i: RtAny) {
   let mut limb = i / 30;
   if limb >= array::length a { 0 } else { (a.(limb) >> (i % 30)) & 1
 
 }
+
+}}}}
+}}}}}
+}}}}}
+}}}}
+}}}}
+}}}}
+}}}}
+}}}}

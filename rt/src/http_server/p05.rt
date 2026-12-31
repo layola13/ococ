@@ -5,49 +5,50 @@ pub fn handle_client<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(hand
   let upgraded = false ;
   let remote_loopback = peer_is_loopback client ;
   (/*RT-TODO try*/
-     let /*RT-TODO rec*/ loop () =
+     let /*RT-TODO rec*/ loop_ () =
        match
-         (/*RT-TODO try*/ `Raw (read_request ?password client)
-          /*RT-TODO with*/ Expectation_failed (keep_alive, head) -> `Expect (keep_alive, head))
+         (/*RT-TODO try*/ Raw (read_request ?password client)
+          /*RT-TODO with*/ Expectation_failed (keep_alive, head) -> Expect (keep_alive, head))
        /*RT-TODO with*/
-       `Expect (keep_alive, head) =>
+       Expect (keep_alive, head) =>
            write_all client (expectation_failed_response keep_alive head);
-           if keep_alive { /*RT-TODO if-then*/ loop ()
-       `Raw raw => (
-       match parse_request raw /*RT-TODO with*/
-       Ok request if /*RT-TODO guard*/ request.method_ = "CONNECT" =>
+           if keep_alive { loop_ ()
+       Raw raw => (
+       match parse_request raw {
+       Ok request if request.method_ = "CONNECT" =>
            // No connect handler: Node destroys the socket.
-           ()
-       | Ok request
+           (),
+       }
+       | Ok(request)
          if /*RT-TODO guard*/ upgrade_hook
                 { request /*RT-TODO with*/
                   headers: 
-                    (if remote_loopback { /*RT-TODO if-then*/
+                    (if remote_loopback {
                        ("x-ococ-remote-loopback", "1")
                        /*RT-TODO cons*/ :: request.headers
-                     } else { /*RT-TODO else*/ request.headers) }
+                     } else { request.headers) }
                 client ->
            upgraded:  true
-       Ok request =>
+       Ok(request) =>
            let request =
              { request /*RT-TODO with*/
                headers: 
-                 (if remote_loopback { /*RT-TODO if-then*/
+                 (if remote_loopback {
                     ("x-ococ-remote-loopback", "1")
                     /*RT-TODO cons*/ :: request.headers
-                  } else { /*RT-TODO else*/ request.headers) }
+                  } else { request.headers) }
            ;
            let keep_alive = keep_alive_of_request request ;
            write_all client
              (render_response keep_alive
                 (handle ?password handler request));
-           if keep_alive { /*RT-TODO if-then*/ loop ()
-       Err _ =>
+           if keep_alive { loop_ ()
+       Err(_) =>
            write_all client
              (render_response
                 { status:  400; headers:  Vec::new(); body:  "" }))
      ;
-     loop ()
+     loop_ ()
    /*RT-TODO with*/
    Header_too_large =>
        (/*RT-TODO try*/
@@ -55,37 +56,38 @@ pub fn handle_client<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(hand
             (render_response { status:  431; headers:  Vec::new(); body:  "" })
         /*RT-TODO with*/ _ -> ())
    End_of_file => ()
-   crate::unix::unix_error _ => () // timeout / reset: drop the client
+   crate::unix::unix_error(_) => () // timeout / reset: drop the client
    exn: >
        (/*RT-TODO try*/
           write_all client
             (render_response
                (defect_response
                   {
-                    method_:  "";
-                    path:  "";
-                    query:  Vec::new();
-                    headers:  Vec::new();
-                    body:  "";
+                    method_:  "",
+                    path:  "",
+                    query:  Vec::new(),
+                    headers:  Vec::new(),
+                    body:  "",
                   }
                   exn))
         /*RT-TODO with*/ _ -> ()));
   stash_leftover client "";
-  if !upgraded { /*RT-TODO if-then*/ /*RT-TODO try*/ crate::unix::close client /*RT-TODO with*/ _ -> ()
+  if !upgraded { /*RT-TODO try*/ crate::unix::close(client) /*RT-TODO with*/ _ -> ()
 }
 
 
+}}}}}
 pub fn accept_one_async<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler : handler)*/, fd: T2) {
-  let client, _ = crate::unix::accept /*RT-TODO label*/ cloexec: true fd ;
-  crate::thread::create (|| handle_client ?password handler client) ()
+  let client, _ = crate::unix::accept , true fd ;
+  crate::thread::create((|| handle_client ?password handler client), ())
 }
 
 
 pub fn serve_n<T0, T1, T2, T3>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler : handler)*/, fd: T2, count: T3) {
   let threads =
-    crate::list::init count (|_| accept_one_async ?password handler fd)
+    crate::list::init(count, (|_| accept_one_async ?password handler fd))
   ;
-  crate::list::iter crate::thread::join threads
+  crate::list::iter(crate)::thread::join threads
 }
 
 
@@ -93,5 +95,4 @@ pub fn serve<T0, T1, T2, T3>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler 
   let fd = listen ?host port () ;
   while true { /*RT-TODO do*/
     let _ = (accept_one_async ?password handler fd)
-  }
-}
+}}

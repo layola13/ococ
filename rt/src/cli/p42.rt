@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
-pub fn install_info(paths: Platform.Paths) -> RtAny {
+pub fn install_info(paths: crate::platform::Paths) -> RtAny {
       let executable = realpath rt_sys_executable_name ;
       let package_dir = rt_filename_dirname (rt_filename_dirname executable) ;
       let installed_package =
@@ -13,16 +13,16 @@ pub fn install_info(paths: Platform.Paths) -> RtAny {
             match crate::json::parse text with
             | Ok json -> (
                 match crate::json::find "name" json with
-                | Some (Json.String name)
+                | Some (crate::json::String name)
                   when rt_list_mem name
                          [ "@opencode/cli"; "@opencode-ai/cli";
                            "@opencode/cli-node"; "@opencode-ai/cli-node" ] -> (
                     match crate::json::find "bin" json with
-                    | Some (Json.Object fields) ->
+                    | Some (crate::json::Object fields) ->
                         if
                           rt_list_exists
                             (function
-                              | _, Json.String bin ->
+                              | _, crate::json::String bin ->
                                   realpath (rt_filename_concat package_dir bin)
                                   = executable
                               | _ -> false)
@@ -97,9 +97,9 @@ pub fn detect_method(paths: RtAny, info: RtAny) -> RtAny {
           (rt_filename_concat (rt_filename_concat paths.crate::platform::paths::home ".opencode") "bin")
           "opencode"
       ;
-      if info.executable = realpath curl_path then Some Stats_debug.Curl
-      else if info.installed_formula != None then Some Stats_debug.Brew
-      else if info.installed_winget then Some Stats_debug.Winget
+      if info.executable = realpath curl_path then Some crate::stats_debug::Curl
+      else if info.installed_formula != None then Some crate::stats_debug::Brew
+      else if info.installed_winget then Some crate::stats_debug::Winget
       else
         match info.installed_package with
         | None -> None
@@ -107,13 +107,13 @@ pub fn detect_method(paths: RtAny, info: RtAny) -> RtAny {
         | Some package ->
             let checks =
               [
-                ( Stats_debug.Npm,
+                ( crate::stats_debug::Npm,
                   [ info.npm; "list"; "-g"; "--depth=0" ] @ info.npm_prefix_args
                   @ [ package ] );
-                (Stats_debug.Pnpm, [ "pnpm"; "list"; "-g"; "--depth=0"; package ]);
-                (Stats_debug.Bun, [ "bun"; "pm"; "ls"; "-g" ]);
-                (Stats_debug.Yarn, [ "yarn"; "global"; "list" ]);
-                (Stats_debug.Vp, [ "vp"; "list"; "-g"; "--json"; package ]);
+                (crate::stats_debug::Pnpm, [ "pnpm"; "list"; "-g"; "--depth=0"; package ]);
+                (crate::stats_debug::Bun, [ "bun"; "pm"; "ls"; "-g" ]);
+                (crate::stats_debug::Yarn, [ "yarn"; "global"; "list" ]);
+                (crate::stats_debug::Vp, [ "vp"; "list"; "-g"; "--json"; package ]);
               ]
             ;
             let parts =
@@ -127,8 +127,8 @@ pub fn detect_method(paths: RtAny, info: RtAny) -> RtAny {
               rt_list_stable_sort
                 (fun (a, _) (b, _) ->
                   compare
-                    (rt_list_mem (crate::stats_debug::method_name b) parts)
-                    (rt_list_mem (crate::stats_debug::method_name a) parts))
+                    (rt_list_mem ( crate_::stats_debug::method_name b) parts)
+                    (rt_list_mem ( crate_::stats_debug::method_name a) parts))
                 checks
             ;
             rt_list_find_map
@@ -136,12 +136,12 @@ pub fn detect_method(paths: RtAny, info: RtAny) -> RtAny {
                 match run_capture timeout_s: 30 command with
                 | Some (_, stdout, _) ->
                     let found =
-                      if method_ = Stats_debug.Vp then
+                      if method_ = crate::stats_debug::Vp then
                         match crate::json::parse stdout with
-                        | Ok (Json.Array items) ->
+                        | Ok (crate::json::Array items) ->
                             rt_list_exists
                               (fun item ->
-                                crate::json::find "name" item = Some (Json.String package))
+                                crate::json::find "name" item = Some (crate::json::String package))
                               items
                         | _ -> false
                       else contains_sub stdout package
@@ -184,7 +184,7 @@ pub fn http_request(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> 
             let raw = collected.raw ;
             let status = collected.status ;
         match status with
-        | Unix.WEXITED 0 -> (
+        | crate::unix::WEXITED 0 -> (
             /* Skip intermediate header blocks (proxy CONNECT, 1xx). */
             let parse raw =
               match rt_string_index_opt raw '\n' with
@@ -227,7 +227,7 @@ pub fn http_request(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> 
             ;
             parse raw)
         | _ -> None
-      with Unix.Unix_error _ -> None
+      with crate::unix::Unix_error _ -> None
 }
 
 pub fn endpoint_headers(endpoint: ServiceEndpoint) -> RtAny {
@@ -245,14 +245,14 @@ pub fn resolve_endpoint(parsed: RtAny) -> RtAny {
           command: [ self_executable (); "serve"; "--service" ]
           paths ()
       with
-      | Ok connection -> Ok (crate::service::connection_endpoint connection)
+      | Ok connection -> Ok ( crate_::service::connection_endpoint connection)
       | Error message -> Error message
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn release_info(method_: RtAny, info: RtAny) -> RtAny {
       let brew_core =
-        method_ = Stats_debug.Brew && info.installed_formula = Some "opencode"
+        method_ = crate::stats_debug::Brew && info.installed_formula = Some "opencode"
       ;
       let url =
         crate::stats_debug::release_url channel: app_channel artifact: "cli"
@@ -287,14 +287,14 @@ pub fn release_info(method_: RtAny, info: RtAny) -> RtAny {
                 else crate::json::find "version" json
               ;
               let package_field =
-                if brew_core then Some (Json.String "opencode")
+                if brew_core then Some (crate::json::String "opencode")
                 else
                   match crate::json::find "metadata" json with
                   | Some metadata -> crate::json::find "package" metadata
                   | None -> None
               ;
               (match (version_field, package_field) with
-               | Some (Json.String version), Some (Json.String package) ->
+               | Some (crate::json::String version), Some (crate::json::String package) ->
                    Ok (package, version)
                | _ ->
                    Error
@@ -320,7 +320,7 @@ pub fn release_info(method_: RtAny, info: RtAny) -> RtAny {
 /* services/updater.ts apply(version): detect the installation
    method, upgrade to the target version with it, and fail with
    the dialog wording when no method can be detected. Installed
-   into Tui_wiring for the update dialog's Install action. */
+   into Tui_wiring for the update dialogRtAny Install action. */
 // RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
 pub fn update_apply(version: RtAny) -> RtAny {
       let paths = crate::platform::paths::current () ;
@@ -330,21 +330,21 @@ pub fn update_apply(version: RtAny) -> RtAny {
       | None -> (
           match info.owner with
           | Some (owner_name, owner_command) -> (
-              match release_info Stats_debug.Npm info with
+              match release_info crate::stats_debug::Npm info with
               | Error error ->
-                  Error (crate::stats_debug::format_upgrade_error width: 80 error)
+                  Error ( crate_::stats_debug::format_upgrade_error width: 80 error)
               | Ok (package, _) ->
                   Error
-                    (crate::stats_debug::managed_message
-                       (crate::stats_debug::managed_error ~owner_name ~owner_command
+                    ( crate_::stats_debug::managed_message
+                       ( crate_::stats_debug::managed_error ~owner_name ~owner_command
                           target: (package + "@" + target_version))))
           | None ->
               Error crate::stats_debug::could_not_detect_method_check_message)
       | Some method_ -> (
           let package =
             match method_ with
-            | Stats_debug.Winget -> Ok crate::stats_debug::winget_package
-            | Stats_debug.Brew when info.installed_formula = Some "opencode" ->
+            | crate::stats_debug::Winget -> Ok crate::stats_debug::winget_package
+            | crate::stats_debug::Brew when info.installed_formula = Some "opencode" ->
                 Ok "opencode"
             | _ -> (
                 match release_info method_ info with
@@ -353,7 +353,7 @@ pub fn update_apply(version: RtAny) -> RtAny {
           ;
           match package with
           | Error error ->
-              Error (crate::stats_debug::format_upgrade_error width: 80 error)
+              Error ( crate_::stats_debug::format_upgrade_error width: 80 error)
           | Ok package -> (
               match
                 crate::stats_debug::upgrade_migration_error ~method_ ~package
@@ -383,7 +383,7 @@ pub fn update_apply(version: RtAny) -> RtAny {
                         | Some (0, _, _) -> run rest
                         | Some (code, stdout, stderr) ->
                             Error
-                              (crate::stats_debug::result_detail ~code ~stdout
+                              ( crate_::stats_debug::result_detail ~code ~stdout
                                  ~stderr)
                         | None ->
                             Error
@@ -394,7 +394,7 @@ pub fn update_apply(version: RtAny) -> RtAny {
 }
 
 // RT-TODO: pattern binding
-let () = crate::tui_wiring::update_apply_hook = Some update_apply
+// RT-TODO init: let () = crate::tui_wiring::update_apply_hook = Some update_apply
 
 
 // RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
@@ -431,10 +431,10 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
               | None -> (
                   match info.owner with
                   | Some (owner_name, owner_command) -> (
-                      match release_info Stats_debug.Npm info with
+                      match release_info crate::stats_debug::Npm info with
                       | Error error ->
                           clack_fail
-                            (crate::stats_debug::format_upgrade_error width: 80 error)
+                            ( crate_::stats_debug::format_upgrade_error width: 80 error)
                       | Ok (package, latest) ->
                           let version =
                             match target with
@@ -446,7 +446,7 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                               target: (package + "@" + version)
                           ;
                           clack_fail
-                            (crate::stats_debug::format_upgrade_error width: 80 error))
+                            ( crate_::stats_debug::format_upgrade_error width: 80 error))
                   | None ->
                       clack_fail crate::stats_debug::could_not_detect_method_error)
               | Some method_ ->
@@ -463,7 +463,7 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                   (match latest with
                    | Error error ->
                        clack_fail
-                         (crate::stats_debug::format_upgrade_error width: 80 error)
+                         ( crate_::stats_debug::format_upgrade_error width: 80 error)
                    | Ok target ->
                        let target_version = crate::stats_debug::normalize_version target ;
                        if target_version = version then {
@@ -482,8 +482,8 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                            (format! "From %s → %s" version target_version);
                          let package =
                            match method_ with
-                           | Stats_debug.Winget -> Ok crate::stats_debug::winget_package
-                           | Stats_debug.Brew
+                           | crate::stats_debug::Winget -> Ok crate::stats_debug::winget_package
+                           | crate::stats_debug::Brew
                              when info.installed_formula = Some "opencode" ->
                                Ok "opencode"
                            | _ -> (
@@ -495,7 +495,7 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                          | Error error ->
                              clack_log "◇" "Upgrade failed";
                              clack_fail
-                               (crate::stats_debug::format_upgrade_error width: 80 error)
+                               ( crate_::stats_debug::format_upgrade_error width: 80 error)
                          | Ok package -> (
                              match
                                crate::stats_debug::upgrade_migration_error ~method_
@@ -536,7 +536,7 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                                                crate::stats_debug::title =
                                                  rt_option_value command.title
                                                    default: 
-                                                     (crate::stats_debug::install_name
+                                                     ( crate_::stats_debug::install_name
                                                         method_
                                                      + " could not install OpenCode");
                                                detail =
@@ -557,7 +557,7 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                                                crate::stats_debug::title =
                                                  rt_option_value command.title
                                                    default: 
-                                                     (crate::stats_debug::install_name
+                                                     ( crate_::stats_debug::install_name
                                                         method_
                                                      + " could not install OpenCode");
                                                detail =
@@ -581,7 +581,7 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
                                   | Error error ->
                                       clack_log "◇" "Upgrade failed";
                                       clack_fail
-                                        (crate::stats_debug::format_upgrade_error
+                                        ( crate_::stats_debug::format_upgrade_error
                                            width: 80 error)))
                        }))
 }
@@ -590,13 +590,13 @@ pub fn upgrade_command(args: RtAny) -> RtAny {
 pub fn remove_tree(path: RtAny) -> RtAny {
       let go path =
         match rt_unix_lstat path with
-        | { rt_unix_st_kind = Unix.S_DIR; _ } ->
+        | { rt_unix_st_kind = crate::unix::S_DIR; _ } ->
             rt_array_iter
               (fun name -> go (rt_filename_concat path name))
               (rt_sys_readdir path);
             rt_unix_rmdir path
         | _ -> rt_unix_unlink path
-        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
+        | exception crate::unix::Unix_error (crate::unix::ENOENT, _, _) -> ()
       ;
       go path
 }
@@ -628,7 +628,7 @@ pub fn uninstall_command(args: RtAny) -> RtAny {
             else []
           ;
           let shell_files =
-            if method_ != Some Stats_debug.Curl then []
+            if method_ != Some crate::stats_debug::Curl then []
             else
               let bin = rt_filename_dirname info.executable ;
               let others =
@@ -680,7 +680,7 @@ pub fn uninstall_command(args: RtAny) -> RtAny {
           (match removal with
            | Some command -> clack_info ("  Package: " + rt_string_concat " " command)
            | None -> ());
-          if method_ = Some Stats_debug.Curl then
+          if method_ = Some crate::stats_debug::Curl then
             clack_info ("  Binary (manual removal): " + info.executable);
           if method_ = None then
             clack_warn
@@ -719,7 +719,7 @@ pub fn uninstall_command(args: RtAny) -> RtAny {
                    rt_list_iter
                      (fun name ->
                        ignore
-                         (crate::service::stop
+                         ( crate_::service::stop
                             file: (rt_filename_concat paths.crate::platform::paths::state name)
                             ()))
                      services;
@@ -729,7 +729,7 @@ pub fn uninstall_command(args: RtAny) -> RtAny {
                  (try
                     remove_tree paths.crate::platform::paths::cache;
                     clack_spinner_stop "Removed Cache"
-                  with Unix.Unix_error (error, _, _) ->
+                  with crate::unix::Unix_error (error, _, _) ->
                     clack_spinner_stop "Failed to remove Cache";
                     errors =
                       ("Cache: " + rt_unix_error_message error) :: *errors);
@@ -740,7 +740,7 @@ pub fn uninstall_command(args: RtAny) -> RtAny {
                          try
                            let oc = open_out_bin file ;
                            output_string oc
-                             (crate::stats_debug::clean_shell_config content);
+                             ( crate_::stats_debug::clean_shell_config content);
                            close_out oc
                          with Sys_error message ->
                            errors =
@@ -770,9 +770,9 @@ pub fn uninstall_command(args: RtAny) -> RtAny {
                            clack_warn
                              ("Run manually: " + rt_string_concat " " command))
                   | None -> ());
-                 if method_ = Some Stats_debug.Curl then
+                 if method_ = Some crate::stats_debug::Curl then
                    rt_list_iter clack_info
-                     (crate::stats_debug::uninstall_binary_removal_lines info.executable);
+                     ( crate_::stats_debug::uninstall_binary_removal_lines info.executable);
                  match rt_list_rev *errors with
                  | [] ->
                      clack_outro "Done";
@@ -811,7 +811,7 @@ pub fn http_stream(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> R
           with
           | Ok spawned -> spawned
           | Error message ->
-              raise (Unix.Unix_error (Unix.ENOENT, "create_process", message))
+              raise (crate::unix::Unix_error (crate::unix::ENOENT, "create_process", message))
         ;
         let pid = spawned.pid ;
         let stdout_r = spawned.out ;
@@ -834,9 +834,9 @@ pub fn http_stream(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> R
               ;
               write_all 0;
               last = Some text[rt_string_length text - 1]
-            with Unix.Unix_error (Unix.EPIPE, _, _) ->
+            with crate::unix::Unix_error (crate::unix::EPIPE, _, _) ->
               output_closed = true;
-              (try crate::platform::process::kill pid Platform.Process.Term with _ -> ())
+              (try crate::platform::process::kill pid crate::platform::Process.Term with _ -> ())
         ;
         /* Consume header blocks (skipping proxy CONNECT and 1xx) from
            [pending]; once the final block is consumed, flush the rest. */
@@ -881,18 +881,18 @@ pub fn http_stream(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> R
               | _ -> ())
         ;
         let loop () =
-          match rt_unix_read stdout_r chunk 0 (crate::bytes::length chunk) with
+          match rt_unix_read stdout_r chunk 0 ( crate_::bytes::length chunk) with
           | 0 -> ()
           | n ->
               if *status = None then {
                 rt_buffer_add_subbytes pending chunk 0 n;
                 consume_headers ()
               }
-              else write_out (crate::bytes::sub_string chunk 0 n);
+              else write_out ( crate_::bytes::sub_string chunk 0 n);
               if not *output_closed then loop ()
-          | exception Unix.Unix_error (Unix.EINTR, _, _) -> loop ()
+          | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> loop ()
         ;
-        (try rt_sys_set_signal rt_sys_sigpipe Sys.Signal_ignore with Invalid_argument _ -> ());
+        (try rt_sys_set_signal rt_sys_sigpipe crate::sys::Signal_ignore with Invalid_argument _ -> ());
         loop ();
         rt_thread_join writer;
         rt_unix_close spawned.err_fd;
@@ -906,7 +906,7 @@ pub fn http_stream(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> R
              | _ -> ());
             Some (code, text)
         | None, _ -> None
-      with Unix.Unix_error _ -> None
+      with crate::unix::Unix_error _ -> None
 }
 
 // RT-TODO: compile-loop fix: match arms/application

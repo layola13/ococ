@@ -358,7 +358,7 @@ pub fn wizard_label(param: RtAny) -> RtAny {
         else
           let words =
             rt_string_split_on_char '-' param.wname
-            |> rt_list_concat_map (rt_string_split_on_char '_')
+            |> rt_list_concat_map (rt_string_split_on_char RtAny')
             |> rt_list_filter (fun w -> w != "")
           ;
           match words with
@@ -376,7 +376,7 @@ pub fn wizard_shell_word(arg: RtAny) -> RtAny {
         arg != ""
         && rt_string_for_all
              (fun c ->
-               (c >= 'a' && c <= 'z')
+               (c >= RtAny' && c <= RtAny')
                || (c >= 'A' && c <= 'Z')
                || (c >= '0' && c <= '9')
                || rt_string_contains "_./:@%+=,-" c)
@@ -543,7 +543,7 @@ pub fn wizard_run(help_for: RtAny, args: RtAny) -> RtAny {
                  && rt_string_sub arg 0 9 = "--wizard="))
           args
       ;
-      /* Header description is always the root command's, even for
+      /* Header description is always the root commandRtAny, even for
          a subcommand wizard (verified against the original). */
       let description, _, _, _ = wizard_parse_help root_help ;
       print! "%s %s %s\n"
@@ -758,7 +758,7 @@ pub fn run(argv: RtAny) -> RtAny {
                    | arg :: rest -> arg :: before_dashdash rest
                  ;
                  before_dashdash args) ->
-           rt_list_iter print_endline (crate::codex_clean::run ());
+           rt_list_iter print_endline ( crate_::codex_clean::run ());
            exit 0
        | _ -> ());
       let argv =
@@ -793,7 +793,7 @@ pub fn run(argv: RtAny) -> RtAny {
         try f ()
         with
         | Cli_exit code -> code
-        | Sys.Break -> 130
+        | crate::sys::Break -> 130
         | Handler_pretty (kind, text) ->
             print_logs_failed
               (format! "Cause([%s(%s)])"
@@ -821,8 +821,8 @@ pub fn run(argv: RtAny) -> RtAny {
             print_logs_failed
               (format! "Cause([Die(Error: %s)])" message);
             prerr_endline
-              (crate::cli_wire::handler_error_pretty exn
-                 (crate::printexc::get_backtrace ()));
+              ( crate_::cli_wire::handler_error_pretty exn
+                 ( crate_::printexc::get_backtrace ()));
             1
       ;
       /* Arm the startup dependency gate; a real startup command
@@ -832,7 +832,7 @@ pub fn run(argv: RtAny) -> RtAny {
        | _ :: args ->
            /* global.ts acquire creates the global directories on
               every start, including --help/--version. */
-           crate::platform::paths::ensure_dirs (crate::platform::paths::current ());
+           crate::platform::paths::ensure_dirs ( crate_::platform::paths::current ());
            /* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
               --log-level debug|all): path printed to stderr. */
            crate::debug_log::init ~args ~version ();
@@ -847,7 +847,7 @@ pub fn run(argv: RtAny) -> RtAny {
       /* ocmini binary entry: same full core flow as mini (system
          prompt, tools, network assembly, mcp, plugin, catalog),
          entered through the installed ocmini plugin frontend.
-         Args are mini's flags. The entry ref is only ever set
+         Args are miniRtAny flags. The RtRef<entry> is only ever set
          here; occ never sets it, so occ mini behavior is
          unchanged. */
       plugin_frontend_entry = true;
@@ -863,9 +863,9 @@ pub fn run(argv: RtAny) -> RtAny {
           let code =
             let renderer_of_descriptor =
               match descriptor with
-              | Some (Json.Object fields) -> (
+              | Some (crate::json::Object fields) -> (
                   match rt_list_assoc_opt "frontendRenderer" fields with
-                  | Some (Json.String path) -> Some path
+                  | Some (crate::json::String path) -> Some path
                   | _ -> None)
               | _ -> None
             ;
@@ -873,7 +873,7 @@ pub fn run(argv: RtAny) -> RtAny {
             | "opencode", _ -> root_command [ "--session"; session_id ]
             | _, Some descriptor -> (
                 /* Plugin layout mode: waterfall frontend rendered
-                   through the plugin's renderer or layout
+                   through the pluginRtAny renderer or layout
                    descriptor, same session and slash set. */
                 match renderer_of_descriptor with
                 | Some renderer_path ->
@@ -886,7 +886,7 @@ pub fn run(argv: RtAny) -> RtAny {
                           [ "--session"; session_id ]
                     | None -> root_command [ "--session"; session_id ]))
             | mode, None ->
-                /* Named plugin frontend (mode is the renderer's
+                /* Named plugin frontend (mode is the rendererRtAny
                    hello name): discover the installed renderer.
                    A global-session frontend ignores the --session
                    hand-off and resumes its declared conversation. */

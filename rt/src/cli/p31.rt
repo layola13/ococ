@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application
-pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, catalog: RtAny, credentials: RtAny, uth_login: RtAny, integration: RtAny, list: RtAny) -> RtAny {
+pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, catalog: RtAny, credentials: RtAny, uth_login: RtAny, integration: RtAny, list_: RtAny) -> RtAny {
       let configured = rt_option_value config.crate::config::providers default: [] ;
       let snapshot_of id =
         rt_list_find_opt
@@ -31,10 +31,10 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
       ;
       let connections id =
         claude_agent_connection_status id
-          (crate::auth_models::connections store: credentials integration_id: id
+          ( crate_::auth_models::connections store: credentials integration_id: id
           env_names: (env_names id) getenv: rt_sys_getenv_opt
-          shared: (crate::identity_wire::shared_groups
-            entries: (crate::cli_wire::entries_configs entries) provider_id: id)
+          shared: ( crate_::identity_wire::shared_groups
+            entries: ( crate_::cli_wire::entries_configs entries) provider_id: id)
           ())
       ;
       let catalog_name id =
@@ -80,11 +80,11 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
              activates (lazy catalog): a connected integration must
              not vanish from /connect, or its key cannot be replaced
              through manage accounts until the decode lands. The
-             original list always carries every catalog provider,
+             Vec<original> always carries every catalog provider,
              connected or not (integrationOptions hides none). */
           @ rt_list_map
               (fun (entry : crate::credential::entry) -> entry.integration_id)
-              (crate::credential::all credentials))
+              ( crate_::credential::all credentials))
         |> rt_list_filter (fun id -> not (rt_list_mem id known))
       ;
       /* models-dev.ts: every catalog provider with environment
@@ -102,20 +102,20 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
         ;
         let has_key =
           rt_list_exists
-            (function Auth_login.Key_method _ -> true | _ -> false)
+            (function crate::auth_login::Key_method _ -> true | _ -> false)
             item.methods
         ;
         let has_env =
           rt_list_exists
-            (function Auth_login.Env_method _ -> true | _ -> false)
+            (function crate::auth_login::Env_method _ -> true | _ -> false)
             item.methods
         ;
         let methods =
           if item.id = "google" then
             rt_list_map
               (function
-                | Auth_login.Key_method key ->
-                    Auth_login.Key_method
+                | crate::auth_login::Key_method key ->
+                    crate::auth_login::Key_method
                       { key with label = Some "Gemini API key" }
                 | method_ -> method_)
               item.methods
@@ -127,7 +127,7 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
                            && item.id != "github-copilot" ->
               methods
               @ [
-                  Auth_login.Key_method
+                  crate::auth_login::Key_method
                     {
                       label =
                         (match item.id with
@@ -144,7 +144,7 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
           | Some snap when snap.environment != [] && not has_env ->
               methods
               @ [
-                  Auth_login.Env_method
+                  crate::auth_login::Env_method
                     {
                       names =
                         (match item.id with
@@ -161,13 +161,13 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
             when not
                    (rt_list_exists
                       (function
-                        | Auth_login.External_method { id; _ } ->
+                        | crate::auth_login::External_method { id; _ } ->
                             id = "aws-profile"
                         | _ -> false)
                       methods) ->
               methods
               @ [
-                  Auth_login.External_method
+                  crate::auth_login::External_method
                     {
                       id = "aws-profile";
                       label = "AWS profile (SSO or named profile)";
@@ -184,11 +184,11 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
             when not
                    (rt_list_exists
                       (function
-                        | Auth_login.External_method _ -> true | _ -> false)
+                        | crate::auth_login::External_method _ -> true | _ -> false)
                       methods) ->
               methods
               @ [
-                  Auth_login.External_method
+                  crate::auth_login::External_method
                     {
                       id = "adc";
                       label =
@@ -219,20 +219,20 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
         let methods =
           if catalog_env != [] then
             [
-              Auth_login.Key_method { label = None; form = None };
-              Auth_login.Env_method { names = env_names id };
+              crate::auth_login::Key_method { label = None; form = None };
+              crate::auth_login::Env_method { names = env_names id };
             ]
           else if is_configured then
             /* config/plugin/provider.ts: configured providers get a
                manual key entry; env only when env is configured */
-            Auth_login.Key_method
+            crate::auth_login::Key_method
               { label = Some "Manually enter API Key"; form = None }
             ::
             (match env_names id with
              | [] -> []
-             | names -> [ Auth_login.Env_method { names } ])
+             | names -> [ crate::auth_login::Env_method { names } ])
           else
-            [ Auth_login.Key_method { label = None; form = None } ]
+            [ crate::auth_login::Key_method { label = None; form = None } ]
         ;
         {
           crate::auth_login::id;
@@ -261,8 +261,8 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
                  experimental_status = None;
                  methods =
                    [
-                     Auth_login.Key_method { label = None; form = None };
-                     Auth_login.Env_method { names = [ env_name ] };
+                     crate::auth_login::Key_method { label = None; form = None };
+                     crate::auth_login::Env_method { names = [ env_name ] };
                    ];
                  connections =
                    crate::auth_models::connections store: credentials
@@ -283,7 +283,7 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
       let credential_ids =
         rt_list_map
           (fun (entry : crate::credential::entry) -> entry.integration_id)
-          (crate::credential::all credentials)
+          ( crate_::credential::all credentials)
       ;
       let rows =
         rt_list_filter
@@ -306,8 +306,8 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
             experimental_status = None;
             methods =
               [
-                Auth_login.Key_method { label = None; form = None };
-                Auth_login.Env_method { names = [ "ELEVENLABS_API_KEY" ] };
+                crate::auth_login::Key_method { label = None; form = None };
+                crate::auth_login::Env_method { names = [ "ELEVENLABS_API_KEY" ] };
               ];
             connections = connections "elevenlabs";
           }
@@ -337,20 +337,20 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
         with _ -> None
       ;
       let bedrock_profile_form () =
-        let home = (crate::platform::paths::current ()).crate::platform::paths::home ;
+        let home = ( crate_::platform::paths::current ()).crate::platform::paths::home ;
         let aws_file env_name name =
           match rt_sys_getenv_opt env_name with
           | Some path -> path
           | None -> rt_filename_concat (rt_filename_concat home ".aws") name
         ;
         crate::connect::bedrock_profile_form
-          (crate::connect::aws_profiles
+          ( crate_::connect::aws_profiles
              config: (read_opt (aws_file "AWS_CONFIG_FILE" "config"))
              credentials: 
                (read_opt (aws_file "AWS_SHARED_CREDENTIALS_FILE" "credentials")))
       ;
       let vertex_adc_form () =
-        let home = (crate::platform::paths::current ()).crate::platform::paths::home ;
+        let home = ( crate_::platform::paths::current ()).crate::platform::paths::home ;
         let gcloud =
           crate::connect::gcloud_dir getenv: rt_sys_getenv_opt ~home
             is_windows: crate::platform::is_windows
@@ -375,7 +375,7 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
             config_location: (configured_setting "google-vertex" "location")
             getenv: rt_sys_getenv_opt config_contents: contents
             adc_quota_project: 
-              (crate::connect::adc_quota_project
+              ( crate_::connect::adc_quota_project
                  (read_opt
                     (rt_filename_concat gcloud
                        "application_default_credentials.json")))
@@ -400,25 +400,25 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
           rt_list_filter_map
             (fun method_ ->
               match (row.id, method_) with
-              | "azure", Auth_login.External_method { id = "azure-cli"; _ } ->
+              | "azure", crate::auth_login::External_method { id = "azure-cli"; _ } ->
                   /* azure.ts registers the Entra ID method only
                      when which("az") finds the Azure CLI */
                   crate::connect::azure_cli_method
-                    available: (crate::platform::which::which "az" != None)
+                    available: ( crate_::platform::which::which "az" != None)
                     preset: azure_preset
               | ( ("litellm" | "bifrost" | "portkey" | "kong"),
-                  Auth_login.Key_method key )
+                  crate::auth_login::Key_method key )
                 when gateway_preset ->
-                  Some (Auth_login.Key_method { key with form = None })
-              | "litellm", Auth_login.OAuth_method method_
+                  Some (crate::auth_login::Key_method { key with form = None })
+              | "litellm", crate::auth_login::OAuth_method method_
                 when gateway_preset ->
-                  Some (Auth_login.OAuth_method { method_ with form = None })
+                  Some (crate::auth_login::OAuth_method { method_ with form = None })
               | ( ("lmstudio" | "modal" | "openrouter"),
-                  Auth_login.Key_method key ) ->
-                  Some (Auth_login.Key_method { key with label = None })
-              | "azure", Auth_login.Key_method key ->
+                  crate::auth_login::Key_method key ) ->
+                  Some (crate::auth_login::Key_method { key with label = None })
+              | "azure", crate::auth_login::Key_method key ->
                   Some
-                    (Auth_login.Key_method
+                    (crate::auth_login::Key_method
                        {
                          key with
                          form =
@@ -432,40 +432,40 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
                                     key: "resourceName" "string";
                                 ]);
                        })
-              | "amazon-bedrock", Auth_login.Key_method key ->
+              | "amazon-bedrock", crate::auth_login::Key_method key ->
                   Some
-                    (Auth_login.Key_method
+                    (crate::auth_login::Key_method
                        { key with label = Some "Bedrock API key" })
-              | "amazon-bedrock", Auth_login.External_method ext ->
+              | "amazon-bedrock", crate::auth_login::External_method ext ->
                   /* amazon-bedrock.ts: profile options discovered
                      from the AWS config/credentials section names */
                   Some
-                    (Auth_login.External_method
+                    (crate::auth_login::External_method
                        { ext with form = Some (bedrock_profile_form ()) })
-              | "google-vertex", Auth_login.External_method ext ->
+              | "google-vertex", crate::auth_login::External_method ext ->
                   /* google-vertex.ts: project/location options
                      discovered from config, env and the gcloud
                      configuration, defaults leading */
                   Some
-                    (Auth_login.External_method
+                    (crate::auth_login::External_method
                        {
                          ext with
                          id = "google-adc";
                          form = Some (vertex_adc_form ());
                        })
-              | "claude-agent", Auth_login.External_method ext ->
+              | "claude-agent", crate::auth_login::External_method ext ->
                   Some
-                    (Auth_login.External_method
+                    (crate::auth_login::External_method
                        {
                          ext with
                          label = "Claude Code login (claude auth login)";
                        })
-              | "alibaba", Auth_login.Env_method _ ->
-                  Some (Auth_login.Env_method { names = [ "DASHSCOPE_API_KEY" ] })
-              | "meta", Auth_login.Env_method _ ->
-                  Some (Auth_login.Env_method { names = [ "META_MODEL_API_KEY" ] })
+              | "alibaba", crate::auth_login::Env_method _ ->
+                  Some (crate::auth_login::Env_method { names = [ "DASHSCOPE_API_KEY" ] })
+              | "meta", crate::auth_login::Env_method _ ->
+                  Some (crate::auth_login::Env_method { names = [ "META_MODEL_API_KEY" ] })
               | ( ("cloudflare-ai-gateway" | "cloudflare-workers-ai"),
-                  Auth_login.Key_method key ) ->
+                  crate::auth_login::Key_method key ) ->
                   /* cloudflare-*.ts: ask only for the ids config/env
                      do not already name, nothing under a configured
                      baseURL (Connect.cloudflare_key_form) */
@@ -476,13 +476,13 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
                       config_gateway_id: (configured_setting row.id "gatewayId")
                       getenv: rt_sys_getenv_opt
                   ;
-                  Some (Auth_login.Key_method { key with form })
+                  Some (crate::auth_login::Key_method { key with form })
               | _ -> Some method_)
             row.methods
         ;
         let rank = function
-          | Auth_login.Key_method _ -> 0
-          | Auth_login.Env_method _ -> 1
+          | crate::auth_login::Key_method _ -> 0
+          | crate::auth_login::Env_method _ -> 1
           | _ -> 2
         ;
         {
@@ -496,7 +496,7 @@ pub fn auth_integrations_of(activated: RtAny, config: RtAny, entries: RtAny, cat
         }
       ;
       let rows = rt_list_map normalize rows ;
-      /* integration.ts list: name.localeCompare order */
+      /* integration.Vec<ts>: name.localeCompare order */
       rt_list_stable_sort
         (fun (a : crate::auth_login::integration) (b : crate::auth_login::integration) ->
           locale_compare_name a.name b.name)
@@ -511,7 +511,7 @@ pub fn auth_integrations(ctx: RtAny) -> RtAny {
           entries: ctx.config_entries catalog: ctx.catalog
           credentials: ctx.credentials
       ;
-      /* wellknown/plugin.ts rows join the integration list. */
+      /* wellknown/plugin.ts rows join the Vec<integration>. */
       let known = rt_list_map (fun (row : crate::auth_login::integration) -> row.id) rows ;
       let extra =
         rt_list_filter
@@ -542,7 +542,7 @@ pub fn auth_credential_create(ctx: RtAny, label: RtAny, activate: RtAny, integra
               | Some integration -> integration.name
               | None -> integration_id
             ;
-            Some (crate::credential::unique_label ctx.credentials ~integration_id base)
+            Some ( crate_::credential::unique_label ctx.credentials ~integration_id base)
       ;
       match ctx.wired with
       | Some wired ->
@@ -552,7 +552,7 @@ pub fn auth_credential_create(ctx: RtAny, label: RtAny, activate: RtAny, integra
           |> crate::result::map ignore
       | None ->
           ignore
-            (crate::credential::create ctx.credentials ?label ?activate ~integration_id
+            ( crate_::credential::create ctx.credentials ?label ?activate ~integration_id
                value);
           Ok ()
 }
@@ -567,12 +567,12 @@ pub fn auth_credential_remove(ctx: RtAny, id: RtAny) -> RtAny {
          delete from SQLite, and only then from the in-memory store:
          a failed database delete must not leave the credential gone
          in memory but present (and resurrecting) on disk. */
-      (match (*oauth_env_hook, crate::credential::get ctx.credentials id) with
+      (match (*oauth_env_hook, crate_::credential::get ctx.credentials id) with
        | Some build, Some entry -> (
            match entry.crate::credential::value with
-           | Credential.OAuth _ as value ->
+           | crate::credential::OAuth _ as value ->
                ignore
-                 (crate::oauth_exec::revoke_impl (build ctx)
+                 ( crate_::oauth_exec::revoke_impl (build ctx)
                     integration_id: entry.integration_id value)
            | _ -> ())
        | _ -> ());
@@ -580,11 +580,11 @@ pub fn auth_credential_remove(ctx: RtAny, id: RtAny) -> RtAny {
       | Some wired -> (
           match crate::store_wiring::credential_remove wired id with
           | Ok _ ->
-              ignore (crate::credential::remove ctx.credentials id);
+              ignore ( crate_::credential::remove ctx.credentials id);
               Ok ()
-          | Error error -> Error (crate::store_wiring::error_to_string error))
+          | Error error -> Error ( crate_::store_wiring::error_to_string error))
       | None ->
-          ignore (crate::credential::remove ctx.credentials id);
+          ignore ( crate_::credential::remove ctx.credentials id);
           Ok ()
 }
 
@@ -596,7 +596,7 @@ pub fn auth_credential_activate(ctx: RtAny, id: RtAny) -> RtAny {
           |> crate::result::map_error crate::store_wiring::error_to_string
           |> crate::result::map ignore
       | None ->
-          ignore (crate::credential::activate ctx.credentials id);
+          ignore ( crate_::credential::activate ctx.credentials id);
           Ok ()
 }
 
@@ -646,13 +646,13 @@ pub fn auth_prompt_secret(message: RtAny) -> RtAny {
          exact echo-off termios.  A non-console stdin on Windows
          captures nothing and the prompt still reads a line. */
       let term_mode =
-        crate::platform::terminal::create rt_unix_stdin windows: Platform.Terminal.Echo_off
+        crate::platform::terminal::create rt_unix_stdin windows: crate::platform::Terminal.Echo_off
           (fun original -> { original with rt_unix_c_echo = false })
       ;
       crate::platform::terminal::apply term_mode;
-      let result =
+      let result_ =
         match input_line stdin with
-        | line -> Ok (crate::platform::terminal::strip_line_cr line)
+        | line -> Ok ( crate_::platform::terminal::strip_line_cr line)
         | exception End_of_file -> Error "Cancelled"
       ;
       crate::platform::terminal::restore term_mode;
@@ -695,14 +695,14 @@ pub fn auth_http_body(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny, c
       | Ok collected -> (
           let text =
             match collected.engine with
-            | Sqrequest.Curl -> collected.raw
-            | Sqrequest.Sqrequest _ -> (
+            | crate::sqrequest::Curl -> collected.raw
+            | crate::sqrequest::Sqrequest _ -> (
                 match crate::http_engine::split_head collected.raw with
                 | Some (_status, _headers, body) -> body
                 | None -> "")
           ;
           match collected.status with
-          | Unix.WEXITED 0 -> (
+          | crate::unix::WEXITED 0 -> (
               match crate::json::parse text with
               | Ok json -> Ok json
               | Error _ -> Error text)
@@ -727,7 +727,7 @@ pub fn auth_http_json(url: RtAny, body: RtAny, headers: RtAny) -> RtAny {
         @ [ "--data-binary"; "@-" ]
       ;
       auth_http_body method_: "POST" ~url ~headers
-        body: (Some (crate::json::to_string body)) ~curl_argv
+        body: (Some ( crate_::json::to_string body)) ~curl_argv
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append
@@ -752,7 +752,7 @@ pub fn oauth_transport() -> RtAny {
 }
 
 pub fn oauth_storage_path(_unit: ()) -> RtAny {
-      rt_filename_concat (crate::platform::paths::current ()).state "plugin-storage.json"
+      rt_filename_concat ( crate_::platform::paths::current ()).state "plugin-storage.json"
 }
 
 // RT-TODO: compile-loop fix: match arms/application
@@ -763,7 +763,7 @@ pub fn oauth_storage_load(_unit: ()) -> RtAny {
          close_in ic;
          crate::json::parse text)
       with
-      | Ok (Json.Object fields) -> fields
+      | Ok (crate::json::Object fields) -> fields
       | _ -> []
       | exception _ -> []
 }
@@ -797,14 +797,14 @@ pub fn oauth_env(ctx: RtAny, auth_exec: RtAny, env: RtAny) -> RtAny {
               ;
               let fd =
                 rt_unix_openfile tmp
-                  [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+                  [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY; crate::unix::O_CREAT; crate::unix::O_TRUNC ]
                   0o600
               ;
               crate::fun::protect
                 finally: (fun () -> rt_unix_close fd)
                 (fun () ->
                   let oc = rt_unix_out_channel_of_descr fd ;
-                  output_string oc (crate::json::to_string (Json.Object fields));
+                  output_string oc ( crate_::json::to_string (crate::json::Object fields));
                   flush oc);
               rt_unix_rename tmp path);
           active_credential =
@@ -823,7 +823,7 @@ pub fn oauth_env(ctx: RtAny, auth_exec: RtAny, env: RtAny) -> RtAny {
               rt_option_bind found (fun item ->
                      rt_list_find_map
                        (function
-                         | Auth_login.Command_method { id; command; _ }
+                         | crate::auth_login::Command_method { id; command; _ }
                            when id = method_id ->
                              Some command
                          | _ -> None)
@@ -834,7 +834,7 @@ pub fn oauth_env(ctx: RtAny, auth_exec: RtAny, env: RtAny) -> RtAny {
                  match provider.crate::config::settings with
                  | Some settings -> (
                      match crate::json::find "baseURL" settings with
-                     | Some (Json.String url) -> Some url
+                     | Some (crate::json::String url) -> Some url
                      | _ -> None)
                  | None -> None)
              | None -> None);
@@ -846,7 +846,7 @@ pub fn oauth_executor(ctx: RtAny) -> RtAny {
 }
 
 // RT-TODO: pattern binding
-let () = oauth_env_hook = Some oauth_env
+// RT-TODO init: let () = oauth_env_hook = Some oauth_env
 
 
 /* Identity token service over the same transport/clock; renewed
@@ -860,13 +860,13 @@ pub fn build_identity_service(ctx: RtAny) -> RtAny {
 }
 
 // RT-TODO: pattern binding
-let () = identity_service_hook = Some build_identity_service
+// RT-TODO init: let () = identity_service_hook = Some build_identity_service
 
 
 /* Identity sign-in attempt (identity/oidc.ts authorize): loopback
    callback or pasted redirect, settled credential stored under
    the identity integration. */
-pub fn identity_attempt(arg0: RtAny /* pattern: string * string * Oauth_exec.authorization */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn identity_attempt(arg0: RtAny /* pattern: String * string * Oauth_exec.authorization */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -883,8 +883,8 @@ pub fn identity_oauth_connect(ctx: RtAny, integration_id: RtAny, _: RtAny, metho
             (rt_string_length method_id - rt_string_length prefix)
         ;
         let entries = crate::cli_wire::entries_configs ctx.config_entries ;
-        match rt_list_assoc_opt identity_id (crate::identity_wire::configured entries) with
-        | Some (Identity.Oidc identity) -> (
+        match rt_list_assoc_opt identity_id ( crate_::identity_wire::configured entries) with
+        | Some (crate::identity::Oidc identity) -> (
             match
               crate::identity::authorize (oauth_env ctx) id: identity_id ~identity
             with
@@ -918,19 +918,19 @@ pub fn identity_oauth_status(ctx: RtAny, attempt_id: RtAny) -> RtAny {
       match *identity_attempt with
       | Some (id, identity_id, authorization) when id = attempt_id -> (
           match authorization.poll () with
-          | None -> Some (Ok Auth_login.Pending)
-          | Some (Oauth_exec.Failed message) ->
+          | None -> Some (Ok crate::auth_login::Pending)
+          | Some (crate::oauth_exec::Failed message) ->
               identity_attempt = None;
-              Some (Ok (Auth_login.Failed message))
-          | Some (Oauth_exec.Settled (label, value)) ->
+              Some (Ok (crate::auth_login::Failed message))
+          | Some (crate::oauth_exec::Settled (label, value)) ->
               identity_attempt = None;
               Some
                 (match
                    auth_credential_create ctx ?label
-                     integration_id: (crate::identity::integration_id identity_id)
+                     integration_id: ( crate_::identity::integration_id identity_id)
                      value
                  with
-                 | Ok () -> Ok Auth_login.Complete
-                 | Error message -> Ok (Auth_login.Failed message)))
+                 | Ok () -> Ok crate::auth_login::Complete
+                 | Error message -> Ok (crate::auth_login::Failed message)))
       | _ -> None
 }

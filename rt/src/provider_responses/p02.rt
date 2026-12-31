@@ -1,13 +1,13 @@
 // Ported from lib/provider_responses.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn body(request: _) {
+pub fn body<T0>(request: T0) {
 let options = request.options;
   list_iter validate_hosted_tool request.hosted_tools;
   let custom = custom_tools request.tools request.freeform_formats;
   let call_names =
     list_concat_map
       (match _arg { /* RT-TODO: function arms/close */
-        crate::provider_openai::Assistant { tool_calls; _ } =>             list_map (|(call : tool_call)| (call.id, call.name)) tool_calls
+        crate::provider_openai::Assistant { tool_calls; _ } =>             list_map (|(call : tool_call)| (call.id, call.name)) tool_calls,
         _ => Vec::new())
       request.messages;
   /* openai-responses.ts lowerToolLayout: on extension routes
@@ -24,28 +24,28 @@ let options = request.options;
       list_filter (|(tool : tool)| tool.native = None) request.tools
     } else { Vec::new();
   let top_tools =
-    if declared_tools = Vec::new() { request.tools
+    if declared_tools == Vec::new() { request.tools
     } else { list_filter (|(tool : tool)| tool.native != None) request.tools;
   let lower_declared (tool : tool) =
-    lower_tool ~provider:request.provider
-      ~native_tool_key:request.native_tool_key
-      ?custom:(list_assoc_opt tool.name custom) tool;
+    lower_tool request.provider
+      request.native_tool_key
+      (list_assoc_opt tool.name custom) tool;
   let head =
-    if declared_tools = Vec::new() { Vec::new()
+    if declared_tools == Vec::new() { Vec::new()
     } else {
       [
         obj
           [
-            ("type", str "additional_tools");
-            ("role", str "developer");
+            ("type", str "additional_tools"),
+            ("role", str "developer"),
             ( "tools",
-              crate::message::Array (list_map lower_declared declared_tools) );
-          ];
+              crate::message::Array (list_map lower_declared declared_tools) ),
+          ],
       ];
   let input =
     head + lower_system request.system
     + list_concat_map
-        (lower_message ~provider:request.provider ~custom ~call_names)
+        (lower_message request.provider custom call_names)
         request.messages
     + request.hosted_items;
   /* Persistent timing items (reasoning_deadline/current_time_reminder/
@@ -58,8 +58,8 @@ let options = request.options;
         (|item|           match item { /* RT-TODO: match arms/close */
           crate::message::Object fields => (
               match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
-              Some (crate::message::String type_) => not (list_mem type_ persistent_timing_types)
-              _ => true)
+              Some (crate::message::String type_) => !(list_mem type_ persistent_timing_types),
+              _ => true),
           _ => true)
         input;
   /* Consecutive configuration_updates coalesce, newest wins. */
@@ -70,12 +70,12 @@ let options = request.options;
               = Some (crate::message::String "configuration_update")
           _ => false;
         match (list_rev acc, is_update item) { /* RT-TODO: match arms/close */
-        last  /* RT-TODO: cons */ +  rest, true when is_update last =>             list_rev rest + [ item ]
+        last  /* RT-TODO: cons */ +  rest, true if is_update last =>             list_rev rest + [ item ],
         _ => acc + [ item ])
       Vec::new() input;
   let fields =
-    [ ("model", str request.model); ("input", crate::message::Array input) ];
-  let fields = fields + [ ("stream", crate::message::Bool true) ];
+    [ ("model", str request.model), ("input", crate::message::Array input) ];
+  let fields = fields + [ ("stream", crate::message::bool true) ];
   let fields = opt_int_field "max_output_tokens" request.max_output_tokens fields;
   let fields = opt_float_field "temperature" request.temperature fields;
   let fields = opt_float_field "top_p" request.top_p fields;
@@ -98,7 +98,7 @@ let options = request.options;
          (|include_obfuscation|            obj
              [
                ( "include_obfuscation",
-                 crate::message::Bool include_obfuscation );
+                 crate::message::bool include_obfuscation ),
              ])
          options.include_obfuscation)
       fields;
@@ -117,21 +117,21 @@ let options = request.options;
       || request.reasoning_mode != None
       || request.reasoning_context != None
       || request.persistent_deadline != None
-    then
+    {
       let reasoning =
         Vec::new()
-        > opt_string_field "effort"
+        opt_string_field "effort"
              (if request.persistent_deadline != None { None
-              } else { options.reasoning_effort)
-        > opt_string_field "summary" options.reasoning_summary
-        > opt_string_field "mode" request.reasoning_mode
-        > opt_string_field "context" request.reasoning_context
-        > opt_field "experimental"
+              } else { options.reasoning_effort }
+        opt_string_field "summary" options.reasoning_summary
+        opt_string_field "mode" request.reasoning_mode
+        opt_string_field "context" request.reasoning_context
+        opt_field "experimental"
              (option_map
                 (|deadline|                   obj
                     [
                       ( "persistent",
-                        obj [ ("deadline", str deadline) ] );
+                        obj [ ("deadline", str deadline) ] ),
                     ])
                 request.persistent_deadline);
       fields + [ ("reasoning", obj reasoning) ]
@@ -148,7 +148,7 @@ let options = request.options;
     opt_bool_field "parallel_tool_calls" options.parallel_tool_calls fields;
   let fields = opt_string_field "truncation" options.truncation fields;
   let fields =
-    if request.context_management = Vec::new() { fields
+    if request.context_management == Vec::new() { fields
     } else {
       fields
       + [
@@ -158,14 +158,14 @@ let options = request.options;
                  (|threshold|                    obj
                      (opt_int_field "compact_threshold" threshold
                         [ ("type", str "compaction") ]))
-                 request.context_management) );
+                 request.context_management) ),
         ];
   let fields =
     if
       top_tools = Vec::new() && request.hosted_tools = Vec::new()
       && request.persistent_deadline = None
-    then fields
-    } else {
+    { fields }
+    else {
       fields
       + [
           ( "tools",
@@ -174,7 +174,7 @@ let options = request.options;
               + request.hosted_tools
               +               if request.persistent_deadline != None {
                 [ obj [ ("type", str "clock") ] ]
-              } else { Vec::new()) );
+              } else { Vec::new()) ),
         ];
   /* A forced name must be one of the request's tools (hosted
      declarations count); auto/none/required without active tools
@@ -184,7 +184,7 @@ let options = request.options;
      when not
             (list_exists (|(tool : tool)| tool.name = name) request.tools
              || list_exists
-                  (|tool| string_field "type" tool = Some name)
+                  (|tool| string_field "type" tool = Some(name))
                   request.hosted_tools) =>        return Err(/* RT-TODO: failwith */
          (printf_sprintf
             "Tool choice names %S, which is not one of the request's tools"
@@ -193,7 +193,7 @@ let options = request.options;
   /* lowerChoice: no tools means no tool_choice; allowed_tools wins
      over the request choice. */
   let fields =
-    if request.tools = Vec::new() && request.hosted_tools = Vec::new() { fields
+    if request.tools == Vec::new() && request.hosted_tools = Vec::new() { fields
     } else {
       match options.allowed_tools { /* RT-TODO: match arms/close */
       Some (mode, (_  /* RT-TODO: cons */ +  _ as names)) =>           fields
@@ -201,8 +201,8 @@ let options = request.options;
               ( "tool_choice",
                 obj
                   [
-                    ("type", str "allowed_tools");
-                    ("mode", str mode);
+                    ("type", str "allowed_tools"),
+                    ("mode", str mode),
                     ( "tools",
                       crate::message::Array
                         (list_map
@@ -211,32 +211,33 @@ let options = request.options;
                                  ( "type",
                                    str
                                      (if list_mem_assoc name custom { "custom"
-                                      } else { "function") );
-                                 ("name", str name);
+                                      } else { "function") ),
+                                 ("name", str name),
                                ])
-                           names) );
-                  ] );
+                           names) ),
+                  ] ),
             ]
       _ => (
           match request.tool_choice { /* RT-TODO: match arms/close */
           None => fields
           Some (crate::provider_openai::Function name)
             when list_exists
-                   (|tool| string_field "type" tool = Some name)
+                   (|tool| string_field "type" tool = Some(name))
                    request.hosted_tools =>               fields
               + [ ("tool_choice", obj [ ("type", str name) ]) ]
-          Some choice =>               fields
-              + [ ("tool_choice", lower_tool_choice ~custom choice) ]);
+          Some(choice) =>               fields
+              + [ ("tool_choice", lower_tool_choice custom choice) ]);
   obj fields
 
 
 /* OpenResponses.lowerConversation: conversation only -- generation
    settings, native options and tool definitions are excluded. */
+}}}}}}}}}}}}}}}}}}}
 }
-pub fn lower_conversation(request: _) {
+pub fn lower_conversation<T0>(request: T0) {
 let stripped =
     {
-      (default_request ~provider:request.provider ~model:request.model
+      (default_request request.provider request.model
          request.messages)
       with
       system = request.system;
@@ -249,11 +250,11 @@ let stripped =
   other => other
 
 /* --- usage mapping (mapUsage) --- */
-}
-pub fn map_usage(usage_json: _) {
+}}
+pub fn map_usage<T0>(usage_json: T0) {
 match usage_json { /* RT-TODO: match arms/close */
-  None | Some crate::message::Null => None
-  Some usage =>       let input = float_field "input_tokens" usage;
+  None | Some(crate::message::Null) => None,
+  Some(usage) =>       let input = float_field "input_tokens" usage;
       let output = float_field "output_tokens" usage;
       let input_details = field "input_tokens_details" usage;
       let cached =
@@ -265,16 +266,16 @@ match usage_json { /* RT-TODO: match arms/close */
           (float_field "reasoning_tokens");
       let non_cached =
         match input { /* RT-TODO: match arms/close */
-        None => None
-        Some i =>             Some
+        None => None,
+        Some(i) =>             Some
               (max 0.
                  (i
                   - option_value
-                       (crate::provider_openai::sum_tokens [ cached; cache_write ])
-                       ~default:0.));
+                       (crate::provider_openai::sum_tokens [ cached, cache_write ])
+                       0.));
       let cost_usd, cost_source =
-        crate::turn::reported_billing ~cost:(float_field "cost" usage)
-          ~copilot_nano_aiu:
+        crate::turn::reported_billing (float_field "cost" usage)
+          
             (option_bind (field "copilot_usage" usage)
                (float_field "total_nano_aiu"));
       Some
@@ -288,76 +289,73 @@ match usage_json { /* RT-TODO: match arms/close */
           reasoningTokens = reasoning;
           totalTokens =
             (match float_field "total_tokens" usage { /* RT-TODO: match arms/close */
-             Some _ as total => total
-             None => crate::provider_openai::sum_tokens [ input; output ]);
+             Some _ as total => total,
+             None => crate::provider_openai::sum_tokens [ input, output ]);
           cost_usd;
           cost_source;
-        }
+}
 
 /* --- stream parser --- */
-}
+}}}}
 pub struct ToolState {
     pub call_id: String,
     pub name: String,
     pub namespace: Option<String>,
     pub custom: bool,
-    pub input: buffer_t,
-    pub native: crate::turn::native,
+    pub input: BufferT,
+    pub native: crate::turn::Native,
 }
-pub type Parser = {
-  metadata_key : String;
-  /* OpenAIFreeform.tools(request) for this stream. */
-  custom_tools : (String , crate::ai_freeform::custom) list;
-  include_raw : bool;
-  hosted : Vec<String>;
-  mutable message_id : Option<String>;
-  mutable message_phase : crate::message::Option<json>;
-  text_open : std::collections::HashMap<String, ()>;
-  reasoning_open : std::collections::HashMap<String, ()>;
-  reasoning_items : std::collections::HashMap<String, ()>;
-  tools : std::collections::HashMap<String, tool_state>;
-  mutable tool_order : Vec<String>;
-  output_items : std::collections::HashMap<i64, String>;
-  completed_compactions : std::collections::HashMap<String, ()>;
-  mutable has_function_call : bool;
-  mutable refused : bool;
-  mutable finished : bool;
-}
-
-/* Hosted item vocabulary per adapter: the common set everywhere,
-   OpenAI's extra items on the openai metadata key. */;
+pub struct Parser {
+    pub metadata_key: String,
+    // RT-TODO: record field /* OpenAIFreeform.tools(request) for this stream. */   custom_tools : Vec<(String , crate::ai_freeform::custom)>
+    pub include_raw: bool,
+    pub hosted: Vec<String>,
+    pub message_id: Option<String>,
+    pub message_phase: Option<crate::message::Json>,
+    pub text_open: std::collections::HashMap<String, ()>,
+    pub reasoning_open: std::collections::HashMap<String, ()>,
+    pub reasoning_items: std::collections::HashMap<String, ()>,
+    pub tools: std::collections::HashMap<String, tool_state>,
+    pub tool_order: Vec<String>,
+    pub output_items: std::collections::HashMap<i64, String>,
+    pub completed_compactions: std::collections::HashMap<String, ()>,
+    pub has_function_call: bool,
+    pub refused: bool,
+    pub finished: bool,
+}/* Hosted item vocabulary per adapter: the common set everywhere,
+   OpenAI's extra items on the openai metadata key. */
 pub fn common_hosted() {
-[ "web_search_call"; "file_search_call"; "code_interpreter_call"; "mcp_call" ]
+[ "web_search_call", "file_search_call", "code_interpreter_call", "mcp_call" ]
 }
 pub fn openai_hosted() {
 common_hosted
   + [
-      "web_search_preview_call";
-      "computer_call";
-      "image_generation_call";
-      "video_metadata_call";
-      "video_metadata_call_output";
-      "video_read_call";
-      "video_read_call_output";
-      "reasoning_deadline";
-      "current_time_reminder";
-      "clock_call";
-      "clock_call_output";
+      "web_search_preview_call",
+      "computer_call",
+      "image_generation_call",
+      "video_metadata_call",
+      "video_metadata_call_output",
+      "video_read_call",
+      "video_read_call_output",
+      "reasoning_deadline",
+      "current_time_reminder",
+      "clock_call",
+      "clock_call_output",
     ]
 
 /* xai-responses.ts HOSTED_TOOLS: common + x_search/image_generation. */
 }
 pub fn xai_hosted() {
-common_hosted + [ "x_search_call"; "image_generation_call" ]
+common_hosted + [ "x_search_call", "image_generation_call" ]
 }
-pub fn create_parser(metadata_key: _, include_raw: _, false: _, hosted: _, custom_tools: _) /* RT-TODO: labelled/optional params */ {
+pub fn create_parser<T0, T1, T2, T3, T4>(metadata_key: T0, include_raw: T1, false_arg2: T2, hosted: T3, custom_tools: T4) /* RT-TODO: labelled/optional params */ {
 {
     metadata_key;
     custom_tools;
     include_raw;
     hosted =
       (match hosted { /* RT-TODO: match arms/close */
-       Some hosted => hosted
+       Some(hosted) => hosted,
        None =>            if metadata_key = "openai" { openai_hosted } else { common_hosted);
     message_id = None;
     message_phase = None;
@@ -371,98 +369,93 @@ pub fn create_parser(metadata_key: _, include_raw: _, false: _, hosted: _, custo
     has_function_call = false;
     refused = false;
     finished = false;
-  }
+}}}}
+pub fn native<T0, T1>(parser: T0, fields: T1) {
+Some([ (parser.metadata_key, obj fields) ])
 }
-pub fn native(parser: _, fields: _) {
-Some [ (parser.metadata_key, obj fields) ]
-}
-pub fn message_native(parser: _, id: _, phase: _) {
+pub fn message_native<T0, T1, T2>(parser: T0, id: T1, phase: T2) {
 native parser
     (("itemId", str id)
      /* RT-TODO: cons */ +  (match phase { /* RT-TODO: match arms/close */
-        Some phase => [ ("phase", phase) ]
+        Some(phase) => [ ("phase", phase) ],
         None => Vec::new()))
-}
-pub fn reasoning_native(parser: _, item: _) {
+}}
+pub fn reasoning_native<T0, T1>(parser: T0, item: T1) {
 let encrypted =
     match field "encrypted_content" item { /* RT-TODO: match arms/close */
-    Some (crate::message::String _ as value) => value
+    Some (crate::message::String _ as value) => value,
     _ => crate::message::Null;
   native parser
     [
-      ("itemId", str (option_value (string_field "id" item) ~default:""));
-      ("reasoningEncryptedContent", encrypted);
+      ("itemId", str (option_value (string_field "id" item) "")),
+      ("reasoningEncryptedContent", encrypted),
     ]
-}
-pub fn event_error(message: _) {
-{ message; problem: "invalid-output"; status: None; code: None; retry_after_ms: None; body: None; http: None; cause: None }
+}}
+pub fn event_error<T0>(message: T0) {
+{ message, problem: "invalid-output", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 
 /* MessagePhase is intentionally strict in the original: only
    commentary/final_answer/null survive, anything else is dropped. */
 }
-pub fn message_phase(item: _) {
+pub fn message_phase<T0>(item: T0) {
 match field "phase" item { /* RT-TODO: match arms/close */
-  Some crate::message::Null => Some crate::message::Null
-  Some (crate::message::String ("commentary" | "final_answer") as phase) =>       Some phase
+  Some(crate::message::Null) => Some(crate::message::Null),
+  Some (crate::message::String ("commentary" | "final_answer") as phase) =>       Some(phase),
   _ => None
-}
+}}
 pub fn item_id_prefix() {
 match _arg { /* RT-TODO: function arms/close */
-  "message" => "msg"
-  "reasoning" => "rs"
-  "function_call" => "fc"
-  "custom_tool_call" => "ctc"
-  "compaction" => "cmp"
+  "message" => "msg",
+  "reasoning" => "rs",
+  "function_call" => "fc",
+  "custom_tool_call" => "ctc",
+  "compaction" => "cmp",
   _ => "item"
-}
+}}
 pub fn mint_counter() {
-ref 0
+std::sync::Arc::new(std::sync::Mutex::new(0))
 
 /* resolveItem: an item adopts the id already open in its output
    slot; otherwise it keeps its id or gets a locally minted one. */
 }
-pub fn resolve_item_id(parser: _, item: _, output_index: _) {
+pub fn resolve_item_id<T0, T1, T2>(parser: T0, item: T1, output_index: T2) {
 match option_bind output_index (hashtbl_find_opt parser.output_items) { /* RT-TODO: match arms/close */
-  Some id => id
+  Some(id) => id,
   None => (
       match string_field "id" item { /* RT-TODO: match arms/close */
-      Some id => id
+      Some(id) => id,
       None =>           mint_counter += 1;
           printf_sprintf "%s_local%d"
             (item_id_prefix
-               (option_value (string_field "type" item) ~default:""))
+               (option_value (string_field "type" item) ""))
             mint_counter)
-}
-pub fn text_start(parser: _, events: _, id: _, native: _) {
-if not (hashtbl_mem parser.text_open id) { {
+}}}
+pub fn text_start<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, native: T3) {
+if !(hashtbl_mem parser.text_open id) { {
     hashtbl_replace parser.text_open id ();
     events =
       crate::turn::Text_start { id; native }  /* RT-TODO: cons */ +  events
-  }
-}
-pub fn text_end(parser: _, events: _, id: _, native: _, text: _) {
+}}}
+pub fn text_end<T0, T1, T2, T3, T4>(parser: T0, events: T1, id: T2, native: T3, text: T4) {
 if hashtbl_mem parser.text_open id { {
     hashtbl_remove parser.text_open id;
     events = crate::turn::Text_end { id; text; native }  /* RT-TODO: cons */ +  events
-  }
-}
-pub fn reasoning_start(parser: _, events: _, id: _, native: _) {
-if not (hashtbl_mem parser.reasoning_open id) { {
+}}}
+pub fn reasoning_start<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, native: T3) {
+if !(hashtbl_mem parser.reasoning_open id) { {
     hashtbl_replace parser.reasoning_open id ();
     events = crate::turn::Reasoning_start { id; native }  /* RT-TODO: cons */ +  events
-  }
-}
-pub fn reasoning_end(parser: _, events: _, id: _, native: _, text: _) {
+}}}
+pub fn reasoning_end<T0, T1, T2, T3, T4>(parser: T0, events: T1, id: T2, native: T3, text: T4) {
 if hashtbl_mem parser.reasoning_open id { {
     hashtbl_remove parser.reasoning_open id;
     events = crate::turn::Reasoning_end { id; text; native }  /* RT-TODO: cons */ +  events
-  }
-}
-pub fn finish_tool(parser: _, events: _, item_id: _, tool: _, override: _) {
+}}}
+pub fn finish_tool<T0, T1, T2, T3, T4>(parser: T0, events: T1, item_id: T2, tool: T3, override_arg4: T4) {
 hashtbl_remove parser.tools item_id;
   parser.tool_order =
     list_filter (|id| id != item_id) parser.tool_order;
-  let raw = option_value override ~default:(buffer_contents tool.input);
+  let raw = option_value override (buffer_contents tool.input);
   let call =
     if tool.custom {
       /* OpenAIFreeform.close + settle: streamed fragments decode
@@ -471,18 +464,18 @@ hashtbl_remove parser.tools item_id;
          lands in native metadata. */
       let custom = list_assoc_opt tool.name parser.custom_tools;
       let field =
-        match custom { /* RT-TODO: match arms/close */ Some custom => custom.crate::ai_freeform::field | None => "input";
+        match custom { /* RT-TODO: match arms/close */ Some(custom) => custom.crate::ai_freeform::field | None => "input";
       let streamed =
         match crate::json::parse (buffer_contents tool.input + crate::ai_freeform::stream_end) { /* RT-TODO: match arms/close */
-        Ok value => (
+        Ok(value) => (
             match crate::json::find field value { /* RT-TODO: match arms/close */
-            Some (crate::json::String text) => Some text
-            _ => None)
-        Err _ => None;
+            Some (crate::json::String text) => Some(text),
+            _ => None),
+        Err(_) => None;
       let final_raw, close_fragment =
         match override { /* RT-TODO: match arms/close */
-        Some final when streamed != Some final => (final, false)
-        _ => (option_value streamed ~default:"", buffer_length tool.input > 0);
+        Some(final) if streamed != Some(final) => (final, false),
+        _ => (option_value streamed "", buffer_length tool.input > 0);
       if close_fragment {
         events =
           crate::turn::Tool_input_delta
@@ -491,12 +484,12 @@ hashtbl_remove parser.tools item_id;
               name = tool.name;
               namespace = tool.namespace;
               text = crate::ai_freeform::stream_end;
-            }
+}
            /* RT-TODO: cons */ +  events;
       let parsed = crate::ai_freeform::parse custom final_raw;
       let native =
         match (parsed.crate::ai_freeform::header, tool.native) { /* RT-TODO: match arms/close */
-        Some header, Some entries =>             Some
+        Some(header), Some(entries) =>             Some
               (list_map
                  (|(key, value)|                    if key = parser.metadata_key {
                      match value { /* RT-TODO: match arms/close */
@@ -505,11 +498,11 @@ hashtbl_remove parser.tools item_id;
                              (list_filter (|(k, _)| k != "header") fields
                              + [ ("header", str header) ]) )
                      other => (key, other)
-                   } else { (key, value))
+                   } else { (key, value) }
                  entries)
         _ => tool.native;
       (match crate::json::parse parsed.crate::ai_freeform::input { /* RT-TODO: match arms/close */
-       Ok input =>            crate::turn::Tool_call
+       Ok(input) =>            crate::turn::Tool_call
              {
                id = tool.call_id;
                name = tool.name;
@@ -517,8 +510,8 @@ hashtbl_remove parser.tools item_id;
                input = message_of_json input;
                providerExecuted = None;
                native;
-             }
-       Err _ =>            crate::turn::Tool_input_error
+}
+       Err(_) =>            crate::turn::Tool_input_error
              {
                id = tool.call_id;
                name = tool.name;
@@ -527,10 +520,10 @@ hashtbl_remove parser.tools item_id;
              })
     } else {
       let parsed =
-        if string_trim raw = "" { Some (obj Vec::new())
+        if string_trim raw == "" { Some (obj Vec::new())
         } else { crate::stream::Json.parse_opt raw;
       match parsed { /* RT-TODO: match arms/close */
-      Some input =>           crate::turn::Tool_call
+      Some(input) =>           crate::turn::Tool_call
             {
               id = tool.call_id;
               name = tool.name;
@@ -538,7 +531,7 @@ hashtbl_remove parser.tools item_id;
               input;
               providerExecuted = None;
               native = tool.native;
-            }
+}
       None =>           crate::turn::Tool_input_error
             {
               id = tool.call_id;
@@ -555,37 +548,37 @@ hashtbl_remove parser.tools item_id;
            name = tool.name;
            namespace = tool.namespace;
            native = tool.native;
-         }
-     /* RT-TODO: cons */ +  events
 }
-pub fn on_output_item_added(parser: _, events: _, item: _, output_index: _) {
+     /* RT-TODO: cons */ +  events
+}}}}}}}}}}}}
+pub fn on_output_item_added<T0, T1, T2, T3>(parser: T0, events: T1, item: T2, output_index: T3) {
 let id = resolve_item_id parser item output_index;
   (match output_index { /* RT-TODO: match arms/close */
-   Some index => hashtbl_replace parser.output_items index id
+   Some(index) => hashtbl_replace parser.output_items index id,
    None => ());
   match string_field "type" item { /* RT-TODO: match arms/close */
-  Some "message" =>       /* A new message closes earlier messages. */
+  Some("message") =>       /* A new message closes earlier messages. */
       let open_ids =
         hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.text_open Vec::new();
       list_iter
         (|open_id|           if open_id != id {
             text_end parser events open_id
               (message_native parser open_id
-                 (if parser.message_id = Some open_id {
+                 (if parser.message_id = Some(open_id) {
                     parser.message_phase
-                  } else { None))
+                  } else { None) }
               None)
         open_ids;
       let phase = message_phase item;
       parser.message_phase =
         (match phase { /* RT-TODO: match arms/close */
-         Some _ => phase
-         None =>              if parser.message_id = Some id { parser.message_phase
+         Some(_) => phase,
+         None =>              if parser.message_id = Some(id) { parser.message_phase
              } else { None);
-      parser.message_id = Some id;
+      parser.message_id = Some(id);
       Ok ()
-  Some "reasoning" =>       if hashtbl_mem parser.reasoning_items id { Ok ()
-      } } else { if hashtbl_length parser.reasoning_open > 0 {
+  Some("reasoning") =>       if hashtbl_mem parser.reasoning_items id { Ok ()
+      } else { if hashtbl_length parser.reasoning_open > 0 {
         Err
           (event_error
              "response.output_item.added started reasoning before the \
@@ -595,24 +588,24 @@ let id = resolve_item_id parser item output_index;
         reasoning_start parser events (id + ":0")
           (reasoning_native parser item);
         Ok ()
-      }
+}
   Some ("function_call" | "custom_tool_call" as kind) => (
       match string_field "call_id" item { /* RT-TODO: match arms/close */
-      None => Ok ()
-      Some call_id =>           if hashtbl_mem parser.tools id { Ok ()
+      None => Ok (),
+      Some(call_id) =>           if hashtbl_mem parser.tools id { Ok ()
           } else { {
             let custom = kind = "custom_tool_call";
             let tool =
               {
                 call_id;
-                name = option_value (string_field "name" item) ~default:"";
+                name = option_value (string_field "name" item) "";
                 namespace = string_field "namespace" item;
                 custom;
                 input = buffer_create 64;
                 native =
                   native parser
                     (("itemId", str id)
-                     /* RT-TODO: cons */ +  (if custom { [ ("custom", crate::message::Bool true) ]
+                     /* RT-TODO: cons */ +  (if custom { [ ("custom", crate::message::bool true) ]
                         } else { Vec::new()));
               };
             let opened =
@@ -622,12 +615,12 @@ let id = resolve_item_id parser item output_index;
                 let fragment =
                   crate::ai_freeform::stream_start
                     (list_assoc_opt tool.name parser.custom_tools)
-                    (option_value (string_field "input" item) ~default:"");
+                    (option_value (string_field "input" item) "");
                 buffer_add_string tool.input fragment;
-                Some fragment
+                Some(fragment)
               } else { {
                 buffer_add_string tool.input
-                  (option_value (string_field "arguments" item) ~default:"");
+                  (option_value (string_field "arguments" item) "");
                 None
               };
             hashtbl_replace parser.tools id tool;
@@ -640,26 +633,28 @@ let id = resolve_item_id parser item output_index;
                   namespace = tool.namespace;
                   providerExecuted = None;
                   native = tool.native;
-                }
+}
                /* RT-TODO: cons */ +  events;
             (match opened { /* RT-TODO: match arms/close */
-             Some fragment =>                  events =
+             Some(fragment) =>                  events =
                    crate::turn::Tool_input_delta
                      {
                        id = call_id;
                        name = tool.name;
                        namespace = tool.namespace;
                        text = fragment;
-                     }
+}
                     /* RT-TODO: cons */ +  events
              None => ());
             Ok ()
           })
   _ => Ok ()
-}
-pub fn join_parts(parts: _) {
+}}}}}}}}}}}}}
+pub fn join_parts<T0>(parts: T0) {
 let present = list_filter_map (|part| part) parts;
   if list_exists (|text| text != "") present {
     Some (string_concat "\n\n" present)
   } else { None
+}
+
 }

@@ -1,68 +1,75 @@
+pub type RtAny = String; // RT-TODO: placeholder type
 pub struct SeedThunks {
-    pub agent_seed: () -> crate::json::t,
-    pub command_seed: () -> crate::json::t,
-    pub skill_seed: () -> crate::json::t,
-    pub provider_seed: () -> crate::json::t,
-    pub model_seed: () -> crate::json::t,
-}
+    pub agent_seed: RtAny,
+    pub command_seed: RtAny,
+    pub skill_seed: RtAny,
+    pub provider_seed: RtAny,
+    pub model_seed: RtAny,
 
+}
 pub fn empty_seed_thunks() {
-  let empty = || { crate::json::Object [] in };
+  pub fn empty() { crate::json::Object [] }
   { agent_seed = empty; command_seed = empty; skill_seed = empty;
     provider_seed = empty; model_seed = empty }
 
+
 }
 pub struct DomainRegistry {
-    pub agents: (agent_state ref, agent_editor) state::t,
-    pub commands: (command_state ref, command_editor) state::t,
-    pub skills: (skill_state ref, skill_editor) state::t,
-    pub providers: (provider_state ref, provider_editor) state::t,
-    pub models: (model_state ref, model_editor) state::t,
-    pub events: Vec<String> ref,
-}
+    pub agents: (agent_state, AgentEditor) state::t,
+    pub commands: (command_state, CommandEditor) state::t,
+    pub skills: (skill_state, SkillEditor) state::t,
+    pub providers: (provider_state, ProviderEditor) state::t,
+    pub models: (model_state, ModelEditor) state::t,
+    pub events: Vec<String>,
 
-pub fn agent_state_of_json(value: _) {
-  let mut agents = 
+}
+pub fn agent_state_of_json(value: RtAny) {
+  let mut agents =
     match field "agents" value {
-    Some (crate::json::Array items) => 
+    Some (crate::json::Array(items)) => 
         list::filter_map
           (|agent|
-            option::map (|id| (id, agent)) (string_field "id" agent))
+            option::map (|id| (id, Agent)) (string_field "id" agent))
           items
-    Some (crate::json::Object fields) => fields
+    Some (crate::json::Object(fields)) => fields
     _ => []
   { agents; default = string_field "default" value }
 
-}
+
+
+
+}}
 pub fn command_state_of_json() {
     function
-  crate::json::Array items => 
+  crate::json::Array(items) => 
       list::filter_map
         (|command|
-          option::map (|name| (name, command)) (string_field "name" command))
+          option::map (|name| (name, Command)) (string_field "name" command))
         items
-  crate::json::Object fields => fields
+  crate::json::Object(fields) => fields
   _ => []
+
 
 }
 pub fn skill_state_of_json() {
     function
-  crate::json::Array items => 
+  crate::json::Array(items) => 
       list::filter_map
         (|skill|
-          option::map (|id| (id, skill)) (string_field "id" skill))
+          option::map (|id| (id, Skill)) (string_field "id" skill))
         items
-  crate::json::Object fields => fields
+  crate::json::Object(fields) => fields
   _ => []
 
+
 }
-pub fn provider_record_of_json(value: _) {
+pub fn provider_record_of_json(value: RtAny) {
   match field "provider" value {
-  Some provider => 
+  Some(provider) => 
       let mut models = 
         match field "models" value {
-        Some (crate::json::Array items) => index_models items
-        Some (crate::json::Object fields) => fields
+        Some (crate::json::Array(items)) => index_models items
+        Some (crate::json::Object(fields)) => fields
         _ => []
       Some
         {
@@ -70,60 +77,65 @@ pub fn provider_record_of_json(value: _) {
           models;
           source_connection =
             (match field "sourceConnection" value {
-            Some crate::json::Null | None => None
-            Some other => Some other);
+            Some(crate::json::Null) | None => None
+            Some(other) => Some(other));
         }
   None => None
 
-}
+
+
+}}}}
 pub fn provider_state_of_json() {
     function
-  crate::json::Array items => 
+  crate::json::Array(items) => 
       list::filter_map
         (|item|
           option::bind (provider_record_of_json item) (|record|
               option::map
-                (|id| (id, record))
+                (|id| (id, Record))
                 (string_field "id" record.provider)))
         items
-  crate::json::Object fields => 
+  crate::json::Object(fields) => 
       list::filter_map
-        (fun (id, item) ->
-          option::map (|record| (id, record)) (provider_record_of_json item))
+        (|id, item|
+          option::map (|record| (id, Record)) (provider_record_of_json item))
         fields
   _ => []
 
+
 }
-pub fn model_state_of_json(providers: _, value: _) {
+pub fn model_state_of_json(providers: RtAny, value: RtAny) {
   let mut models = 
     match field "models" value {
-    Some (crate::json::Object fields) => 
+    Some (crate::json::Object(fields)) => 
         list::map
-          (fun (provider_id, models) ->
+          (|provider_id, models|
             ( provider_id,
               match models {
-              crate::json::Array items => index_models items
-              crate::json::Object fields => fields
+              crate::json::Array(items) => index_models items
+              crate::json::Object(fields) => fields
               _ => [] ))
           fields
     _ => []
   let mut default_model = 
     match field "defaultModel" value {
-    Some default => (
+    Some(default) => (
         match
           (string_field "providerID" default, string_field "modelID" default)
         { // RT-TODO: with
-        Some provider_id, Some model_id => Some (provider_id, model_id)
+        Some(provider_id), Some(model_id) => Some (provider_id, ModelId)
         _ => None)
     None => None
   { models; default_model; providers }
 
 /* Editors mutate a ref cell so State rebuilds produce fresh state
    values while earlier reads stay untouched. */
-}
-pub fn agent_editor_ref(cell: _) {
-  let editor = |__arg0, get| { agent_editor *cell in };
-  let sync = || { cell = get () in };
+
+
+}}}}}
+pub fn agent_editor_ref(cell: RtAny) {
+  let editor = |__arg0, get| { agent_editor *cell }
+  let sync = || { cell = get () }
   {
     agent_list = editor.agent_list;
     agent_get = editor.agent_get;
@@ -132,15 +144,17 @@ pub fn agent_editor_ref(cell: _) {
     agent_remove = (|id| editor.agent_remove id; sync ());
   }
 
-}
-pub fn command_editor_ref(cell: _) {
-  let editor = |__arg0, get| { command_editor *cell in };
-  { command_add = (|definition| editor.command_add definition; cell = get ()) }
 
 }
-pub fn skill_editor_ref(cell: _) {
-  let editor = |__arg0, get| { skill_editor *cell in };
-  let sync = || { cell = get () in };
+pub fn command_editor_ref(cell: RtAny) {
+  let editor = |__arg0, get| { command_editor *cell }
+  { command_add = (|definition| editor.command_add definition; cell = get ()) }
+
+
+}
+pub fn skill_editor_ref(cell: RtAny) {
+  let editor = |__arg0, get| { skill_editor *cell }
+  let sync = || { cell = get () }
   {
     skill_list = editor.skill_list;
     skill_get = editor.skill_get;
@@ -149,10 +163,11 @@ pub fn skill_editor_ref(cell: _) {
     skill_remove = (|id| editor.skill_remove id; sync ());
   }
 
+
 }
-pub fn provider_editor_ref(cell: _) {
-  let editor = |__arg0, get| { provider_editor *cell in };
-  let sync = || { cell = get () in };
+pub fn provider_editor_ref(cell: RtAny) {
+  let editor = |__arg0, get| { provider_editor *cell }
+  let sync = || { cell = get () }
   {
     provider_list = editor.provider_list;
     provider_get = editor.provider_get;
@@ -168,10 +183,11 @@ pub fn provider_editor_ref(cell: _) {
       (fun p m -> editor.provider_models_remove p m; sync ());
   }
 
+
 }
-pub fn model_editor_ref(cell: _) {
-  let editor = |__arg0, get| { model_editor *cell in };
-  let sync = || { cell = get () in };
+pub fn model_editor_ref(cell: RtAny) {
+  let editor = |__arg0, get| { model_editor *cell }
+  let sync = || { cell = get () }
   {
     model_list = editor.model_list;
     model_get = editor.model_get;
@@ -189,8 +205,9 @@ pub fn model_editor_ref(cell: _) {
    never builds or parses the whole-catalog seed. Parsed slices
    are memoized; rebuilds share them exactly as the eager seed
    did. */
+
 }
-pub fn create_registry_lazy((seed: Option<_>) {
+pub fn create_registry_lazy(seed: Option<RtAny>) {
     empty_seed_thunks) ?on_event () =
   let mut events = ref [];
   let publish = |event| {  };
@@ -218,7 +235,7 @@ pub fn create_registry_lazy((seed: Option<_>) {
         /*~*/editor: command_editor_ref
         /*~*/notify: 
           (state::changes
-             (|cell| crate::json::Array (list::map snd *cell))
+             (|cell| crate::json::Array (list_::map snd *cell))
              (|_| publish "command.updated"))
         ();
     skills =
@@ -227,7 +244,7 @@ pub fn create_registry_lazy((seed: Option<_>) {
         /*~*/editor: skill_editor_ref
         /*~*/notify: 
           (state::changes
-             (|cell| crate::json::Array (list::map snd *cell))
+             (|cell| crate::json::Array (list_::map snd *cell))
              (|_| publish "skill.updated"))
         ();
     providers =
@@ -245,8 +262,9 @@ pub fn create_registry_lazy((seed: Option<_>) {
     events;
   }
 
+
 }
-pub fn create_registry((seed: Option<_>) {
+pub fn create_registry(seed: Option<RtAny>) {
     crate::json::Object []) ?on_event () =
   let seed_field = |name| {  };
     option::value (field name seed) /*~*/default: (crate::json::Object [])
@@ -261,31 +279,38 @@ pub fn create_registry((seed: Option<_>) {
       }
     ?on_event ()
 
+
 }
-pub fn registry_agents(registry: _) {
+pub fn registry_agents(registry: RtAny) {
     !(state::get registry.agents)
+
 }
-pub fn registry_commands(registry: _) {
+pub fn registry_commands(registry: RtAny) {
     !(state::get registry.commands)
+
 }
-pub fn registry_skills(registry: _) {
+pub fn registry_skills(registry: RtAny) {
     !(state::get registry.skills)
+
 }
-pub fn registry_providers(registry: _) {
+pub fn registry_providers(registry: RtAny) {
     !(state::get registry.providers)
+
 }
-pub fn registry_models(registry: _) {
+pub fn registry_models(registry: RtAny) {
     !(state::get registry.models)
+
 }
-pub fn registry_events(registry: _) {
+pub fn registry_events(registry: RtAny) {
     !(registry.events)
 
 /* Seed shape plugin_js load expects (record.seed): agent
    {agents:{id:agent},default}, command {name:info}, provider
    {id:{provider,models:{id:model},sourceConnection}}, model
    {models:{providerID:{id:model}},defaultModel,providers}. */
+
 }
-pub fn registry_seed_json(registry: _) {
+pub fn registry_seed_json(registry: RtAny) {
   let mut agents = registry_agents registry;
   let mut providers = registry_providers registry;
   let mut models = registry_models registry;
@@ -298,7 +323,7 @@ pub fn registry_seed_json(registry: _) {
          ]
         /*RT-TODO: list append @*/ +
         match record.source_connection {
-        Some connection => [ ("sourceConnection", connection) ]
+        Some(connection) => [ ("sourceConnection", Connection) ]
         None => []) )
   crate::json::Object
     [
@@ -307,30 +332,30 @@ pub fn registry_seed_json(registry: _) {
           (("agents", crate::json::Object agents.agents)
           /*RT-TODO: cons ::*/ ,
           (match agents.default {
-           Some default => [ ("default", crate::json::String default) ]
+           Some(default) => [ ("default", crate::json::String(default)) ]
            None => [])) );
       ("command", crate::json::Object (registry_commands registry));
       ("skill", crate::json::Object (registry_skills registry));
-      ("provider", crate::json::Object (list::map provider_json providers));
+      ("provider", crate::json::Object (list_::map provider_json providers));
       ( "model",
         crate::json::Object
           ([
              ( "models",
                crate::json::Object
-                 (list::map
-                    (fun (id, models) -> (id, crate::json::Object models))
+                 (list_::map
+                    (|id, models| (id, crate::json::Object(models)))
                     models.models) );
-             ("providers", crate::json::Object (list::map provider_json providers));
+             ("providers", crate::json::Object (list_::map provider_json providers));
            ]
           /*RT-TODO: list append @*/ +
           match models.default_model {
-          Some (provider_id, model_id) => 
+          Some (provider_id, ModelId) => 
               [
                 ( "defaultModel",
                   crate::json::Object
                     [
-                      ("providerID", crate::json::String provider_id);
-                      ("modelID", crate::json::String model_id);
+                      ("providerID", crate::json::String(provider_id));
+                      ("modelID", crate::json::String(model_id));
                     ] );
               ]
           None => []) );
@@ -342,76 +367,80 @@ pub fn registry_seed_json(registry: _) {
    plugin performed. A failure while replaying disables the group
    (State.group) and reports through [report]; dispose removes the
    plugin's contribution and rebuilds. */
-}
-pub fn apply_snapshot(registry: _, report: _, snapshot: _) {
+
+
+}}}}
+pub fn apply_snapshot(registry: RtAny, report: RtAny, snapshot: RtAny) {
   let mut group = 
     state::group (fun failure refresh ->
-        report failure.state::state (printexc::to_string failure.state::cause);
+        report failure.state::state (printexc::to_string failure.state::Cause);
         refresh ())
   let mut disposers = ref [];
   state::with_group group (||
       state::batch (||
           (match field "agent" snapshot {
-          Some agent => 
+          Some(agent) => 
               let mut state = agent_state_of_json agent;
               disposers =
                 state::transform registry.agents (|editor|
                     list::iter
-                      (fun (id, value) ->
+                      (|id, value|
                         editor.agent_update id (|_| clone value))
                       state.agents;
-                    option::iter (|id| editor.agent_default (Some id)) state.default)
+                    option::iter (|id| editor.agent_default (Some(id))) state.default)
                 /*RT-TODO: cons ::*/ , *disposers
           None => ());
           (match field "command" snapshot {
-          Some command => 
+          Some(command) => 
               let mut state = command_state_of_json command;
               disposers =
                 state::transform registry.commands (|editor|
                     list::iter
-                      (fun (_, value) -> editor.command_add (clone value))
+                      (|_, value| editor.command_add (clone value))
                       state)
                 /*RT-TODO: cons ::*/ , *disposers
           None => ());
           (match field "skill" snapshot {
-          Some skill => 
+          Some(skill) => 
               let mut state = skill_state_of_json skill;
               disposers =
                 state::transform registry.skills (|editor|
                     list::iter
-                      (fun (_, value) -> editor.skill_add (clone value))
+                      (|_, value| editor.skill_add (clone value))
                       state)
                 /*RT-TODO: cons ::*/ , *disposers
           None => ());
           (match field "provider" snapshot {
-          Some provider => 
+          Some(provider) => 
               let mut state = provider_state_of_json provider;
               disposers =
                 state::transform registry.providers (|editor|
                     list::iter
-                      (fun (_, record) -> editor.provider_add record)
+                      (|_, record| editor.provider_add record)
                       state)
                 /*RT-TODO: cons ::*/ , *disposers
           None => ());
           match field "model" snapshot {
-          Some model => 
+          Some(model) => 
               let mut state = model_state_of_json [] model;
               disposers =
                 state::transform registry.models (|editor|
                     list::iter
-                      (fun (provider_id, models) ->
+                      (|provider_id, models|
                         list::iter
-                          (fun (model_id, value) ->
+                          (|model_id, value|
                             editor.model_update provider_id model_id
                               (|_| clone value))
                           models)
                       state.models;
                     option::iter
-                      (fun (provider_id, model_id) ->
+                      (|provider_id, model_id|
                         editor.model_default_set provider_id model_id)
                       state.default_model)
                 /*RT-TODO: cons ::*/ , *disposers
           None => ()));
   || state::batch (|| list::iter (|dispose| dispose ()) *disposers)
 
-}
+
+
+}}}}}}

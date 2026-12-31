@@ -109,7 +109,7 @@ pub fn resolve(paths: Vec<String>, claims: Vec<Claim>) -> Resolved {
     let mut suppressed = Vec::new();
     let mut degraded = Vec::new();
     let mut winners = Vec::new();
-    list_iter(((|mut claim: Claim| {
+    list_iter(|mut claim: Claim| {
         if (claim.placement == "replace") {
             if (((!(valid_path(claim.path)))) || (!(list_mem(claim.path, paths)))) {
                 suppressed = cons(Suppressed { claim: claim, by: None },
@@ -123,21 +123,21 @@ pub fn resolve(paths: Vec<String>, claims: Vec<Claim>) -> Resolved {
                     },
                     None => { () }
                 });
-                winners = cons((claim.path, claim), list_filter(((|(path, _): String /* RT-TODO: param type */| {
+                winners = cons((claim.path, claim), list_filter(|(path, _): String /* RT-TODO: param type */| {
                     (path != claim.path)
-                })), (winners).clone() /* deref */))
+                }, (winners).clone() /* deref */))
             };
         }
-    })), claims);
+    }, claims);
     {
         let mut boundaries = Vec::new();
         let mut containing = |mut path: String| {
-            list_find_map(((|(boundary, winner): String /* RT-TODO: param type */| {
+            list_find_map(|(boundary, winner): String /* RT-TODO: param type */| {
                 if contains(boundary, path) { Some(winner) }
                 else { None }
-            })), (boundaries).clone() /* deref */)
+            }, (boundaries).clone() /* deref */)
         };
-        list_iter(((|(path, winner): String /* RT-TODO: param type */| {
+        list_iter(|(path, winner): String /* RT-TODO: param type */| {
             match containing(path) {
                 Some(outer) => {
                     suppressed = cons(Suppressed { claim: winner, by: Some(outer) },
@@ -145,9 +145,9 @@ pub fn resolve(paths: Vec<String>, claims: Vec<Claim>) -> Resolved {
                 },
                 None => { boundaries = list_append((boundaries).clone() /* deref */, vec![(path, winner)]) }
             }
-        })), list_sort(((|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
+        }, list_sort(|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
             compare_generic((depth(a)), (depth(b)))
-        })), (winners).clone() /* deref */));
+        }, (winners).clone() /* deref */));
         {
             let mut buckets = Vec::new();
             let mut bucket = |mut path: String| {
@@ -160,7 +160,7 @@ pub fn resolve(paths: Vec<String>, claims: Vec<Claim>) -> Resolved {
                     }
                 }
             };
-            list_iter(((|mut claim: Claim| {
+            list_iter(|mut claim: Claim| {
                 let mut kind = claim.placement;
                 if (kind != "replace") {
                     if (!(valid_path(claim.path))) {
@@ -231,16 +231,16 @@ pub fn resolve(paths: Vec<String>, claims: Vec<Claim>) -> Resolved {
                         }
                     };
                 }
-            })), claims);
+            }, claims);
             {
-                let mut slotted = list_map(((|(path, cell): String /* RT-TODO: param type */| {
+                let mut slotted = list_map(|(path, cell): String /* RT-TODO: param type */| {
                     (path, (cell).clone() /* deref */)
-                })), (buckets).clone() /* deref */);
-                let mut slotted = list_fold_left(((|mut acc: String /* RT-TODO: param type */, (path, winner): String /* RT-TODO: param type */| {
+                }, (buckets).clone() /* deref */);
+                let mut slotted = list_fold_left(|mut acc: String /* RT-TODO: param type */, (path, winner): String /* RT-TODO: param type */| {
                     let mut base = option_value((list_assoc_opt(path, acc)), empty_slotted);
                     cons((path, Slotted { replace: Some(winner), ..(base).clone() }
-                    /* RT-TODO: record update */), list_filter(((|(p, _): String /* RT-TODO: param type */| { (p != path) })), acc))
-                })), slotted, (boundaries).clone() /* deref */);
+                    /* RT-TODO: record update */), list_filter(|(p, _): String /* RT-TODO: param type */| { (p != path) }, acc))
+                }, slotted, (boundaries).clone() /* deref */);
                 Resolved {
                     slotted: slotted, suppressed: list_rev((suppressed).clone() /* deref */), degraded: list_rev((degraded).clone() /* deref */)
                 }
@@ -257,7 +257,7 @@ pub fn slotted_for(resolved: Resolved, path: String) -> Slotted {
 }
 
 pub fn lines_of_claims(claims: Vec<Claim>) -> Vec<String> {
-    list_concat_map(((|mut claim: Claim| { string_split_on_char('\n', claim.text) })), claims)
+    list_concat_map(|mut claim: Claim| { string_split_on_char('\n', claim.text) }, claims)
 }
 
 // render.tsx Slot composition: before siblings, then replace
@@ -273,7 +273,7 @@ pub fn compose_lines(resolved: Resolved, path: String, children: Vec<String>) ->
 }
 
 pub fn compose_inline(resolved: Resolved, path: String, children: Vec<String>) -> String {
-    string_concat("  ", list_filter(((|mut line: String| { (line != "") })), compose_lines(resolved, path, children)))
+    string_concat("  ", list_filter(|mut line: String| { (line != "") }, compose_lines(resolved, path, children)))
 }
 
 // The mounted slot tree (SlotMap paths and where the host mounts

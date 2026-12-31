@@ -49,7 +49,7 @@ pub fn attachment_content(label_all_inline: Option<RtTodo> /* RT-TODO: default f
       } /*close-arm*/
       } /*close-match*/
 }
-
+}}
 pub fn user_attachment_content(paths: RtTodo, files: Vec<RtTodo>) { // RT-TODO: signature types for user_attachment_content
       let label_all_inline =
         rt_list_exists
@@ -116,7 +116,8 @@ pub fn user_attachment_content(paths: RtTodo, files: Vec<RtTodo>) { // RT-TODO: 
 }
 
 //* userContent: skill texts, then the prompt text, then
-//    attachments. 
+//    attachments.
+}
 pub fn user_content(paths: RtTodo, message: crate::message::Message) { // RT-TODO: signature types for user_content
       match message /*record*/ {
       crate::message::Message::User /*record pat*/ { text, files, skills, .. } => { 

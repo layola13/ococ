@@ -198,7 +198,7 @@ pub const run_candidates: &[&str] = &["--continue", "-c", "--session", "-s", "--
 pub fn levenshtein(mut a: String /* RT-TODO: param type */, mut b: String /* RT-TODO: param type */) {
     let mut la = string_length(a);
     let mut lb = string_length(b);
-    let mut prev = array_init(((lb + 1)), ((|mut j: i64| { j })));
+    let mut prev = array_init(((lb + 1)), (|mut j: i64| { j }));
     {
         for i in (1)..=(la) {
             {
@@ -229,25 +229,25 @@ pub fn strip_dashes(mut name: String) {
 
 pub fn unrecognized(mut name: String) {
     let mut target = strip_dashes(name);
-    let mut scored = list_map(((|mut candidate: String| {
+    let mut scored = list_map(|mut candidate: String| {
         (candidate, levenshtein(target, (strip_dashes(candidate))))
-    })), run_candidates);
-    let mut best = list_fold_left(((|mut acc: String /* RT-TODO: param type */, (_, d): String /* RT-TODO: param type */| {
+    }, run_candidates);
+    let mut best = list_fold_left(|mut acc: String /* RT-TODO: param type */, (_, d): String /* RT-TODO: param type */| {
         min_generic(acc, d)
-    })), max_int, scored);
+    }, max_int, scored);
     let mut found = if (best > 2) { Vec::new() }
     else {
-        list_filter_map(((|(candidate, d): String /* RT-TODO: param type */| {
+        list_filter_map(|(candidate, d): String /* RT-TODO: param type */| {
             if (d == best) { Some(candidate) }
             else { None }
-        })), scored)
+        }, scored)
     };
     format!("Unrecognized flag: {} in command opencode run{}", name, (match found {
         [] => { "" },
         _ => {
-            string_cat("\n\n  Did you mean this?\n", string_concat("\n", (list_map(((|mut c: String /* RT-TODO: param type */| {
+            string_cat("\n\n  Did you mean this?\n", string_concat("\n", (list_map(|mut c: String /* RT-TODO: param type */| {
                 string_cat("    ", c)
-            })), found))))
+            }, found))))
         }
     }))
 }
@@ -282,40 +282,40 @@ pub fn parse(mut args: Vec<String>) {
     let mut apply_bool = |mut canonical: String, mut value: String /* RT-TODO: param type */| {
         match canonical {
             "--continue" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Options { continue_: value, ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--fork" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Options { fork: value, ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--archived" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Outcome { archived: value, ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--thinking" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Request { thinking: value, ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--auto" | "--yolo" | "--dangerously-skip-permissions" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Request { auto: (o.auto || value), ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--standalone" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Options { standalone: value, ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             _ => { () }
         }
@@ -356,28 +356,28 @@ pub fn parse(mut args: Vec<String>) {
     let mut apply_value = |mut canonical: String, mut value: String /* RT-TODO: param type */| {
         match canonical {
             "--session" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Target { session: Some(value), ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--model" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Target { model: Some(value), ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--agent" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Target { agent: Some(value), ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--title" => {
-                set(((|mut o: String /* RT-TODO: param type */| {
+                set(|mut o: String /* RT-TODO: param type */| {
                     Outcome { title: Some(value), ..(o).clone() }
                     /* RT-TODO: record update */
-                })))
+                })
             },
             "--server" => {
                 let mut valid = {
@@ -396,9 +396,9 @@ pub fn parse(mut args: Vec<String>) {
                             Some((match string_index_opt(value, '/') { Some(j) => { string_sub(value, 0, j) }, None => { value } }))
                         }
                     };
-                    (((!(string_exists(((|mut c: String /* RT-TODO: param type */| {
+                    (((!(string_exists(|mut c: String /* RT-TODO: param type */| {
                         ((((c == ' ') || (c == '\t')) || (c == '\n')) || (c == '@'))
-                    })), value)))) && match authority { None => { false },
+                    }, value)))) && match authority { None => { false },
                         Some(host) => {
                             let mut (hostname, port) = if ((string_length(host) > 0) && (string_get(host, 0) == '[')) {
                                 match string_index_opt(host, ']') {
@@ -420,24 +420,24 @@ pub fn parse(mut args: Vec<String>) {
                                     None => { (host, None) }
                                 }
                             };
-                            (((hostname != "") && string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                            (((hostname != "") && string_for_all(|mut c: String /* RT-TODO: param type */| {
                                                                 ((((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((c >= '0') && (c <= '9')))) || string_contains("._-[]:",
                                     c))
-                            })), hostname)) && match port { None => { true },
+                            }, hostname)) && match port { None => { true },
                                 Some(port) => {
-                                    ((port != "") && string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                                    ((port != "") && string_for_all(|mut c: String /* RT-TODO: param type */| {
                                         ((c >= '0') && (c <= '9'))
-                                    })), port))
+                                    }, port))
                                 }
                             })
                         }
                     })
                 };
                 if valid {
-                    set(((|mut o: String /* RT-TODO: param type */| {
+                    set(|mut o: String /* RT-TODO: param type */| {
                         Options { server: Some(value), ..(o).clone() }
                         /* RT-TODO: record update */
-                    })))
+                    })
                 }
                 else {
                     validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag --server: {}. Expected an http(s) server URL or a host such as example.com", value)])
@@ -446,16 +446,16 @@ pub fn parse(mut args: Vec<String>) {
             "--format" => {
                 (match value {
                     "default" => {
-                        set(((|mut o: String /* RT-TODO: param type */| {
+                        set(|mut o: String /* RT-TODO: param type */| {
                             Request { format: Default, ..(o).clone() }
                             /* RT-TODO: record update */
-                        })))
+                        })
                     },
                     "json" => {
-                        set(((|mut o: String /* RT-TODO: param type */| {
+                        set(|mut o: String /* RT-TODO: param type */| {
                             Request { format: Json, ..(o).clone() }
                             /* RT-TODO: record update */
-                        })))
+                        })
                     },
                     _ => {
                         validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag --format: {}. Expected: \"default\" | \"json\"", value)])
@@ -477,10 +477,10 @@ pub fn parse(mut args: Vec<String>) {
                     validation = list_append((validation).clone() /* deref */, vec!["--file can be specified at most 100 times"])
                 }
                 else {
-                    set(((|mut o: String /* RT-TODO: param type */| {
+                    set(|mut o: String /* RT-TODO: param type */| {
                         Request { files: list_append(o.files, vec![value]), ..(o).clone() }
                         /* RT-TODO: record update */
-                    })))
+                    })
                 }
             },
             _ => { () }
@@ -490,9 +490,9 @@ pub fn parse(mut args: Vec<String>) {
         count(canonical);
         match inline {
             Some("") if (((canonical == "--format") || (canonical == "--log-level")) || (canonical == "--completions")) => {
-                errors = list_append((errors).clone() /* deref */, vec![format!("Missing value for flag {}. Expected: {}", canonical, (string_concat(" | ", (list_map(((|mut choice: String /* RT-TODO: param type */| {
+                errors = list_append((errors).clone() /* deref */, vec![format!("Missing value for flag {}. Expected: {}", canonical, (string_concat(" | ", (list_map(|mut choice: String /* RT-TODO: param type */| {
                     format!("{}", (string_trim(choice)))
-                })), (string_split_on_char('|', (expected_of(canonical)))))))))]);
+                }, (string_split_on_char('|', (expected_of(canonical)))))))))]);
                 loop_(rest)
             },
             Some("") if (canonical == "--server") => {
@@ -513,12 +513,12 @@ pub fn parse(mut args: Vec<String>) {
     };
     let mut worktree_flag = |mut inline: String /* RT-TODO: param type */, mut rest: String /* RT-TODO: param type */, mut loop_: String /* RT-TODO: param type */| {
         count("--worktree");
-        set(((|mut o: String /* RT-TODO: param type */| {
+        set(|mut o: String /* RT-TODO: param type */| {
             Outcome {
                 worktree: Some((match inline { Some(name) if (name != "") => { Named(name) }, _ => { Unnamed } })), ..(o).clone()
             }
             /* RT-TODO: record update */
-        })));
+        });
         loop_(rest)
     };
     let mut bool_canonical = (|__arg: String /* RT-TODO: param type */| match __arg {
@@ -572,7 +572,7 @@ pub fn parse(mut args: Vec<String>) {
                     if negative_numeric(arg) { message = list_append((message).clone() /* deref */, vec![arg]); loop_(rest) }
                     else {
                         if ((string_length(name) > 1) && (string_get(name, 0) == '-')) {
-                            let mut chars = list_init(((string_length(name) - 1)), ((|mut i: i64| { string_get(name, (i + 1)) })));
+                            let mut chars = list_init(((string_length(name) - 1)), (|mut i: i64| { string_get(name, (i + 1)) }));
                             let mut cluster = (|__arg: String /* RT-TODO: param type */| match __arg {
                                 [] => { loop_(rest) },
                                 [last] => {
@@ -607,10 +607,10 @@ pub fn parse(mut args: Vec<String>) {
                                             (None, None) => {
                                                 if (char == 'w') {
                                                     count("--worktree");
-                                                    set(((|mut o: String /* RT-TODO: param type */| {
+                                                    set(|mut o: String /* RT-TODO: param type */| {
                                                         Outcome { worktree: Some(Unnamed), ..(o).clone() }
                                                         /* RT-TODO: record update */
-                                                    })));
+                                                    });
                                                     cluster(more)
                                                 }
                                                 else {
@@ -727,10 +727,10 @@ pub fn is_binary_content(mut bytes: i64) {
         if string_contains(bytes, '\x00') { true }
         else {
             let mut controls = 0;
-            string_iter(((|mut c: String /* RT-TODO: param type */| {
+            string_iter(|mut c: String /* RT-TODO: param type */| {
                 let mut code = char_code(c);
                 if ((code < 9) || (((code > 13) && (code < 32)))) { incr_ref(controls); }
-            })), bytes);
+            }, bytes);
             ((float_of_int((controls).clone() /* deref */) / float_of_int(len)) > 0.3)
         }
     }
@@ -766,7 +766,7 @@ pub fn prepare_file(mut directory: String, mut input: String /* RT-TODO: param t
         Some((unix_stat(path)))
     })) { Ok(__v) => __v, Err(_) => { None }
     }
-    /* RT-TODO: try/with arms: _ /* RT-TODO: Unix.Unix_error(_) pattern * / -> None */) {
+    /* RT-TODO: try/with arms: Unix.Unix_error(_) pattern -> None */) {
         None => { Error((string_cat("File not found: ", input))) },
         Some(stat) => {
             if ((stat.st_kind != "S_REG".to_string() /* Unix.S_REG */) || (stat.st_size > attach_file_max_bytes)) {

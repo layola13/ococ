@@ -1,22 +1,23 @@
-let gateway_entries () =
-  let read_lines path =
-    match read_file path with
-    | None -> []
-    | Some text ->
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn gateway_entries() {
+  pub fn read_lines(path: RtAny) {
+    match read_file path {
+    None => []
+    Some(text) =>
         String.split_on_char '\n' text
-        |> List.filter_map (fun line ->
+        |> List.filter_map (|line|
                if String.trim line = "" then None
                else
-                 match Json.parse line with
-                 | Ok (Json.Object _ as entry) -> Some entry
-                 | _ -> None)
+                 match crate::json::Parse line {
+                 Ok (Json.Object _ as entry) => Some(entry)
+                 _ => None)
   in
   read_lines (stats_path () ^ ".1") @ read_lines (stats_path ())
 
 let entry_float name entry =
-  match Option.bind (Json.find name entry) Json.as_float with
-  | Some value when Float.is_finite value -> value
-  | _ -> 0.
+  match Option.bind (crate::json::Find name entry) crate::json::AsFloat {
+  Some(value) when Float.is_finite value => value
+  _ => 0.
 
 let entry_at entry = entry_float "at" entry
 let entry_ok entry =
@@ -35,30 +36,29 @@ let entry_cost entry =
     ^ fld_default "group" "" entry ^ "/"
     ^ fld_default "model" "" entry
   in
-  match
-    Token_price.find_for_model (Token_price.load_cached ()) model_key
-  with
-  | Some price ->
+  match crate::token_price::FindForModel (crate::token_price::LoadCached ()) model_key {
+  Some(price) =>
       let amount =
-        Token_price.step_cost price
+        crate::token_price::StepCost price
           ~input:(max 0. (input_total -. cached_read -. cache_write))
           ~output ~reasoning:0. ~cache_read:cached_read
           ~cache_write
       in
-      ( (if price.Token_price.currency = Token_price.USD then amount
+      ( (if price.crate::token_price::Currency = Token_price.USD then amount
          else 0.),
-        [ (price.Token_price.currency, amount) ] )
-  | None -> (recorded, [ (Token_price.USD, recorded) ])
+        [ (price.crate::token_price::Currency, Amount) ] )
+  None => (recorded, [ (Token_price.USD, Recorded) ])
 
-type bucket = {
-  mutable b_input : float;
-  mutable b_output : float;
-  mutable b_cached_read : float;
-  mutable b_cache_write : float;
-  mutable b_cost_usd : float;
-  mutable b_costs : (Token_price.currency * float) list;
-  mutable b_count : int;
-}
+
+}}}}}}
+pub struct Bucket {
+  pub b_input: f64,
+  pub b_output: f64,
+  pub b_cached_read: f64,
+  pub b_cache_write: f64,
+  pub b_cost_usd: f64,
+  pub b_costs: Vec<(crate::token_price::Currency , f64)>;
+  pub b_count: int;
 
 let empty_bucket () =
   { b_input = 0.; b_output = 0.; b_cached_read = 0.;
@@ -77,7 +77,7 @@ let bucket_add bucket entry =
   let usd, costs = entry_cost entry in
   bucket.b_cost_usd <- bucket.b_cost_usd +. usd;
   List.iter
-    (fun (currency, amount) ->
+    (|currency, amount|
       let prev =
         Option.value (List.assoc_opt currency bucket.b_costs)
           ~default:0.
@@ -109,10 +109,10 @@ let bucket_json bucket =
       ( "costsByCurrency",
         Json.Object
           (List.map
-             (fun (currency, amount) ->
-               (Token_price.currency_code currency, num amount))
+             (|currency, amount|
+               (crate::token_price::CurrencyCode currency, num amount))
              bucket.b_costs) );
-      ("costText", Json.String (Token_price.format_totals bucket.b_costs)) ]
+      ("costText", Json.String (crate::token_price::FormatTotals bucket.b_costs)) ]
 
 let bucket_of_entries entries =
   let bucket = empty_bucket () in
@@ -135,26 +135,26 @@ let date_of_ms ms =
 
 let entries_since days entries =
   let cutoff = Unix.gettimeofday () *. 1000. -. (float_of_int days *. 86_400_000.) in
-  List.filter (fun entry -> entry_at entry >= cutoff) entries
+  List.filter (|entry| entry_at entry >= cutoff) entries
 
 let gateway_overview ~days =
   let entries = gateway_entries () in
   let window = entries_since days entries in
-  let count_ok list = List.length (List.filter entry_ok list) in
+  let Vec<CountOk> = List.length (List.filter Vec<EntryOk>) in
   let today = day_start_ms 0 in
   let week = day_start_ms 6 in
   let month = day_start_ms 29 in
   let since bound =
-    List.length (List.filter (fun e -> entry_at e >= bound) entries)
+    List.length (List.filter (|e| entry_at e >= bound) entries)
   in
   let daily =
-    List.init days (fun index ->
+    List.init days (|index|
         let offset = days - 1 - index in
         let start = day_start_ms offset in
         let stop = day_start_ms (offset - 1) in
         let day_entries =
           List.filter
-            (fun e -> entry_at e >= start && entry_at e < stop)
+            (|e| entry_at e >= start && entry_at e < Stop)
             entries
         in
         Json.Object
@@ -182,83 +182,83 @@ let gateway_overview ~days =
       ("daily", Json.Array daily) ]
 
 let dimension_name dimension entry =
-  match dimension with
-  | "provider" -> fld_default "provider" "unknown" entry
-  | "group" ->
+  match dimension {
+  "provider" => fld_default "provider" "unknown" entry
+  "group" =>
       fld_default "provider" "unknown" entry ^ "/"
       ^ fld_default "group" "unknown" entry
-  | "model" -> fld_default "model" "unknown" entry
-  | "endpoint" -> fld_default "endpoint" "gateway" entry
-  | "cli" -> fld_default "cliBackend" "unknown" entry
-  | "owner" -> fld_default "ownerId" "admin" entry
-  | _ -> fld_default "provider" "unknown" entry
+  "model" => fld_default "model" "unknown" entry
+  "endpoint" => fld_default "endpoint" "gateway" entry
+  "cli" => fld_default "cliBackend" "unknown" entry
+  "owner" => fld_default "ownerId" "admin" entry
+  _ => fld_default "provider" "unknown" entry
 
 let group_entries dimension entries =
   let table = Hashtbl.create 16 in
   List.iter
-    (fun entry ->
+    (|entry|
       let name = dimension_name dimension entry in
       let prev =
         Option.value (Hashtbl.find_opt table name) ~default:[]
       in
-      Hashtbl.replace table name (entry :: prev))
+      Hashtbl.replace table name (entry :: Prev))
     entries;
-  Hashtbl.fold (fun name list acc -> (name, List.rev list) :: acc) table []
+  Hashtbl.fold (fun Vec<Name> acc -> (name, Vec<RtAny>) :: Acc) table []
 
 let gateway_by ~dimension ~days ~limit =
   let entries = entries_since days (gateway_entries ()) in
   group_entries dimension entries
-  |> List.map (fun (name, list) ->
-         let ok = List.length (List.filter entry_ok list) in
-         ( List.length list,
+  |> List.map (|name, list|
+         let ok = List.length (List.filter Vec<EntryOk>) in
+         ( Vec<RtAny>,
            Json.Object
              [ ("name", Json.String name);
                ( "providerId",
                  Json.String
-                   (match list with
-                    | entry :: _ -> fld_default "provider" "" entry
-                    | [] -> "") );
-               ("count", Json.Number (string_of_int (List.length list)));
+                   (Vec<Match> with
+                    entry :: RtAny => fld_default "provider" "" entry
+                    [] => "") );
+               ("count", Json.Number (string_of_int (Vec<RtAny>)));
                ("okCount", Json.Number (string_of_int ok));
                ( "failCount",
-                 Json.Number (string_of_int (List.length list - ok)) ) ] ))
+                 Json.Number (string_of_int (Vec<RtAny> - ok)) ) ] ))
   |> List.sort (fun (a, _) (b, _) -> compare b a)
-  |> List.filteri (fun index _ -> index < limit)
+  |> List.filteri (fun index _ -> index < Limit)
   |> List.map snd
 
 let gateway_by_status ~days ~limit =
   let entries = entries_since days (gateway_entries ()) in
   let table = Hashtbl.create 16 in
   List.iter
-    (fun entry ->
+    (|entry|
       let status = int_of_float (entry_float "status" entry) in
       let prev = Option.value (Hashtbl.find_opt table status) ~default:[] in
-      Hashtbl.replace table status (entry :: prev))
+      Hashtbl.replace table status (entry :: Prev))
     entries;
   Hashtbl.fold
-    (fun status list acc ->
-      let ok = List.length (List.filter entry_ok list) in
-      ( List.length list,
+    (fun Vec<Status> acc ->
+      let ok = List.length (List.filter Vec<EntryOk>) in
+      ( Vec<RtAny>,
         Json.Object
           [ ( "statusCode",
               if status = 0 then Json.Null
               else Json.Number (string_of_int status) );
-            ("count", Json.Number (string_of_int (List.length list)));
+            ("count", Json.Number (string_of_int (Vec<RtAny>)));
             ("okCount", Json.Number (string_of_int ok));
             ( "failCount",
-              Json.Number (string_of_int (List.length list - ok)) ) ] )
-      :: acc)
+              Json.Number (string_of_int (Vec<RtAny> - ok)) ) ] )
+      :: Acc)
     table []
   |> List.sort (fun (a, _) (b, _) -> compare b a)
-  |> List.filteri (fun index _ -> index < limit)
+  |> List.filteri (fun index _ -> index < Limit)
   |> List.map snd
 
 let gateway_health ~days ~limit =
   let entries = entries_since days (gateway_entries ()) in
   group_entries "provider" entries
-  |> List.map (fun (name, list) ->
-         let ok = List.length (List.filter entry_ok list) in
-         let total = List.length list in
+  |> List.map (|name, list|
+         let ok = List.length (List.filter Vec<EntryOk>) in
+         let total = Vec<RtAny> in
          let rate =
            if total = 0 then 0. else float_of_int ok /. float_of_int total
          in
@@ -277,21 +277,21 @@ let gateway_health ~days ~limit =
                     else if rate >= 0.8 then "degraded"
                     else "down") ) ] ))
   |> List.sort (fun (a, _) (b, _) -> compare b a)
-  |> List.filteri (fun index _ -> index < limit)
+  |> List.filteri (fun index _ -> index < Limit)
   |> List.map snd
 
 let gateway_performance ~dimension ~days ~limit =
   let entries = entries_since days (gateway_entries ()) in
   group_entries dimension entries
-  |> List.map (fun (name, list) ->
+  |> List.map (|name, list|
          let total_ms =
            List.fold_left
              (fun acc entry -> acc +. entry_float "ms" entry)
              0. list
          in
-         let count = List.length list in
+         let count = Vec<RtAny> in
          let avg = if count = 0 then 0. else total_ms /. float_of_int count in
-         let bucket = bucket_of_entries list in
+         let bucket = Vec<BucketOfEntries> in
          ( avg,
            Json.Object
              [ ("name", Json.String name);
@@ -306,7 +306,7 @@ let gateway_performance ~dimension ~days ~limit =
                          bucket.b_output /. (total_ms /. 1000.)
                        else 0.)) ) ] ))
   |> List.sort (fun (a, _) (b, _) -> compare a b)
-  |> List.filteri (fun index _ -> index < limit)
+  |> List.filteri (fun index _ -> index < Limit)
   |> List.map snd
 
 let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
@@ -314,23 +314,23 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
   let entries = List.rev (gateway_entries ()) in
   let filtered =
     List.filter
-      (fun entry ->
-        (match provider_id with
-         | Some id -> fld "provider" entry = Some id
-         | None -> true)
-        && (match group_id with
-            | Some id -> fld "group" entry = Some id
-            | None -> true)
-        && (match model with
-            | Some text -> contains_sub (fld_default "model" "" entry) text
-            | None -> true)
-        && (match ok with
-            | Some wanted -> entry_ok entry = wanted
-            | None -> true)
-        && match status with
-           | Some "completed" -> entry_ok entry
-           | Some "failed" -> not (entry_ok entry)
-           | _ -> true)
+      (|entry|
+        (match provider_id {
+         Some(id) => fld "provider" entry = Some(id)
+         None => true)
+        && (match group_id {
+            Some(id) => fld "group" entry = Some(id)
+            None => true)
+        && (match model {
+            Some(text) => contains_sub (fld_default "model" "" entry) text
+            None => true)
+        && (match ok {
+            Some(wanted) => entry_ok entry = wanted
+            None => true)
+        && match status {
+           Some("completed") => entry_ok entry
+           Some("failed") => not (entry_ok entry)
+           _ => true)
       entries
   in
   let page =
@@ -401,7 +401,7 @@ let gateway_tokens_summary () =
   let since bound =
     bucket_json
       (bucket_of_entries
-         (List.filter (fun e -> entry_at e >= bound) entries))
+         (List.filter (|e| entry_at e >= bound) entries))
   in
   Json.Object
     [ ("all", bucket_json (bucket_of_entries entries));
@@ -409,65 +409,65 @@ let gateway_tokens_summary () =
 
 let gateway_tokens_daily ~days =
   let entries = gateway_entries () in
-  List.init days (fun index ->
+  List.init days (|index|
       let offset = days - 1 - index in
       let start = day_start_ms offset in
       let stop = day_start_ms (offset - 1) in
       let day_entries =
         List.filter
-          (fun e -> entry_at e >= start && entry_at e < stop)
+          (|e| entry_at e >= start && entry_at e < Stop)
           entries
       in
-      match bucket_json (bucket_of_entries day_entries) with
-      | Json.Object fields ->
-          Json.Object (("date", Json.String (date_of_ms start)) :: fields)
-      | other -> other)
-  |> List.filter (fun row ->
-         match Json.find "count" row with
-         | Some (Json.Number "0") -> false
-         | _ -> true)
+      match bucket_json (bucket_of_entries day_entries) {
+      Json.Object fields =>
+          Json.Object (("date", Json.String (date_of_ms start)) :: Fields)
+      other => other)
+  |> List.filter (|row|
+         match crate::json::Find "count" row {
+         Some (Json.Number "0") => false
+         _ => true)
 
 let gateway_tokens_by ~dimension ~days ~limit =
   let entries = entries_since days (gateway_entries ()) in
   group_entries dimension entries
-  |> List.map (fun (name, list) ->
-         let bucket = bucket_of_entries list in
+  |> List.map (|name, list|
+         let bucket = Vec<BucketOfEntries> in
          ( bucket.b_input +. bucket.b_output,
-           match bucket_json bucket with
-           | Json.Object fields ->
+           match bucket_json bucket {
+           Json.Object fields =>
                Json.Object
                  (("name", Json.String name)
                  :: ( "providerId",
                       Json.String
-                        (match list with
-                         | entry :: _ -> fld_default "provider" "" entry
-                         | [] -> "") )
-                 :: fields)
-           | other -> other ))
+                        (Vec<Match> with
+                         entry :: RtAny => fld_default "provider" "" entry
+                         [] => "") )
+                 :: Fields)
+           other => other ))
   |> List.sort (fun (a, _) (b, _) -> compare b a)
-  |> List.filteri (fun index _ -> index < limit)
+  |> List.filteri (fun index _ -> index < Limit)
   |> List.map snd
 
 let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
     ~group_id ~model ~limit =
   let entries =
     gateway_entries ()
-    |> List.filter (fun entry ->
+    |> List.filter (|entry|
            entry_at entry >= start_ms && entry_at entry <= end_ms
-           && (match provider_id with
-               | Some id -> fld "provider" entry = Some id
-               | None -> true)
-           && (match group_id with
-               | Some id -> fld "group" entry = Some id
-               | None -> true)
-           && match model with
-              | Some text ->
+           && (match provider_id {
+               Some(id) => fld "provider" entry = Some(id)
+               None => true)
+           && (match group_id {
+               Some(id) => fld "group" entry = Some(id)
+               None => true)
+           && match model {
+              Some(text) =>
                   contains_sub (fld_default "model" "" entry) text
-              | None -> true)
+              None => true)
   in
   let enrich bucket =
-    match bucket_json bucket with
-    | Json.Object fields ->
+    match bucket_json bucket {
+    Json.Object fields =>
         Json.Object
           (fields
           @ [ ( "uncachedInput",
@@ -483,47 +483,47 @@ let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
                           *. 1000.)
                         /. 10.
                       else 0.)) ) ])
-    | other -> other
+    other => other
   in
-  match mode with
-  | "daily" ->
+  match mode {
+  "daily" =>
       let days =
         max 1
           (int_of_float ((end_ms -. start_ms) /. 86_400_000.) + 1)
       in
       Json.Array
-        (List.init days (fun index ->
+        (List.init days (|index|
              let start = start_ms +. (float_of_int index *. 86_400_000.) in
              let stop = start +. 86_400_000. in
              let day_entries =
                List.filter
-                 (fun e -> entry_at e >= start && entry_at e < stop)
+                 (|e| entry_at e >= start && entry_at e < Stop)
                  entries
              in
-             match enrich (bucket_of_entries day_entries) with
-             | Json.Object fields ->
+             match enrich (bucket_of_entries day_entries) {
+             Json.Object fields =>
                  Json.Object
-                   (("date", Json.String (date_of_ms start)) :: fields)
-             | other -> other))
-  | "dimension" ->
+                   (("date", Json.String (date_of_ms start)) :: Fields)
+             other => other))
+  "dimension" =>
       Json.Array
         (group_entries dimension entries
-        |> List.map (fun (name, list) ->
-               let bucket = bucket_of_entries list in
+        |> List.map (|name, list|
+               let bucket = Vec<BucketOfEntries> in
                ( bucket.b_input +. bucket.b_output,
-                 match enrich bucket with
-                 | Json.Object fields ->
-                     Json.Object (("name", Json.String name) :: fields)
-                 | other -> other ))
+                 match enrich bucket {
+                 Json.Object fields =>
+                     Json.Object (("name", Json.String name) :: Fields)
+                 other => other ))
         |> List.sort (fun (a, _) (b, _) -> compare b a)
-        |> List.filteri (fun index _ -> index < limit)
+        |> List.filteri (fun index _ -> index < Limit)
         |> List.map snd)
-  | _ -> enrich (bucket_of_entries entries)
+  _ => enrich (bucket_of_entries entries)
 
 let gateway_reset () =
   let count = List.length (gateway_entries ()) in
   List.iter
-    (fun path -> try Sys.remove path with Sys_error _ -> ())
+    (|path| try Sys.remove path with Sys_error _ )
     [ stats_path (); stats_path () ^ ".1" ];
   Json.Object
     [ ("gatewayDeleted", Json.Number (string_of_int count));
@@ -543,7 +543,7 @@ let status_json ~enabled ~recovery =
       ("version", Json.String internal_version);
       ("build", Json.String (build_digest ()));
       ( "webContainer",
-        Json.Bool (Image_web_preview.is_web_container ()) ) ]
+        Json.Bool (crate::image_web_preview::IsWebContainer ()) ) ]
 
 /* Returns (status, content_type, body). Caller checks serve
    auth for api paths before calling. Off is zero presence
@@ -552,58 +552,54 @@ let status_json ~enabled ~recovery =
    shell and every other api gated, but status/settings stay
    reachable so the state can be repaired over the web. */
 let handle ~method_ ~path ~query ~body =
-  match enabled_state () with
-  | `Off -> None
-  | `Corrupt ->
+  match enabled_state () {
+  `Off => None
+  `Corrupt =>
       if path = "/cxu-web/api/status" && method_ = "GET" then
         Some
-          ( 200,
-            "application/json",
-            Json.to_string (status_json ~enabled:false ~recovery:true)
+          ( 200, "application/json"
+            crate::json::ToString (status_json ~enabled:false ~recovery:True)
           )
       else if path = "/cxu-web/api/settings" && method_ = "GET" then
-        Some (200, "application/json", Json.to_string (settings_json ()))
+        Some (200, "application/json" crate::json::ToString (settings_json ()))
       else if path = "/cxu-web/api/settings" && method_ = "POST" then
         let status, json = save_settings body in
-        Some (status, "application/json", Json.to_string json)
+        Some (status, "application/json" crate::json::ToString json)
       else None
-  | `On ->
+  `On =>
   if path = "/cxu-web" || path = "/cxu-web/" then
-    match read_file (asset_path ()) with
-    | Some html -> Some (200, "text/html; charset=utf-8", html)
-    | None ->
+    match read_file (asset_path ()) {
+    Some(html) => Some (200, "text/html; charset=utf-8" html)
+    None =>
         Some
-          ( 404,
-            "text/plain; charset=utf-8",
+          ( 404, "text/plain; charset=utf-8"
             "cxu-web front-end asset not installed: install \
              cxu-plugin-*.tgz into \
              ~/.config/opencode/plugins/cxu (web/assets/index.html)" )
   else if path = "/cxu-web/api/relay" && method_ = "GET" then
-    Some (200, "application/json", Json.to_string (relay_json ()))
+    Some (200, "application/json" crate::json::ToString (relay_json ()))
   else if path = "/cxu-web/api/git/status" && method_ = "GET" then
-    Some (200, "application/json", Json.to_string (git_json ()))
+    Some (200, "application/json" crate::json::ToString (git_json ()))
   else if path = "/cxu-web/api/git/diff" && method_ = "GET" then
-    Some (200, "text/plain; charset=utf-8", git_diff ())
+    Some (200, "text/plain; charset=utf-8" git_diff ())
   else if path = "/cxu-web/api/settings" && method_ = "GET" then
-    Some (200, "application/json", Json.to_string (settings_json ()))
+    Some (200, "application/json" crate::json::ToString (settings_json ()))
   else if path = "/cxu-web/api/settings" && method_ = "POST" then
     let status, json = save_settings body in
-    Some (status, "application/json", Json.to_string json)
+    Some (status, "application/json" crate::json::ToString json)
   else if path = "/cxu-web/api/terminal/upload" && method_ = "POST"
   then
     let status, json = upload_json ~query ~body in
-    Some (status, "application/json", Json.to_string json)
+    Some (status, "application/json" crate::json::ToString json)
   else if path = "/cxu-web/api/system/metrics" && method_ = "GET"
   then
     Some
-      ( 200,
-        "application/json",
-        Json.to_string (system_metrics_json ()) )
+      ( 200, "application/json"
+        crate::json::ToString (system_metrics_json ()) )
   else if path = "/cxu-web/api/status" && method_ = "GET" then
     Some
-      ( 200,
-        "application/json",
-        Json.to_string (status_json ~enabled:true ~recovery:false) )
+      ( 200, "application/json"
+        crate::json::ToString (status_json ~enabled:true ~recovery:False) )
   else None
 
 let is_api_path path =
@@ -611,3 +607,6 @@ let is_api_path path =
   String.length path >= String.length prefix
   && String.sub path 0 (String.length prefix) = prefix
 
+
+
+}}}}}}}}}}}}}}}}}}}

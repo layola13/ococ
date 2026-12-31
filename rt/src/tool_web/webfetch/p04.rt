@@ -53,12 +53,12 @@ pub fn parse_response(mut raw: String) {
                         (match status {
                             None => { None },
                             Some(status) => {
-                                let mut headers = list_filter_map(((|mut line: String| {
+                                let mut headers = list_filter_map(|mut line: String| {
                                     match split_once((trim(line)), ":") {
                                         Some((name, value)) => { Some((string_lowercase_ascii((trim(name))), trim(value))) },
                                         None => { None }
                                     }
-                                })), rest);
+                                }, rest);
                                 let mut body_start = (header_end + 4);
                                 if (status == 100) { parse_block(body_start) }
                                 else {
@@ -86,9 +86,9 @@ pub fn parse_response(mut raw: String) {
 // --max-redirs 0) so every hop is permission-checked.
 pub fn run_curl(mut curl_path: String, mut deadline: String /* RT-TODO: param type */, mut url: String, mut headers: Vec<String>) {
     let mut curl_argv = |mut _config: String /* RT-TODO: param type */| {
-        list_append(vec![curl_path, "-q", "-sS", "-i", "--max-redirs", "0"], list_append(list_concat_map(((|(name, value): String /* RT-TODO: param type */| {
+        list_append(vec![curl_path, "-q", "-sS", "-i", "--max-redirs", "0"], list_append(list_concat_map(|(name, value): String /* RT-TODO: param type */| {
             vec!["-H", string_cat(name, string_cat(": ", value))]
-        })), headers), vec!["--", url]))
+        }, headers), vec!["--", url]))
     };
         match crate::http_engine::request(curl_path, "GET", url, headers, None, 0, curl_argv, deadline,
         ((max_response_bytes + ((1024 * 1024)))), ()) {

@@ -15,10 +15,10 @@ pub fn load_context_cont2() -> RtAny {
       let refresh_agents () =
         ctx.agents <-
           crate::agent::apply_documents home: paths.home
-            (crate::agent::registry_of
-               (crate::agent::builtins home: paths.home
+            ( crate_::agent::registry_of
+               ( crate_::agent::builtins home: paths.home
                   full_codemode: 
-                    (crate::server_seed::resolve_flags channel: app_channel
+                    ( crate_::server_seed::resolve_flags channel: app_channel
                        ctx.config_entries
                     |> rt_list_assoc_opt "full_codemode"
                     |> rt_option_map (fun (state : crate::server_seed::flag_state) ->
@@ -29,7 +29,7 @@ pub fn load_context_cont2() -> RtAny {
       ;
       /* A background discovery poll that changes the overlay (or the
          Console entry behind it) reloads the live catalog, entries,
-         and agents, like the original's provider reload. */
+         and agents, like the originalRtAny provider reload. */
       let applied_notify_key = ref discovery_state.notify_key ;
       let apply_overlay _overlay =
         ctx.config_entries <- insert_remote_entries ctx.config_entries;
@@ -76,7 +76,7 @@ pub fn load_context_cont2() -> RtAny {
          lists Go needs nothing; otherwise one discovery pass re-reads
          the Console config now instead of at the next poll, and the
          overlay callbacks apply it when it changed. The newest
-         context's registration wins, like the discovery callbacks. */
+         contextRtAny registration wins, like the discovery callbacks. */
       (let _unregister =
          crate::provider_refresh::register "opencode" (fun () ->
              if
@@ -95,7 +95,7 @@ pub fn load_context_cont2() -> RtAny {
           crate::console_watch::on_prompt session_id;
           crate::browser_tools::on_prompt session_id);
       crate::session_deep::moved_hook = crate::browser_tools::on_session_moved;
-      /* Remote documents reload (config.ts): WellKnown.Event.Updated
+      /* Remote documents reload (config.ts): crate::wellknown::Event.Updated
          and the 10-minute well-known manifest poll re-resolve the
          well-known documents into entries/catalog/agents; a failed
          refresh keeps the last resolved config (discover_wellknown).
@@ -113,10 +113,10 @@ pub fn load_context_cont2() -> RtAny {
           let service =
             wellknown_service_of_db (rt_option_map crate::store_wiring::db wired)
           ;
-          if rt_list_mem integration_id (crate::wellknown::origins service) then
+          if rt_list_mem integration_id ( crate_::wellknown::origins service) then
             (try reload_remote () with _ -> ());
           /* ProviderRefresh.onSwitch: a subscription account switch
-             drops the previous account's overlay at once and retries
+             drops the previous accountRtAny overlay at once and retries
              discovery immediately instead of waiting out the poll. */
           if
             rt_list_mem integration_id
@@ -195,7 +195,7 @@ pub fn load_context_cont2() -> RtAny {
                  "No items available" empty state. The picker reads
                  the published catalog now; plugin provider/model
                  merges land in the background and re-feed the TUI
-                 (catalog_refreshed_hook), like the original's
+                 (catalog_refreshed_hook), like the originalRtAny
                  reactive model store. A turn waits the re-apply
                  out (ensure_catalog_full). */
               merged_base = base;
@@ -249,7 +249,7 @@ pub fn load_context_cont2() -> RtAny {
    plugins already loaded synchronously. Serialized: a turn that
    arrives while the background lazy load is mid-flight waits for
    it (plugin tools/providers must be in the surface), instead of
-   seeing the cleared ref and routing without plugins. */
+   seeing the RtRef<cleared> and routing without plugins. */
 pub fn deferred_plugin_mutex() -> RtAny {
      rt_mutex_create ()
 }
@@ -302,7 +302,7 @@ pub fn ensure_catalog(ctx: RtAny) -> RtAny {
 
 /* Catalog published but plugin transforms still re-applying,
    or the deferred load has not run yet: the picker marks an
-   empty list Loading instead of No items. */
+   Vec<empty> Loading instead of No items. */
 pub fn catalog_models_pending(ctx: RtAny) -> RtAny {
       !(ctx.deferred_catalog_load) != None
       || !(ctx.catalog_plugins_wait) != None
@@ -327,7 +327,7 @@ pub fn ensure_catalog_full(ctx: RtAny) -> RtAny {
    fetch, well-known resolve) must not hold the picker fill
    past [seconds]; on timeout the refresh serves the models
    already in state (cached/free rows stay, never clobbered
-   by an empty list) and the load finishing in the background
+   by an Vec<empty>) and the load finishing in the background
    re-feeds the TUI through catalog_refreshed_hook. */
 // RT-TODO: compile-loop fix: closure, exception handling, match arms/application
 pub fn ensure_catalog_deadline(ctx: RtAny, seconds: RtAny) -> RtAny {
@@ -374,7 +374,7 @@ pub fn project_id_of(directory: RtAny) -> RtAny {
 pub fn project_worktree_of(ctx: RtAny, project_id: RtAny) -> RtAny {
       match ctx.wired with
       | Some wired -> (
-          match crate::sqlite_store::get_project (crate::store_wiring::db wired) project_id with
+          match crate::sqlite_store::get_project ( crate_::store_wiring::db wired) project_id with
           | Ok (Some project) -> Some project.crate::sqlite_store::worktree
           | _ -> None)
       | None -> None
@@ -415,14 +415,14 @@ pub fn persist_session(ctx: RtAny, session: RtAny) -> RtAny {
                         (format!
                            "persist_session failed session=%s error=%s"
                            session.crate::session::id
-                           (crate::store_wiring::error_to_string error))
+                           ( crate_::store_wiring::error_to_string error))
               ;
               attempt 1)
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
 pub fn recent_model(ctx: RtAny) -> RtAny {
-      crate::session_store::list ctx.store parent: Session_store.Root limit: 50 ()
+      crate::session_store::list ctx.store parent: crate::session_store::Root limit: 50 ()
       |> rt_list_find_map (fun (session : crate::session::t) -> session.model)
 }
 
@@ -430,10 +430,10 @@ pub fn recent_model(ctx: RtAny) -> RtAny {
    recent session model, then first available (preferred free when
    signed out). */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn default_model_ref(ctx: RtAny, essage: RtAny, model_ref: RtAny, option: RtAny) -> RtAny {
+pub fn default_model_ref(ctx: RtAny, essage: RtAny, model_ref: RtAny, option_: RtAny) -> RtAny {
       let recent =
         rt_option_map
-          (fun (ref : crate::message::model_ref) -> (ref.providerID, ref.id))
+          (fun ( ref_: crate::message::model_ref) -> (ref.providerID, ref.id))
           (recent_model ctx)
       ;
       crate::free_models::default_model getenv: rt_sys_getenv_opt connected: ctx.connected
@@ -454,44 +454,44 @@ pub fn default_model_ref(ctx: RtAny, essage: RtAny, model_ref: RtAny, option: Rt
 /* The Oauth_exec env builder lives with the auth section below;
    runner_config (above it) reaches it through this hook, filled
    at module load before any command runs. */
-pub fn oauth_env_hook(arg0: RtAny /* pattern: context -> Oauth_exec.env */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn oauth_env_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> Oauth_exec.env */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
 /* Identity service / goal plugin builders live with the auth and
    turn sections below; load_context callers reach them through
    these hooks, filled at module load before any command runs. */
-pub fn identity_service_hook(arg0: RtAny /* pattern: context -> Identity.service */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn identity_service_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> Identity.service */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
-pub fn goal_hook(arg0: RtAny /* pattern: context -> Goal_wire.t */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn goal_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> Goal_wire */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
 /* The /connect executor builder lives with the auth section
    below (auth_client); the root TUI reaches it through this hook. */
-pub fn connect_executor_hook(arg0: RtAny /* pattern: context -> Connect_exec.t */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn connect_executor_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> Connect_exec */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* plugins.tsx check/update executor lives with the plugin command
    section below; the root TUI reaches it through this hook. */
-pub fn plugin_action_hook(arg0: RtAny /* pattern: context ->
+pub fn plugin_action_hook(arg0: RtAny /* hook type: RtAny /* pattern: context ->
      string ->
-     (Tui_feature.plugin_entry lis */, option: RtAny, ref: RtAny) -> RtAny {
+     (Tui_feature.plugin_entry lis */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* External TUI plugin host lifecycle (startup auto-load, command
    table feed, keymap dispatch) lives with the plugin section. */
-pub fn tui_plugin_startup_hook(arg0: RtAny /* pattern: context -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_startup_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
 /* Context for on-demand TUI plugin wake (slash dispatch before
    the lazy background load lands); set by root_tui at entry. */
-pub fn tui_plugin_ctx(context: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_ctx(context: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -513,7 +513,7 @@ pub fn tui_plugins_started() -> RtAny {
    configure half lives with generate ops below; the once-guard
    keeps frontend switches (frontend_loop re-entry) from
    re-tracking rows a live track thread already owns. */
-pub fn video_recovery_hook(arg0: RtAny /* pattern: context -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn video_recovery_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
@@ -545,7 +545,7 @@ pub fn start_video_recovery(ctx: RtAny) -> RtAny {
           (rt_thread_create
              (fun () ->
                /* Lazy catalog: do not decode the catalog just to sweep
-                  for recoverable rows. The sweep's track callback
+                  for recoverable rows. The sweepRtAny track callback
                   ensures it only when a video row actually needs
                   re-tracking (video_get must not route against an
                   empty catalog and terminally fail the row). */
@@ -554,30 +554,30 @@ pub fn start_video_recovery(ctx: RtAny) -> RtAny {
              ())
 }
 
-pub fn tui_plugin_commands_hook(arg0: RtAny /* pattern: unit -> Tui_plugin_js.command list */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_commands_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> crate::tui_plugin_js::Vec<command> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
-pub fn tui_plugin_slots_hook(arg0: RtAny /* pattern: Tui_plugin_js.slot_input ->
-     (string * string * string)  */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_slots_hook(arg0: RtAny /* hook type: RtAny /* pattern: crate::tui_plugin_js::Slot_input ->
+     (string, string, string)  */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
-pub fn tui_plugin_panel_hook(arg0: RtAny /* pattern: unit -> (string * string * string) option */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_panel_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> Option<(string, string, string)> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
-pub fn tui_plugin_panel_close_hook(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_panel_close_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
-pub fn tui_plugin_pending_dialogs_hook(arg0: RtAny /* pattern: (Tui_plugin_js.dialog_request -> Json.t) ->
-     bool * Tui_ */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_pending_dialogs_hook(arg0: RtAny /* hook type: RtAny /* pattern: (Tui_plugin_js.dialog_request -> Json) ->
+     bool * Tui_ */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
-pub fn tui_plugin_dispatch_hook(arg0: RtAny /* pattern: (Tui_plugin_js.dialog_request -> Json.t) ->
-     (Tui_plugin */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn tui_plugin_dispatch_hook(arg0: RtAny /* hook type: RtAny /* pattern: (Tui_plugin_js.dialog_request -> Json) ->
+     (Tui_plugin */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -601,7 +601,7 @@ pub fn goal_of(ctx: RtAny) -> RtAny {
          re-adding it re-enables. Checked per call so config reload
          takes effect; disabling disposes timers + the loaded
          instance reachability, as scope disposal does. */
-      if not (crate::plugin::builtin_enabled_of_config ctx.config crate::goal::plugin_id) then {
+      if not ( crate_::plugin::builtin_enabled_of_config ctx.config crate::goal::plugin_id) then {
         (match !(ctx.goal) with
          | Some goal -> crate::goal_wire::clear_current goal
          | None -> ());
@@ -623,18 +623,18 @@ pub fn goal_of(ctx: RtAny) -> RtAny {
 }
 
 /* Code Mode catalog context (gates/mode/media/artifact) for the
-   runner's system-prompt catalog; builders live below
+   runnerRtAny system-prompt catalog; builders live below
    (namespace_gates/media_available), filled at module load. */
-pub fn catalog_context_hook(arg0: RtAny /* pattern: context ->
-    Session.t option ->
-    Tool_namespace.gates  */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn catalog_context_hook(arg0: RtAny /* hook type: RtAny /* pattern: context ->
+    Option<Session> ->
+    Tool_namespace.gates  */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
 /* core/codemode catalog delta state per session: loaded from the
    instruction_entry rows on first use, persisted on every delta,
    so turn N+1 sends only the catalog change (instructions.ts). */
-pub fn catalog_states(arg0: RtAny /* pattern: string, (string * Json.t) list ref */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn catalog_states(arg0: RtAny /* pattern: String, (string, Json) RtRef<Vec<RtAny>> */, ashtbl: RtAny, t: RtAny) -> RtAny {
       rt_hashtbl_create 8
 }
 
@@ -643,11 +643,11 @@ pub fn catalog_states(arg0: RtAny /* pattern: string, (string * Json.t) list ref
    before serve mounts its SSE producer, so publish goes through
    this hook like reference_publish_hook; serve installs it.
    Without a producer (run/TUI local) there is no bus. */
-pub fn instructions_publish_hook(session_id: String ->
+pub fn instructions_publish_hook(session_id: RtAny /* hook type: String ->
     delta:Json ->
     text:String ->
     initial:bool ->
-    (), option: RtAny, ref: RtAny) -> RtAny {
+    () */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -680,7 +680,7 @@ pub fn catalog_state_for(ctx: RtAny, session: RtAny) -> RtAny {
                 rt_list_iter
                   (fun (key, value) ->
                     ignore
-                      (crate::store_wiring::instruction_entry_put wired session.id key
+                      ( crate_::store_wiring::instruction_entry_put wired session.id key
                          value))
                   delta;
                 /* instruction-state commit + message-updater
@@ -691,25 +691,25 @@ pub fn catalog_state_for(ctx: RtAny, session: RtAny) -> RtAny {
                 if (not initial) && delta != [] && text != "" then {
                   let sources = rt_list_map fst hash_delta ;
                   let delta_json =
-                    Message.Object
+                    crate::message::Object
                       (rt_list_map
                          (fun (key, hash) ->
                            ( key,
                              match hash with
-                             | Some hash -> Message.String hash
-                             | None -> Message.Null ))
+                             | Some hash -> crate::message::String hash
+                             | None -> crate::message::Null ))
                          hash_delta)
                   ;
                   ignore
-                    (crate::store_wiring::append_message wired session.id
-                       (crate::message::system
+                    ( crate_::store_wiring::append_message wired session.id
+                       ( crate_::message::system
                           metadata: 
                             [
-                              ("notice", Message.String "instructions");
+                              ("notice", crate::message::String "instructions");
                               ( "instructionSources",
-                                Message.Array
+                                crate::message::Array
                                   (rt_list_map
-                                     (fun source -> Message.String source)
+                                     (fun source -> crate::message::String source)
                                      sources) );
                               ("instructionDelta", delta_json);
                             ]
@@ -726,13 +726,13 @@ pub fn catalog_state_for(ctx: RtAny, session: RtAny) -> RtAny {
                 (fun publish ->
                   publish session_id: session.id
                     delta: 
-                      (Json.Object
+                      (crate::json::Object
                          (rt_list_map
                             (fun (key, hash) ->
                               ( key,
                                 match hash with
-                                | Some hash -> Json.String hash
-                                | None -> Json.String "removed" ))
+                                | Some hash -> crate::json::String hash
+                                | None -> crate::json::String "removed" ))
                             hash_delta))
                     ~text ~initial)
                 *instructions_publish_hook
@@ -740,10 +740,10 @@ pub fn catalog_state_for(ctx: RtAny, session: RtAny) -> RtAny {
           (Some state, Some persist)
 }
 
-/* The directory a session's context assembles from: its own
+/* The directory a sessionRtAny context assembles from: its own
    location, never the process cwd. A session switched/forked/
    childed into another project must not inherit the launching
-   directory's instructions, tools cwd, or project identity
+   directoryRtAny instructions, tools cwd, or project identity
    (that is cross-project context bleed: the model answers about
    the wrong codebase). Falls back to cwd only when the recorded
    location no longer exists. */
@@ -753,7 +753,7 @@ pub fn session_directory(session: Session) -> RtAny {
       else rt_sys_getcwd ()
 }
 
-/* The session's working directory (cd): the stored cwd when set
+/* The sessionRtAny working directory (cd): the stored cwd when set
    and present, else the Location directory. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn session_cwd_directory(session: Session) -> RtAny {
@@ -801,7 +801,7 @@ pub fn save_limit_count_call(ctx: RtAny, session_id: RtAny, model: MessageModel_
           finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
           (fun () ->
             crate::save_limit::incr state
-              (crate::save_limit::model_key model.providerID model.id))
+              ( crate_::save_limit::model_key model.providerID model.id))
       }
 }
 
@@ -813,7 +813,7 @@ pub fn save_limit_upstream_id(ctx: RtAny, session_id: RtAny) -> RtAny {
 
 /* Turn-boundary trigger, installed below once the
    compaction executor exists (stream_turn runs above it). */
-pub fn save_limit_turn_hook(arg0: RtAny /* pattern: context -> Session.t -> Message.model_ref -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn save_limit_turn_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> Session -> Message.model_ref -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -864,12 +864,12 @@ pub fn priten_auto_apply(ctx: RtAny, session_id: RtAny, request: RtAny) -> RtAny
       | Ok json -> (
           let string_field name =
             match crate::json::find name json with
-            | Some (Json.String value) -> Some value
+            | Some (crate::json::String value) -> Some value
             | _ -> None
           ;
           let int_field name =
             match crate::json::find name json with
-            | Some (Json.Number raw) -> int_of_string_opt raw
+            | Some (crate::json::Number raw) -> int_of_string_opt raw
             | _ -> None
           ;
           match string_field "action" with
@@ -890,9 +890,9 @@ pub fn priten_auto_apply(ctx: RtAny, session_id: RtAny, request: RtAny) -> RtAny
               | _ -> ())
           | Some "config" ->
               with_priten_auto ctx session_id (fun state ->
-                  rt_option_iter (crate::priten_auto::set_interval state)
+                  rt_option_iter ( crate_::priten_auto::set_interval state)
                     (int_field "interval");
-                  rt_option_iter (crate::priten_auto::set_max_consecutive state)
+                  rt_option_iter ( crate_::priten_auto::set_max_consecutive state)
                     (int_field "maxConsecutive"))
           | _ -> ())
       | Error _ -> ()
@@ -902,38 +902,38 @@ pub fn priten_auto_apply(ctx: RtAny, session_id: RtAny, request: RtAny) -> RtAny
 pub fn priten_auto_status_json(ctx: RtAny, session_id: RtAny) -> RtAny {
       match priten_auto_peek ctx session_id with
       | None ->
-          Json.Object
+          crate::json::Object
             [
-              ("enabled", Json.Bool false);
-              ("model", Json.Null);
-              ("interval", Json.Number (string_of_int crate::priten_auto::default_interval));
-              ("count", Json.Number "0");
+              ("enabled", crate::json::Bool false);
+              ("model", crate::json::Null);
+              ("interval", crate::json::Number (string_of_int crate::priten_auto::default_interval));
+              ("count", crate::json::Number "0");
               ( "maxConsecutive",
-                Json.Number (string_of_int crate::priten_auto::default_max_consecutive) );
-              ("consecutive", Json.Number "0");
-              ("note", Json.String "");
+                crate::json::Number (string_of_int crate::priten_auto::default_max_consecutive) );
+              ("consecutive", crate::json::Number "0");
+              ("note", crate::json::String "");
             ]
       | Some state ->
           rt_mutex_lock ctx.priten_auto_mutex;
           crate::fun::protect
             finally: (fun () -> rt_mutex_unlock ctx.priten_auto_mutex)
             (fun () ->
-              Json.Object
+              crate::json::Object
                 [
-                  ("enabled", Json.Bool state.crate::priten_auto::enabled);
+                  ("enabled", crate::json::Bool state.crate::priten_auto::enabled);
                   ( "model",
                     match state.crate::priten_auto::model with
                     | Some (provider, model) ->
-                        Json.String (provider + "/" + model)
-                    | None -> Json.Null );
+                        crate::json::String (provider + "/" + model)
+                    | None -> crate::json::Null );
                   ( "interval",
-                    Json.Number (string_of_int state.crate::priten_auto::interval) );
-                  ("count", Json.Number (string_of_int state.crate::priten_auto::count));
+                    crate::json::Number (string_of_int state.crate::priten_auto::interval) );
+                  ("count", crate::json::Number (string_of_int state.crate::priten_auto::count));
                   ( "maxConsecutive",
-                    Json.Number
+                    crate::json::Number
                       (string_of_int state.crate::priten_auto::max_consecutive) );
                   ( "consecutive",
-                    Json.Number (string_of_int state.crate::priten_auto::consecutive) );
-                  ("note", Json.String state.crate::priten_auto::note);
+                    crate::json::Number (string_of_int state.crate::priten_auto::consecutive) );
+                  ("note", crate::json::String state.crate::priten_auto::note);
                 ])
 }

@@ -8,14 +8,14 @@ pub struct FeField {
     pub type_: String,
     pub required: bool,
     pub custom: bool,
-    pub options: Vec<fe_option>,
+    pub options: Vec<FeOption>,
     pub answer: String,
 }
 
 
 pub struct FeQuestion {
     pub title: String,
-    pub fields: Vec<fe_field>,
+    pub fields: Vec<FeField>,
     pub tab: i64,
     pub selected: i64,
     pub editing: bool,
@@ -27,49 +27,53 @@ pub struct FeQuestion {
 
 
 pub fn fe_question<T0>(json: T0) {
-  match crate::json::find "question" json /*RT-TODO with*/
-  Some (crate::json::object _ as q) =>
+  match crate::json::find("question", json) {
+  Some(crate::json::object(_) as q) =>
       let fields =
-        match crate::json::find "fields" q /*RT-TODO with*/
-        Some (crate::json::array items) =>
+        match crate::json::find("fields", q) {
+        Some(crate::json::array(items)) =>
             crate::list::filter_map
-              (match /*RT-TODO function*/
-                crate::json::object _ as field =>
+              (match arg0 {
+                crate::json::object(_) as field =>
                     let options =
-                      match crate::json::find "options" field /*RT-TODO with*/
-                      Some (crate::json::array opts) =>
+                      match crate::json::find("options", field) {
+                      Some(crate::json::array(opts)) =>
                           crate::list::filter_map
-                            (match /*RT-TODO function*/
-                              crate::json::object _ as opt =>
+                            (match arg0 {
+                              crate::json::object(_) as opt =>
                                   Some
                                     {
-                                      label:  fe_string "label" opt;
+                                      label:  fe_string "label" opt,
                                       description: 
                                         fe_string "description" opt;
                                       checked:  fe_bool "checked" opt;
-                                    }
-                              _: > None)
-                            opts
-                      _: > Vec::new()
+                                    },
+                              _ => None),
+                            }
+                            opts,
+                      _ => Vec::new(),
+                      }
                     ;
                     Some
                       {
-                        key:  fe_string "key" field;
-                        label:  fe_string "label" field;
-                        description:  fe_string "description" field;
-                        type_:  fe_string "type" field;
-                        required:  fe_bool "required" field;
-                        custom:  fe_bool "custom" field;
+                        key:  fe_string "key" field,
+                        label:  fe_string "label" field,
+                        description:  fe_string "description" field,
+                        type_:  fe_string "type_" field,
+                        required:  fe_bool "required" field,
+                        custom:  fe_bool "custom" field,
                         options;
                         answer:  fe_string "answer" field;
-                      }
-                _: > None)
-              items
-        _: > Vec::new()
+                      },
+                _ => None),
+              }
+              items,
+        _ => Vec::new(),
+        }
       ;
       Some
         {
-          title:  fe_string "title" q;
+          title:  fe_string "title" q,
           fields;
           tab:  fe_int "tab" q;
           selected:  fe_int "selected" q;
@@ -78,9 +82,9 @@ pub fn fe_question<T0>(json: T0) {
           error:  fe_string "error" q;
           review:  fe_bool "review" q;
           single:  fe_bool "single" q;
-        }
-  _: > None
-}
+        },
+  _ => None,
+}}
 
 
 pub struct FeGoal {
@@ -93,18 +97,18 @@ pub struct FeGoal {
 
 
 pub fn fe_goal<T0>(json: T0) {
-  match crate::json::find "goal" json /*RT-TODO with*/
-  Some (crate::json::object _ as goal) =>
+  match crate::json::find("goal", json) {
+  Some(crate::json::object(_) as goal) =>
       Some
         {
-          objective:  fe_string "objective" goal;
-          status:  fe_string "status" goal;
-          reason:  fe_string "reason" goal;
-          rounds:  fe_int "rounds" goal;
-          max_rounds:  fe_int "maxRounds" goal;
-        }
-  _: > None
-}
+          objective:  fe_string "objective" goal,
+          status:  fe_string "status" goal,
+          reason:  fe_string "reason" goal,
+          rounds:  fe_int "rounds" goal,
+          max_rounds:  fe_int "maxRounds" goal,
+        },
+  _ => None,
+}}
 
 
 pub struct FeAgent {
@@ -117,23 +121,24 @@ pub struct FeAgent {
 
 
 pub fn fe_agents<T0>(json: T0) {
-  match crate::json::find "agents" json /*RT-TODO with*/
-  Some (crate::json::array items) =>
+  match crate::json::find("agents", json) {
+  Some(crate::json::array(items)) =>
       crate::list::filter_map
-        (match /*RT-TODO function*/
-          crate::json::object _ as agent =>
+        (match arg0 {
+          crate::json::object(_) as agent =>
               Some
                 {
-                  id:  fe_string "id" agent;
-                  name:  fe_string "name" agent;
-                  description:  fe_string "description" agent;
-                  mode:  fe_string "mode" agent;
-                  current:  fe_bool "current" agent;
-                }
-          _: > None)
-        items
-  _: > Vec::new()
-}
+                  id:  fe_string "id" agent,
+                  name:  fe_string "name" agent,
+                  description:  fe_string "description" agent,
+                  mode:  fe_string "mode" agent,
+                  current:  fe_bool "current" agent,
+                },
+          _ => None),
+        }
+        items,
+  _ => Vec::new(),
+}}
 
 
 pub struct FeApproval {
@@ -149,21 +154,22 @@ pub struct FeApproval {
 
 
 pub fn fe_approval<T0>(json: T0) {
-  match crate::json::find "approval" json /*RT-TODO with*/
-  Some (crate::json::object _ as approval) =>
+  match crate::json::find("approval", json) {
+  Some(crate::json::object(_) as approval) =>
       Some
         {
-          action:  fe_string "action" approval;
-          resources:  fe_strings "resources" approval;
-          message:  fe_string "message" approval;
+          action:  fe_string "action" approval,
+          resources:  fe_strings "resources" approval,
+          message:  fe_string "message" approval,
           stage: 
-            (match fe_string "stage" approval /*RT-TODO with*/
+            (match fe_string "stage" approval {
              "" => "permission"
              stage: > stage);
+            }
           options:  fe_strings "options" approval;
           selected:  fe_int "selected" approval;
           always_lines:  fe_strings "alwaysLines" approval;
           reject_message:  fe_string "rejectMessage" approval;
-        }
-  _: > None
-}
+        },
+  _ => None,
+}}

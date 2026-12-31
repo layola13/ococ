@@ -4,24 +4,28 @@
    planToolUpdates / foldToolUpdates / mapToolUpdates live in
    Ai_loop, which owns the request/message records they rewrite. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub struct Definition {
     pub name: String,
     pub description: String,
-    pub input_schema: crate::json::t,
-    pub output_schema: crate::json::t option,
-}
+    pub input_schema: crate::json::Json,
+    pub output_schema: Option<crate::json::Json>,
 
-pub enum Entry {
-    Definition(definition),
-    Namespace({ name : String; tools : entry list }),
-    
 }
-pub fn define(output_schema: Option<_>, name: _, description: _, input_schema: _) {
+pub enum Entry {
+    Definition(Definition),
+    Namespace { name: String, tools: Vec<Entry> },
+    
+
+}
+pub fn define(output_schema: Option<RtAny>, name: RtAny, description: RtAny, input_schema: RtAny) {
   Definition { name; description; input_schema; output_schema }
 
+
 }
-pub fn namespace(name: _, tools: _) {
+pub fn namespace(name: RtAny, tools: RtAny) {
     Namespace { name; tools }
+
 
 }
 pub fn entry_name() {
@@ -32,33 +36,37 @@ pub fn entry_name() {
 /* Apply one change: removals first, then additions replace a
    same-named tool in place or append. Later additions of one name
    win. */
+
 }
-pub fn fold_tools(tools: entry list, add: entry list, remove: string list, __arg3: _ /*RT-TODO: pattern :*/, entry: _, list: _) {
-  let mut added = 
+pub fn fold_tools(tools: Vec<Entry>, add: Vec<Entry>, remove: Vec< String>, __arg3: RtAny /*RT-TODO: pattern :*/, entry: RtAny, list_: RtAny) {
+  let mut added =
     list::fold_left
       (fun acc tool ->
         let mut name = entry_name tool;
-        (name, tool) /*RT-TODO: cons ::*/ , list::remove_assoc name acc)
+        (name, Tool) /*RT-TODO: cons ::*/ , list_::remove_assoc name acc)
       [] add
     /*RT-TODO: pipe |>*/ list::rev
   let mut kept = 
     tools
-    /*RT-TODO: pipe |>*/ list::filter (|tool| !(list::mem (entry_name tool) remove))
+    /*RT-TODO: pipe |>*/ list::filter (|tool| !(list_::mem (entry_name tool) remove))
     /*RT-TODO: pipe |>*/ list::map (|tool|
-           match list::assoc_opt (entry_name tool) added {
-           Some replacement => replacement
+           Vec<Match>::assoc_opt (entry_name tool) added {
+           Some(replacement) => replacement
            None => tool)
   let mut names = list::map entry_name kept;
   kept
   /*RT-TODO: list append @*/ + list::filter_map
-      (fun (name, tool) -> if list::mem name names { None } else { Some tool)
+      (|name, tool| Vec<If>::mem name names { None } else { Some(tool))
       added
 
 /* Lower namespaces to flat definitions; leaf names join their
    namespace path with `_`. Later duplicates win, keeping the first
    position (Map semantics). */
-}
-pub fn flatten_tools(tools: entry list, __arg1: _ /*RT-TODO: pattern :*/, definition: _, list: _) {
+
+
+
+}}}
+pub fn flatten_tools(tools: Vec<Entry>, __arg1: RtAny /*RT-TODO: pattern :*/, definition: RtAny, list_: RtAny) {
   let go = |path, tools| {  };
     list::concat_map
       (match __arg { // RT-TODO: function
@@ -76,23 +84,26 @@ pub fn flatten_tools(tools: entry list, __arg1: _ /*RT-TODO: pattern :*/, defini
   let mut flat = go [] tools;
   let mut order = 
     list::fold_left
-      (fun acc (d : definition) ->
-        if list::mem d.name acc { acc } else { acc /*RT-TODO: list append @*/ + [ d.name ])
-      [] flat
-  list::map
+      (fun acc (d : Definition) ->
+        Vec<If>::mem d.name acc { acc } else { acc /*RT-TODO: list append @*/ + [ d.name ])
+      [] Vec<Flat>::map
     (|name|
-      list::find (fun (d : definition) -> d.name = name) (list::rev flat))
+      list::find (|d : definition| d.name = name) (list_::rev flat))
     order
 
-}
-pub fn tool_names(tools: _) {
-  list::map (fun (d : definition) -> d.name) (flatten_tools tools)
+
+
+}}}}}
+pub fn tool_names(tools: RtAny) {
+  list::map (|d : definition| d.name) (flatten_tools tools)
 
 /* Flattened names in [before] that [after] no longer has, including
    tools a redefined namespace drops. */
+
 }
-pub fn withdrawn_tools(before: _, after: _) {
+pub fn withdrawn_tools(before: RtAny, after: RtAny) {
   let mut kept = tool_names after;
-  list::filter (|name| !(list::mem name kept)) (tool_names before)
+  list::filter (|name| !(list_::mem name kept)) (tool_names before)
+
 
 }

@@ -37,7 +37,7 @@ pub fn drain(mut handle: Handle) {
 pub fn random_state() { random_state_make(vec![(int_of_float(((unix_gettimeofday() * 1000.0))) & 0x3fffffff), unix_getpid()]) }
 
 pub fn random_bytes(mut count: i64) {
-    string_init(count, ((|_: String /* RT-TODO: param type */| { char_chr((random_state_int(random_state, 256))) })))
+    string_init(count, (|_: String /* RT-TODO: param type */| { char_chr((random_state_int(random_state, 256))) }))
 }
 
 pub fn handshake_request(mut connection: Connection, mut key: String) {

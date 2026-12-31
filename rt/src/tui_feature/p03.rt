@@ -1,8 +1,8 @@
 // Ported from lib/tui_feature.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn vt_csi(vt: _, params: _, final: _) {
-let private_ = string_length params > 0 && params.[0] = '?';
-  let secondary = string_length params > 0 && params.[0] = '>';
+pub fn vt_csi<T0, T1, T2>(vt: T0, params: T1, final_arg2: T2) {
+let private_ = string_length params > 0 && params[0] = '?';
+  let secondary = string_length params > 0 && params[0] = '>';
   let intermediate =
     string_exists
       (|c| c >= ' ' && c <= '/')
@@ -12,43 +12,43 @@ let private_ = string_length params > 0 && params.[0] = '?';
       if private_ || secondary {
         string_sub params 1 (string_length params - 1)
       } else { params;
-    if body = "" { Vec::new()
+    if body == "" { Vec::new()
     } else {
       string_split_on_char ';' body
-      > list_map (|part|              let digits =
+      list_map (|part|              let digits =
                string_concat ""
                  (list_filter_map
                     (|c|                       if c >= '0' && c <= '9' { Some (string_make 1 c)
-                      } else { None)
+                      } else { None }
                     (list_init (string_length part) (string_get part)));
-             if digits = "" { 0 } else { int_of_string digits);
-  let arg index default =
+             if digits == "" { 0 } else { int_of_string digits);
+  let arg = |index, default|
     match list_nth_opt nums index { /* RT-TODO: match arms/close */
-    Some n when n > 0 => n
+    Some(n) if n > 0 => n,
     _ => default;
-  let arg0 index = option_value (list_nth_opt nums index) ~default:0;
+  let arg0 = |index| option_value (list_nth_opt nums index) 0;
   /* queries and mode sets first: a private/intermediate prefix
      must never fall through to SGR or cursor handling */
-  if private_ && (final = 'h' || final = 'l') {
+  if private_ && (final == 'h' || final = 'l') {
     list_iter (|mode| vt_set_mode vt mode (final = 'h')) nums
-  } } else { if (not private_) && (not secondary) && final = 'h' {
+  } else { if (!private_) && (!secondary) && final = 'h' {
     list_iter (|mode| if mode = 4 { vt.insert_mode = true) nums
-  } } else { if (not private_) && (not secondary) && final = 'l' {
+  } else { if (!private_) && (!secondary) && final = 'l' {
     list_iter (|mode| if mode = 4 { vt.insert_mode = false) nums
-  } } else { if final = 'c' && not intermediate {
+  } else { if final = 'c' && !intermediate {
     /* DA / secondary DA: full-screen programs wait for this */
     vt.responses =
       vt.responses
       + [ (if secondary { "\027[>0;276;0c" } else { "\027[?62;22c") ]
-  } } else { if final = 'n' && not private_ && not secondary {
+  } else { if final = 'n' && !private_ && !secondary {
     vt.responses =
       vt.responses
       + [
           (match arg0 0 { /* RT-TODO: match arms/close */
-           6 => printf_sprintf "\027[%d;%dR" (vt.cy + 1) (vt.cx + 1)
-           _ => "\027[0n");
+           6 => printf_sprintf "\027[%d;%dR" (vt.cy + 1) (vt.cx + 1),
+           _ => "\027[0n"),
         ]
-  } } else { if final = 't' && not private_ && list_length nums <= 1 {
+  } else { if final = 't' && !private_ && list_length nums <= 1 {
     /* XTWINOPS text-area size report */
     (match arg0 0 { /* RT-TODO: match arms/close */
      18 =>          vt.responses =
@@ -58,92 +58,92 @@ let private_ = string_length params > 0 && params.[0] = '?';
            vt.responses
            + [ printf_sprintf "\027[9;%d;%dt" vt.rows vt.cols ]
      _ => ())
-  } } else { if private_ || secondary || intermediate {
+  } else { if private_ || secondary || intermediate {
     /* DECRQM, kitty keyboard, DECSCUSR and friends: consumed */
     ()
   } else { {
     (match final { /* RT-TODO: match arms/close */
      'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '`' | 'H' | 'f' | 'd'
-     'a' | 'e' =>          vt.wrap_pending = false
+     'a' | 'e' =>          vt.wrap_pending = false,
      _ => ());
     match final { /* RT-TODO: match arms/close */
-    'A' => vt.cy = max (if vt.origin_mode { vt.scroll_top } else { 0) (vt.cy - arg 0 1)
-    'B' | 'e' =>         vt.cy = min (if vt.origin_mode { vt.scroll_bottom } else { vt.rows - 1) (vt.cy + arg 0 1)
-    'C' | 'a' => vt.cx = min (vt.cols - 1) (vt.cx + arg 0 1)
-    'D' => vt.cx = max 0 (vt.cx - arg 0 1)
+    'A' => vt.cy = max (if vt.origin_mode { vt.scroll_top } else { 0) (vt.cy - arg 0 1),
+    'B' | 'e' =>         vt.cy = min (if vt.origin_mode { vt.scroll_bottom } else { vt.rows - 1) (vt.cy + arg 0 1),
+    'C' | 'a' => vt.cx = min (vt.cols - 1) (vt.cx + arg 0 1),
+    'D' => vt.cx = max 0 (vt.cx - arg 0 1),
     'E' =>         vt.cy = min (vt.rows - 1) (vt.cy + arg 0 1);
         vt.cx = 0
     'F' =>         vt.cy = max 0 (vt.cy - arg 0 1);
         vt.cx = 0
-    'G' | '`' => vt.cx = min (vt.cols - 1) (arg 0 1 - 1)
+    'G' | '`' => vt.cx = min (vt.cols - 1) (arg 0 1 - 1),
     'H' | 'f' =>         let top = if vt.origin_mode { vt.scroll_top } else { 0;
         let bottom = if vt.origin_mode { vt.scroll_bottom } else { vt.rows - 1;
         vt.cy = min bottom (top + arg 0 1 - 1);
         vt.cx = min (vt.cols - 1) (arg 1 1 - 1)
-    'd' => vt.cy = min (vt.rows - 1) (arg 0 1 - 1)
+    'd' => vt.cy = min (vt.rows - 1) (arg 0 1 - 1),
     'J' => (
         match arg0 0 { /* RT-TODO: match arms/close */
         0 =>             vt_erase_line vt vt.cx (vt.cols - 1);
             for y in vt.cy + 1..=vt.rows - 1 {
-              vt.grid.(y) = vt_blank_row vt
-            }
+              vt.grid[y] = vt_blank_row vt
+}
         1 =>             vt_erase_line vt 0 vt.cx;
             for y in 0..=vt.cy - 1 {
-              vt.grid.(y) = vt_blank_row vt
-            }
+              vt.grid[y] = vt_blank_row vt
+}
         2 =>             for y in 0..=vt.rows - 1 {
-              vt.grid.(y) = vt_blank_row vt
-            }
+              vt.grid[y] = vt_blank_row vt
+}
         _ =>             /* ED 3 also drops scrollback; ED 2 must not */
             for y in 0..=vt.rows - 1 {
-              vt.grid.(y) = vt_blank_row vt
+              vt.grid[y] = vt_blank_row vt
             };
             vt.scrollback = Vec::new();
             vt.view_offset = 0)
     'K' => (
         match arg0 0 { /* RT-TODO: match arms/close */
-        0 => vt_erase_line vt vt.cx (vt.cols - 1)
-        1 => vt_erase_line vt 0 vt.cx
-        _ => vt_erase_line vt 0 (vt.cols - 1))
+        0 => vt_erase_line vt vt.cx (vt.cols - 1),
+        1 => vt_erase_line vt 0 vt.cx,
+        _ => vt_erase_line vt 0 (vt.cols - 1)),
     'L' =>         if vt.cy >= vt.scroll_top && vt.cy <= vt.scroll_bottom {
           for _ in 1..=min (arg 0 1) (vt.scroll_bottom - vt.cy + 1) {
             for y in (vt.cy + 1..=vt.scroll_bottom).rev() {
-              vt.grid.(y) = vt.grid.(y - 1)
+              vt.grid[y] = vt.grid[y - 1]
             };
-            vt.grid.(vt.cy) = vt_blank_row vt
-          }
+            vt.grid[vt.cy] = vt_blank_row vt
+}
     'M' =>         if vt.cy >= vt.scroll_top && vt.cy <= vt.scroll_bottom {
           for _ in 1..=min (arg 0 1) (vt.scroll_bottom - vt.cy + 1) {
             for y in vt.cy..=vt.scroll_bottom - 1 {
-              vt.grid.(y) = vt.grid.(y + 1)
+              vt.grid[y] = vt.grid[y + 1]
             };
-            vt.grid.(vt.scroll_bottom) = vt_blank_row vt
-          }
+            vt.grid[vt.scroll_bottom] = vt_blank_row vt
+}
     'P' =>         let n = arg 0 1;
         for x in vt.cx..=vt.cols - 1 {
-          vt.grid.(vt.cy).(x) =
-            (if x + n < vt.cols { vt.grid.(vt.cy).(x + n) } else { (" ", ""))
-        }
+          vt.grid[vt.cy][x] =
+            (if x + n < vt.cols { vt.grid[vt.cy][x + n] } else { (" ", "") }
+}
     '@' =>         let n = arg 0 1;
         for x in (vt.cx..=vt.cols - 1).rev() {
-          vt.grid.(vt.cy).(x) =
-            (if x - n >= vt.cx { vt.grid.(vt.cy).(x - n) } else { (" ", ""))
-        }
-    'X' => vt_erase_line vt vt.cx (vt.cx + arg 0 1 - 1)
+          vt.grid[vt.cy][x] =
+            (if x - n >= vt.cx { vt.grid[vt.cy][x - n] } else { (" ", "") }
+}
+    'X' => vt_erase_line vt vt.cx (vt.cx + arg 0 1 - 1),
     'S' =>         for _ in 1..=arg 0 1 {
           vt_scroll_up vt
-        }
+}
     'T' =>         if list_length nums <= 1 {
           for _ in 1..=arg 0 1 {
             vt_scroll_down vt
-          }
+}
     'r' =>         let top = arg 0 1 - 1;
         let bottom = arg 1 vt.rows - 1;
         if top < bottom && bottom < vt.rows { {
           vt.scroll_top = top;
           vt.scroll_bottom = bottom
-        }
-        } else { {
+}
+        else { {
           vt.scroll_top = 0;
           vt.scroll_bottom = vt.rows - 1
         };
@@ -151,182 +151,182 @@ let private_ = string_length params > 0 && params.[0] = '?';
         vt.cy = (if vt.origin_mode { vt.scroll_top } else { 0);
         vt.wrap_pending = false
     'm' =>         /* SGR: 0/empty resets, otherwise accumulate parameters */
-        if params = "" || params = "0" { vt.sgr = ""
-        } } else { if vt.sgr = "" { vt.sgr = params
+        if params == "" || params = "0" { vt.sgr = ""
+        } else { if vt.sgr = "" { vt.sgr = params
         } else { vt.sgr = vt.sgr + ";" + params
-    's' => vt_save_cursor vt
-    'u' => vt_restore_cursor vt
+    's' => vt_save_cursor vt,
+    'u' => vt_restore_cursor vt,
     _ => ()
-  }
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }
-pub fn utf8_length(first: _) {
+pub fn utf8_length<T0>(first: T0) {
 let code = char_code first;
   if code < 0x80 { 1
-  } } else { if code >= 0xF0 { 4
-  } } else { if code >= 0xE0 { 3
-  } } else { if code >= 0xC0 { 2
+  } else { if code >= 0xF0 { 4
+  } else { if code >= 0xE0 { 3
+  } else { if code >= 0xC0 { 2
   } else { 1
 
 
 /* OSC color spec: #rgb/#rrggbb/#rrrgggbbb, rgb:r/g/b with
    1-4 hex digits per channel */
-}
-pub fn vt_parse_color(spec: _) {
-let scale value digits =
+}}}}}
+pub fn vt_parse_color<T0>(spec: T0) {
+let scale = |value, digits|
     let max = (1 lsl (4 * digits)) - 1;
     value * 255 / max;
-  let hex text =
+  let hex = |text|
     /* RT-TODO: try/exception => Result match */ { Some (int_of_string ("0x" + text)) { /* RT-TODO: match arms/close */ _ => None;
-  if string_length spec > 1 && spec.[0] = '#' {
+  if string_length spec > 1 && spec[0] == '#' {
     let body = string_sub spec 1 (string_length spec - 1);
     let n = string_length body;
-    if n % 3 = 0 && n >= 3 && n <= 12 {
+    if n % 3 == 0 && n >= 3 && n <= 12 {
       let digits = n / 3;
       match
         ( hex (string_sub body 0 digits),
           hex (string_sub body digits digits),
           hex (string_sub body (2 * digits) digits) )
       with
-      Some r, Some g, Some b =>           Some
+      Some(r), Some(g), Some(b) =>           Some
             (crate::tui_theme::rgb (scale r digits) (scale g digits)
                (scale b digits))
       _ => None
     } else { None
-  } } else { if string_length spec > 4 && string_sub spec 0 4 = "rgb:" {
+  } else { if string_length spec > 4 && string_sub spec 0 4 = "rgb:" {
     match
       string_split_on_char '/'
         (string_sub spec 4 (string_length spec - 4))
     with
-    [ rs; gs; bs ] => (
+    [ rs, gs, bs ] => (
         match (hex rs, hex gs, hex bs) { /* RT-TODO: match arms/close */
-        Some r, Some g, Some b =>             Some
+        Some(r), Some(g), Some(b) =>             Some
               (crate::tui_theme::rgb (scale r (string_length rs))
                  (scale g (string_length gs))
                  (scale b (string_length bs)))
-        _ => None)
+        _ => None),
     _ => None
   } else { None
-}
-pub fn vt_color_reply(code: _, index: _, color: _) {
+}}}}}}}
+pub fn vt_color_reply<T0, T1, T2>(code: T0, index: T1, color: T2) {
 printf_sprintf "\027]%d;%srgb:%02x%02x/%02x%02x/%02x%02x\027\\" code
-    (match index { /* RT-TODO: match arms/close */ Some i => string_of_int i + ";" | None => "")
+    (match index { /* RT-TODO: match arms/close */ Some(i) => string_of_int i + ";" | None => "")
     (crate::tui_theme::clamp_channel color.r) (crate::tui_theme::clamp_channel color.r)
     (crate::tui_theme::clamp_channel color.g) (crate::tui_theme::clamp_channel color.g)
     (crate::tui_theme::clamp_channel color.b) (crate::tui_theme::clamp_channel color.b)
 
 /* OSC 0/2 title; OSC 4 palette set/query (pairs), OSC 10/11
    foreground/background set/query, OSC 104/110/111 reset */
-}
-pub fn vt_osc(vt: _, body: _) {
+}}
+pub fn vt_osc<T0, T1>(vt: T0, body: T1) {
 match string_split_on_char ';' body { /* RT-TODO: match arms/close */
   ("0" | "2")  /* RT-TODO: cons */ +  rest =>       let title = string_concat ";" rest;
-      vt.title = (if title = "" { None } else { Some title)
+      vt.title = (if title = "" { None } else { Some(title) }
   "4"  /* RT-TODO: cons */ +  rest =>       let palette =
         match vt.palette { /* RT-TODO: match arms/close */
-        Some palette => palette
+        Some(palette) => palette,
         None =>             let palette = array_make 16 (crate::tui_theme::rgb 0 0 0);
-            vt.palette = Some palette;
+            vt.palette = Some(palette);
             palette;
       let /* RT-TODO: local rec fn */ pairs = match _arg { /* RT-TODO: function arms/close */
         index  /* RT-TODO: cons */ +  spec  /* RT-TODO: cons */ +  rest => (
             (match int_of_string_opt index { /* RT-TODO: match arms/close */
-             Some index when index >= 0 && index < 16 =>                  if spec = "?" {
+             Some(index) if index >= 0 && index < 16 =>                  if spec = "?" {
                    vt.responses =
                      vt.responses
-                     + [ vt_color_reply 4 (Some index) palette.(index) ]
+                     + [ vt_color_reply 4 (Some(index)) palette[index] ]
                  } else {
                    (match vt_parse_color spec { /* RT-TODO: match arms/close */
-                    Some color => palette.(index) = color
-                    None => ())
+                    Some(color) => palette[index] = color,
+                    None => ()),
              _ => ());
             pairs rest)
         _ => ();
       pairs rest
   ("10" | "11") as code  /* RT-TODO: cons */ +  spec  /* RT-TODO: cons */ +  _ =>       let is_fg = code = "10";
-      if spec = "?" {
+      if spec == "?" {
         match if is_fg { vt.palette_fg } else { vt.palette_bg { /* RT-TODO: match arms/close */
-        Some color =>             vt.responses =
+        Some(color) =>             vt.responses =
               vt.responses
               + [ vt_color_reply (int_of_string code) None color ]
         None => ()
       } else {
         (match vt_parse_color spec { /* RT-TODO: match arms/close */
-         Some color =>              if is_fg { vt.palette_fg = Some color
-             } else { vt.palette_bg = Some color
-         None => ())
-  [ "104" ] => vt.palette = None
-  "104"  /* RT-TODO: cons */ +  rest =>       (match vt.palette { /* RT-TODO: match arms/close */
-       Some palette =>            list_iter
+         Some(color) =>              if is_fg { vt.palette_fg = Some(color)
+             } else { vt.palette_bg = Some(color) }
+         None => ()),
+  [ "104" ] => vt.palette = None,
+  "104"  /* RT-TODO: cons */ +  rest =>       (match vt.palette { /* RT-TODO: match arms/close */,
+       Some(palette) =>            list_iter
              (|index|                match int_of_string_opt index { /* RT-TODO: match arms/close */
-               Some index when index >= 0 && index < 16 =>                    palette.(index) = crate::tui_theme::rgb 0 0 0
+               Some(index) if index >= 0 && index < 16 =>                    palette[index] = crate::tui_theme::rgb 0 0 0,
                _ => ())
              rest
-       None => ())
-  [ "110" ] => vt.palette_fg = None
-  [ "111" ] => vt.palette_bg = None
+       None => ()),
+  [ "110" ] => vt.palette_fg = None,
+  [ "111" ] => vt.palette_bg = None,
   _ => ()
 
 /* Write the theme palette into the embedded terminal
    (applyTerminalTheme): OSC bytes feed the VT, not the pty */
-}
-pub fn vt_apply_theme_palette(vt: _, theme: _) {
+}}}}}}}}}}}}}
+pub fn vt_apply_theme_palette<T0, T1>(vt: T0, theme: T1) {
 let palette, fg, bg = crate::tui_theme::terminal_palette theme;
   vt.palette = Some (array_of_list palette);
-  vt.palette_fg = Some fg;
-  vt.palette_bg = Some bg
+  vt.palette_fg = Some(fg);
+  vt.palette_bg = Some(bg)
 }
-pub fn vt_palette(vt: _) {
+pub fn vt_palette<T0>(vt: T0) {
 match (vt.palette, vt.palette_fg, vt.palette_bg) { /* RT-TODO: match arms/close */
-  Some palette, Some fg, Some bg => Some (array_to_list palette, fg, bg)
+  Some(palette), Some(fg), Some(bg) => Some (array_to_list palette, fg, bg),
   _ => None
-}
-pub fn vt_drain_responses(vt: _) {
+}}
+pub fn vt_drain_responses<T0>(vt: T0) {
 let responses = vt.responses;
   vt.responses = Vec::new();
   string_concat "" responses
 }
-pub fn vt_feed(vt: _, input: _) {
+pub fn vt_feed<T0, T1>(vt: T0, input: T1) {
 vt.scrolled = 0;
   let text = vt.pending + input;
   vt.pending = "";
   let n = string_length text;
-  let mut i = 0;
+  let mut = |i| 0;
   while i < n {
-    let c = text.[i];
-    if c = '\027' { {
+    let c = text[i];
+    if c == '\027' { {
       if i + 1 >= n { {
         vt.pending = string_sub text i (n - i);
         i = n
-      }
-      } else {
-        match text.[i + 1] { /* RT-TODO: match arms/close */
-        '[' =>             let mut j = (i + 2);
+}
+      else {
+        match text[i + 1] { /* RT-TODO: match arms/close */
+        '[' =>             let mut = |j| (i + 2),
             while
               j < n
-              && not (text.[j] >= '@' && text.[j] <= '~')
-            do
+              && !(text[j] >= '@' && text[j] <= '~')
+            {
               j += 1
-            };
+            },
             if j >= n { {
-              vt.pending = string_sub text i (n - i);
+              vt.pending = string_sub text i (n - i),
               i = n
-            }
-            } else { {
+}
+            else { {
               vt_csi vt
                 (string_sub text (i + 2) (j - i - 2))
-                text.[j];
+                text[j],
               i = j + 1
-            }
+}
         ']' | 'P' | 'X' | '^' | '_' =>             /* string sequences end at BEL or ST */
-            let mut j = (i + 2);
-            let mut stop = None;
-            while j < n && stop = None {
-              if text.[j] = '\007' { stop: Some (j, j + 1)
-              } } else { if text.[j] = '\027' && j + 1 < n && text.[j + 1] = '\\' { stop: Some (j, j + 2)
+            let mut = |j| (i + 2);
+            let mut = |stop| None;
+            while j < n && stop == None {
+              if text[j] == '\007' { stop: Some (j, j + 1)
+              } else { if text[j] = '\027' && j + 1 < n && text[j + 1] = '\\' { stop: Some (j, j + 2)
               } else { j += 1
             };
             (match stop { /* RT-TODO: match arms/close */
-             Some (body_end, next) =>                  if text.[i + 1] = ']' { {
+             Some (body_end, next) =>                  if text[i + 1] = ']' { {
                    let body =
                      string_sub text (i + 2)
                        (max 0 (body_end - i - 2));
@@ -338,10 +338,10 @@ vt.scrolled = 0;
         '(' | ')' | '*' | '+' | '-' | '.' | '/' | '#' =>             if i + 2 >= n { {
               vt.pending = string_sub text i (n - i);
               i = n
-            }
-            } else { i: i + 3
+}
+            else { i: i + 3
         'c' =>             for y in 0..=vt.rows - 1 {
-              vt.grid.(y) = array_make vt.cols (" ", "")
+              vt.grid[y] = array_make vt.cols (" ", "")
             };
             vt.cx = 0;
             vt.cy = 0;
@@ -378,38 +378,37 @@ vt.scrolled = 0;
         'M' =>             vt_reverse_index vt;
             i = i + 2
         _ => i = i + 2
-    }
-    } } else { if c = '\r' { {
+}
+    else { if c = '\r' { {
       vt.cx = 0;
       vt.wrap_pending = false;
       i += 1
-    }
-    } } else { if c = '\n' || c = '\011' || c = '\012' { {
+}
+    else { if c = '\n' || c = '\011' || c = '\012' { {
       vt_newline vt;
       i += 1
-    }
-    } } else { if c = '\008' { {
+}
+    else { if c = '\008' { {
       vt.cx = max 0 (vt.cx - 1);
       vt.wrap_pending = false;
       i += 1
-    }
-    } } else { if c = '\t' { {
+}
+    else { if c = '\t' { {
       vt.cx = min (vt.cols - 1) (((vt.cx / 8) + 1) * 8);
       vt.wrap_pending = false;
       i += 1
-    }
-    } } else { if char_code c < 0x20 || c = '\127' { i += 1
+}
+    else { if char_code c < 0x20 || c = '\127' { i += 1
     } else { {
       let length = utf8_length c;
       if i + length > n { {
         vt.pending = string_sub text i (n - i);
         i = n
-      }
-      } else { {
+}
+      else { {
         vt_put vt (string_sub text i length);
         i = i + length
-      }
-    }
+}}
   };
   if vt.view_offset > 0 {
     vt.view_offset =
@@ -418,8 +417,9 @@ vt.scrolled = 0;
 /* Rows the pane shows: the live grid, or a window ending
    [view_offset] rows above its bottom (wheel scrollback;
    output landing keeps a scrolled-back view on its rows). */
-}
-pub fn vt_view_rows(vt: _) {
+}}}}}}}}}}}}}}}}
+}}}}}}}}}}
+pub fn vt_view_rows<T0>(vt: T0) {
 let all = vt.scrollback + array_to_list vt.grid;
   let total = list_length all;
   let offset = min vt.view_offset (max 0 (total - vt.rows));
@@ -427,32 +427,32 @@ let all = vt.scrollback + array_to_list vt.grid;
     (|i _| i >= total - offset - vt.rows && i < total - offset)
     all
 }
-pub fn vt_scroll_view(vt: _, delta: _) {
+pub fn vt_scroll_view<T0, T1>(vt: T0, delta: T1) {
 vt.view_offset =
     max 0
       (min (list_length vt.scrollback) (vt.view_offset + delta))
 }
-pub fn vt_scroll_to_bottom(vt: _) {
+pub fn vt_scroll_to_bottom<T0>(vt: T0) {
 vt.view_offset = 0
 }
-pub fn vt_lines(vt: _) {
+pub fn vt_lines<T0>(vt: T0) {
 vt_view_rows vt
-  > list_map (|row|          let line =
+  list_map (|row|          let line =
            string_concat "" (array_to_list (array_map fst row));
          let /* RT-TODO: local rec fn */ trim_end i =
-           if i > 0 && line.[i - 1] = ' ' { trim_end (i - 1) } else { i;
+           if i > 0 && line[i - 1] == ' ' { trim_end (i - 1) } else { i;
          string_sub line 0 (trim_end (string_length line)))
-}
-pub fn vt_title(vt: _) {
+}}
+pub fn vt_title<T0>(vt: T0) {
 vt.title
 
 /* Styled lines: SGR runs re-emitted as ANSI, reset at line end
    when a run is open. Plain text equals vt_lines. */
 }
-pub fn vt_styled_lines(vt: _) {
+pub fn vt_styled_lines<T0>(vt: T0) {
 vt_view_rows vt
-  > list_map (|row|          let buf = buffer_create 128;
-         let mut current = "";
+  list_map (|row|          let buf = buffer_create 128;
+         let mut = |current| "";
          array_iter
            (|(text, sgr)|              if sgr != current { {
                buffer_add_string buf
@@ -466,32 +466,32 @@ vt_view_rows vt
          let line = buffer_contents buf;
          let plain = string_concat "" (array_to_list (array_map fst row));
          let /* RT-TODO: local rec fn */ trim_end i =
-           if i > 0 && plain.[i - 1] = ' ' { trim_end (i - 1) } else { i;
-         if trim_end (string_length plain) = 0 { "" } else { line)
+           if i > 0 && plain[i - 1] == ' ' { trim_end (i - 1) } else { i;
+         if trim_end (string_length plain) == 0 { "" } else { line }
 
 /* SGR parameters recolored through the theme terminal palette
    (terminalPalette OSC 4/10/11): ANSI 0-15 become truecolor,
    default fg/bg become the palette foreground/background, other
    attributes and 256/truecolor sequences pass through. */
-}
-pub fn sgr_through_palette(palette: _, fg: _, bg: _, sgr: _) {
+}}}}}
+pub fn sgr_through_palette<T0, T1, T2, T3>(palette: T0, fg: T1, bg: T2, sgr: T3) {
 let colors = array_of_list palette;
   let truecolor prefix (c : crate::tui_theme::color) =
     printf_sprintf "%s;2;%d;%d;%d" prefix (crate::tui_theme::clamp_channel c.r)
       (crate::tui_theme::clamp_channel c.g) (crate::tui_theme::clamp_channel c.b);
   let params =
-    if sgr = "" { Vec::new()
+    if sgr == "" { Vec::new()
     } else {
       string_split_on_char ';' sgr
-      > list_map (|group|              string_split_on_char ':' group
-             > list_map (|part|                     if part = "" { None } else { int_of_string_opt part));
-  let flat group = list_filter_map (|x| x) group;
+      list_map (|group|              string_split_on_char ':' group
+             list_map (|part|                     if part = "" { None } else { int_of_string_opt part));
+  let flat = |group| list_filter_map (|x| x) group;
   let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
     Vec::new() => list_rev acc
     /* semicolon colour form spans groups: 38;5;n / 38;2;r;g;b */
-    [ Some ((38 | 48) as prefix) ]  /* RT-TODO: cons */ +  [ Some 5 ]  /* RT-TODO: cons */ +  [ Some n ]  /* RT-TODO: cons */ +  rest when n < 16 =>         go (truecolor (string_of_int prefix) colors.(n)  /* RT-TODO: cons */ +  acc) rest
-    [ Some ((38 | 48) as prefix) ]  /* RT-TODO: cons */ +  [ Some 5 ]  /* RT-TODO: cons */ +  [ Some n ]  /* RT-TODO: cons */ +  rest =>         go (printf_sprintf "%d;5;%d" prefix n  /* RT-TODO: cons */ +  acc) rest
-    [ Some ((38 | 48) as prefix) ]  /* RT-TODO: cons */ +  [ Some 2 ]  /* RT-TODO: cons */ +  [ Some r ]  /* RT-TODO: cons */ +  [ Some g ]  /* RT-TODO: cons */ +  [ Some b ]  /* RT-TODO: cons */ +  rest =>         go
+    [ Some ((38 | 48) as prefix) ]  /* RT-TODO: cons */ +  [ Some(5) ]  /* RT-TODO: cons */ +  [ Some(n) ]  /* RT-TODO: cons */ +  rest if n < 16 =>         go (truecolor (string_of_int prefix) colors[n]  /* RT-TODO: cons */ +  acc) rest,
+    [ Some ((38 | 48) as prefix) ]  /* RT-TODO: cons */ +  [ Some(5) ]  /* RT-TODO: cons */ +  [ Some(n) ]  /* RT-TODO: cons */ +  rest =>         go (printf_sprintf "%d;5;%d" prefix n  /* RT-TODO: cons */ +  acc) rest,
+    [ Some ((38 | 48) as prefix) ]  /* RT-TODO: cons */ +  [ Some(2) ]  /* RT-TODO: cons */ +  [ Some(r) ]  /* RT-TODO: cons */ +  [ Some(g) ]  /* RT-TODO: cons */ +  [ Some(b) ]  /* RT-TODO: cons */ +  rest =>         go
           (printf_sprintf "%d;2;%d;%d;%d" prefix
              (crate::tui_theme::clamp_channel r) (crate::tui_theme::clamp_channel g)
              (crate::tui_theme::clamp_channel b)
@@ -499,17 +499,17 @@ let colors = array_of_list palette;
           rest
     group  /* RT-TODO: cons */ +  rest => (
         match flat group { /* RT-TODO: match arms/close */
-        [ n ] when n >= 30 && n <= 37 =>             go (truecolor "38" colors.(n - 30)  /* RT-TODO: cons */ +  acc) rest
-        [ n ] when n >= 90 && n <= 97 =>             go (truecolor "38" colors.(n - 90 + 8)  /* RT-TODO: cons */ +  acc) rest
-        [ n ] when n >= 40 && n <= 47 =>             go (truecolor "48" colors.(n - 40)  /* RT-TODO: cons */ +  acc) rest
-        [ n ] when n >= 100 && n <= 107 =>             go (truecolor "48" colors.(n - 100 + 8)  /* RT-TODO: cons */ +  acc) rest
-        ((38 | 48) as prefix)  /* RT-TODO: cons */ +  5  /* RT-TODO: cons */ +  n  /* RT-TODO: cons */ +  _ when n < 16 =>             go (truecolor (string_of_int prefix) colors.(n)  /* RT-TODO: cons */ +  acc) rest
-        ((38 | 48) as prefix)  /* RT-TODO: cons */ +  5  /* RT-TODO: cons */ +  n  /* RT-TODO: cons */ +  _ =>             go (printf_sprintf "%d;5;%d" prefix n  /* RT-TODO: cons */ +  acc) rest
+        [ n ] if n >= 30 && n <= 37 =>             go (truecolor "38" colors[n - 30]  /* RT-TODO: cons */ +  acc) rest,
+        [ n ] if n >= 90 && n <= 97 =>             go (truecolor "38" colors[n - 90 + 8]  /* RT-TODO: cons */ +  acc) rest,
+        [ n ] if n >= 40 && n <= 47 =>             go (truecolor "48" colors[n - 40]  /* RT-TODO: cons */ +  acc) rest,
+        [ n ] if n >= 100 && n <= 107 =>             go (truecolor "48" colors[n - 100 + 8]  /* RT-TODO: cons */ +  acc) rest,
+        ((38 | 48) as prefix)  /* RT-TODO: cons */ +  5  /* RT-TODO: cons */ +  n  /* RT-TODO: cons */ +  _ if n < 16 =>             go (truecolor (string_of_int prefix) colors[n]  /* RT-TODO: cons */ +  acc) rest,
+        ((38 | 48) as prefix)  /* RT-TODO: cons */ +  5  /* RT-TODO: cons */ +  n  /* RT-TODO: cons */ +  _ =>             go (printf_sprintf "%d;5;%d" prefix n  /* RT-TODO: cons */ +  acc) rest,
         ((38 | 48) as prefix)  /* RT-TODO: cons */ +  2  /* RT-TODO: cons */ +  tail =>             /* colon form may carry a colour-space id before rgb */
             let rgb =
               match tail { /* RT-TODO: match arms/close */
-              [ r; g; b ] => Some (r, g, b)
-              _  /* RT-TODO: cons */ +  [ r; g; b ] => Some (r, g, b)
+              [ r, g, b ] => Some (r, g, b),
+              _  /* RT-TODO: cons */ +  [ r, g, b ] => Some (r, g, b),
               _ => None;
             (match rgb { /* RT-TODO: match arms/close */
              Some (r, g, b) =>                  go
@@ -519,22 +519,22 @@ let colors = array_of_list palette;
                       (crate::tui_theme::clamp_channel b)
                     /* RT-TODO: cons */ +  acc)
                    rest
-             None => go acc rest)
-        [ 39 ] => go (truecolor "38" fg  /* RT-TODO: cons */ +  acc) rest
-        [ 49 ] => go (truecolor "48" bg  /* RT-TODO: cons */ +  acc) rest
+             None => go acc rest),
+        [ 39 ] => go (truecolor "38" fg  /* RT-TODO: cons */ +  acc) rest,
+        [ 49 ] => go (truecolor "48" bg  /* RT-TODO: cons */ +  acc) rest,
         _ =>             /* other attributes keep their colon subparameters */
             let text =
               string_concat ":"
                 (list_map
-                   (match _arg { /* RT-TODO: function arms/close */ None => "" | Some n => string_of_int n)
+                   (match _arg { /* RT-TODO: function arms/close */ None => "" | Some(n) => string_of_int n)
                    group);
             go (text  /* RT-TODO: cons */ +  acc) rest);
   string_concat ";" (go Vec::new() params)
-}
-pub fn vt_styled_lines_palette(palette: _, fg: _, bg: _, vt: _) {
+}}}}}}}}
+pub fn vt_styled_lines_palette<T0, T1, T2, T3>(palette: T0, fg: T1, bg: T2, vt: T3) {
 vt_view_rows vt
-  > list_map (|row|          let buf = buffer_create 128;
-         let mut current = "";
+  list_map (|row|          let buf = buffer_create 128;
+         let mut = |current| "";
          array_iter
            (|(text, sgr)|              if sgr != current { {
                buffer_add_string buf
@@ -550,79 +550,79 @@ vt_view_rows vt
          let line = buffer_contents buf;
          let plain = string_concat "" (array_to_list (array_map fst row));
          let /* RT-TODO: local rec fn */ trim_end i =
-           if i > 0 && plain.[i - 1] = ' ' { trim_end (i - 1) } else { i;
-         if trim_end (string_length plain) = 0 { "" } else { line)
-}
-pub fn vt_cursor(vt: _) {
+           if i > 0 && plain[i - 1] == ' ' { trim_end (i - 1) } else { i;
+         if trim_end (string_length plain) == 0 { "" } else { line }
+}}}}}
+pub fn vt_cursor<T0>(vt: T0) {
 (vt.cx, vt.cy)
 }
-pub fn vt_cursor_visible(vt: _) {
+pub fn vt_cursor_visible<T0>(vt: T0) {
 vt.cursor_visible && vt.view_offset = 0
 }
-pub fn vt_app_cursor(vt: _) {
+pub fn vt_app_cursor<T0>(vt: T0) {
 vt.app_cursor
 }
-pub fn vt_bracketed_paste(vt: _) {
+pub fn vt_bracketed_paste<T0>(vt: T0) {
 vt.bracketed_paste
 }
-pub fn vt_mouse_mode(vt: _) {
+pub fn vt_mouse_mode<T0>(vt: T0) {
 vt.mouse_mode
 }
-pub fn vt_alt_screen(vt: _) {
+pub fn vt_alt_screen<T0>(vt: T0) {
 vt.alt_grid != None
 }
-pub fn vt_alt_scroll(vt: _) {
+pub fn vt_alt_scroll<T0>(vt: T0) {
 vt.alt_scroll
 
 /* Key press -> bytes for the pty (EmbeddedTerminalRenderable
    handleKeyPress): text as-is, enter CR, ctrl letters control
    codes, alt/meta ESC prefix, arrows CSI, shift+tab CSI Z. */
 }
-pub fn key_to_bytes(app_cursor: _, false: _, event: _) /* RT-TODO: labelled/optional params */ {
-let has mods m = list_mem m mods;
-  let modifier mods =
+pub fn key_to_bytes<T0, T1, T2>(app_cursor: T0, false_arg1: T1, event: T2) /* RT-TODO: labelled/optional params */ {
+let has = |mods, m| list_mem m mods;
+  let modifier = |mods|
     1
-    + (if has mods `Shift { 1 } else { 0)
-    + (if has mods `Meta { 2 } else { 0)
+    + (if has mods `Shift { 1 } else { 0 }
+    + (if has mods `Meta { 2 } else { 0 }
     + (if has mods `Ctrl { 4 } else { 0);
-  let cursor_key final mods =
-    if modifier mods = 1 {
+  let cursor_key = |mods|
+    if modifier mods == 1 {
       if app_cursor { "\027O" + final } else { "\027[" + final
     } else { printf_sprintf "\027[1;%d%s" (modifier mods) final;
-  let tilde code mods =
-    if modifier mods = 1 { printf_sprintf "\027[%d~" code
+  let tilde = |code, mods|
+    if modifier mods == 1 { printf_sprintf "\027[%d~" code
     } else { printf_sprintf "\027[%d;%d~" code (modifier mods);
   match event { /* RT-TODO: match arms/close */
   `Key (`ASCII c, mods) =>       if has mods `Ctrl {
         let code = char_code (char_uppercase_ascii c) - 64;
         if code >= 0 && code < 32 {
-          (if has mods `Meta { "\027" } else { "")
+          (if has mods `Meta { "\027" } else { "" }
           + string_make 1 (char_chr code)
         } else { ""
-      } } else { if has mods `Meta { "\027" + string_make 1 c
+      } else { if has mods `Meta { "\027" + string_make 1 c
       } else { string_make 1 c
   `Key (`Uchar u, mods) =>       let buf = buffer_create 4;
       buffer_add_utf_8_uchar buf u;
       let text = buffer_contents buf;
       if has mods `Meta { "\027" + text } else { text
-  `Key (`Enter, mods) => if has mods `Meta { "\027\r" } else { "\r"
-  `Key (`Escape, _) => "\027"
+  `Key (`Enter, mods) => if has mods `Meta { "\027\r" } else { "\r",
+  `Key (`Escape, _) => "\027",
   `Key (`Tab, mods) =>       if has mods `Shift { "\027[Z"
-      } } else { if has mods `Meta { "\027\t"
+      } else { if has mods `Meta { "\027\t"
       } else { "\t"
-  `Key (`Backspace, mods) =>       if has mods `Meta { "\027\127" } else { "\127"
-  `Key (`Arrow `Up, mods) => cursor_key "A" mods
-  `Key (`Arrow `Down, mods) => cursor_key "B" mods
-  `Key (`Arrow `Right, mods) => cursor_key "C" mods
-  `Key (`Arrow `Left, mods) => cursor_key "D" mods
-  `Key (`Home, mods) => cursor_key "H" mods
-  `Key (`End, mods) => cursor_key "F" mods
-  `Key (`Page `Up, mods) => tilde 5 mods
-  `Key (`Page `Down, mods) => tilde 6 mods
-  `Key (`Insert, mods) => tilde 2 mods
-  `Key (`Delete, mods) => tilde 3 mods
+  `Key (`Backspace, mods) =>       if has mods `Meta { "\027\127" } else { "\127",
+  `Key (`Arrow `Up, mods) => cursor_key "A" mods,
+  `Key (`Arrow `Down, mods) => cursor_key "B" mods,
+  `Key (`Arrow `Right, mods) => cursor_key "C" mods,
+  `Key (`Arrow `Left, mods) => cursor_key "D" mods,
+  `Key (`Home, mods) => cursor_key "H" mods,
+  `Key (`End, mods) => cursor_key "F" mods,
+  `Key (`Page `Up, mods) => tilde 5 mods,
+  `Key (`Page `Down, mods) => tilde 6 mods,
+  `Key (`Insert, mods) => tilde 2 mods,
+  `Key (`Delete, mods) => tilde 3 mods,
   `Key (`Function n, mods) =>       if n >= 1 && n <= 4 {
-        if modifier mods = 1 {
+        if modifier mods == 1 {
           "\027O" + string_make 1 (char_chr (char_code 'P' + n - 1))
         } else {
           printf_sprintf "\027[1;%d%s" (modifier mods)
@@ -630,43 +630,43 @@ let has mods m = list_mem m mods;
       } else {
         let code =
           match n { /* RT-TODO: match arms/close */
-          5 => 15 | 6 => 17 | 7 => 18 | 8 => 19 | 9 => 20 | 10 => 21
+          5 => 15 | 6 => 17 | 7 => 18 | 8 => 19 | 9 => 20 | 10 => 21,
           11 => 23 | 12 => 24 | _ => 0;
-        if code = 0 { "" } else { tilde code mods
+        if code == 0 { "" } else { tilde code mods
   _ => ""
-}
-pub fn vt_key_to_bytes(vt: _, event: _) {
-key_to_bytes ~app_cursor:vt.app_cursor event
+}}}}}}}}}}}}}}}}}}
+pub fn vt_key_to_bytes<T0, T1>(vt: T0, event: T1) {
+key_to_bytes vt.app_cursor event
 
 /* Mouse reporting for a child that enabled it (?1000/1002/1003,
    SGR ?1006): [col]/[row] are 1-based pane-local cells. */
 }
-pub fn vt_mouse_bytes(vt: _, kind: _, col: _, row: _, mods: _) /* RT-TODO: labelled/optional params */ {
-if vt.mouse_mode = 0 { ""
+pub fn vt_mouse_bytes<T0, T1, T2, T3, T4>(vt: T0, kind: T1, col: T2, row: T3, mods: T4) /* RT-TODO: labelled/optional params */ {
+if vt.mouse_mode == 0 { ""
   } else {
-    let has m = list_mem m mods;
+    let has = |m| list_mem m mods;
     let mod_bits =
-      (if has `Shift { 4 } else { 0)
-      + (if has `Meta { 8 } else { 0)
+      (if has `Shift { 4 } else { 0 }
+      + (if has `Meta { 8 } else { 0 }
       + (if has `Ctrl { 16 } else { 0);
-    let col = max 1 col and row = max 1 row;
-    let encode button release =
+    let col = max 1 col; let row = max 1 row;
+    let encode = |button, release|
       if vt.mouse_sgr {
         printf_sprintf "\027[<%d;%d;%d%s" (button + mod_bits) col row
-          (if release { "m" } else { "M")
-      } else {
-        let byte n = string_make 1 (char_chr (min 255 (n + 32)));
+          (if release { "m" } else { "M" }
+      else {
+        let byte = |n| string_make 1 (char_chr (min 255 (n + 32)));
         "\027[M"
-        + byte ((if release { 3 } else { button) + mod_bits)
+        + byte ((if release { 3 } else { button) + mod_bits }
         + byte col + byte row;
     match kind { /* RT-TODO: match arms/close */
-    `Press `Left => encode 0 false
-    `Press `Middle => encode 1 false
-    `Press `Right => encode 2 false
-    `Press (`Scroll `Up) => encode 64 false
-    `Press (`Scroll `Down) => encode 65 false
-    `Release => encode 0 true
-    `Drag => if vt.mouse_mode >= 1002 { encode 32 false } else { ""
+    `Press `Left => encode 0 false,
+    `Press `Middle => encode 1 false,
+    `Press `Right => encode 2 false,
+    `Press (`Scroll `Up) => encode 64 false,
+    `Press (`Scroll `Down) => encode 65 false,
+    `Release => encode 0 true,
+    `Drag => if vt.mouse_mode >= 1002 { encode 32 false } else { "",
     _ => ""
 
 /* ---------- JS TUI plugin lifecycle (plugin/context.tsx) ----------
@@ -674,6 +674,7 @@ if vt.mouse_mode = 0 { ""
    failure clear contributions and record setup failure; success
    marks active. deactivate: inactive first, run cleanups, clear
    contributions, status inactive. Serialized by caller queue. */
+}}}}}}
 }
 pub struct TuiPluginRegistration {
     pub plugin_id: String,
@@ -683,7 +684,7 @@ pub struct TuiPluginRegistration {
     pub plugin_cleanups: i64,
     pub plugin_setup_error: Option<String>,
 }
-pub fn tui_plugin_register(id: _) {
+pub fn tui_plugin_register<T0>(id: T0) {
 {
     plugin_id = id;
     plugin_active = false;
@@ -691,15 +692,14 @@ pub fn tui_plugin_register(id: _) {
     plugin_slots = Vec::new();
     plugin_cleanups = 0;
     plugin_setup_error = None;
-  }
+}}
+pub fn tui_plugin_clear_contributions<T0>(reg: T0) {
+{ reg with plugin_routes = Vec::new(), plugin_slots: Vec::new() }
 }
-pub fn tui_plugin_clear_contributions(reg: _) {
-{ reg with plugin_routes = Vec::new(); plugin_slots: Vec::new() }
-}
-pub fn tui_plugin_activate(reg: _, setup: _) /* RT-TODO: labelled/optional params */ {
+pub fn tui_plugin_activate<T0, T1>(reg: T0, setup: T1) /* RT-TODO: labelled/optional params */ {
 let reg =
     tui_plugin_clear_contributions
-      { reg with plugin_active = false; plugin_cleanups: 0 };
+      { reg with plugin_active = false, plugin_cleanups: 0 };
   match setup () { /* RT-TODO: match arms/close */
   Ok (routes, slots, cleanups) =>       ( {
           reg with
@@ -710,17 +710,19 @@ let reg =
           plugin_setup_error = None;
         },
         true )
-  Err message =>       ( {
+  Err(message) =>       ( {
           (tui_plugin_clear_contributions reg) with
-          plugin_setup_error = Some message;
+          plugin_setup_error = Some(message);
         },
         false )
-}
-pub fn tui_plugin_deactivate(reg: _, cleanup: _) /* RT-TODO: labelled/optional params */ {
-if not reg.plugin_active { (reg, false)
+}}
+pub fn tui_plugin_deactivate<T0, T1>(reg: T0, cleanup: T1) /* RT-TODO: labelled/optional params */ {
+if !reg.plugin_active { (reg, false)
   } else {
-    let reg = { reg with plugin_active = false; plugin_cleanups: 0 };
+    let reg = { reg with plugin_active = false, plugin_cleanups: 0 };
     let result = cleanup ();
     ( tui_plugin_clear_contributions reg,
-      match result { /* RT-TODO: match arms/close */ Ok () => true | Err _ => true )
+      match result { /* RT-TODO: match arms/close */ Ok () => true | Err(_) => true )
 }
+
+}}

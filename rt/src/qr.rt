@@ -16,7 +16,7 @@ pub fn masks() {
     vec![|x, y| (((x + y) % 2) == 0), |_x, y| ((y % 2) == 0), |x, _y| ((x % 3) == 0), |x, y| (((x + y) % 3) == 0), |x, y| ((((x / 3) + (y / 2)) % 2) == 0), |x, y| ((((x * y) % 2) + ((x * y) % 3)) == 0), |x, y| (((((x * y) % 2) + ((x * y) % 3)) % 2) == 0), |x, y| (((((x + y) % 2) + ((x * y) % 3)) % 2) == 0)]
 }
 
-pub fn raw_modules(version: _) {
+pub fn raw_modules<Tg0>(version: Tg0) {
     {
         let base = ((((16 * version) + 128) * version) + 64);
         if (version < 2) {
@@ -34,13 +34,13 @@ pub fn raw_modules(version: _) {
     }
 }
 
-pub fn data_capacity(version: _) {
+pub fn data_capacity<Tg0>(version: Tg0) {
     (((raw_modules)(version) / 8) - (ecc_per_block[((version - 1)) as usize] * blocks[((version - 1)) as usize]))
 }
 
 /* Appends the BCH remainder of [data] for a generator polynomial of
    the given degree.  */
-pub fn bch(data: _, degree: _, generator: _) {
+pub fn bch<Tg0, Tg1, Tg2>(data: Tg0, degree: Tg1, generator: Tg2) {
     {
         let mut remainder = Box::new(data);
         {
@@ -52,7 +52,7 @@ pub fn bch(data: _, degree: _, generator: _) {
     }
 }
 
-pub fn alignment_positions(version: _, size: _) {
+pub fn alignment_positions<Tg0, Tg1>(version: Tg0, size: Tg1) {
     if (version == 1) {
         Vec::new()
     } else {
@@ -70,12 +70,12 @@ pub fn alignment_positions(version: _, size: _) {
     }
 }
 
-pub fn draw_format(mask: _, size: _, set: _) {
+pub fn draw_format<Tg0, Tg1, Tg2>(mask: Tg0, size: Tg1, set: Tg2) {
     {
         // Level L is 0b01 in the format information.
         let bits = ((bch)(((1 << 3) | mask), 10, 0x537) ^ 0x5412);
         {
-            fn bit(i: _) {
+            fn bit<Tg0>(i: Tg0) {
                 (((bits >> i) & 1) == 1)
             }
             {
@@ -112,7 +112,7 @@ pub fn draw_format(mask: _, size: _, set: _) {
     }
 }
 
-pub fn draw_function_patterns(version: _, size: _, set: _) {
+pub fn draw_function_patterns<Tg0, Tg1, Tg2>(version: Tg0, size: Tg1, set: Tg2) {
     {
         for i in 0..=(size - 1) {
             {
@@ -180,13 +180,13 @@ pub fn draw_function_patterns(version: _, size: _, set: _) {
     }
 }
 
-pub fn data_codewords(bytes: _, version: _) {
+pub fn data_codewords<Tg0, Tg1>(bytes: Tg0, version: Tg1) {
     {
         let capacity = (data_capacity)(version);
         {
             let mut bits = Box::new(Vec::new());
             {
-                fn append(value: _, length: _) {
+                fn append<Tg0, Tg1>(value: Tg0, length: Tg1) {
                     for i in (0..=(length - 1)).rev() {
                         { *bits = { let mut v = vec![((value >> i) & 1)]; v.extend((*bits)); v }; };
                     }
@@ -208,7 +208,7 @@ pub fn data_codewords(bytes: _, version: _) {
                                     {
                                         let bits = { let mut v = bits.clone(); v.extend((0..(((8 - ((bits.len() as i64) % 8)) % 8))).map(|i| (|_| 0)(i)).collect::<Vec<_>>()); v };
                                         {
-                                            fn pack(acc: _, __arg: _) {
+                                            fn pack<Tg0, Tg1>(acc: Tg0, __arg: Tg1) {
                                                 match __arg {
                                                     [] => { let mut v = acc.clone(); v.reverse(); v },
                                                     [a, b, c, d, e, f, g, h, rest @ ..] => (pack)({ let mut v = vec![((((((((a << 7) | (b << 6)) | (c << 5)) | (d << 4)) | (e << 3)) | (f << 2)) | (g << 1)) | h)]; v.extend(acc); v }, rest),
@@ -236,7 +236,7 @@ pub fn data_codewords(bytes: _, version: _) {
 }
 
 // Multiplies in GF(2^8) modulo x^8 + x^4 + x^3 + x^2 + 1.
-pub fn multiply(x: _, y: _) {
+pub fn multiply<Tg0, Tg1>(x: Tg0, y: Tg1) {
     {
         let mut z = Box::new(0);
         {
@@ -251,7 +251,7 @@ pub fn multiply(x: _, y: _) {
     }
 }
 
-pub fn reed_solomon_divisor(degree: _) {
+pub fn reed_solomon_divisor<Tg0>(degree: Tg0) {
     {
         let mut result = vec![0; (degree) as usize];
         {
@@ -279,7 +279,7 @@ pub fn reed_solomon_divisor(degree: _) {
     }
 }
 
-pub fn reed_solomon_remainder(data: _, divisor: _) {
+pub fn reed_solomon_remainder<Tg0, Tg1>(data: Tg0, divisor: Tg1) {
     data.iter().cloned().fold(vec![0; ((divisor.len() as i64)) as usize], |acc, x| (|remainder, byte| {
         let factor = (byte ^ remainder[(0) as usize]);
         (0..((divisor.len() as i64))).map(|i| (|i| {
@@ -293,7 +293,7 @@ pub fn reed_solomon_remainder(data: _, divisor: _) {
     })(acc, x))
 }
 
-pub fn add_error_correction(data: _, version: _) {
+pub fn add_error_correction<Tg0, Tg1>(data: Tg0, version: Tg1) {
     {
         let block_count = blocks[((version - 1)) as usize];
         {
@@ -321,7 +321,7 @@ pub fn add_error_correction(data: _, version: _) {
                                         }
                                     })(i)).collect::<Vec<_>>();
                                     {
-                                        fn interleave(rows: _, length: _) {
+                                        fn interleave<Tg0, Tg1>(rows: Tg0, length: Tg1) {
                                             (0..(length)).map(|i| (|i| rows.iter().cloned().filter_map(|row| if (i < (row.len() as i64)) {
                                                 Some(row[(i) as usize].clone())
                                             } else {
@@ -340,7 +340,7 @@ pub fn add_error_correction(data: _, version: _) {
     }
 }
 
-pub fn draw_codewords(modules: _, reserved: _, codewords: _) {
+pub fn draw_codewords<Tg0, Tg1, Tg2>(modules: Tg0, reserved: Tg1, codewords: Tg2) {
     {
         let size = (modules.len() as i64);
         {
@@ -385,13 +385,13 @@ pub fn draw_codewords(modules: _, reserved: _, codewords: _) {
     }
 }
 
-pub fn line_penalty(line: _) {
+pub fn line_penalty<Tg0>(line: Tg0) {
     {
         let size = (line.len() as i64);
         {
             let mut history = vec![0; (7) as usize];
             {
-                fn push(length: _) {
+                fn push<Tg0>(length: Tg0) {
                     {
                         for i in (1..=6).rev() {
                             { history[(i) as usize] = history[((i - 1)) as usize]; };
@@ -476,7 +476,7 @@ pub fn line_penalty(line: _) {
     }
 }
 
-pub fn penalty(modules: _) {
+pub fn penalty<Tg0>(modules: Tg0) {
     {
         let size = (modules.len() as i64);
         {
@@ -525,10 +525,10 @@ pub fn penalty(modules: _) {
 /** Encodes text as UTF-8 into the smallest QR Code that fits. Rows of
     modules without a quiet zone; true is dark. Raises [Invalid_argument]
     with the original RangeError message when text exceeds version 40.  */
-pub fn encode(text: _) {
+pub fn encode<Tg0>(text: Tg0) {
     {
         let version = {
-            fn find(v: _) {
+            fn find<Tg0>(v: Tg0) {
                 if (v > 40) {
                     None
                 } else {
@@ -598,7 +598,7 @@ pub fn encode(text: _) {
     }
 }
 
-pub fn add_border(modules: _, border: _) {
+pub fn add_border<Tg0, Tg1>(modules: Tg0, border: Tg1) {
     {
         let width = ((modules.len() as i64) + (border * 2));
         (0..(width)).map(|i| (|y| (0..(width)).map(|i| (|x| {
@@ -609,7 +609,7 @@ pub fn add_border(modules: _, border: _) {
     }
 }
 
-pub fn escape_attribute(value: _) {
+pub fn escape_attribute<Tg0>(value: Tg0) {
     {
         let mut buf = String::with_capacity(((value.len() as i64)) as usize);
         {
@@ -627,7 +627,7 @@ pub fn escape_attribute(value: _) {
 
 /** Renders text as an SVG QR Code with 10-unit modules and a quiet
     zone of [border] modules.  */
-pub fn render_svg(text: _, border: _, black_color: _, white_color: _) {
+pub fn render_svg<Tg0, Tg1, Tg2, Tg3>(text: Tg0, border: Tg1, black_color: Tg2, white_color: Tg3) {
     let border = border.unwrap_or(1);
     let black_color = black_color.unwrap_or("black");
     let white_color = white_color.unwrap_or("white");
@@ -651,7 +651,7 @@ pub fn render_svg(text: _, border: _, black_color: _, white_color: _) {
 /** Renders text as a QR Code for a terminal, two modules per character
     with half blocks. Light modules draw as blocks and dark modules as
     the terminal background, rows joined with "\n", quiet zone [border].  */
-pub fn render_unicode_compact(text: _, border: _) {
+pub fn render_unicode_compact<Tg0, Tg1>(text: Tg0, border: Tg1) {
     let border = border.unwrap_or(1);
     {
         let modules = (add_border)((encode)(text), border);

@@ -1,178 +1,195 @@
-pub fn text_started(producer: _, session_id: _, assistant_message_id: _, ordinal: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn text_started(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, ordinal: RtAny) {
   publish producer /*~*/type_: "session.text.started"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("ordinal", crate::json::Number (string_of_int ordinal));
            ]))
 
+
 }
-pub fn text_delta(producer: _, session_id: _, assistant_message_id: _, ordinal: _, delta: _) {
+pub fn text_delta(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, ordinal: RtAny, delta: RtAny) {
   publish producer /*~*/type_: "session.text.delta"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("ordinal", crate::json::Number (string_of_int ordinal));
-             ("delta", crate::json::String delta);
+             ("delta", crate::json::String(delta));
            ]))
 
+
 }
-pub fn text_ended(producer: _, session_id: _, assistant_message_id: _, ordinal: _, text: _, native: Option<_>) {
+pub fn text_ended(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, ordinal: RtAny, text: RtAny, native: Option<RtAny>) {
   publish producer /*~*/type_: "session.text.ended"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("ordinal", crate::json::Number (string_of_int ordinal));
-             ("text", crate::json::String text);
+             ("text", crate::json::String(text));
            ]
          /*RT-TODO: pipe |>*/ opt "native" native))
 
+
 }
-pub fn reasoning_started(producer: _, session_id: _, assistant_message_id: _, ordinal: _, native: Option<_>) {
+pub fn reasoning_started(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, ordinal: RtAny, native: Option<RtAny>) {
   publish producer /*~*/type_: "session.reasoning.started"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("ordinal", crate::json::Number (string_of_int ordinal));
            ]
          /*RT-TODO: pipe |>*/ opt "native" native))
 
+
 }
-pub fn reasoning_delta(producer: _, session_id: _, assistant_message_id: _, ordinal: _, delta: _) {
+pub fn reasoning_delta(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, ordinal: RtAny, delta: RtAny) {
   publish producer /*~*/type_: "session.reasoning.delta"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("ordinal", crate::json::Number (string_of_int ordinal));
-             ("delta", crate::json::String delta);
+             ("delta", crate::json::String(delta));
            ]))
 
+
 }
-pub fn reasoning_ended(producer: _, session_id: _, assistant_message_id: _, ordinal: _, text: _, native: Option<_>) {
+pub fn reasoning_ended(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, ordinal: RtAny, text: RtAny, native: Option<RtAny>) {
   publish producer /*~*/type_: "session.reasoning.ended"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("ordinal", crate::json::Number (string_of_int ordinal));
-             ("text", crate::json::String text);
+             ("text", crate::json::String(text));
            ]
          /*RT-TODO: pipe |>*/ opt "native" native))
 
-}
-pub fn tool_base(session_id: _, assistant_message_id: _, id: _) {
-  base session_id
-  /*RT-TODO: list append @*/ + [
-      ("assistantMessageID", crate::json::String assistant_message_id);
-      ("id", crate::json::String id);
-    ]
 
 }
-pub fn tool_input_started(producer: _, session_id: _, assistant_message_id: _, id: _, name: _) {
+pub fn tool_base(session_id: RtAny, assistant_message_id: RtAny, id: RtAny) {
+  base session_id
+  /*RT-TODO: list append @*/ + [
+      ("assistantMessageID", crate::json::String(assistant_message_id));
+      ("id", crate::json::String(id));
+    ]
+
+
+}
+pub fn tool_input_started(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, name: RtAny) {
   publish producer /*~*/type_: "session.tool.input.started"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
-         /*RT-TODO: list append @*/ + [ ("name", crate::json::String name) ]))
+         /*RT-TODO: list append @*/ + [ ("name", crate::json::String(name)) ]))
+
 
 }
-pub fn tool_input_delta(producer: _, session_id: _, assistant_message_id: _, id: _, delta: _) {
+pub fn tool_input_delta(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, delta: RtAny) {
   publish producer /*~*/type_: "session.tool.input.delta"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
-         /*RT-TODO: list append @*/ + [ ("delta", crate::json::String delta) ]))
+         /*RT-TODO: list append @*/ + [ ("delta", crate::json::String(delta)) ]))
+
 
 }
-pub fn tool_input_ended(producer: _, session_id: _, assistant_message_id: _, id: _, text: _) {
+pub fn tool_input_ended(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, text: RtAny) {
   publish producer /*~*/type_: "session.tool.input.ended"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
-         /*RT-TODO: list append @*/ + [ ("text", crate::json::String text) ]))
+         /*RT-TODO: list append @*/ + [ ("text", crate::json::String(text)) ]))
+
 
 }
-pub fn tool_called(producer: _, session_id: _, assistant_message_id: _, id: _, input: _, executed: _, native: Option<_>) {
+pub fn tool_called(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, input: RtAny, executed: RtAny, native: Option<RtAny>) {
   publish producer /*~*/type_: "session.tool.called"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
-         /*RT-TODO: list append @*/ + [ ("input", input); ("executed", crate::json::Bool executed) ]
+         /*RT-TODO: list append @*/ + [ ("input", Input); ("executed", crate::json::Bool(executed)) ]
          /*RT-TODO: pipe |>*/ opt "native" native))
 
+
 }
-pub fn tool_progress(producer: _, session_id: _, assistant_message_id: _, id: _, metadata: _) {
+pub fn tool_progress(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, metadata: RtAny) {
   publish producer /*~*/type_: "session.tool.progress"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
-         /*RT-TODO: list append @*/ + [ ("metadata", metadata) ]))
+         /*RT-TODO: list append @*/ + [ ("metadata", Metadata) ]))
+
 
 }
-pub fn tool_success(producer: _, session_id: _, assistant_message_id: _, id: _, content: _, metadata: Option<_>, executed: _, native: Option<_>) {
+pub fn tool_success(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, content: RtAny, metadata: Option<RtAny>, executed: RtAny, native: Option<RtAny>) {
   publish producer /*~*/type_: "session.tool.success"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
-         /*RT-TODO: list append @*/ + [ ("content", crate::json::Array content) ]
+         /*RT-TODO: list append @*/ + [ ("content", crate::json::Array(content)) ]
          /*RT-TODO: pipe |>*/ opt "metadata" metadata
          /*RT-TODO: pipe |>*/ |fields|
-         fields /*RT-TODO: list append @*/ + [ ("executed", crate::json::Bool executed) ]
+         fields /*RT-TODO: list append @*/ + [ ("executed", crate::json::Bool(executed)) ]
          /*RT-TODO: pipe |>*/ opt "native" native))
 
+
 }
-pub fn tool_failed(producer: _, session_id: _, assistant_message_id: _, id: _, error: _, content: Option<_>, metadata: Option<_>, executed: _, native: Option<_>) {
+pub fn tool_failed(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, id: RtAny, error: RtAny, content: Option<RtAny>, metadata: Option<RtAny>, executed: RtAny, native: Option<RtAny>) {
   publish producer /*~*/type_: "session.tool.failed"
     /*~*/data: 
       (crate::json::Object
          (tool_base session_id assistant_message_id id
          /*RT-TODO: list append @*/ + [ ("error", crate::session_cmd::json_of_message_json (crate::message_json::error_to_json error)) ]
          /*RT-TODO: pipe |>*/ opt "content"
-              (option::map (|c| crate::json::Array c) content)
+              (option_::map (|c| crate::json::Array(c)) content)
          /*RT-TODO: pipe |>*/ opt "metadata" metadata
          /*RT-TODO: pipe |>*/ |fields|
-         fields /*RT-TODO: list append @*/ + [ ("executed", crate::json::Bool executed) ]
+         fields /*RT-TODO: list append @*/ + [ ("executed", crate::json::Bool(executed)) ]
          /*RT-TODO: pipe |>*/ opt "native" native))
 
+
 }
-pub fn retry_scheduled(producer: _, session_id: _, assistant_message_id: _, attempt: _, at: _, error: _) {
+pub fn retry_scheduled(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, attempt: RtAny, at: RtAny, error: RtAny) {
   publish producer /*~*/type_: "session.retry.scheduled"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("attempt", crate::json::Number (string_of_int attempt));
              ("at", crate::json::Number (i64::to_string at));
              ("error", crate::session_cmd::json_of_message_json (crate::message_json::error_to_json error));
            ]))
 
+
 }
-pub fn compaction_started(producer: _, session_id: _, reason: _, input_id: Option<_>) {
+pub fn compaction_started(producer: RtAny, session_id: RtAny, reason: RtAny, input_id: Option<RtAny>) {
   publish producer /*~*/type_: "session.compaction.started"
     /*~*/data: 
       (crate::json::Object
-         (base session_id /*RT-TODO: list append @*/ + [ ("reason", crate::json::String reason) ]
+         (base session_id /*RT-TODO: list append @*/ + [ ("reason", crate::json::String(reason)) ]
          /*RT-TODO: pipe |>*/ opt_string "inputID" input_id))
 
+
 }
-pub fn compaction_failed(producer: _, session_id: _, reason: _, input_id: Option<_>, error: _) {
+pub fn compaction_failed(producer: RtAny, session_id: RtAny, reason: RtAny, input_id: Option<RtAny>, error: RtAny) {
   publish producer /*~*/type_: "session.compaction.failed"
     /*~*/data: 
       (crate::json::Object
          (base session_id
-          /*RT-TODO: list append @*/ + [ ("reason", crate::json::String reason) ]
+          /*RT-TODO: list append @*/ + [ ("reason", crate::json::String(reason)) ]
           /*RT-TODO: pipe |>*/ opt_string "inputID" input_id
           /*RT-TODO: pipe |>*/ |fields|
           fields
@@ -184,47 +201,51 @@ pub fn compaction_failed(producer: _, session_id: _, reason: _, input_id: Option
 
 /* session-event.ts Compaction.Delta (ephemeral) / Ended (durable:
    reason, model, credentialID, native, text, cost, tokens). */
-}
-pub fn compaction_delta(producer: _, session_id: _, text: _) {
-  publish producer /*~*/type_: "session.compaction.delta"
-    /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("text", crate::json::String text) ]))
 
 }
-pub fn compaction_ended(producer: _, session_id: _, summary: _, reason: Option<_>, model: Option<_>, credential_id: Option<_>, native_messages: Option<_>, cost: Option<_>, tokens: Option<_>) {
-  let mut fields = 
+pub fn compaction_delta(producer: RtAny, session_id: RtAny, text: RtAny) {
+  publish producer /*~*/type_: "session.compaction.delta"
+    /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("text", crate::json::String(text)) ]))
+
+
+}
+pub fn compaction_ended(producer: RtAny, session_id: RtAny, summary: RtAny, reason: Option<RtAny>, model: Option<RtAny>, credential_id: Option<RtAny>, native_messages: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>) {
+  let mut fields =
     base session_id
-    /*RT-TODO: list append @*/ + [ ("text", crate::json::String summary) ]
+    /*RT-TODO: list append @*/ + [ ("text", crate::json::String(summary)) ]
     /*RT-TODO: pipe |>*/ opt_string "reason" reason
     /*RT-TODO: pipe |>*/ opt "model"
-         (option::map
+         (option_::map
             (|model|
               crate::session_cmd::json_of_message_json
                 (crate::message_json::model_ref_to_json model))
             model)
     /*RT-TODO: pipe |>*/ opt_string "credentialID" credential_id
     /*RT-TODO: pipe |>*/ opt "native"
-         (option::map
+         (option_::map
             (|messages|
               crate::json::Object
                 [
                   ( "messages",
                     crate::json::Array
-                      (list::map crate::session_cmd::json_of_message_json messages) );
+                      (list_::map crate::session_cmd::json_of_message_json messages) );
                 ])
             native_messages)
     /*RT-TODO: pipe |>*/ opt "cost"
-         (option::map (|cost| json_number_float cost) cost)
+         (option_::map (|cost| json_number_float cost) cost)
     /*RT-TODO: pipe |>*/ opt "tokens"
-         (option::map
+         (option_::map
             (|tokens|
               crate::session_cmd::json_of_message_json
                 (crate::message_json::tokens_to_json tokens))
             tokens)
   publish producer /*~*/type_: "session.compaction.ended"
-    /*~*/data: (crate::json::Object fields)
+    /*~*/data: (crate::json::Object(fields))
+
+
 
 }
-pub fn publish_compaction_event(producer: _, event: Compaction_exec.event) {
+pub fn publish_compaction_event(producer: RtAny, event: crate::compaction_exec::Event) {
   match event {
   crate::compaction_exec::Inbox_delivered { session_id; inbox_id } => 
       inbox_delivered producer session_id inbox_id
@@ -240,36 +261,39 @@ pub fn publish_compaction_event(producer: _, event: Compaction_exec.event) {
   crate::compaction_exec::Compaction_failed { session_id; reason; input_id; error } => 
       compaction_failed producer session_id reason ?input_id error ()
 
-}
-pub fn usage_updated(producer: _, session_id: _, cost: _, tokens: _) {
+
+
+}}
+pub fn usage_updated(producer: RtAny, session_id: RtAny, cost: RtAny, tokens: RtAny) {
   publish producer /*~*/type_: "session.usage.updated"
     /*~*/data: 
       (crate::json::Object
          (base session_id
-         /*RT-TODO: list append @*/ + [ ("cost", json_number_float cost); ("tokens", tokens) ]))
+         /*RT-TODO: list append @*/ + [ ("cost", json_number_float cost); ("tokens", Tokens) ]))
 
 /* --- permission --- */
 
+
 }
-pub fn permission_request_json(request: Permission.request) {
+pub fn permission_request_json(request: crate::permission::Request) {
   crate::json::Object
     ([
        ("id", crate::json::String request.id);
        ("sessionID", crate::json::String request.session_id);
        ("action", crate::json::String request.action);
        ( "resources",
-         crate::json::Array (list::map (|r| crate::json::String r) request.resources) );
+         crate::json::Array (list_::map (|r| crate::json::String(r)) request.resources) ),
      ]
     /*RT-TODO: pipe |>*/ opt "save"
-         (option::map
-            (|save| crate::json::Array (list::map (|s| crate::json::String s) save))
+         (option_::map
+            (|save| crate::json::Array (list_::map (|s| crate::json::String(s)) save))
             request.save)
     /*RT-TODO: pipe |>*/ opt "source"
-         (option::map
-            (fun (source : crate::permission::source) ->
+         (option_::map
+            (|pub source: crate::permission::source|
               crate::json::Object
                 [
-                  ("type", crate::json::String "tool");
+                  ("type", crate::json::String "tool"),
                   ("messageID", crate::json::String source.message_id);
                   ("id", crate::json::String source.id);
                 ])
@@ -278,71 +302,80 @@ pub fn permission_request_json(request: Permission.request) {
     /*RT-TODO: pipe |>*/ opt "metadata"
          (match crate::permission::metadata_json_of_request request {
          [] => None
-         metadata => Some (crate::json::Object metadata)))
+         metadata => Some (crate::json::Object(metadata))))
 
-}
-pub fn permission_asked(producer: _, request: _) {
+
+
+}}
+pub fn permission_asked(producer: RtAny, request: RtAny) {
   publish producer /*~*/type_: "permission.asked"
     /*~*/data: (permission_request_json request)
 
+
 }
-pub fn permission_replied(producer: _, session_id: _, request_id: _, reply: _) {
+pub fn permission_replied(producer: RtAny, session_id: RtAny, request_id: RtAny, reply: RtAny) {
   publish producer /*~*/type_: "permission.replied"
     /*~*/data: 
       (crate::json::Object
          [
-           ("sessionID", crate::json::String session_id);
-           ("requestID", crate::json::String request_id);
+           ("sessionID", crate::json::String(session_id));
+           ("requestID", crate::json::String(request_id));
            ("reply", crate::json::String (crate::permission::reply_to_string reply));
          ])
 
+
 }
-pub fn form_created(producer: _, entry: _) {
+pub fn form_created(producer: RtAny, entry: RtAny) {
   publish producer /*~*/type_: "form.created"
     /*~*/data: 
       (crate::json::Object
          [ ("form", crate::session_deep::form_info_json entry) ])
 
+
 }
-pub fn form_replied(producer: _, entry: _, answer: _) {
+pub fn form_replied(producer: RtAny, entry: RtAny, answer: RtAny) {
   publish producer /*~*/type_: "form.replied"
     /*~*/data: 
       (crate::json::Object
          [
-           ("id", crate::json::String entry.crate::session_deep::form_id);
-           ("sessionID", crate::json::String entry.crate::session_deep::session_id);
-           ("answer", crate::json::Object answer);
+           ("id", crate::json::String entry.crate::session_deep::FormId);
+           ("sessionID", crate::json::String entry.crate::session_deep::SessionId);
+           ("answer", crate::json::Object(answer));
          ])
 
+
 }
-pub fn form_cancelled(producer: _, entry: _) {
+pub fn form_cancelled(producer: RtAny, entry: RtAny) {
   publish producer /*~*/type_: "form.cancelled"
     /*~*/data: 
       (crate::json::Object
          [
-           ("id", crate::json::String entry.crate::session_deep::form_id);
-           ("sessionID", crate::json::String entry.crate::session_deep::session_id);
+           ("id", crate::json::String entry.crate::session_deep::FormId);
+           ("sessionID", crate::json::String entry.crate::session_deep::SessionId);
          ])
+
 
 }
 pub fn init() {
   bus_hook_installer =
     |producer|
       crate::permission::set_event_hook (match __arg { // RT-TODO: function
-        crate::permission::Asked request => permission_asked producer request
+        crate::permission::Asked(request) => permission_asked producer request
         crate::permission::Replied { session_id; request_id; reply } => 
             permission_replied producer session_id request_id reply);
       crate::session_deep::set_form_event_hook (match __arg { // RT-TODO: function
-        crate::session_deep::Form_created entry => form_created producer entry
-        crate::session_deep::Form_replied (entry, answer) => 
+        crate::session_deep::Form_created(entry) => form_created producer entry
+        crate::session_deep::Form_replied (entry, Answer) => 
             form_replied producer entry answer
-        crate::session_deep::Form_cancelled entry => 
+        crate::session_deep::Form_cancelled(entry) => 
             form_cancelled producer entry)
 
 /* --- runner / multistep adapters --- */
 
-}
-pub fn inbox_item_json(item: Session_runner.inbox_item) {
+
+
+}}}
+pub fn inbox_item_json(item: crate::session_runner::InboxItem) {
   crate::json::Object
     [
       ("id", crate::json::String item.id);
@@ -353,26 +386,27 @@ pub fn inbox_item_json(item: Session_runner.inbox_item) {
       ("type", crate::json::String "user");
       ("payload", crate::json::Object [ ("text", crate::json::String item.text) ]);
       ( "delivery",
-        crate::json::String (crate::session_runner::delivery_to_string item.delivery) );
+        crate::json::String (crate::session_runner::delivery_to_string item.delivery) ),
     ]
 
+
 }
-pub fn publish_runner_event(producer: _, (assistant_message_id: Option<_>) {
+pub fn publish_runner_event(producer: RtAny, assistant_message_id: Option<RtAny>) {
     "")
-    (event : crate::session_runner::event) =
+    (event : crate::session_runner::Event) =
   match event {
-  crate::session_runner::Prompt_admitted item => 
+  crate::session_runner::Prompt_admitted(item) => 
       inbox_enqueued producer /*~*/location: true
         /*~*/session_id: item.session_id /*~*/inbox_id: item.id
         /*~*/item: (inbox_item_json item)
-  crate::session_runner::Prompt_promoted item => 
+  crate::session_runner::Prompt_promoted(item) => 
       inbox_delivered producer /*~*/session_id: item.session_id /*~*/inbox_id: item.id;
       execution_started producer /*~*/session_id: item.session_id
       /* session.status/idle are defined in the event manifest but
          never published by the original (dual-serve par190: a
          types=session.status subscription receives only
          server.connected across a full execution) */
-  crate::session_runner::Step_started _ => ()
+  crate::session_runner::Step_started(_) => ()
   crate::session_runner::Retry_scheduled { session_id; attempt; delay_ms; error } => 
       retry_scheduled producer session_id assistant_message_id attempt
         /*~*/at: (i64::add (crate::message::now_ms ()) (i64::of_int delay_ms))
@@ -383,31 +417,33 @@ pub fn publish_runner_event(producer: _, (assistant_message_id: Option<_>) {
           crate::json::find "content"
             (crate::session_cmd::json_of_message_json (crate::message_json::to_json message))
         { // RT-TODO: with
-        Some (crate::json::Array items) => items
+        Some (crate::json::Array(items)) => items
         _ => []
       message_content_updated producer session_id
         /*~*/message_id: (crate::message::id message) content
   crate::session_runner::Title_generated { session_id; title } => 
       session_renamed producer session_id title
   crate::session_runner::Idle { session_id; outcome; error } => (
-      (match (outcome, error) {
+      (match (outcome, Error) {
        "succeeded", _ => execution_succeeded producer session_id
-       "failed", Some error => execution_failed producer session_id error
+       "failed", Some(error) => execution_failed producer session_id error
        "interrupted", _ => execution_interrupted producer session_id ()
        _ => ()))
 
-}
-pub fn publish_multistep_event(producer: _, assistant_message_id: Option<_>, event: Runner_multistep.event) {
+
+
+}}}}
+pub fn publish_multistep_event(producer: RtAny, assistant_message_id: Option<RtAny>, event: crate::runner_multistep::Event) {
   match event {
-  crate::runner_multistep::Runner runner_event => 
+  crate::runner_multistep::Runner(runner_event) => 
       publish_runner_event producer ?assistant_message_id runner_event
-  crate::runner_multistep::Permission_asked request => 
+  crate::runner_multistep::Permission_asked(request) => 
       permission_asked producer request
   crate::runner_multistep::Compaction_started { session_id; reason } => 
       compaction_started producer session_id reason ()
   crate::runner_multistep::Compaction_completed { session_id; summary } => 
       compaction_ended producer session_id summary ()
-  crate::runner_multistep::Compaction_skipped _ => ()
+  crate::runner_multistep::Compaction_skipped(_) => ()
 
 
 /* --- turn publisher (session/runner/publish-stream-event.ts) ---
@@ -422,67 +458,68 @@ pub fn publish_multistep_event(producer: _, assistant_message_id: Option<_>, eve
    before start) drop the offending event instead of dying: the
    fold in Turn already tolerates them for the settled message. */
 
-}
+
+
+}}
 pub struct TurnFragment {
     pub ordinal: i64,
     pub values: Vec<String>,
     pub pending: String,
-    pub native: crate::turn::native,
-}
+    pub native: crate::turn::Native,
 
+}
 pub struct TurnTool {
     pub name: String,
     pub called: bool,
     pub settled: bool,
     pub provider_executed: bool,
-    pub progress: (String * crate::message::json) list option,
+    pub progress: Option<Vec<(String , crate::message::Json)>>,
     pub input_text: Vec<String>,
     pub input_open: bool,
     pub received: bool,
     pub malformed_raw: Option<String>,
-}
 
+}
 pub struct TurnPublisher {
     pub producer: t,
     pub session_id: String,
     pub agent: String,
-    pub model: crate::message::model_ref,
-    pub mutex: mutex::t,
+    pub model: crate::message::ModelRef,
+    pub mutex: RtAny,
     pub assistant_message_id: String,
     pub step_started: bool,
     pub first_token: bool,
     pub streamed: bool,
     pub started_at: i64,
-    pub text_fragments: (String, turn_fragment) hashtbl::t,
-    pub reasoning_fragments: (String, turn_fragment) hashtbl::t,
+    pub text_fragments: std::collections::HashMap<String, TurnFragment>,
+    pub reasoning_fragments: std::collections::HashMap<String, TurnFragment>,
     pub next_text_ordinal: i64,
     pub next_reasoning_ordinal: i64,
-    pub tools: (String, turn_tool) hashtbl::t,
-    mutable pending_finish :
-    (crate::turn::finish_details * crate::turn::usage option * crate::turn::native) option;
-    pub failure: crate::message::error option,
+    pub tools: std::collections::HashMap<String, TurnTool>,
+    pub pending_finish:
+    Option<(crate::turn::finish_details , Option<crate::turn::Usage> , crate::turn::Native)>;
+    pub failure: Option<crate::message::Error>,
     pub closed: bool,
     /* step.ts Input: the resolved credential and catalog pricing
      (SessionUsage.record), and the snapshot service capture/files
      (pendingSnapshot awaited before Step.Started; the end capture
      and its file diff ride Step.Ended/Failed). */
     pub credential_id: Option<String>,
-    pub costs: crate::session_usage::cost list,
-    pub capture_snapshot: (() -> Option<String>) option,
-    snapshot_files :
-    (from:String -> to_:String -> Vec<String> option) option;
+    pub costs: Vec<crate::session_usage::Cost>,
+    pub capture_snapshot: Option<RtAny>,
+    pub snapshot_files: Option<RtAny>,
     pub start_snapshot: Option<String>,
-    pub start_snapshot_thread: thread::t option,
-    pub start_snapshot_result: Option<String> ref,
+    pub start_snapshot_thread: Option<thread::t>,
+    pub start_snapshot_result: Option<String>,
     /* Terminal step fields for the settled assistant message
      (message-updater.ts Step.Ended fold: snapshot, rawFinish,
      cost land on the message, not only the event). */
-    pub settled_snapshot: crate::message::assistant_snapshot option,
+    pub settled_snapshot: Option<crate::message::AssistantSnapshot>,
     pub settled_raw_finish: Option<String>,
     pub settled_cost: Option<f64>,
-}
 
-pub fn turn_publisher(producer: _, session_id: _, agent: _, model: _, assistant_message_id: _, credential_id: Option<_>, (costs: Option<_>) {
+}
+pub fn turn_publisher(producer: RtAny, session_id: RtAny, agent: RtAny, model: RtAny, assistant_message_id: RtAny, credential_id: Option<RtAny>, costs: Option<RtAny>) {
     [])
     ?capture_snapshot ?snapshot_files () =
   {
@@ -516,40 +553,46 @@ pub fn turn_publisher(producer: _, session_id: _, agent: _, model: _, assistant_
     settled_cost = None;
   }
 
-}
-pub fn turn_assistant_message_id(publisher: _) {
-    publisher.assistant_message_id
 
 }
-pub fn turn_settled(publisher: _) {
+pub fn turn_assistant_message_id(publisher: RtAny) {
+    publisher.assistant_message_id
+
+
+}
+pub fn turn_settled(publisher: RtAny) {
   ( publisher.settled_snapshot,
     publisher.settled_raw_finish,
     publisher.settled_cost,
     publisher.credential_id )
 
+
 }
 pub fn json_of_native() {
     function
   None => None
-  Some fields => 
+  Some(fields) => 
       Some
-        (crate::session_cmd::json_of_message_json (crate::message::Object fields))
+        (crate::session_cmd::json_of_message_json (crate::message::Object(fields)))
+
 
 }
-pub fn merge_native(old: _, fresh: _) {
-  match (old, fresh) {
+pub fn merge_native(old: RtAny, fresh: RtAny) {
+  match (old, Fresh) {
   None, fresh => fresh
   old, None => old
-  Some old, Some fresh => 
+  Some(old), Some(fresh) => 
       Some
-        (list::filter (fun (key, _) -> !(list::mem_assoc key fresh)) old
+        (list_::filter (|key, _| !(list_::mem_assoc key fresh)) old
         /*RT-TODO: list append @*/ + fresh)
 
 /* step.ts pendingStartSnapshot: capture forks at the attempt
    start so it overlaps the provider request; Step.Started awaits
    it. Caller holds publisher.mutex for the join. */
-}
-pub fn turn_fork_start_snapshot(publisher: _) {
+
+
+}}
+pub fn turn_fork_start_snapshot(publisher: RtAny) {
   publisher.start_snapshot <- None;
   publisher.start_snapshot_result = None;
   publisher.start_snapshot_thread <-
@@ -562,19 +605,23 @@ pub fn turn_fork_start_snapshot(publisher: _) {
           ())
       publisher.capture_snapshot
 
-}
-pub fn turn_join_start_snapshot(publisher: _) {
+
+
+}}
+pub fn turn_join_start_snapshot(publisher: RtAny) {
   (match publisher.start_snapshot_thread {
-   Some thread => 
-       thread::join thread;
+   Some(thread) => 
+       thread::join thread,
        publisher.start_snapshot_thread <- None;
        publisher.start_snapshot <- !(publisher.start_snapshot_result)
    None => ());
   publisher.start_snapshot
 
 /* Caller holds publisher.mutex. */
-}
-pub fn turn_start_assistant(publisher: _) {
+
+
+}}
+pub fn turn_start_assistant(publisher: RtAny) {
   if *publisher.step_started { {
     let mut snapshot = turn_join_start_snapshot publisher;
     publisher.step_started <- true;
@@ -583,17 +630,19 @@ pub fn turn_start_assistant(publisher: _) {
       /*~*/agent: publisher.agent /*~*/model: publisher.model
       /*?*/credential_id: publisher.credential_id ?snapshot
       /*~*/started: publisher.started_at ()
-}
 
-pub fn turn_first_token(publisher: _) {
+
+}}}
+pub fn turn_first_token(publisher: RtAny) {
   if *publisher.first_token { {
     publisher.first_token <- true;
     turn_start_assistant publisher;
     step_first_token publisher.producer /*~*/session_id: publisher.session_id
       /*~*/assistant_message_id: publisher.assistant_message_id
-}
 
-pub fn turn_flush_pending(publisher: _) {
+
+}}}
+pub fn turn_flush_pending(publisher: RtAny) {
   let flush = |fragments, publish_delta| {  };
     hashtbl::iter
       (fun _ fragment ->
@@ -612,19 +661,21 @@ pub fn turn_flush_pending(publisher: _) {
         /*~*/assistant_message_id: publisher.assistant_message_id ordinal
         delta)
 
-}
-pub fn turn_flush_fragments(publisher: _) {
+
+
+}}
+pub fn turn_flush_fragments(publisher: RtAny) {
   turn_flush_pending publisher;
   let end_all = |fragments, publish_ended| {  };
-    let mut ids = hashtbl::fold (fun id _ acc -> id /*RT-TODO: cons ::*/ , acc) fragments [];
+    let mut ids = hashtbl::fold (fun id _ acc -> id /*RT-TODO: cons ::*/ , Acc) fragments [];
     list::iter
       (|id|
         match hashtbl::find_opt fragments id {
         None => ()
-        Some fragment => 
-            hashtbl::remove fragments id;
+        Some(fragment) => 
+            hashtbl::remove fragments id,
             publish_ended fragment
-              (String::concat "" (list::rev fragment.values)))
+              (String::concat "" (list_::rev fragment.values)))
       ids
   end_all publisher.text_fragments (fun fragment text ->
       text_ended publisher.producer /*~*/session_id: publisher.session_id
@@ -643,19 +694,21 @@ pub fn turn_flush_fragments(publisher: _) {
         tool_input_ended publisher.producer
           /*~*/session_id: publisher.session_id
           /*~*/assistant_message_id: publisher.assistant_message_id id
-          /*~*/text: (String::concat "" (list::rev tool.input_text))
+          /*~*/text: (String::concat "" (list_::rev tool.input_text))
       })
     publisher.tools
 
 /* SessionUsage.record(usage, model.cost): provider-reported cost
    wins, catalog pricing is the fallback, tokens are context-sized.
    A finish without usage records zero cost/tokens (step.ts). */
-}
-pub fn turn_recorded(publisher: _, usage: Turn.usage option) {
+
+
+}}}
+pub fn turn_recorded(publisher: RtAny, usage: Option<RtAny>) {
   let mut usage = option::value usage /*~*/default: crate::turn::empty_usage;
   crate::session_usage::record
     {
-      crate::session_usage::non_cached_input_tokens = usage.nonCachedInputTokens;
+      crate::session_usage::non_cached_input_tokens = usage.nonCachedInputTokens,
       cache_read_input_tokens = usage.cacheReadInputTokens;
       cache_write_input_tokens = usage.cacheWriteInputTokens;
       output_tokens = usage.outputTokens;
@@ -667,53 +720,57 @@ pub fn turn_recorded(publisher: _, usage: Turn.usage option) {
     }
     publisher.costs
 
+
 }
-pub fn turn_tokens_json_of(recorded: _) {
+pub fn turn_tokens_json_of(recorded: RtAny) {
   crate::session_cmd::json_of_message_json
-    (crate::message_json::tokens_to_json recorded.crate::session_usage::tokens)
+    (crate::message_json::tokens_to_json recorded.crate::session_usage::Tokens)
 
 /* step.ts terminal snapshot: capture at settlement; files is the
    start->end diff, [] when unchanged, omitted when either capture
    is missing or the diff fails. Caller holds the mutex. */
+
 }
-pub fn turn_end_snapshot(publisher: _) {
+pub fn turn_end_snapshot(publisher: RtAny) {
   let mut start = turn_join_start_snapshot publisher;
   let mut snapshot = 
     match publisher.capture_snapshot {
-    Some capture => (/*RT-TODO: try*/ capture () { // RT-TODO: with _ -> None)
+    Some(capture) => (/*RT-TODO: try*/ capture () { // RT-TODO: with _ -> None)
     None => None
   let mut files = 
-    match (start, snapshot, publisher.snapshot_files) {
-    Some from, Some to_, Some files => 
+    match (start, Snapshot, publisher.snapshot_files) {
+    Some(from), Some(to_), Some(files) => 
         if from = to_ { Some []
         } else { (/*RT-TODO: try*/ files from to_ { // RT-TODO: with _ -> None)
     _ => None
-  (snapshot, files)
+  (snapshot, Files)
 
 /* Step.Ended / Step.Failed for the recorded finish/failure, once
    tools have settled. Caller holds the mutex. */
-}
-pub fn turn_publish_step_terminal(publisher: _) {
+
+
+}}}}}}
+pub fn turn_publish_step_terminal(publisher: RtAny) {
   match (publisher.failure, publisher.pending_finish) {
-  Some error, finish => 
+  Some(error), finish => 
       publisher.failure <- None;
       publisher.pending_finish <- None;
       turn_start_assistant publisher;
-      let snapshot = |__arg0, files| { turn_end_snapshot publisher in };
+      let snapshot = |__arg0, files| { turn_end_snapshot publisher }
       let finish = |__arg0, __arg1, __arg2, __arg3, tokens| {  };
         match finish {
-        Some (details, usage, native) => 
+        Some (details, Usage, Native) => 
             let mut recorded = turn_recorded publisher usage;
             ( (if details.crate::turn::reason = crate::turn::Content_filter {
-                 Some "content-filter"
+                 Some("content-filter")
                } else { None),
               details.raw,
               json_of_native native,
-              Some recorded.cost,
+              Some(recorded).cost,
               Some (turn_tokens_json_of recorded) )
         None => (None, None, None, None, None)
       publisher.settled_snapshot <-
-        (match (publisher.start_snapshot, snapshot, files) {
+        (match (publisher.start_snapshot, Snapshot, Files) {
          None, None, None => None
          start, end_, files => 
              Some { crate::message::start; end_; files });
@@ -722,18 +779,18 @@ pub fn turn_publish_step_terminal(publisher: _) {
       step_failed publisher.producer /*~*/session_id: publisher.session_id
         /*~*/assistant_message_id: publisher.assistant_message_id error
         ?finish ?raw_finish ?native ?cost ?tokens ?snapshot ?files ()
-  None, Some (details, usage, native) => 
+  None, Some (details, Usage, Native) => 
       publisher.pending_finish <- None;
       turn_start_assistant publisher;
-      let snapshot = |__arg0, files| { turn_end_snapshot publisher in };
+      let snapshot = |__arg0, files| { turn_end_snapshot publisher }
       let mut recorded = turn_recorded publisher usage;
       publisher.settled_snapshot <-
-        (match (publisher.start_snapshot, snapshot, files) {
+        (match (publisher.start_snapshot, Snapshot, Files) {
          None, None, None => None
          start, end_, files => 
              Some { crate::message::start; end_; files });
       publisher.settled_raw_finish <- details.raw;
-      publisher.settled_cost <- Some recorded.cost;
+      publisher.settled_cost <- Some(recorded).cost;
       step_ended publisher.producer /*~*/session_id: publisher.session_id
         /*~*/assistant_message_id: publisher.assistant_message_id
         /*~*/finish: (crate::turn::finish_reason_to_string details.reason)
@@ -742,4 +799,6 @@ pub fn turn_publish_step_terminal(publisher: _) {
         ?snapshot ?files ()
   None, None => ()
 
-}
+
+
+}}}}}}

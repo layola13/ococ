@@ -54,22 +54,23 @@ pub fn mem_total_kb_stub() { panic!("RT-STUB mem_total_kb_stub") } // RT-TODO: s
 
 
 pub fn mem_total_kb() {
-  match mem_total_kb_stub () /*RT-TODO with*/ kb if /*RT-TODO guard*/ kb > 0 -> Some kb | _ -> None
+  match mem_total_kb_stub () { kb if kb > 0 => Some(kb), _ => None }
 
 // Pure identity decision, testable on any host.
 }
 
 
 pub fn os_of<T0, T1>(os_type: T0, uname_sysname: T1) {
-  match os_type /*RT-TODO with*/
-  "Win32" => Windows
-  "Cygwin" => Cygwin
-  _: > (
-      match uname_sysname /*RT-TODO with*/
-      "Darwin" => Darwin
-      "Linux" => Linux
-      _: > Other_unix)
-}
+  match os_type {
+  "Win32" => Windows,
+  "Cygwin" => Cygwin,
+  _ => (
+      match uname_sysname {
+      "Darwin" => Darwin,
+      "Linux" => Linux,
+      _ => Other_unix),
+      },
+}}
 
 
 pub fn os_type_string() {
@@ -78,7 +79,7 @@ pub fn os_type_string() {
 
 
 pub fn os() {
- os_of /*RT-TODO label*/ os_type: crate::sys::os_type /*RT-TODO label*/ uname_sysname: (uname_field 0)
+ os_of , crate::sys::os_type , (uname_field 0)
 } // RT-TODO: value binding, call-site shape
 
 
@@ -106,7 +107,7 @@ pub fn is_linux() {
 
 
 pub fn is_posix() {
- !is_windows
+ not is_windows
 
 // Windows-shaped filesystem rules (permission policy): native
 // Win32 and Cygwin both ignore case.
@@ -123,8 +124,8 @@ pub fn case_insensitive_fs() {
 
 pub fn is_wsl() {
   is_linux
-  && (crate::sys::getenv_opt "WSL_DISTRO_NAME" != None
-      || crate::sys::getenv_opt "WSL_INTEROP" != None)
+  && (crate::sys::getenv_opt("WSL_DISTRO_NAME") != None
+      || crate::sys::getenv_opt("WSL_INTEROP") != None)
 
 // Android/Termux: uname still says Linux and the process/path
 // semantics are POSIX, so [os] stays Linux; what moves is the
@@ -137,14 +138,14 @@ pub fn is_wsl() {
 
 
 pub fn termux_prefix_of<T0>(getenv: T0) {
-  match getenv "PREFIX" /*RT-TODO with*/
-  | Some prefix
+  match getenv "PREFIX" {
+  | Some(prefix)
     if /*RT-TODO guard*/ prefix != ""
          && (getenv "TERMUX_VERSION" != None
-            | crate::filename::basename (crate::filename::dirname prefix) = "files") =>
-      Some prefix
-  _: > None
-}
+            | crate::filename::basename((crate::filename::dirname(prefix))) = "files") =>
+      Some(prefix)
+  _ => None,
+}}
 
 
 pub fn termux_prefix() {
@@ -158,25 +159,25 @@ pub fn is_termux() {
 
 
 pub fn is_android() {
- is_termux || crate::sys::file_exists "/system/bin/linker64"
+ is_termux || crate::sys::file_exists("/system/bin/linker64")
 
 // Real Android vs termux-docker: the container fakes the
 // Termux prefix and /system/bin/linker64 (a glibc ld.so stub
 // that prints its helper banner and exits), but direct
 // execve works there and linker64 rewriting breaks it.
 // Real devices have /system/build.prop and an Android
-// kernel release string.
+// kernel release string_.
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn is_real_android() {
   is_termux
-  && (crate::sys::file_exists "/system/build.prop"
+  && (crate::sys::file_exists("/system/build.prop")
       ||
-      let release = crate::string::lowercase_ascii (uname_field 2) ;
+      let release = crate::string::lowercase_ascii((uname_field 2)) ;
       let /*RT-TODO rec*/ contains i =
-        i + 7 <= crate::string::length release
-        && (crate::string::sub release i 7 = "android" || contains (i + 1))
+        i + 7 <= crate::string::length(release)
+        && (crate::string::sub(release, i, 7) = "android" || contains (i + 1))
       ;
       contains 0)
 
@@ -222,22 +223,24 @@ pub mod android {
 
 
 pub fn node_platform() {
-  match os /*RT-TODO with*/
-  Windows => "win32"
-  Cygwin => "cygwin"
-  Darwin => "darwin"
-  Linux => "linux"
+  match os {
+  Windows => "win32",
+  Cygwin => "cygwin",
+  Darwin => "darwin",
+  Linux => "linux",
   Other_unix => "unix"
 
 // process.arch spelling, pure for tests.
+  }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn arch_of_machine<T0>(machine: T0) {
-  match crate::string::lowercase_ascii machine /*RT-TODO with*/
-  "x86_64" | "amd64" => "x64"
-  "aarch64" | "arm64" => "arm64"
-  "i386" | "i686" | "x86" => "ia32"
+  match crate::string::lowercase_ascii(machine) {
+  "x86_64" | "amd64" => "x64",
+  "aarch64" | "arm64" => "arm64",
+  "i386" | "i686" | "x86" => "ia32",
+  }
   other: > other
 }
 
@@ -248,39 +251,45 @@ pub fn arch() {
 
 
 pub fn path_sep() {
- if is_windows { /*RT-TODO if-then*/ '\\' } else { /*RT-TODO else*/ '/'
+ if is_windows { '\\' } else { '/'
 } // RT-TODO: value binding, call-site shape
 
 
+}
 pub fn path_delimiter() {
- if is_windows { /*RT-TODO if-then*/ ';' } else { /*RT-TODO else*/ ':'
+ if is_windows { ';' } else { ':'
 } // RT-TODO: value binding, call-site shape
 
 
+}
 pub fn exe_suffix() {
- if is_windows { /*RT-TODO if-then*/ ".exe" } else { /*RT-TODO else*/ ""
+ if is_windows { ".exe" } else { ""
 } // RT-TODO: value binding, call-site shape
 
 
+}
 pub fn devnull_path() {
- if is_windows { /*RT-TODO if-then*/ "NUL" } else { /*RT-TODO else*/ "/dev/null"
+ if is_windows { "NUL" } else { "/dev/null"
 } // RT-TODO: value binding, call-site shape
 
 
+}
 pub fn hosts_file_path() {
-  if is_windows { /*RT-TODO if-then*/
+  if is_windows {
     let root =
-      match crate::sys::getenv_opt "SystemRoot" /*RT-TODO with*/
-      Some root => root
+      match crate::sys::getenv_opt("SystemRoot") {
+      Some(root) => root,
       None => (
-          match crate::sys::getenv_opt "windir" /*RT-TODO with*/
-          Some root => root
-          None => "C:\\Windows")
+          match crate::sys::getenv_opt("windir") {
+          Some(root) => root,
+          None => "C:\\Windows"),
+          },
+      }
     ;
     crate::filename::concat
-      (crate::filename::concat (crate::filename::concat root "System32") "drivers")
-      (crate::filename::concat "etc" "hosts")
-  } else { /*RT-TODO else*/ "/etc/hosts"
+      (crate::filename::concat((crate::filename::concat(root, "System32")), "drivers"))
+      (crate::filename::concat("etc", "hosts"))
+  } else { "/etc/hosts"
 
 // Diagnostic log hook: Process.kill logging used to call
 // Debug_log directly, but Debug_log needs Paths, which would
@@ -290,7 +299,8 @@ pub fn hosts_file_path() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn log_hook<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string -> unit)*/, ref: T2) {
+}
+pub fn log_hook<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_ -> unit)*/, ref_: T2) {
  (|_| ())
 }
 
@@ -301,7 +311,7 @@ pub fn set_log_hook<T0>(hook: T0) {
 
 
 pub fn logf<T0>(fmt: T0) {
- crate::printf::ksprintf (|line| log_hook line) fmt
+ crate::printf::ksprintf((|line| log_hook line), fmt)
 }
 
 
@@ -318,48 +328,50 @@ pub mod ca {
     }
 
     pub fn env_vars() {
-     [ "SQREQUEST_CA_FILE"; "SSL_CERT_FILE" ]
+     [ "SQREQUEST_CA_FILE", "SSL_CERT_FILE" ]
     } // RT-TODO: value binding, call-site shape
 
-    pub fn bundle_candidates_for() {
-     match /*RT-TODO function*/
-      Windows => Vec::new()
-      Darwin => [ "/etc/ssl/cert.pem" ]
+    pub fn bundle_candidates_for<T0>(arg0: T0) {     match arg0 {
+      Windows => Vec::new(),
+      Darwin => [ "/etc/ssl/cert.pem" ],
       Linux | Cygwin | Other_unix =>
           [
-            "/etc/ssl/certs/ca-certificates.crt";
-            "/etc/pki/tls/certs/ca-bundle.crt";
-            "/etc/ssl/cert.pem";
-          ]
+            "/etc/ssl/certs/ca-certificates.crt",
+            "/etc/pki/tls/certs/ca-bundle.crt",
+            "/etc/ssl/cert.pem",
+          ],
+     }
     } // RT-TODO: value binding, call-site shape
 
     pub fn source_for<T0, T1>(os: T0, getenv: T1) {
       match
         crate::list::find_map
           (|var|
-            match getenv var /*RT-TODO with*/
-            Some path if /*RT-TODO guard*/ path != "" => Some path
-            _: > None)
+            match getenv var {
+            Some(path) if path != "" => Some(path),
+            _ => None),
+            }
           env_vars
       /*RT-TODO with*/
-      Some path => Env_file path
+      Some(path) => Env_file path
       None => (
           // Termux ca-certificates bundle lives under PREFIX;
 // Android has no /etc/ssl bundle to fall back to.
           let termux_candidates =
-            match termux_prefix_of getenv /*RT-TODO with*/
-            Some prefix => [ prefix  /*RT-TODO concat*/ +  "/etc/tls/cert.pem" ]
-            None => Vec::new()
+            match termux_prefix_of getenv {
+            Some(prefix) => [ prefix  /*RT-TODO concat*/ +  "/etc/tls/cert.pem" ],
+            None => Vec::new(),
+            }
           ;
-          match termux_candidates /*RT-TODO append*/ + bundle_candidates_for os /*RT-TODO with*/
-          Vec::new() => System_store
+          match termux_candidates /*RT-TODO append*/ + bundle_candidates_for os {
+          Vec::new() => System_store,
+          }
           candidates: > Bundle candidates)
     }
 
     pub fn source() {
      source_for os crate::sys::getenv_opt
-    }
-}
+}}
 
 
 pub mod paths {
@@ -402,37 +414,40 @@ pub fn is_win32<T0>(os_type: T0) {
 
 
 pub fn join<T0, T1>(dir: T0, name: T1) {
-  if dir = "" { /*RT-TODO if-then*/ name
-  } else { /*RT-TODO else*/ if dir.[crate::string::length dir - 1] = '/' { /*RT-TODO if-then*/ dir  /*RT-TODO concat*/ +  name
-  } else { /*RT-TODO else*/ dir  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  name
+  if dir = "" { name
+  } else { if dir.[crate::string::length(dir) - 1] = '/' { dir  /*RT-TODO concat*/ +  name
+  } else { dir  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  name
 
 // path.win32.join for the appended segment: a root already
 // ending in either separator takes the name directly.
 }
 
 
+}}
 pub fn join_win32<T0, T1>(dir: T0, name: T1) {
-  if dir = "" { /*RT-TODO if-then*/ name
-  } else { /*RT-TODO else*/
-    let last = dir.[crate::string::length dir - 1] ;
-    if last = '\\' || last = '/' { /*RT-TODO if-then*/ dir  /*RT-TODO concat*/ +  name } else { /*RT-TODO else*/ dir  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  name
+  if dir = "" { name
+  } else {
+    let last = dir.[crate::string::length(dir) - 1] ;
+    if last = '\\' || last = '/' { dir  /*RT-TODO concat*/ +  name } else { dir  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  name
 }
 
 
+}}
 pub fn join_for<T0, T1, T2>(win32: T0, dir: T1, name: T2) {
-  if win32 { /*RT-TODO if-then*/ join_win32 dir name } else { /*RT-TODO else*/ join dir name
+  if win32 { join_win32 dir name } else { join dir name
 }
 
 
+}
 pub fn join_all<T0, T1>(dir: T0, parts: T1) {
- crate::list::fold_left join dir parts
+ crate::list::fold_left(join, dir, parts)
 }
 
 
 pub fn join_all_for<T0, T1, T2>(win32: T0, dir: T1, parts: T2) {
-  crate::list::fold_left (join_for win32) dir parts
+  crate::list::fold_left((join_for win32), dir, parts)
 
-// JavaScript [process.env.X || fallback]: empty string falls back.
+// JavaScript [process.env.X || fallback]: empty string_ falls back.
 }
 
 
@@ -449,19 +464,20 @@ pub fn env_or<T0, T1, T2>(env: T0, name: T1, fallback: T2) {
 
 pub fn resolve_path<T0, T1>(base: T0, name: T1) {
   let path =
-    if crate::string::length name > 0 && name.[0] = '/' { /*RT-TODO if-then*/ name
-    } else { /*RT-TODO else*/ if crate::string::length base > 0 && base.[0] = '/' { /*RT-TODO if-then*/ join base name
-    } else { /*RT-TODO else*/ join (join (crate::sys::getcwd ()) base) name
+    if crate::string::length(name) > 0 && name.[0] = '/' { name
+    } else { if crate::string::length(base) > 0 && base.[0] = '/' { join base name
+    } else { join (join (crate::sys::getcwd(())) base) name
   ;
-  let parts = crate::string::split_on_char '/' path ;
-  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
-    Vec::new() => crate::list::rev acc
-    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest
+  let parts = crate::string::split_on_char('/', path) ;
+  let /*RT-TODO rec*/ go acc = match arg0 {
+    Vec::new() => crate::list::rev(acc),
+    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest,
     ".." /*RT-TODO cons*/ :: rest => (
-        match acc /*RT-TODO with*/ _ /*RT-TODO cons*/ :: tail -> go tail rest | Vec::new() -> go Vec::new() rest)
-    part /*RT-TODO cons*/ :: rest => go (part /*RT-TODO cons*/ :: acc) rest
+        match acc { [_, tail @ ..] => go tail rest, Vec::new() => go Vec::new() rest), }
+    [part, rest @ ..] => go (part /*RT-TODO cons*/ :: acc) rest,
+  }
   ;
-  "/"  /*RT-TODO concat*/ +  crate::string::concat "/" (go Vec::new() parts)
+  "/"  /*RT-TODO concat*/ +  crate::string::concat("/", (go Vec::new() parts))
 
 // path.win32.resolve(data, filename): drive-absolute
 // ([C:\...] / [C:/...]) and UNC ([\\server\share\...])
@@ -476,93 +492,101 @@ pub fn resolve_path<T0, T1>(base: T0, name: T1) {
 }
 
 
+}}
 pub fn resolve_path_win32<T0, T1>(base: T0, name: T1) {
-  let is_sep c = c = '\\' || c = '/' ;
+  let is_sep = |c| c = '\\' || c = '/' ;
   let is_drive_letter c =
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
   ;
   let split_segments path =
-    crate::string::split_on_char '\\' path
-    |> crate::list::concat_map (crate::string::split_on_char '/')
+    crate::string::split_on_char('\\', path)
+    |> crate::list::concat_map((crate::string::split_on_char('/')))
   ;
   // (root prefix, remaining segments) for an absolute or
 // root-relative path, [None] for a relative one. The prefix
 // ends in a separator for drive/UNC roots.
   let absolute_parts path =
-    let len = crate::string::length path ;
-    if len >= 2 && is_sep path.[0] && is_sep path.[1] { /*RT-TODO if-then*/
+    let len = crate::string::length(path) ;
+    if len >= 2 && is_sep path.[0] && is_sep path.[1] {
       match
-        crate::list::filter (|part| part != "") (split_segments path)
+        crate::list::filter((|part| part != ""), (split_segments path))
       /*RT-TODO with*/
-      server /*RT-TODO cons*/ :: share /*RT-TODO cons*/ :: rest => Some ("\\\\"  /*RT-TODO concat*/ +  server  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  share  /*RT-TODO concat*/ +  "\\", rest)
-      _: > Some ("\\\\", Vec::new())
-    } else { /*RT-TODO else*/ if
+      server /*RT-TODO cons*/ :: share /*RT-TODO cons*/ :: rest => Some("\\\\"  /*RT-TODO concat*/ +  server  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  share  /*RT-TODO concat*/ +  "\\", rest)
+      _ => Some("\\\\", Vec::new())
+    } else { if
       len >= 3 && is_drive_letter path.[0] && path.[1] = ':' && is_sep path.[2]
-    { /*RT-TODO if-then*/
+    {
       Some
-        ( crate::string::make 1 path.[0]  /*RT-TODO concat*/ +  ":\\",
-          split_segments (crate::string::sub path 3 (len - 3)) )
-    } else { /*RT-TODO else*/ if len >= 1 && is_sep path.[0] { /*RT-TODO if-then*/
+        ( crate::string::make(1, path).[0]  /*RT-TODO concat*/ +  ":\\",
+          split_segments (crate::string::sub(path, 3, (len - 3))) )
+    } else { if len >= 1 && is_sep path.[0] {
       // Root-relative: keep the base root, resolved below by
 // the caller passing [base]'s prefix.
-      Some ("", split_segments path)
-    } else { /*RT-TODO else*/ None
+      Some("", split_segments path)
+    } else { None
   ;
   let base_prefix, base_segments =
-    match absolute_parts base /*RT-TODO with*/
-    Some ("", segments) => ("\\", segments)
-    Some parts => parts
+    match absolute_parts base {
+    Some("", segments) => ("\\", segments),
+    Some(parts) => parts,
     None => (
-        match absolute_parts (crate::sys::getcwd ()) /*RT-TODO with*/
-        Some ("", segments) => ("\\", segments /*RT-TODO append*/ + split_segments base)
-        Some (prefix, segments) =>
-            (prefix, segments /*RT-TODO append*/ + split_segments base)
-        None => ("\\", split_segments base))
+        match absolute_parts (crate::sys::getcwd(())) {
+        Some("", segments) => ("\\", segments /*RT-TODO append*/ + split_segments base),
+        Some((prefix, segments)) =>
+            (prefix, segments /*RT-TODO append*/ + split_segments base),
+        None => ("\\", split_segments base)),
+        },
+    }
   ;
   let prefix, segments =
-    match absolute_parts name /*RT-TODO with*/
-    Some ("", segments) => (base_prefix, segments)
-    Some parts => parts
+    match absolute_parts name {
+    Some("", segments) => (base_prefix, segments),
+    Some(parts) => parts,
     None =>
-        let len = crate::string::length name ;
-        if len >= 2 && is_drive_letter name.[0] && name.[1] = ':' { /*RT-TODO if-then*/
-          let drive = crate::string::make 1 name.[0] ;
-          let rest = crate::string::sub name 2 (len - 2) ;
+        let len = crate::string::length(name) ;
+        if len >= 2 && is_drive_letter name.[0] && name.[1] = ':' {
+          let drive = crate::string::make(1, name).[0] ;
+          let rest = crate::string::sub(name, 2, (len - 2)) ;
           if
-            crate::string::length base_prefix >= 2
-            && crate::string::lowercase_ascii (crate::string::sub base_prefix 0 1)
-               = crate::string::lowercase_ascii drive
-          { /*RT-TODO if-then*/ (base_prefix, base_segments /*RT-TODO append*/ + split_segments rest)
-          } else { /*RT-TODO else*/ (drive  /*RT-TODO concat*/ +  ":\\", split_segments rest)
-        } else { /*RT-TODO else*/ (base_prefix, base_segments /*RT-TODO append*/ + split_segments name)
+            crate::string::length(base_prefix) >= 2
+            && crate::string::lowercase_ascii((crate::string::sub(base_prefix, 0, 1)))
+               = crate::string::lowercase_ascii(drive)
+          { (base_prefix, base_segments /*RT-TODO append*/ + split_segments rest)
+          } else { (drive  /*RT-TODO concat*/ +  ":\\", split_segments rest)
+        } else { (base_prefix, base_segments /*RT-TODO append*/ + split_segments name),
+    }
   ;
-  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
-    Vec::new() => crate::list::rev acc
-    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest
+  let /*RT-TODO rec*/ go acc = match arg0 {
+    Vec::new() => crate::list::rev(acc),
+    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest,
     ".." /*RT-TODO cons*/ :: rest => (
-        match acc /*RT-TODO with*/ _ /*RT-TODO cons*/ :: tail -> go tail rest | Vec::new() -> go Vec::new() rest)
-    part /*RT-TODO cons*/ :: rest => go (part /*RT-TODO cons*/ :: acc) rest
+        match acc { [_, tail @ ..] => go tail rest, Vec::new() => go Vec::new() rest), }
+    [part, rest @ ..] => go (part /*RT-TODO cons*/ :: acc) rest,
+  }
   ;
-  prefix  /*RT-TODO concat*/ +  crate::string::concat "\\" (go Vec::new() segments)
+  prefix  /*RT-TODO concat*/ +  crate::string::concat("\\", (go Vec::new() segments))
 }
 
 
+}}}}}
 pub fn resolve_path_for<T0, T1, T2>(win32: T0, base: T1, name: T2) {
-  if win32 { /*RT-TODO if-then*/ resolve_path_win32 base name } else { /*RT-TODO else*/ resolve_path base name
+  if win32 { resolve_path_win32 base name } else { resolve_path base name
 }
 
 
+}
 pub fn database_path_for<T0, T1, T2>(win32: T0, env: T1, data: T2) {
   let filename =
     match env "OPENCODE_DB" /*RT-TODO with*/ Some value -> value | None -> "opencode.db"
   ;
-  if filename = ":memory:" { /*RT-TODO if-then*/ filename
-  } else { /*RT-TODO else*/ resolve_path_for win32 data filename
+  if filename = ":memory:" { filename
+  } else { resolve_path_for win32 data filename
 }
 
 
+}
 pub fn database_path<T0, T1>(env: T0, data: T1) {
- database_path_for /*RT-TODO label*/ win32: false env data
+ database_path_for , false env data
 
 // os.homedir(): $HOME when set and non-empty, else the passwd
 // entry for the current uid. On win32 Node reads USERPROFILE,
@@ -573,40 +597,44 @@ pub fn database_path<T0, T1>(env: T0, data: T1) {
 
 
 pub fn os_home_for<T0, T1>(win32: T0, env: T1) {
-  if win32 { /*RT-TODO if-then*/
-    match env "USERPROFILE" /*RT-TODO with*/
-    Some value if /*RT-TODO guard*/ value != "" => value
-    _: > (
-        match (env "HOMEDRIVE", env "HOMEPATH") /*RT-TODO with*/
-        Some drive, Some path if /*RT-TODO guard*/ drive != "" && path != "" =>
-            drive  /*RT-TODO concat*/ +  path
-        _: > (
-            match env "HOME" /*RT-TODO with*/
-            Some value if /*RT-TODO guard*/ value != "" => value
-            _: > ""))
-  } else { /*RT-TODO else*/
-    match env "HOME" /*RT-TODO with*/
-    Some value if /*RT-TODO guard*/ value != "" => value
-    _: > (
-        /*RT-TODO try*/ (crate::unix::getpwuid (crate::unix::getuid ())).crate::unix::pw_dir
-        /*RT-TODO with*/ Not_found | crate::unix::unix_error _ -> "")
+  if win32 {
+    match env "USERPROFILE" {
+    Some(value) if value != "" => value,
+    _ => (
+        match (env "HOMEDRIVE", env "HOMEPATH") {
+        Some(drive), Some path if drive != "" && path != "" =>
+            drive  /*RT-TODO concat*/ +  path,
+        _ => (
+            match env "HOME" {
+            Some(value) if value != "" => value,
+            _ => "")),
+            },
+        },
+    }
+  } else {
+    match env "HOME" {
+    Some(value) if value != "" => value,
+    _ => (
+        /*RT-TODO try*/ (crate::unix::getpwuid((crate::unix::getuid(())))).crate::unix::pw_dir
+        /*RT-TODO with*/ Not_found | crate::unix::unix_error(_) -> ""),
+}}
+
+
 }
-
-
 pub fn os_home<T0>(env: T0) {
- os_home_for /*RT-TODO label*/ win32: (is_windows) env
+ os_home_for , (is_windows) env
 }
 
 
 pub fn mkdir_p<T0>(dir: T0) {
   let /*RT-TODO rec*/ go path =
-    if path = "" || path = "/" || path = "." { /*RT-TODO if-then*/ ()
-    } else { /*RT-TODO else*/ if crate::sys::file_exists path { /*RT-TODO if-then*/ ()
-    } else { /*RT-TODO else*/ {
-      let parent = crate::filename::dirname path ;
+    if path = "" || path = "/" || path = "." { ()
+    } else { if crate::sys::file_exists(path) { ()
+    } else { {
+      let parent = crate::filename::dirname(path) ;
       // A drive/UNC root is its own parent on win32.
-      if parent != path { /*RT-TODO if-then*/ go parent;
-      /*RT-TODO try*/ crate::unix::mkdir path 0o755 /*RT-TODO with*/ crate::unix::unix_error _ -> ()
+      if parent != path { go parent;
+      /*RT-TODO try*/ crate::unix::mkdir(path, 0)o755 /*RT-TODO with*/ crate::unix::unix_error(_) -> ()
     }
   ;
   go dir
@@ -616,10 +644,11 @@ pub fn mkdir_p<T0>(dir: T0) {
 }
 
 
+}}}
 pub fn ensure_directories<T0>(paths: T0) {
-  crate::list::iter mkdir_p
-    [ paths.data; paths.config; paths.state; paths.log; paths.bin;
-      paths.repos; paths.tmp ]
+  crate::list::iter(mkdir_p)
+    [ paths.data, paths.config, paths.state, paths.log, paths.bin,
+      paths.repos, paths.tmp ]
 }
 
 
@@ -634,7 +663,7 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
   ;
   let root_home = os_home ;
   let data, cache, config_root, state, tmp =
-    if win32 { /*RT-TODO if-then*/ {
+    if win32 { {
       // %APPDATA% is the roaming root (config), %LOCALAPPDATA%
 // the local root (data, with cache/state nested under
 // the app directory so the three do not collide).
@@ -642,11 +671,11 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
 // variables are unset.
       let roaming =
         env_or env "APPDATA"
-          (join_all_for win32 root_home [ "AppData"; "Roaming" ])
+          (join_all_for win32 root_home [ "AppData", "Roaming" ])
       ;
       let local =
         env_or env "LOCALAPPDATA"
-          (join_all_for win32 root_home [ "AppData"; "Local" ])
+          (join_all_for win32 root_home [ "AppData", "Local" ])
       ;
       let data =
         join_for win32
@@ -654,9 +683,10 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
           "opencode"
       ;
       let cache =
-        match env "XDG_CACHE_HOME" /*RT-TODO with*/
-        Some value if /*RT-TODO guard*/ value != "" => join_for win32 value "opencode"
-        _: > join_all_for win32 local [ "opencode"; "cache" ]
+        match env "XDG_CACHE_HOME" {
+        Some(value) if value != "" => join_for win32 value "opencode",
+        _ => join_all_for win32 local [ "opencode", "cache" ],
+        }
       ;
       let config_root =
         join_for win32
@@ -664,9 +694,10 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
           "opencode"
       ;
       let state =
-        match env "XDG_STATE_HOME" /*RT-TODO with*/
-        Some value if /*RT-TODO guard*/ value != "" => join_for win32 value "opencode"
-        _: > join_all_for win32 local [ "opencode"; "state" ]
+        match env "XDG_STATE_HOME" {
+        Some(value) if value != "" => join_for win32 value "opencode",
+        _ => join_all_for win32 local [ "opencode", "state" ],
+        }
       ;
       // os.tmpdir() on win32: TMP, then TEMP. TMPDIR is kept
 // after them so an explicit POSIX-style override still
@@ -678,11 +709,11 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
       ;
       (data, cache, config_root, state, join_for win32 tmp_base "opencode")
     }
-    } else { /*RT-TODO else*/ {
+    } else { {
       let data =
         join
           (env_or env "XDG_DATA_HOME"
-             (join_all root_home [ ".local"; "share" ]))
+             (join_all root_home [ ".local", "share" ]))
           "opencode"
       ;
       let cache =
@@ -696,7 +727,7 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
       let state =
         join
           (env_or env "XDG_STATE_HOME"
-             (join_all root_home [ ".local"; "state" ]))
+             (join_all root_home [ ".local", "state" ]))
           "opencode"
       ;
       let tmp = join (env_or env "TMPDIR" "/tmp") "opencode" ;
@@ -706,9 +737,10 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
   // cli/index.ts passes OPENCODE_CONFIG_DIR only when truthy,
 // so an empty value falls back to the config root.
   let config =
-    match env "OPENCODE_CONFIG_DIR" /*RT-TODO with*/
-    Some value if /*RT-TODO guard*/ value != "" => value
-    _: > config_root
+    match env "OPENCODE_CONFIG_DIR" {
+    Some(value) if value != "" => value,
+    _ => config_root,
+    }
   ;
   {
     home;
@@ -721,12 +753,12 @@ pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
     log:  join_for win32 data "log";
     repos:  join_for win32 data "repos";
     db:  database_path_for win32 env data;
-  }
+}}
+
+
 }
-
-
 pub fn of_env<T0>(env: T0) {
- of_env_for /*RT-TODO label*/ os_type: os_type_string env
+ of_env_for , os_type_string env
 }
 
 
@@ -739,28 +771,28 @@ pub fn current() {
 
 pub fn entries<T0>(paths: T0) {
   [
-    ("home", paths.home);
-    ("data", paths.data);
-    ("cache", paths.cache);
-    ("config", paths.config);
-    ("state", paths.state);
-    ("tmp", paths.tmp);
-    ("bin", paths.bin);
-    ("log", paths.log);
-    ("repos", paths.repos);
-    ("db", paths.db);
+    ("home", paths.home),
+    ("data", paths.data),
+    ("cache", paths.cache),
+    ("config", paths.config),
+    ("state", paths.state),
+    ("tmp", paths.tmp),
+    ("bin", paths.bin),
+    ("log", paths.log),
+    ("repos", paths.repos),
+    ("db", paths.db),
   ]
 }
 
 
 pub fn names() {
-  [ "db"; "home"; "data"; "config"; "cache"; "state"; "tmp"; "bin"; "log";
+  [ "db", "home", "data", "config", "cache", "state", "tmp", "bin", "log",
     "repos" ]
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn get<T0, T1>(paths: T0, name: T1) {
- crate::list::assoc_opt name (entries paths)
+ crate::list::assoc_opt(name, (entries paths))
 
 // global.ts acquire: data/config/state/log/bin/repos/tmp are
 // created recursively on every CLI start (even --help).
@@ -769,24 +801,23 @@ pub fn get<T0, T1>(paths: T0, name: T1) {
 
 pub fn ensure_dirs<T0>(paths: T0) {
   let /*RT-TODO rec*/ mkdir_p dir =
-    if dir != "" && dir != "." && dir != "/" { /*RT-TODO if-then*/ {
-      if !(crate::sys::file_exists dir) { /*RT-TODO if-then*/ {
-        let parent = crate::filename::dirname dir ;
-        if parent != dir { /*RT-TODO if-then*/ mkdir_p parent;
-        /*RT-TODO try*/ crate::unix::mkdir dir 0o755
-        /*RT-TODO with*/ crate::unix::unix_error (crate::unix::e_e_x_i_s_t, _, _) -> ()
-      }
-    }
+    if dir != "" && dir != "." && dir != "/" { {
+      if !(crate::sys::file_exists(dir)) { {
+        let parent = crate::filename::dirname(dir) ;
+        if parent != dir { mkdir_p parent;
+        /*RT-TODO try*/ crate::unix::mkdir(dir, 0)o755
+        /*RT-TODO with*/ crate::unix::unix_error((crate::unix::e_e_x_i_s_t, _, _)) -> ()
+}}
   ;
   crate::list::iter
     (|dir| /*RT-TODO try*/ mkdir_p dir /*RT-TODO with*/ _ -> ())
-    [ paths.data; paths.config; paths.state; paths.log; paths.bin;
-      paths.repos; paths.tmp ]
+    [ paths.data, paths.config, paths.state, paths.log, paths.bin,
+      paths.repos, paths.tmp ]
 
-}
-}
+}}
 
 
+}}
 pub mod which {
     // util/which.ts (read as plain text): PATH search with the global
 // bin directory appended, Windows Path/PathExt casing fallbacks and
@@ -808,44 +839,48 @@ pub fn is_app_execution_alias<T0>(file: T0) {
   is_windows
   &&
   /*RT-TODO try*/
-    app_execution_alias_kind /*RT-TODO label*/ os_type: os_type_string
-      (crate::unix::lstat file).crate::unix::st_kind
-  /*RT-TODO with*/ crate::unix::unix_error _ -> false
+    app_execution_alias_kind , os_type_string
+      (crate::unix::lstat(file)).crate::unix::st_kind
+  /*RT-TODO with*/ crate::unix::unix_error(_) -> false
 }
 
 
 pub fn is_executable<T0>(path: T0) {
   /*RT-TODO try*/
-    let stat = crate::unix::stat path ;
+    let stat = crate::unix::stat(path) ;
     stat.crate::unix::st_kind = crate::unix::s__r_e_g
     && (is_windows
         ||
-        (crate::unix::access path [ crate::unix::x__o_k ];
+        (crate::unix::access(path, [ crate::unix::x__o_k ]);
          true))
-  /*RT-TODO with*/ crate::unix::unix_error _ -> is_app_execution_alias path
+  /*RT-TODO with*/ crate::unix::unix_error(_) -> is_app_execution_alias path
 }
 
 
 pub fn which<T0, T1, T2>(env: T0, bin: T1, cmd: T2) {
   let getenv name =
-    match env /*RT-TODO with*/
-    Some env => crate::list::assoc_opt name env
-    None => crate::sys::getenv_opt name
+    match env {
+    Some(env) => crate::list::assoc_opt(name, env),
+    None => crate::sys::getenv_opt(name),
+    }
   ;
   let base =
-    match getenv "PATH" /*RT-TODO with*/
-    Some path => path
+    match getenv "PATH" {
+    Some(path) => path,
     None => (
-        match getenv "Path" /*RT-TODO with*/
-        Some path => path
+        match getenv "Path" {
+        Some(path) => path,
         None => (
-            match crate::sys::getenv_opt "PATH" /*RT-TODO with*/
-            Some path => path
-            None => crate::option::value (crate::sys::getenv_opt "Path") /*RT-TODO label*/ default: ""))
+            match crate::sys::getenv_opt("PATH") {
+            Some(path) => path,
+            None => crate::option::value((crate::sys::getenv_opt("Path"))) , "")),
+            },
+        },
+    }
   ;
-  let separator = if is_windows { /*RT-TODO if-then*/ ';' } else { /*RT-TODO else*/ ':' ;
+  let separator = if is_windows { ';' } else { ':' ;
   let directories =
-    crate::string::split_on_char separator base
+    crate::string::split_on_char(separator, base)
     /*RT-TODO append*/ + (match bin /*RT-TODO with*/ Some bin if /*RT-TODO guard*/ bin != "" -> [ bin ] | _ -> Vec::new())
     // Bundled dependencies ship next to the executable in the
 // Windows zip (sqlite3.exe/zstd.exe) and the macOS tarball;
@@ -853,45 +888,46 @@ pub fn which<T0, T1, T2>(env: T0, bin: T1, cmd: T2) {
 // Windows, so discovery must too or the deps gate reports
 // them missing on a clean machine.  Linux keeps PATH+bin
 // only (system deps, never bundled).
-    /*RT-TODO append*/ +     if is_windows || is_darwin || is_termux { /*RT-TODO if-then*/
-      [ crate::filename::dirname crate::sys::executable_name ]
-    } else { /*RT-TODO else*/ Vec::new()
+    /*RT-TODO append*/ +     if is_windows || is_darwin || is_termux {
+      [ crate::filename::dirname(crate)::sys::executable_name ]
+    } else { Vec::new()
   ;
   let extensions =
-    if !is_windows { /*RT-TODO if-then*/ [ "" ]
-    } else { /*RT-TODO else*/
+    if !is_windows { [ "" ]
+    } else {
       let pathext =
-        match getenv "PATHEXT" /*RT-TODO with*/
-        Some value if /*RT-TODO guard*/ value != "" => value
-        _: > ".COM;.EXE;.BAT;.CMD"
+        match getenv "PATHEXT" {
+        Some(value) if value != "" => value,
+        _ => ".COM;.EXE;.BAT;.CMD",
+        }
       ;
-      "" /*RT-TODO cons*/ :: (crate::string::split_on_char ';' pathext
-             |> crate::list::map crate::string::lowercase_ascii)
+      "" /*RT-TODO cons*/ :: (crate::string::split_on_char(';', pathext)
+             |> crate::list::map(crate)::string::lowercase_ascii)
   ;
   let has_separator =
-    crate::string::contains cmd '/' || (is_windows && crate::string::contains cmd '\\')
+    crate::string::contains(cmd, '/') || (is_windows && crate::string::contains(cmd, '\\'))
   ;
-  if has_separator { /*RT-TODO if-then*/
+  if has_separator {
     extensions
-    |> crate::list::find_map (|ext|
+    |> crate::list::find_map((|ext|)
            let candidate = cmd  /*RT-TODO concat*/ +  ext ;
-           if is_executable candidate { /*RT-TODO if-then*/ Some candidate } else { /*RT-TODO else*/ None)
-  } else { /*RT-TODO else*/
+           if is_executable candidate { Some candidate } else { None)
+  } else {
     directories
-    |> crate::list::find_map (|directory|
-           let directory = if directory = "" { /*RT-TODO if-then*/ "." } else { /*RT-TODO else*/ directory ;
+    |> crate::list::find_map((|directory|)
+           let directory = if directory = "" { "." } else { directory ;
            extensions
-           |> crate::list::find_map (|ext|
+           |> crate::list::find_map((|ext|)
                   let candidate =
-                    crate::filename::concat directory (cmd  /*RT-TODO concat*/ +  ext)
+                    crate::filename::concat(directory, (cmd  /*RT-TODO concat*/ +  ext))
                   ;
-                  if is_executable candidate { /*RT-TODO if-then*/ Some candidate
-                  } else { /*RT-TODO else*/ None))
+                  if is_executable candidate { Some(candidate)
+                  } else { None))
 
-}
-}
+}}
 
 
+}}}}}}
 pub mod process {
     // Platform process spawning (Windows stage 2).
 //

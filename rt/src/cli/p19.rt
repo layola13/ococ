@@ -9,7 +9,7 @@ pub type RtAny = String;
    normal turn, so the prompt cache is reused) with the summary
    prompt appended, or the flattened transcript when deliver()
    shrinks; usage is recorded with SessionUsage.record against
-   the selected model's catalog cost. Events publish on the
+   the selected modelRtAny catalog cost. Events publish on the
    server bus when serving. One executor per context so wake
    coalescing sees the active drain. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, list append, match arms/application
@@ -22,7 +22,7 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
           executor
 
     and build_compaction_executor ctx =
-      /* selectModel: compaction agent's model when configured, else
+      /* selectModel: compaction agentRtAny model when configured, else
          the session model, else the default model. */
       let compaction_agent_model =
         match crate::agent::resolve ctx.agents (Some "compaction") with
@@ -119,7 +119,7 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
             }
         | None -> { crate::compaction::context = 0; input = 0; output = 0 }
       ;
-      let output_cap : (string, int) rt_hashtbl_t = rt_hashtbl_create 8 ;
+      let output_cap : (String, int) rt_hashtbl_t = rt_hashtbl_create 8 ;
       let summarize ~on_delta ~session_id ~messages =
         let session = crate::session_store::get ctx.store session_id ;
         let agent_id =
@@ -158,7 +158,7 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
             step = 1;
             attempt = 1;
             last_step = false;
-            /* Same system prefix as the session's normal turn:
+            /* Same system prefix as the sessionRtAny normal turn:
                the unchanged window then reuses the prompt cache. */
             system =
               system_parts_for
@@ -210,20 +210,20 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
            the template prompt tells the model not to call them,
            and a tool-call reply would fail the template as
            before), prompt_tool_names:[] keeps the system prompt
-           shape unchanged, compaction kind, and this session's
+           shape unchanged, compaction kind, and this sessionRtAny
            fitOutput cap carried on the config only. */
-        let result =
+        let result_ =
           crate::runner_routing::stream
             on_event: (function
-              | Turn.Text_delta { text = delta; _ } ->
+              | crate::turn::Text_delta { text = delta; _ } ->
                   rt_buffer_add_string text delta;
                   rt_option_iter (fun on_delta -> on_delta delta) on_delta
-              | Turn.Step_finish { usage = reported; _ }
-              | Turn.Finish { usage = reported; _ } ->
+              | crate::turn::Step_finish { usage = reported; _ }
+              | crate::turn::Finish { usage = reported; _ } ->
                   rt_option_iter (fun reported -> usage = Some reported) reported
               | _ -> ())
             (runner_config ?session
-               tools: (crate::runner_provider::agent_shape_tools ())
+               tools: ( crate_::runner_provider::agent_shape_tools ())
                prompt_tool_names: [] kind: "compaction"
                output_cap: (rt_hashtbl_find_opt output_cap session_id)
                ctx)
@@ -239,8 +239,8 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
         | Error error -> Error (error, recorded ())
       ;
       /* Resolved model settings (model-resolver prepare): provider
-         settings overlaid with the model's compaction/cache/encoding
-         settings, then the variant's (a variant can't change the
+         settings overlaid with the modelRtAny compaction/cache/encoding
+         settings, then the variantRtAny (a variant canRtAny change the
          prompt cache). */
       let settings_of (model : crate::message::model_ref) =
         match
@@ -275,20 +275,20 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
       ;
       let native_of model =
         match crate::runner_provider::json_field "compaction" (settings_of model) with
-        | Some (Json.Object fields) ->
-            rt_list_assoc_opt "type" fields = Some (Json.String "native")
+        | Some (crate::json::Object fields) ->
+            rt_list_assoc_opt "type" fields = Some (crate::json::String "native")
         | _ -> false
       ;
       let cache_ttl_of model =
         match crate::runner_provider::json_field "cache" (settings_of model) with
-        | Some (Json.Object fields) -> (
+        | Some (crate::json::Object fields) -> (
             match rt_list_assoc_opt "ttl" fields with
-            | Some (Json.String ttl) -> Some ttl
+            | Some (crate::json::String ttl) -> Some ttl
             | _ -> None)
         | _ -> None
       ;
       /* compactNatively: the unchanged window through the session
-         model's route; retained user messages within keep precede a
+         modelRtAny route; retained user messages within keep precede a
          trigger checkpoint (recentUserMessages). */
       let native_compact ~session_id ~messages ~keep budget: _ =
         let session = crate::session_store::get ctx.store session_id ;
@@ -372,17 +372,17 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
       crate::compaction_exec::create deep: ctx.deep store: ctx.store
         ops: 
           {
-            (crate::compaction_exec::default_ops summarize: (summarize on_delta: None)) with
+            ( crate_::compaction_exec::default_ops summarize: (summarize on_delta: None)) with
             publish =
               (fun event ->
                 (match event with
-                | Compaction_exec.Compaction_ended { session_id; _ } -> (
+                | crate::compaction_exec::Compaction_ended { session_id; _ } -> (
                     /* InstructionState.advanceEpoch on compaction end. */
                     match ctx.wired with
                     | Some wired ->
                         ignore
-                          (crate::sqlite_store::instruction_advance_epoch_current
-                             (crate::store_wiring::db wired) session_id)
+                          ( crate_::sqlite_store::instruction_advance_epoch_current
+                             ( crate_::store_wiring::db wired) session_id)
                     | None -> ())
                 | _ -> ());
                 match *goal_event_producer with
@@ -454,44 +454,44 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
                 let codemode =
                   crate::codemode_exec::all_running_jobs ()
                   |> rt_list_map (fun (job : crate::codemode_exec::job_info) ->
-                         Message.Object
-                           [ ("kind", Message.String "codemode");
-                             ("sessionID", Message.String job.session_id);
-                             ("jobID", Message.String job.id) ])
+                         crate::message::Object
+                           [ ("kind", crate::message::String "codemode");
+                             ("sessionID", crate::message::String job.session_id);
+                             ("jobID", crate::message::String job.id) ])
                 ;
                 let media_shell =
                   crate::background_jobs::all_running ()
                   |> rt_list_map (fun (job : crate::background_jobs::job) ->
                          match job.kind with
-                         | Background_jobs.Shell ->
-                             Message.Object
+                         | crate::background_jobs::Shell ->
+                             crate::message::Object
                                [
-                                 ("kind", Message.String "shell");
-                                 ("sessionID", Message.String job.session_id);
-                                 ("shellID", Message.String job.id);
+                                 ("kind", crate::message::String "shell");
+                                 ("sessionID", crate::message::String job.session_id);
+                                 ("shellID", crate::message::String job.id);
                                  ( "command",
-                                   Message.String
+                                   crate::message::String
                                      (rt_option_value job.command default: "") );
                                ]
-                         | Background_jobs.Image ->
-                             Message.Object
+                         | crate::background_jobs::Image ->
+                             crate::message::Object
                                [
-                                 ("kind", Message.String "image");
-                                 ("sessionID", Message.String job.session_id);
+                                 ("kind", crate::message::String "image");
+                                 ("sessionID", crate::message::String job.session_id);
                                  ( "path",
-                                   Message.String
+                                   crate::message::String
                                      (rt_option_value job.path default: "") );
                                  ( "model",
-                                   Message.String
+                                   crate::message::String
                                      (rt_option_value job.model default: "") );
                                ]
-                         | Background_jobs.Video ->
-                             Message.Object
+                         | crate::background_jobs::Video ->
+                             crate::message::Object
                                [
-                                 ("kind", Message.String "video");
-                                 ("sessionID", Message.String job.session_id);
+                                 ("kind", crate::message::String "video");
+                                 ("sessionID", crate::message::String job.session_id);
                                  ( "path",
-                                   Message.String
+                                   crate::message::String
                                      (rt_option_value job.path default: "") );
                                ])
                 ;
@@ -500,13 +500,13 @@ pub fn compaction_executor(ctx: RtAny) -> RtAny {
                       rt_hashtbl_fold
                         (fun child_id job acc ->
                           if job.status = "running" then
-                            Message.Object
+                            crate::message::Object
                               [
-                                ("kind", Message.String "subagent");
-                                ("sessionID", Message.String job.parent_id);
-                                ("childSessionID", Message.String child_id);
-                                ("agent", Message.String job.agent);
-                                ("description", Message.String job.description);
+                                ("kind", crate::message::String "subagent");
+                                ("sessionID", crate::message::String job.parent_id);
+                                ("childSessionID", crate::message::String child_id);
+                                ("agent", crate::message::String job.agent);
+                                ("description", crate::message::String job.description);
                               ]
                             :: acc
                           else acc)
@@ -521,156 +521,156 @@ pub fn publish_job_updated(info: RtAny) -> RtAny {
       match *serve_event_producer with
       | Some producer ->
           crate::server_events::publish producer type_: "experimental.job.updated"
-            data: (Json.Object [ ("info", info) ])
+            data: (crate::json::Object [ ("info", info) ])
       | None -> ()
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
 // RT-TODO: pattern binding
-let () =
-  crate::background_jobs::updated_hook =
-    Some (fun job -> publish_job_updated (crate::server_gap::job_json job));
-  crate::codemode_exec::set_updated_handler (fun (event : crate::codemode_exec::job_event) ->
-      publish_job_updated
-        (crate::server_gap::codemode_job_json id: event.id
-           session_id: event.session_id status: event.status
-           started_at: event.started_at
-           completed_at: event.completed_at));
-  subagent_updated_hook = Some publish_job_updated;
-  crate::server_gap::configured_shell_hook =
-    (fun ~session_id ~request_directory ->
-      let directory =
-        match *shell_notice_ctx with
-        | Some ctx -> (
-            match crate::session_store::get ctx.store session_id with
-            | Some session -> session.crate::session::location.directory
-            | None -> request_directory)
-        | None -> request_directory
-      in
-      configured_shell_for directory);
-  crate::server_gap::extra_job_items =
-    (fun () ->
-      with_subagent_jobs (fun () ->
-          rt_hashtbl_fold
-            (fun child_id job acc ->
-              if job.claimed then acc
-              else subagent_job_json child_id job :: acc)
-            subagent_jobs []));
-  crate::server_gap::extra_job_cancel =
-    (fun id ~quiet ->
-      let cancelled_job =
-        with_subagent_jobs (fun () ->
-            match rt_hashtbl_find_opt subagent_jobs id with
-            | Some job when job.status = "running" ->
-                job.status <- "cancelled";
-                /* quiet: claimed, so no notice and no job.list
-                   entry; non-quiet delivers the cancelled notice
-                   below and stays listed until claimed. */
-                if quiet then job.claimed <- true;
-                job.completed_ms <-
-                  Some (int_of_float (rt_unix_gettimeofday () * 1000.));
-                Some job
-            | _ -> None)
-      in
-      match cancelled_job with
-      | None -> false
-      | Some job ->
-          notify_subagent_updated id job;
-          crate::background_jobs::cancel_session id;
-          ignore (crate::session_execution::interrupt id);
-          if not quiet then
-            rt_option_iter
-              (fun ctx -> deliver_subagent_notice ctx job id)
-              *shell_notice_ctx;
-          true);
-  crate::background_jobs::notify_hook =
-    Some
-      (fun job ->
-        match *shell_notice_ctx with
-        | None -> ()
-        | Some ctx ->
-            let state = crate::background_jobs::status_to_string job.status in
-            let command = rt_option_value job.command default: "" in
-            let text =
-              format!
-                "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
-                job.id state command job.body
-            in
-            ignore
-              (crate::session_deep::admit ctx.deep session_id: job.session_id
-                 id: 
-                   (rt_option_value job.crate::background_jobs::notification_id
-                      default: ("msg_" + crate::message::identifier::ascending ()))
-                 kind: "synthetic"
-                 payload: 
-                   (Json.Object
-                      [
-                        ("text", Json.String text);
-                        ( "description",
-                          Json.String
-                            (rt_option_value job.command default: "") );
-                        ( "metadata",
-                          Json.Object
-                            ([
-                               ("source", Json.String "shell");
-                               ("shellID", Json.String job.id);
-                               ("jobID", Json.String job.id);
-                               ("state", Json.String state);
-                             ]
-                            @ !(job.notice_metadata)) );
-                      ])
-                 delivery: "steer" admitted_after: 0);
-            /* Notice admitted: the durable row is complete
-               (job.ts completeBackground). */
-            (match job.crate::background_jobs::notification_id with
-             | Some notification_id ->
-                 ignore
-                   (crate::job_recovery::delete_shell
-                      (rt_option_map crate::store_wiring::db ctx.wired)
-                      notification_id)
-             | None -> ());
-            wake_for_notice ctx job.session_id);
-  notice_wake_hook =
-    Some (fun ctx session_id -> wake_session ctx session_id);
-  console_watch_wake_hook =
-    Some (fun ctx session_id -> wake_session ctx session_id);
-  home_memory_wake_hook =
-    Some (fun ctx session_id -> wake_session ctx session_id);
-  compaction_wake_ctx_hook =
-    Some
-      (fun ctx session_id ->
-        crate::compaction_exec::wake (compaction_executor ctx) ~session_id ());
-  compaction_boundary_hook =
-    Some
-      (fun ctx session_id ->
-        crate::compaction_exec::wake (compaction_executor ctx) ~session_id ());
-  compaction_auto_hook =
-    Some
-      (fun ctx session_id ->
-        match crate::compaction_exec::auto (compaction_executor ctx) ~session_id with
-        | Compaction_exec.Failed error -> Error error
-        | _ -> Ok ());
-  compaction_precompute_hook =
-    Some
-      (fun ctx session_id idle ->
-        crate::compaction_exec::precompute (compaction_executor ctx) ~session_id
-          ?idle ());
-  compaction_resume_hook =
-    Some
-      (fun ctx session_id ->
-        crate::compaction_exec::resume (compaction_executor ctx) ~session_id);
-  compaction_overflow_hook =
-    Some
-      (fun ctx session_id ->
-        match
-          crate::compaction_exec::overflow (compaction_executor ctx) ~session_id
-        with
-        | Compaction_exec.Completed _ -> true
-        | _ -> false)
+// RT-TODO init: let () =
+// RT-TODO init:   crate::background_jobs::updated_hook =
+// RT-TODO init:     Some (fun job -> publish_job_updated ( crate_::server_gap::job_json job));
+// RT-TODO init:   crate::codemode_exec::set_updated_handler (fun (event : crate::codemode_exec::job_event) ->
+// RT-TODO init:       publish_job_updated
+// RT-TODO init:         ( crate_::server_gap::codemode_job_json id: event.id
+// RT-TODO init:            session_id: event.session_id status: event.status
+// RT-TODO init:            started_at: event.started_at
+// RT-TODO init:            completed_at: event.completed_at));
+// RT-TODO init:   subagent_updated_hook = Some publish_job_updated;
+// RT-TODO init:   crate::server_gap::configured_shell_hook =
+// RT-TODO init:     (fun ~session_id ~request_directory ->
+// RT-TODO init:       let directory =
+// RT-TODO init:         match *shell_notice_ctx with
+// RT-TODO init:         | Some ctx -> (
+// RT-TODO init:             match crate::session_store::get ctx.store session_id with
+// RT-TODO init:             | Some session -> session.crate::session::location.directory
+// RT-TODO init:             | None -> request_directory)
+// RT-TODO init:         | None -> request_directory
+// RT-TODO init:       in
+// RT-TODO init:       configured_shell_for directory);
+// RT-TODO init:   crate::server_gap::extra_job_items =
+// RT-TODO init:     (fun () ->
+// RT-TODO init:       with_subagent_jobs (fun () ->
+// RT-TODO init:           rt_hashtbl_fold
+// RT-TODO init:             (fun child_id job acc ->
+// RT-TODO init:               if job.claimed then acc
+// RT-TODO init:               else subagent_job_json child_id job :: acc)
+// RT-TODO init:             subagent_jobs []));
+// RT-TODO init:   crate::server_gap::extra_job_cancel =
+// RT-TODO init:     (fun id ~quiet ->
+// RT-TODO init:       let cancelled_job =
+// RT-TODO init:         with_subagent_jobs (fun () ->
+// RT-TODO init:             match rt_hashtbl_find_opt subagent_jobs id with
+// RT-TODO init:             | Some job when job.status = "running" ->
+// RT-TODO init:                 job.status <- "cancelled";
+// RT-TODO init:                 /* quiet: claimed, so no notice and no job.list
+// RT-TODO init:                    entry; non-quiet delivers the cancelled notice
+// RT-TODO init:                    below and stays listed until claimed. */
+// RT-TODO init:                 if quiet then job.claimed <- true;
+// RT-TODO init:                 job.completed_ms <-
+// RT-TODO init:                   Some (int_of_float (rt_unix_gettimeofday () * 1000.));
+// RT-TODO init:                 Some job
+// RT-TODO init:             | _ -> None)
+// RT-TODO init:       in
+// RT-TODO init:       match cancelled_job with
+// RT-TODO init:       | None -> false
+// RT-TODO init:       | Some job ->
+// RT-TODO init:           notify_subagent_updated id job;
+// RT-TODO init:           crate::background_jobs::cancel_session id;
+// RT-TODO init:           ignore ( crate_::session_execution::interrupt id);
+// RT-TODO init:           if not quiet then
+// RT-TODO init:             rt_option_iter
+// RT-TODO init:               (fun ctx -> deliver_subagent_notice ctx job id)
+// RT-TODO init:               *shell_notice_ctx;
+// RT-TODO init:           true);
+// RT-TODO init:   crate::background_jobs::notify_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun job ->
+// RT-TODO init:         match *shell_notice_ctx with
+// RT-TODO init:         | None -> ()
+// RT-TODO init:         | Some ctx ->
+// RT-TODO init:             let state = crate::background_jobs::status_to_string job.status in
+// RT-TODO init:             let command = rt_option_value job.command default: "" in
+// RT-TODO init:             let text =
+// RT-TODO init:               format!
+// RT-TODO init:                 "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
+// RT-TODO init:                 job.id state command job.body
+// RT-TODO init:             in
+// RT-TODO init:             ignore
+// RT-TODO init:               ( crate_::session_deep::admit ctx.deep session_id: job.session_id
+// RT-TODO init:                  id: 
+// RT-TODO init:                    (rt_option_value job.crate::background_jobs::notification_id
+// RT-TODO init:                       default: ("msg_" + crate::message::identifier::ascending ()))
+// RT-TODO init:                  kind: "synthetic"
+// RT-TODO init:                  payload: 
+// RT-TODO init:                    (crate::json::Object
+// RT-TODO init:                       [
+// RT-TODO init:                         ("text", crate::json::String text);
+// RT-TODO init:                         ( "description",
+// RT-TODO init:                           crate::json::String
+// RT-TODO init:                             (rt_option_value job.command default: "") );
+// RT-TODO init:                         ( "metadata",
+// RT-TODO init:                           crate::json::Object
+// RT-TODO init:                             ([
+// RT-TODO init:                                ("source", crate::json::String "shell");
+// RT-TODO init:                                ("shellID", crate::json::String job.id);
+// RT-TODO init:                                ("jobID", crate::json::String job.id);
+// RT-TODO init:                                ("state", crate::json::String state);
+// RT-TODO init:                              ]
+// RT-TODO init:                             @ !(job.notice_metadata)) );
+// RT-TODO init:                       ])
+// RT-TODO init:                  delivery: "steer" admitted_after: 0);
+// RT-TODO init:             /* Notice admitted: the durable row is complete
+// RT-TODO init:                (job.ts completeBackground). */
+// RT-TODO init:             (match job.crate::background_jobs::notification_id with
+// RT-TODO init:              | Some notification_id ->
+// RT-TODO init:                  ignore
+// RT-TODO init:                    ( crate_::job_recovery::delete_shell
+// RT-TODO init:                       (rt_option_map crate::store_wiring::db ctx.wired)
+// RT-TODO init:                       notification_id)
+// RT-TODO init:              | None -> ());
+// RT-TODO init:             wake_for_notice ctx job.session_id);
+// RT-TODO init:   notice_wake_hook =
+// RT-TODO init:     Some (fun ctx session_id -> wake_session ctx session_id);
+// RT-TODO init:   console_watch_wake_hook =
+// RT-TODO init:     Some (fun ctx session_id -> wake_session ctx session_id);
+// RT-TODO init:   home_memory_wake_hook =
+// RT-TODO init:     Some (fun ctx session_id -> wake_session ctx session_id);
+// RT-TODO init:   compaction_wake_ctx_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun ctx session_id ->
+// RT-TODO init:         crate::compaction_exec::wake (compaction_executor ctx) ~session_id ());
+// RT-TODO init:   compaction_boundary_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun ctx session_id ->
+// RT-TODO init:         crate::compaction_exec::wake (compaction_executor ctx) ~session_id ());
+// RT-TODO init:   compaction_auto_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun ctx session_id ->
+// RT-TODO init:         match crate::compaction_exec::auto (compaction_executor ctx) ~session_id with
+// RT-TODO init:         | crate::compaction_exec::Failed error -> Error error
+// RT-TODO init:         | _ -> Ok ());
+// RT-TODO init:   compaction_precompute_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun ctx session_id idle ->
+// RT-TODO init:         crate::compaction_exec::precompute (compaction_executor ctx) ~session_id
+// RT-TODO init:           ?idle ());
+// RT-TODO init:   compaction_resume_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun ctx session_id ->
+// RT-TODO init:         crate::compaction_exec::resume (compaction_executor ctx) ~session_id);
+// RT-TODO init:   compaction_overflow_hook =
+// RT-TODO init:     Some
+// RT-TODO init:       (fun ctx session_id ->
+// RT-TODO init:         match
+// RT-TODO init:           crate::compaction_exec::overflow (compaction_executor ctx) ~session_id
+// RT-TODO init:         with
+// RT-TODO init:         | crate::compaction_exec::Completed _ -> true
+// RT-TODO init:         | _ -> false)
 
 
 /* cxu save call limit trigger (user 2026-12-29): at a turn
-   boundary, when the current model's count in this session
+   boundary, when the current modelRtAny count in this session
    reaches limit-2, compact in place with the cheap save
    model (or the current model when no save model is set --
    never the compaction agent, never native), then continue
@@ -681,7 +681,7 @@ let () =
    a fresh upstream session id is minted internally (headers
    + affinity + prompt_cache_key), UI session/conversation
    unchanged, every model tally resets. In-place resets
-   only the current model's cycle tally. A failed summary
+   only the current modelRtAny cycle tally. A failed summary
    is shown in the transcript, blocks re-triggering until a
    setting changes, and the turn proceeds with history
    intact -- nothing is dropped, no new UI session opens,
@@ -701,10 +701,9 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
               crate::fun::protect
                 finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
                 (fun () ->
-                  ( crate::save_limit::due state key,
+                  ( crate_::save_limit::due state key,
                     state.crate::save_limit::limit,
-                    state.crate::save_limit::rotate,
-                    crate::save_limit::count_of state key ))
+                    state.crate::save_limit::rotate, crate_::save_limit::count_of state key ))
             ;
             if due then
               match limit with
@@ -726,10 +725,10 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                   ;
                   let notice text =
                     ignore
-                      (crate::session::add_message session
-                         (crate::message::synthetic
+                      ( crate_::session::add_message session
+                         ( crate_::message::synthetic
                             metadata: 
-                              [ ("notice", Message.String "cxu-save-limit") ]
+                              [ ("notice", crate::message::String "cxu-save-limit") ]
                             description: text text));
                     persist_session ctx session
                   ;
@@ -750,7 +749,7 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                             (compaction_executor ctx) ~session_id
                             model: summary_model ~save_label
                         with exn ->
-                          Compaction_exec.Failed
+                          crate::compaction_exec::Failed
                             {
                               crate::message::type_ = "compaction.failed";
                               message = crate::printexc::to_string exn;
@@ -760,7 +759,7 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                             })
                   ;
                   (match outcome with
-                   | Compaction_exec.Completed _ ->
+                   | crate::compaction_exec::Completed _ ->
                        rt_mutex_lock ctx.save_limits_mutex;
                        crate::fun::protect
                          finally: (fun () ->
@@ -768,7 +767,7 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                          (fun () ->
                            if rotate then {
                              ignore
-                               (crate::upstream_session::rotate
+                               ( crate_::upstream_session::rotate
                                   ctx.upstream_session_ids session_id);
                              crate::save_limit::reset_all state
                            }
@@ -786,12 +785,12 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                               limit key count limit
                               summary_model.providerID summary_model.id
                               key)
-                   | Compaction_exec.Failed error
+                   | crate::compaction_exec::Failed error
                      when error.crate::message::type_ = "aborted" ->
                        /* user interrupted the summary: no block, no
                           notice; the turn itself settles interrupted */
                        ()
-                   | Compaction_exec.Failed error ->
+                   | crate::compaction_exec::Failed error ->
                        rt_mutex_lock ctx.save_limits_mutex;
                        state.crate::save_limit::blocked <- true;
                        rt_mutex_unlock ctx.save_limits_mutex;
@@ -799,8 +798,8 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                          (format!
                             "[cxu-save] Call limit %d reached for %s                          (%d/%d) but compaction failed: %s.                          Staying in this session with history                          intact; no rotation, count not reset.                          Fix the save model or the limit in                          /cxu-save, or switch model (the cap is                          per model) to continue."
                             limit key count limit error.crate::message::message)
-                   | Compaction_exec.Skipped
-                   | Compaction_exec.Nothing_to_compact ->
+                   | crate::compaction_exec::Skipped
+                   | crate::compaction_exec::Nothing_to_compact ->
                        /* Nothing to summarize (e.g. one exchange):
                           rotation alone still resets the provider
                           tally; in-place just restarts the cycle. */
@@ -811,7 +810,7 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
                          (fun () ->
                            if rotate then {
                              ignore
-                               (crate::upstream_session::rotate
+                               ( crate_::upstream_session::rotate
                                   ctx.upstream_session_ids session_id);
                              crate::save_limit::reset_all state
                            }
@@ -826,7 +825,7 @@ pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageMode
 }
 
 // RT-TODO: pattern binding
-let () = save_limit_turn_hook = Some save_limit_turn_boundary
+// RT-TODO init: let () = save_limit_turn_hook = Some save_limit_turn_boundary
 
 
 /* session.compact admission + wake, shared by the goal plugin,
@@ -837,7 +836,7 @@ let () = save_limit_turn_hook = Some save_limit_turn_boundary
 pub fn compact_session_now(ctx: RtAny, session_id: RtAny) -> RtAny {
       crate::subscription_models::copilot_auto::mark_reroute session_id;
       ignore
-        (crate::cli_wire::compact_admission deep: ctx.deep store: ctx.store
+        ( crate_::cli_wire::compact_admission deep: ctx.deep store: ctx.store
            ~session_id);
       crate::compaction_exec::wake (compaction_executor ctx) ~session_id ();
       match crate::session_store::get ctx.store session_id with
@@ -865,7 +864,7 @@ pub fn compact_session_tui(ctx: RtAny, session_id: RtAny) -> RtAny {
              try
                crate::subscription_models::copilot_auto::mark_reroute session_id;
                ignore
-                 (crate::cli_wire::compact_admission deep: ctx.deep
+                 ( crate_::cli_wire::compact_admission deep: ctx.deep
                     store: ctx.store ~session_id);
                if
                  crate::session_deep::is_active ctx.deep session_id
@@ -877,6 +876,6 @@ pub fn compact_session_tui(ctx: RtAny, session_id: RtAny) -> RtAny {
              with exn ->
                append_log_line
                  (format! "compact_session_tui failed session=%s error=%s"
-                    session_id (crate::printexc::to_string exn)))
+                    session_id ( crate_::printexc::to_string exn)))
            ())
 }

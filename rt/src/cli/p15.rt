@@ -14,7 +14,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
          lost. Re-entry on the owning thread (wake drain already
          registered) runs as before and does not finish the drain. */
       let claim = crate::session_execution::claim_drain session.crate::session::id ;
-      if claim = Session_execution.Busy then Ok ()
+      if claim = crate::session_execution::Busy then Ok ()
       else
         /* Transport-level interrupt: the streaming read polls this
            check every 50ms and aborts the response, so serve/ACP/
@@ -32,7 +32,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
         crate::fun::protect
           finally: (fun () ->
             crate::provider_transport::set_interrupt_check previous_interrupt_check;
-            if claim = Session_execution.Owned then
+            if claim = crate::session_execution::Owned then
               crate::session_execution::finish_drain session.crate::session::id)
           (fun () ->
             /* Identity: id-keyed lookups during the turn (compaction,
@@ -41,16 +41,16 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                reloaded from DB. */
             (match crate::session_store::get ctx.store session.crate::session::id with
              | Some recorded when recorded == session -> ()
-             | _ -> ignore (crate::session_store::put ctx.store session));
+             | _ -> ignore ( crate_::session_store::put ctx.store session));
             /* Admitted inbox items (background notices, resume:false
                prompts) land in history before the turn reads it. */
-            session.crate::session::time_busy <- Some (crate::message::now_ms ());
+            session.crate::session::time_busy <- Some ( crate_::message::now_ms ());
             if crate::session_deep::promote_inbox reach: Poly::Input ctx.deep session > 0 then
               persist_session ctx session;
             /* cxu save call limit: turn-boundary trigger before
                the first model call of the turn (in-place
                compaction, optional upstream id rotation; the
-               queued/steer inbox is untouched and this turn's
+               queued/steer inbox is untouched and this turnRtAny
                prompt rides the kept tail). */
             rt_option_iter
               (fun boundary -> boundary ctx session model)
@@ -69,7 +69,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
             ;
             /* Goal watchdog: execution events arm/disarm the wait
                timer and pause on failure; a child turn touches the
-               parent goal's timer. */
+               parent goalRtAny timer. */
             let goal_event event =
               match goal_of ctx with
               | Some goal ->
@@ -80,7 +80,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
             goal_event Poly::Step_started;
             /* Callers that do not fold events themselves (subagent
                child, notice resume) ask the turn to settle its final
-               assistant into its own session; otherwise the child's
+               assistant into its own session; otherwise the childRtAny
                answer never lands in child history and its events
                pollute the parent fold. */
             let collected = ref [] ;
@@ -88,7 +88,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
               if settle_final then collected = event :: *collected;
               emit event
             ;
-            let result =
+            let result_ =
               match resolve_copilot_auto ctx ~session model with
               | Error error -> Error error
               | Ok model ->
@@ -97,11 +97,11 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
             ;
             (match result with
              | (Ok () | Error "Step interrupted") when settle_final -> (
-                 match crate::turn::complete (crate::turn::fold (rt_list_rev *collected)) with
+                 match crate::turn::complete ( crate_::turn::fold (rt_list_rev, collected)) with
                  | Ok turn when turn.crate::turn::content != [] ->
                      ignore
-                       (crate::session::add_message session
-                          (crate::message::assistant agent: agent_id ~model
+                       ( crate_::session::add_message session
+                          ( crate_::message::assistant agent: agent_id ~model
                              error: 
                                (match result with
                                 | Error _ ->
@@ -115,9 +115,9 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                 | Ok () -> None)
                              time_first_token: turn.crate::turn::time_first_token
                              time_streamed: turn.crate::turn::time_streamed
-                             time_completed: (crate::message::now_ms ())
+                             time_completed: ( crate_::message::now_ms ())
                              finish: 
-                               (crate::turn::finish_reason_to_string
+                               ( crate_::turn::finish_reason_to_string
                                   turn.crate::turn::finish.reason)
                              tokens: turn.crate::turn::tokens turn.crate::turn::content));
                      persist_session ctx session
@@ -142,7 +142,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
     and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
       if current_session_id = Some session_id && inbox_ids = [] then ()
       else (
-        let already = not (crate::session_execution::begin_drain session_id) ;
+        let already = not ( crate_::session_execution::begin_drain session_id) ;
         if already then {
           rt_mutex_lock wake_mutex;
           let pending =
@@ -251,7 +251,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                           events = event :: *events;
                           rt_option_iter (fun emit -> emit event) acp_emit;
                           match (publisher, event) with
-                          | Some publisher, Turn.Step_start { index } ->
+                          | Some publisher, crate::turn::Step_start { index } ->
                               crate::server_events::turn_step_start publisher ~index
                           | Some publisher, event ->
                               crate::server_events::turn_publish_event publisher event
@@ -280,7 +280,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                    outcome: (Ok ()))
                                publisher;
                              match
-                               crate::turn::complete (crate::turn::fold (rt_list_rev *events))
+                               crate::turn::complete ( crate_::turn::fold (rt_list_rev, events))
                              with
                              | Ok turn ->
                                  let settled_snapshot, settled_raw_finish,
@@ -291,8 +291,8 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                    | None -> (None, None, None, None)
                                  ;
                                  ignore
-                                   (crate::session::add_message session
-                                      (crate::message::assistant
+                                   ( crate_::session::add_message session
+                                      ( crate_::message::assistant
                                          time_first_token: turn.time_first_token
                                          time_streamed: turn.time_streamed
                                          id: 
@@ -303,9 +303,9 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                                   publisher
                                             | None -> assistant_message_id)
                                          agent: agent_id ~model
-                                         time_completed: (crate::message::now_ms ())
+                                         time_completed: ( crate_::message::now_ms ())
                                          finish: 
-                                           (crate::turn::finish_reason_to_string
+                                           ( crate_::turn::finish_reason_to_string
                                               turn.finish.reason)
                                          snapshot: settled_snapshot
                                          rawFinish: settled_raw_finish
@@ -316,7 +316,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                     end records the idle marker after
                                     the assistant message (failure does
                                     the same in record_turn_failure);
-                                    run's poll and finalError read it.
+                                    runRtAny poll and finalError read it.
                                     Input still waiting in the inbox
                                     (queue, or a steer admitted after
                                     the last step boundary) means the
@@ -331,10 +331,10 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                      crate::message::idle "succeeded"
                                    ;
                                    ignore
-                                     (crate::session::add_message session
+                                     ( crate_::session::add_message session
                                         idle_message);
                                    crate::session_view::apply_execution session
-                                     now: (crate::message::time_created idle_message)
+                                     now: ( crate_::message::time_created idle_message)
                                      outcome: "succeeded" reason: "user"
                                  }
                              | Error message ->
@@ -351,7 +351,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                      (Error
                                         (rt_option_value typed_error
                                            default: 
-                                             (crate::message::error_of_message
+                                             ( crate_::message::error_of_message
                                                 message))))
                                publisher;
                              crate::session::record_turn_failure agent: agent_id ~model
@@ -371,7 +371,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                     or queue delivery behind this turn) runs next, one
                     queued item per turn; a failed turn leaves it
                     parked because has_pending_input alone does not
-                    distinguish -- the pending wake list or a fresh
+                    distinguish -- the pending Vec<wake> or a fresh
                     admission is what re-wakes after failure. Success
                     is tracked by the idle marker: no idle marker and
                     input waiting means continue. */
@@ -413,7 +413,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
       crate::codemode_exec::set_notice_handler
         (fun ~session_id ~job_id ~status ~output ~error ->
           ignore
-            (crate::codemode_agents_wire::deliver_notice store: ctx.store
+            ( crate_::codemode_agents_wire::deliver_notice store: ctx.store
                persist: (persist_session ctx)
                resume: (fun resumed ->
                  ignore
@@ -455,7 +455,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
          permission-denied tools never enter the Code Mode inventory, so
          the runtime catalog/search cannot offer them. Rebuilt every
          turn: a browser attaching/detaching (or any gate/permission
-         change) refreshes the cached host's inventory, matching the
+         change) refreshes the cached hostRtAny inventory, matching the
          catalog text the runner rebuilds per request. */
       let codemode_entries () =
         let policy = policy_of (agent_info ctx agent_id) session ;
@@ -468,10 +468,10 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
         ;
         let denied_actions =
           rt_list_filter
-            (crate::permission::is_action_denied policy)
+            ( crate_::permission::is_action_denied policy)
             (rt_list_map
                (fun (d : crate::tool_loop::definition) -> d.permission_action)
-               (crate::tool_loop::registry
+               ( crate_::tool_loop::registry
                @ rt_list_map fst plugin_tools))
         ;
         let plugin_entries =
@@ -479,7 +479,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
             (rt_list_filter_map
                (fun ((d : crate::tool_loop::definition), input_schema) ->
                  if
-                   d.codemode = Tool_loop.Direct
+                   d.codemode = crate::tool_loop::Direct
                    || rt_list_mem d.permission_action denied_actions
                  then None
                  else
@@ -488,10 +488,10 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                        d.description,
                        rt_option_value input_schema
                          default: 
-                           (Message.Object
+                           (crate::message::Object
                               [
-                                ("type", Message.String "object");
-                                ("properties", Message.Object []);
+                                ("type", crate::message::String "object");
+                                ("properties", crate::message::Object []);
                               ]),
                        None,
                        d.freeform != None ))
@@ -503,9 +503,9 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
           subagent_join: (flag_of ctx "subagent_join")
           codemode_shell_timeout: (flag_of ctx "codemode_shell_timeout")
           shell_name: 
-            (crate::platform::shell::name
-               (crate::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
-                  Platform.Shell.Compat))
+            ( crate_::platform::shell::name
+               ( crate_::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
+                  crate::platform::Shell.Compat))
           ~gates
           artifact_description: 
             (if gates.crate::tool_namespace::artifacts then
@@ -516,7 +516,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
           machines: (flag_of ctx "machines")
           decision: (media_models ctx "decision" != [])
           hidden: 
-            (crate::codemode::model_tools_hidden
+            ( crate_::codemode::model_tools_hidden
                model: 
                  (if model.crate::message::id = "" then None
                   else
@@ -549,7 +549,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                 prompt
                 + "\n\nAnswer with only a JSON value matching this schema:\n"
                 + crate::json::to_string
-                    (crate::codemode_agents_wire::json_of_message output.json)
+                    ( crate_::codemode_agents_wire::json_of_message output.json)
           ;
           let text = rt_buffer_create 256 ;
           let request : crate::session_runner::request =
@@ -568,7 +568,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
           match
             crate::runner_routing::stream
               on_event: (function
-                | Turn.Text_delta { text = delta; _ } ->
+                | crate::turn::Text_delta { text = delta; _ } ->
                     rt_buffer_add_string text delta
                 | _ -> ())
               (runner_config ~session tools: [] kind: "generate" ctx)
@@ -576,33 +576,33 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
           with
           | Error error ->
               Error
-                (crate::codemode_exec::call_error
+                ( crate_::codemode_exec::call_error
                    limit: 
-                     (crate::codemode_agents_wire::is_limit
+                     ( crate_::codemode_agents_wire::is_limit
                         error.crate::session_runner::error.type_)
                    error.crate::session_runner::error.message)
           | Ok _ ->
               let text = rt_buffer_contents text ;
-              if output = None then Ok (Message.String text)
+              if output = None then Ok (crate::message::String text)
               else
                 match crate::json::parse text with
                 | Ok parsed ->
                     let convert = function
-                      | Json.Null -> Message.Null
-                      | Json.Bool b -> Message.Bool b
-                      | Json.Number raw -> (
+                      | crate::json::Null -> crate::message::Null
+                      | crate::json::Bool b -> crate::message::Bool b
+                      | crate::json::Number raw -> (
                           match int_of_string_opt raw with
-                          | Some n -> Message.Int n
-                          | None -> Message.Float (float_of_string raw))
-                      | Json.String s -> Message.String s
-                      | Json.Array items ->
-                          Message.Array (rt_list_map convert items)
-                      | Json.Object fields ->
-                          Message.Object
+                          | Some n -> crate::message::Int n
+                          | None -> crate::message::Float (float_of_string raw))
+                      | crate::json::String s -> crate::message::String s
+                      | crate::json::Array items ->
+                          crate::message::Array (rt_list_map convert items)
+                      | crate::json::Object fields ->
+                          crate::message::Object
                             (rt_list_map (fun (k, v) -> (k, convert v)) fields)
                     ;
                     Ok (convert parsed)
-                | Error _ -> Ok (Message.String text)
+                | Error _ -> Ok (crate::message::String text)
         ;
         let env : crate::codemode_agents_wire::env =
           {
@@ -643,8 +643,8 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                 | Ok () -> Ok ()
                 | Error message ->
                     Error
-                      (crate::codemode_exec::call_error
-                         limit: (crate::codemode_agents_wire::is_limit message)
+                      ( crate_::codemode_exec::call_error
+                         limit: ( crate_::codemode_agents_wire::is_limit message)
                          message));
             generate;
             persist = persist_session ctx;
@@ -668,7 +668,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
           crate::tool_loop::make_context cwd: (session_cwd_directory session)
             location: (session_directory session)
             project_directory: 
-              (crate::system_prompt::project_directory (session_directory session))
+              ( crate_::system_prompt::project_directory (session_directory session))
             subagent_join: (flag_of ctx "subagent_join")
             codemode_shell_timeout: (flag_of ctx "codemode_shell_timeout")
             wait_offered: wait
@@ -694,7 +694,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
             full_codemode: (flag_of ctx "full_codemode")
             tool_output: ctx.config_wire.crate::config_wire::tool_output
             shell_select: ctx.config_wire.crate::config_wire::shell ~agent_id
-            home: (crate::platform::paths::current ()).home
+            home: ( crate_::platform::paths::current ()).home
             simulated_tools: 
               (simulated_permission_list (snd (simulated_tools_snapshot ())))
             simulated_handler: 
@@ -705,7 +705,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
         let handler =
           crate::codemode_exec::registry_handler
             agents: 
-              (if mode.agents then Some (crate::codemode_agents_wire::handler env)
+              (if mode.agents then Some ( crate_::codemode_agents_wire::handler env)
                else None)
             plugin_execute: (fun context call ->
               /* dynamic: a plugin reload swaps ctx.plugin_wiring
@@ -730,7 +730,7 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
           ;
           if not enabled then
             Error
-              (crate::codemode_exec::diagnostic "ExecutionFailure"
+              ( crate_::codemode_exec::diagnostic "ExecutionFailure"
                  crate::codemode::api_disabled_message)
           else
             let directory = session_directory session ;
@@ -749,12 +749,11 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                            match rt_string_index_opt pair '=' with
                            | Some j ->
                                Some
-                                 ( crate::http_server::percent_decode
-                                     (rt_string_sub pair 0 j),
-                                   crate::http_server::percent_decode
+                                 ( crate_::http_server::percent_decode
+                                     (rt_string_sub pair 0 j), crate_::http_server::percent_decode
                                      (rt_string_sub pair (j + 1)
                                         (rt_string_length pair - j - 1)) )
-                           | None -> Some (crate::http_server::percent_decode pair, "")) )
+                           | None -> Some ( crate_::http_server::percent_decode pair, "")) )
               | None -> (request.api_path, [])
             ;
             let server_ctx =
@@ -790,15 +789,15 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                 (rt_list_find_opt
                                    (fun (skill : crate::instructions::skill) ->
                                      skill.id = resolved)
-                                   (crate::mcp_skill::skills registry)))))
-                config_entries: (crate::server_seed::entries_json ctx.config_entries)
+                                   ( crate_::mcp_skill::skills registry)))))
+                config_entries: ( crate_::server_seed::entries_json ctx.config_entries)
                 persist_session: (persist_session ctx)
                 ctx.store
             ;
             server_ctx.crate::server_handlers::config_entries_for <-
               Some config_entries_json_for;
             let response =
-              crate::http_server::handle handler: (crate::server_handlers::handler server_ctx)
+              crate::http_server::handle handler: ( crate_::server_handlers::handler server_ctx)
                 {
                   crate::http_server::method_ = request.api_method;
                   path;
@@ -827,28 +826,28 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
         crate::codemode_exec::set_directory host (session_directory session);
         (match ctx.wired with
          | Some wired ->
-             crate::codemode_exec::set_repl_db host (crate::store_wiring::db wired)
+             crate::codemode_exec::set_repl_db host ( crate_::store_wiring::db wired)
                agents: mode.agents
          | None -> ());
         if mode.agents then
           crate::codemode_exec::set_agent_durable host
-            (crate::codemode_agents_wire::agent_durable env);
+            ( crate_::codemode_agents_wire::agent_durable env);
         let shell_registry =
           crate::shell_registry::make
             output_dir: 
               (rt_filename_concat
-                 (rt_filename_concat (crate::platform::paths::current ()).data
+                 (rt_filename_concat ( crate_::platform::paths::current ()).data
                     crate::shell_registry::directory_name)
                  (let project = project_id_of (session_directory session) ;
                   if project = "" then "global" else project))
             directory: (session_directory session) ()
         ;
         crate::codemode_exec::register_shell_durable host
-          (crate::codemode_exec::shell_durable_phases registry: shell_registry
+          ( crate_::codemode_exec::shell_durable_phases registry: shell_registry
              authorize: (fun (request : crate::tool_bash::permission_request) ->
                match
                  crate::tool_loop::authorize_with_metadata context
-                   (crate::tool_loop::call id: "execute" name: "shell" Message.Null)
+                   ( crate_::tool_loop::call id: "execute" name: "shell" crate::message::Null)
                    action: request.action resources: request.resources
                    metadata: request.metadata save: request.save ()
                with

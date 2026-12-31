@@ -1,54 +1,52 @@
 // Ported from lib/server_seed.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub type Input = {
-  config : crate::config::Config;
-  entries : crate::config_load::Vec<entry>;
-  directory : String;
-  home : String;
-  repos : String;
-  project_id : String;
-  channel : String;
-  skills : crate::instructions::Vec<skill>;
-  mcp_statuses : (crate::mcp::server_status , Option<String>) list;
-  plugin_infos : crate::plugin::Vec<info>;
-  integrations : crate::auth_login::Vec<integration>;
-  permission_saved : (String , String) list;
-  permission_requests : crate::json::Vec<t>;
-  forms : crate::json::Vec<t>;
-  shells : crate::json::Vec<t>;
-  ptys : crate::json::Vec<t>;
-}
-
-/* Evaluation order for Server_gap.policy_effect: earliest-loaded
-   document first, last statement within a document first. */;
-pub fn policies_evaluation(entries: _) {
+pub struct Input {
+    pub config: crate::config::Config,
+    pub entries: Vec<crate::config_load::Entry>,
+    pub directory: String,
+    pub home: String,
+    pub repos: String,
+    pub project_id: String,
+    pub channel: String,
+    pub skills: Vec<crate::instructions::Skill>,
+    pub mcp_statuses: Vec<(crate::mcp::server_status , Option<String>)>,
+    pub plugin_infos: Vec<crate::plugin::Info>,
+    pub integrations: Vec<crate::auth_login::Integration>,
+    pub permission_saved: Vec<(String , String)>,
+    pub permission_requests: Vec<crate::json::Json>,
+    pub forms: Vec<crate::json::Json>,
+    pub shells: Vec<crate::json::Json>,
+    pub ptys: Vec<crate::json::Json>,
+}/* Evaluation order for Server_gap.policy_effect: earliest-loaded
+   document first, last statement within a document first. */
+pub fn policies_evaluation<T0>(entries: T0) {
 list_concat_map
     (|entry|       match entry { /* RT-TODO: match arms/close */
-      crate::config_load::Directory _ => Vec::new()
+      crate::config_load::Directory _ => Vec::new(),
       crate::config_load::Integration { organization; info; _ } =>           list_rev
-            (option_value info.crate::config::policies ~default:Vec::new()
-            > list_filter_map
+            (option_value info.crate::config::policies Vec::new()
+            list_filter_map
                  (normalize_policy
-                    ~message:
+                    
                       (crate::permission::policy_blocked_message
                          (match organization { /* RT-TODO: match arms/close */
-                          Some _ as org => org
-                          None => Some ""))))
+                          Some _ as org => org,
+                          None => Some(""))))),
       crate::config_load::Document { info; _ } =>           list_rev
-            (option_value info.crate::config::policies ~default:Vec::new()
-            > list_filter_map normalize_policy)
+            (option_value info.crate::config::policies Vec::new()
+            list_filter_map normalize_policy)
       crate::config_load::Wellknown { info; _ } =>           list_rev
-            (option_value info.crate::config::policies ~default:Vec::new()
-            > list_filter_map normalize_policy))
+            (option_value info.crate::config::policies Vec::new()
+            list_filter_map normalize_policy))
     entries
-}
-pub fn seed_with_mcp_prompts(plugin_commands: _, state: _, input: _, mcp_prompts: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn seed_with_mcp_prompts<T0, T1, T2, T3>(plugin_commands: T0, state: T1, input: T2, mcp_prompts: T3) /* RT-TODO: labelled/optional params */ {
 crate::server_gap::seed state "command"
-    (commands_with ?plugin_commands ~entries:input.entries ~mcp_prompts
+    (commands_with plugin_commands input.entries mcp_prompts
        input.config);
   crate::server_gap::seed state "reference"
-    (references ~directory:input.directory ~home:input.home
-       ~repos:input.repos input.entries);
+    (references input.directory input.home
+       input.repos input.entries);
   crate::server_gap::seed state "skill" (skills input.skills);
   crate::server_gap::seed state "form" input.forms;
   crate::server_gap::seed state "mcp" (mcp_servers input.mcp_statuses);
@@ -59,7 +57,7 @@ crate::server_gap::seed state "command"
   crate::server_gap::seed state "worktree" (git_worktrees input.directory);
   crate::server_gap::seed state "permission" input.permission_requests;
   crate::server_gap::seed state "permission_saved"
-    (permission_saved ~project_id:input.project_id input.permission_saved);
+    (permission_saved input.project_id input.permission_saved);
   crate::server_gap::seed state "integration" (integrations input.integrations);
   crate::server_gap::set_policies state (policies_evaluation input.entries);
   /* state.flags carries the whole registry for flag_enabled
@@ -69,14 +67,14 @@ crate::server_gap::seed state "command"
   crate::server_gap::set_flags state
     (obj
        (list_map
-          (|(key, flag_state)| (key, crate::json::Bool flag_state.enabled))
-          (resolve_flags ~channel:input.channel input.entries)
+          (|(key, flag_state)| (key, crate::json::bool flag_state.enabled))
+          (resolve_flags input.channel input.entries)
        + [ ( "automations",
-             crate::json::Bool
+             crate::json::bool
                (option_value input.config.crate::config::automations
-                  ~default:true) ) ]))
+                  true) ) ]))
 }
-pub fn seed(state: _, input: _) {
+pub fn seed<T0, T1>(state: T0, input: T1) {
 seed_with_mcp_prompts state input Vec::new()
 
 /* config.get: Config.Entry array (schema/config.ts Document /
@@ -87,11 +85,11 @@ match _arg { /* RT-TODO: function arms/close */
   crate::config_load::Document { path; info } =>       obj
         ([ ("type", str "document") ] + opt_string "path" path
         + [ ("info", crate::config::info_to_json info) ])
-  crate::config_load::Directory path =>       obj [ ("type", str "directory"); ("path", str path) ]
+  crate::config_load::Directory path =>       obj [ ("type", str "directory"), ("path", str path) ],
   crate::config_load::Integration { info; _ } =>       /* Wire Entry schema strips organization (schema/config.ts). */
-      obj [ ("type", str "document"); ("info", crate::config::info_to_json info) ]
-  crate::config_load::Wellknown { info; _ } =>       obj [ ("type", str "document"); ("info", crate::config::info_to_json info) ]
-}
-pub fn entries_json(entries: _) {
+      obj [ ("type", str "document"), ("info", crate::config::info_to_json info) ]
+  crate::config_load::Wellknown { info; _ } =>       obj [ ("type", str "document"), ("info", crate::config::info_to_json info) ]
+}}
+pub fn entries_json<T0>(entries: T0) {
 list_map entry_json entries
 }

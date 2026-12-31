@@ -12,7 +12,7 @@
 pub struct DriveManifest {
     pub ui: String,
     pub backend: String,
-    pub viewport: Option<i64 ,  i64>,
+    pub viewport: Option<(i64, i64)>,
     pub timeline: Option<String>,
 }
 
@@ -24,15 +24,15 @@ pub struct Error {
 
 pub fn defaults() {
   {
-    ui:  "ws://127.0.0.1:40900";
-    backend:  "ws://127.0.0.1:40950";
-    viewport:  None;
-    timeline:  None;
+    ui:  "ws://127.0.0.1:40900",
+    backend:  "ws://127.0.0.1:40950",
+    viewport:  None,
+    timeline:  None,
   }
 } // RT-TODO: value binding, call-site shape
 
 pub fn valid_name<T0>(name: T0) {
-  let n = crate::string::length name ;
+  let n = crate::string::length(name) ;
   n >= 1 && n <= 64
   && (let c = name.[0] ;
       (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
@@ -52,16 +52,17 @@ pub fn valid_name<T0>(name: T0) {
 
 pub fn valid_endpoint<T0>(value: T0) {
   let prefix = "ws://127.0.0.1:" ;
-  let plen = crate::string::length prefix ;
-  crate::string::length value > plen
-  && crate::string::sub value 0 plen = prefix
+  let plen = crate::string::length(prefix) ;
+  crate::string::length(value) > plen
+  && crate::string::sub(value, 0, plen) = prefix
   &&
-  let rest = crate::string::sub value plen (crate::string::length value - plen) ;
+  let rest = crate::string::sub(value, plen, (crate::string::length(value) - plen)) ;
   // explicit port, optionally followed by a path
   let port_text =
-    match crate::string::index_opt rest '/' /*RT-TODO with*/
-    Some i => crate::string::sub rest 0 i
-    None => rest
+    match crate::string::index_opt(rest, '/') {
+    Some(i) => crate::string::sub(rest, 0, i),
+    None => rest,
+    }
   ;
   port_text != ""
   && (/*RT-TODO try*/
@@ -71,120 +72,131 @@ pub fn valid_endpoint<T0>(value: T0) {
 }
 
 pub fn decode<T0>(contents: T0) {
-  match crate::json::parse contents /*RT-TODO with*/
-  Err e => Err e.crate::json::message
-  Ok json => (
-      let endpoints = crate::json::find "endpoints" json ;
+  match crate::json::parse(contents) {
+  Err(e) => Err e.crate::json::message,
+  Ok(json) => (
+      let endpoints = crate::json::find("endpoints", json) ;
       let string_field obj name =
-        match obj /*RT-TODO with*/
-        Some obj => (
-            match crate::json::find name obj /*RT-TODO with*/
-            Some (crate::json::string value) => Some value
-            _: > None)
-        None => None
+        match obj {
+        Some(obj) => (
+            match crate::json::find(name, obj) {
+            Some(crate::json::string(value)) => Some(value),
+            _ => None),
+            },
+        None => None,
+        }
       ;
-      match (string_field endpoints "ui", string_field endpoints "backend") /*RT-TODO with*/
-      | Some ui, Some backend
+      match (string_field endpoints "ui", string_field endpoints "backend") {
+      | Some(ui), Some(backend)
         if /*RT-TODO guard*/ valid_endpoint ui && valid_endpoint backend -> (
           let viewport =
-            match crate::json::find "viewport" json /*RT-TODO with*/
-            None => Ok None
-            Some obj => (
+            match crate::json::find("viewport", json) {
+            None => Ok None,
+            Some(obj) => (
                 let pos name =
-                  match crate::json::find name obj /*RT-TODO with*/
-                  Some (crate::json::number text) => (
-                      match int_of_string_opt text /*RT-TODO with*/
-                      Some value if /*RT-TODO guard*/ value > 0 => Some value
-                      _: > None)
-                  _: > None
+                  match crate::json::find(name, obj) {
+                  Some(crate::json::number(text)) => (
+                      match int_of_string_opt text {
+                      Some(value) if value > 0 => Some(value),
+                      _ => None),
+                      },
+                  _ => None,
+                  }
                 ;
-                match (pos "cols", pos "rows") /*RT-TODO with*/
-                Some cols, Some rows => Ok (Some (cols, rows))
-                _: > Err "viewport cols/rows must be positive integers")
+                match (pos "cols", pos "rows") {
+                (Some(cols), Some(rows)) => Ok(Some((cols, rows))),
+                _ => Err "viewport cols/rows must be positive integers"),
+                },
+            }
           ;
           let timeline =
-            match crate::json::find "recording" json /*RT-TODO with*/
-            None => Ok None
-            Some obj => (
-                match crate::json::find "timeline" obj /*RT-TODO with*/
-                | Some (crate::json::string path)
-                  if /*RT-TODO guard*/ crate::string::length path > 0 && path.[0] = '/' ->
-                    Ok (Some path)
-                _: > Err "recording.timeline must be an absolute path")
+            match crate::json::find("recording", json) {
+            None => Ok None,
+            Some(obj) => (
+                match crate::json::find("timeline", obj) {
+                | Some(crate::json::string(path))
+                  if /*RT-TODO guard*/ crate::string::length(path) > 0 && path.[0] = '/' ->
+                    Ok(Some(path))
+                _ => Err "recording.timeline must be an absolute path"),
+                },
+            }
           ;
-          match (viewport, timeline) /*RT-TODO with*/
-          Ok viewport, Ok timeline => Ok { ui; backend; viewport; timeline }
-          Err message, _ | _, Err message => Err message)
-      _: >
+          match (viewport, timeline) {
+          (Ok(viewport), Ok(timeline)) => Ok { ui, backend, viewport, timeline },
+          Err(message), _ | _, Err(message) => Err(message)),
+          }
+      _ =>
           Err
             "endpoints.ui/backend must be loopback WebSocket endpoints with \
-             an explicit port")
-}
+             an explicit port"),
+      },
+}}
 
 pub fn resolve<T0>(getenv: T0) {
-  let getenv = crate::option::value getenv /*RT-TODO label*/ default: crate::sys::getenv_opt ;
-  match getenv "OPENCODE_DRIVE" /*RT-TODO with*/
+  let getenv = crate::option::value(getenv) , crate::sys::getenv_opt ;
+  match getenv "OPENCODE_DRIVE" {
   None =>
       Err
         {
-          reason:  "config";
-          path:  None;
-          message:  "Invalid Drive configuration: OPENCODE_DRIVE is not set";
-        }
-  Some name if /*RT-TODO guard*/ !(valid_name name) =>
+          reason:  "config",
+          path:  None,
+          message:  "Invalid Drive configuration: OPENCODE_DRIVE is not set",
+        },
+  Some(name) if !(valid_name name) =>
       Err
         {
-          reason:  "config";
-          path:  None;
+          reason:  "config",
+          path:  None,
           message: 
             "Invalid Drive configuration: OPENCODE_DRIVE must be a valid \
              Drive instance name";
-        }
-  Some "1" => Ok defaults
-  Some name =>
+        },
+  Some("1") => Ok(defaults),
+  Some(name) =>
       let state =
-        crate::option::value (getenv "XDG_STATE_HOME")
-          /*RT-TODO label*/ default: 
+        crate::option::value((getenv "XDG_STATE_HOME"))
+          , 
             (crate::filename::concat
-               (crate::option::value (getenv "HOME") /*RT-TODO label*/ default: "")
+               (crate::option::value((getenv "HOME")) , "")
                ".local/state")
       ;
       let directory =
-        crate::option::value (getenv "DRIVE_REGISTRY_DIR")
-          /*RT-TODO label*/ default: (crate::filename::concat state "opencode-drive/instances")
+        crate::option::value((getenv "DRIVE_REGISTRY_DIR"))
+          , (crate::filename::concat(state, "opencode-drive/instances"))
       ;
-      let file = crate::filename::concat directory (name  /*RT-TODO concat*/ +  ".json") ;
+      let file = crate::filename::concat(directory, (name  /*RT-TODO concat*/ +  ".json")) ;
       let read =
         /*RT-TODO try*/
           let ic = open_in_bin file ;
           let contents = really_input_string ic (in_channel_length ic) ;
           close_in ic;
-          Ok contents
+          Ok(contents)
         /*RT-TODO with*/ Sys_error _ ->
-          if crate::sys::file_exists file { /*RT-TODO if-then*/
+          if crate::sys::file_exists(file) {
             Err
               {
-                reason:  "read";
-                path:  Some file;
-                message:  "Failed to read Drive manifest: "  /*RT-TODO concat*/ +  file;
+                reason:  "read",
+                path:  Some(file),
+                message:  "Failed to read Drive manifest: "  /*RT-TODO concat*/ +  file,
               }
-          } else { /*RT-TODO else*/
+          } else {
             Err
               {
-                reason:  "not-found";
-                path:  Some file;
-                message:  "Drive manifest not found: "  /*RT-TODO concat*/ +  file;
+                reason:  "not-found",
+                path:  Some(file),
+                message:  "Drive manifest not found: "  /*RT-TODO concat*/ +  file,
               }
       ;
-      crate::result::bind read (|contents|
-          match decode contents /*RT-TODO with*/
-          Ok manifest => Ok manifest
-          Err message =>
+      crate::result::bind(read, (|contents|)
+          match decode contents {
+          Ok(manifest) => Ok(manifest),
+          Err(message) =>
               Err
                 {
-                  reason:  "decode";
-                  path:  Some file;
+                  reason:  "decode",
+                  path:  Some(file),
                   message: 
                     "Invalid Drive manifest: "  /*RT-TODO concat*/ +  file  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message;
-                })
-}
+                }),
+          },
+}}

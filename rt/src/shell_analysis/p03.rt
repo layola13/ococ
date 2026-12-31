@@ -1,29 +1,31 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-                                                                            let quoted = (raw.contains(b'\'' as char) || raw.contains(b'"' as char));
-                                                                            { st.heredocs = { let mut v = st.heredocs.clone(); v.extend(vec![(delimiter, quoted)]); v }; }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            };
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-/* Compound constructs and lists. [stop] words terminate the list
-   (then/else/fi/do/done/esac/}).  */
+// RT-TODO: stitch continuation of oversized fn in previous part
+// (rattle has no include!; fragment text preserved below, not yet compiled)
+//                                                                             let quoted = (raw.contains(b'\'' as char) || raw.contains(b'"' as char));
+//                                                                             { st.heredocs = { let mut v = st.heredocs.clone(); v.extend(vec![(delimiter, quoted)]); v }; }
+//                                                                         }
+//                                                                     }
+//                                                                 }
+//                                                             };
+//                                                         }
+//                                                     }
+//                                                 }
+//                                             }
+//                                         }
+//                                     }
+//                                 },
+//                             }
+//                         }
+//                     }
+//                 }
+//             }
+//         }
+//     }
+// }
+// /* Compound constructs and lists. [stop] words terminate the list
+//    (then/else/fi/do/done/esac/}).  */
 pub fn scan_list(st: _, depth: _, stop: _) {
     {
         fn go(_unit: ()) {

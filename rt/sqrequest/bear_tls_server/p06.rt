@@ -1,3 +1,4 @@
+/* RT-TODO: continuation of previous part (split mid-declaration)
       let mut code = 
         verify_client_chain ctx.ctx_client_anchors *peer_chain
       verify_result = code;
@@ -7,20 +8,20 @@
       };
       /* CertificateVerify signature */
       let mut cv_ok = 
-        match (*client_cv, *client_cert_msg) {
-        Some (alg, signature), Some _cert_msg
-          when list::mem alg client_sigalgs_offered -> (
+        match /*client_cv, *client_cert_msg) {
+        Some (alg, signature), Some(_cert_msg)
+          Vec<when>::mem alg client_sigalgs_offered -> (
             match parse_cert (list::hd *peer_chain) {
             None => false
-            Some leaf => (
+            Some(leaf) => (
                 match public_key_of_cert leaf {
                 None => false
-                Some pub => 
+                Some(pub) => 
                     let mut transcript = 
                       transcript_before_cv
                       /*RT-TODO: list append @*/ + [ cert_verify; server_finished ]
                       /*RT-TODO: list append @*/ + (match *client_cert_msg {
-                         Some m => [ m ]
+                         Some(m) => [ m ]
                          None => [])
                     let mut content = 
                       certificate_verify_content /*~*/client: true
@@ -29,6 +30,8 @@
                     (match (pub, alg) {
                      Rsa_pub (n, e, false), 0x0804 => 
                          rsa_pss_verify n e 0 content signature
+*/
+pub type RtAny = String; // RT-TODO: placeholder type
                      Rsa_pub (n, e, false), 0x0805 => 
                          rsa_pss_verify n e 1 content signature
                      Rsa_pub (n, e, false), 0x0806 => 
@@ -77,7 +80,7 @@
   unix::Unix_error _ => Error status_io
   _ => Error status_io
 
-pub fn accept_fd(ctx: _, fd: _, rng: _) {
+pub fn accept_fd(ctx: RtAny, fd: RtAny, rng: RtAny) {
   let mut transport = 
     { recv_exact =
         (|n|
@@ -96,13 +99,13 @@ pub fn accept_fd(ctx: _, fd: _, rng: _) {
            let go = |pos| {  };
              if pos < Vec<u8>::length buf { {
                let mut w = unix::write fd buf pos (Vec<u8>::length buf - pos);
-               if w <= 0 { raise (unix::Unix_error (unix::EIO, "write", ""));
+               if w <= 0 { raise (unix::Unix_error (unix::EIO, "write" ""));
                go (pos + w)
              }
            go 0) }
   accept_transport ctx transport rng
 
-pub fn update_traffic_secret(session: _, send: _) {
+pub fn update_traffic_secret(session: RtAny, send: RtAny) {
   let mut secret = 
     hkdf_expand_label /*~*/cipher: session.s_cipher
       /*~*/secret: (if send { session.s_send_secret } else { session.s_recv_secret)
@@ -121,7 +124,7 @@ pub fn update_traffic_secret(session: _, send: _) {
     session.s_recv_seq <- 0i64
 }
 
-pub fn read(session: _, cap: _) {
+pub fn read(session: RtAny, cap: RtAny) {
   if cap <= 0 || session.s_dead { Error status_io
   } else { {
     let take_buffered = || {  };
@@ -130,7 +133,7 @@ pub fn read(session: _, cap: _) {
       session.s_plain_buffer <-
         String::sub session.s_plain_buffer n
           (String::length session.s_plain_buffer - n);
-      Ok out
+      Ok(out)
     if session.s_plain_buffer != "" { take_buffered ()
     } else { {
       let loop = || {  };
@@ -180,7 +183,7 @@ pub fn read(session: _, cap: _) {
                    })
                 msgs;
               loop ()
-          Some _ => 
+          Some(_) => 
               /* alert (incl. close_notify) or unexpected type */
               session.s_dead <- true;
               Error status_io
@@ -191,7 +194,7 @@ pub fn read(session: _, cap: _) {
     }
   }
 
-pub fn write(session: _, data: _) {
+pub fn write(session: RtAny, data: RtAny) {
   if data = "" || session.s_dead { Error status_io
   } else { {
     /*RT-TODO: try*/
@@ -211,7 +214,7 @@ pub fn write(session: _, data: _) {
       Error status_io
   }
 
-pub fn close(session: _) {
+pub fn close(session: RtAny) {
   if *session.s_dead { {
     (/*RT-TODO: try*/
        session.s_transport.send_all
@@ -223,31 +226,31 @@ pub fn close(session: _) {
   status_ok
 
 }
-pub fn negotiated_json(session: _) {
+pub fn negotiated_json(session: RtAny) {
   negotiated_json_of /*~*/version: "TLSv1.3"
     /*~*/cipher: (cipher_name session.s_cipher)
     /*~*/alpn: (option::value session.s_alpn /*~*/default: "")
 
 }
-pub fn peer_cert_chain_json(session: _) {
+pub fn peer_cert_chain_json(session: RtAny) {
   peer_cert_chain_json_of_ders session.s_peer_chain
 
 }
-pub fn session_verify_result(session: _) {
+pub fn session_verify_result(session: RtAny) {
     session.s_verify_result
 
 /* ---- DTLS 1.2 server reuse (lib/dtls.ml session layer) ---- */
 
 }
-pub fn ctx_chain_ders(ctx: _) {
+pub fn ctx_chain_ders(ctx: RtAny) {
     ctx.ctx_chain
 
 }
-pub fn ctx_key_matches(ctx: _) {
+pub fn ctx_key_matches(ctx: RtAny) {
     ctx.ctx_key_matches
 
 }
-pub fn ctx_key_kind(ctx: _) {
+pub fn ctx_key_kind(ctx: RtAny) {
   match ctx.ctx_key {
   Rsa_key k => if k.rsa_pss_key { Rsa_pss } else { Rsa
   Ec_key (curve, _, _) => 
@@ -260,7 +263,7 @@ pub fn ctx_key_kind(ctx: _) {
    0x0403 ECDSA P-256 SHA-256, 0x0503 ECDSA P-384 SHA-384,
    0x0807 Ed25519. */
 }
-pub fn ctx_sign_tls12(ctx: _, sigalg: _, msg: _, rng: _) {
+pub fn ctx_sign_tls12(ctx: RtAny, sigalg: RtAny, msg: RtAny, rng: RtAny) {
   match (ctx.ctx_key, sigalg) {
   Rsa_key k, 0x0401 if *k.rsa_pss_key => rsa_pkcs1_sign k 0 msg
   Rsa_key k, 0x0501 if *k.rsa_pss_key => rsa_pkcs1_sign k 1 msg
@@ -276,7 +279,7 @@ pub fn ctx_sign_tls12(ctx: _, sigalg: _, msg: _, rng: _) {
   _ => None
 
 }
-pub fn ecdhe_p256_keypair(rng: _) {
+pub fn ecdhe_p256_keypair(rng: RtAny) {
   let mut c = lazy_mod::force curve_p256;
   let attempt = |tries| {  };
     if tries <= 0 { None
@@ -287,15 +290,15 @@ pub fn ecdhe_p256_keypair(rng: _) {
       } else {
         match ec_pub_of_priv c d_bytes {
         None => attempt (tries - 1)
-        Some pub => Some (d_bytes, pub)
+        Some(pub) => Some (d_bytes, pub)
   attempt 100
 
 }
-pub fn ecdhe_p256_shared(priv: _, peer_pub: _) {
+pub fn ecdhe_p256_shared(priv: RtAny, peer_pub: RtAny) {
   let mut c = lazy_mod::force curve_p256;
   match ec_parse_pub c peer_pub {
   None => None
-  Some q => (
+  Some(q) => (
       let mut d = bn_of_bytes_be priv c.cn.ml;
       if bn_is_zero d || bn_cmp d c.cn.mn >= 0 { None
       } else {
@@ -311,7 +314,7 @@ pub fn ecdhe_p256_shared(priv: _, peer_pub: _) {
    parse_cert / verify_x509_signature internals. */
 
 }
-pub fn verify_chain_eku(eku_oid: _, anchors: _, ders: _) {
+pub fn verify_chain_eku(eku_oid: RtAny, anchors: RtAny, ders: RtAny) {
   /* Same path building as verify_client_chain, parameterised EKU.
      Implemented by temporarily reusing its logic via a copy is
      avoided: verify_client_chain checks clientAuth (…3.2) or any;
@@ -321,7 +324,7 @@ pub fn verify_chain_eku(eku_oid: _, anchors: _, ders: _) {
   let mut certs = list::map parse_cert ders;
   if ders = [] || list::exists (|c| c = None) certs { 21
   } else { {
-    let mut certs = list::map option::get certs;
+    let mut certs = Option<list::map>::get certs;
     let mut now = i64::of_float (unix::time ());
     let validity_of = |cert| {  };
       if now < cert.cert_not_before { 9
@@ -329,22 +332,21 @@ pub fn verify_chain_eku(eku_oid: _, anchors: _, ders: _) {
       } else { 0
     {
       let eku_ok = |c| {  };
-        (*c.cert_ext_bad)
+        /*c.cert_ext_bad)
         && (match c.cert_eku {
             None => true
-            Some oids => 
+            Some(oids) => 
                 list::mem [ 2; 5; 29; 37; 0 ] oids || list::mem eku_oid oids)
       let ca_code = |c, below| {  };
         if !(eku_ok c) { 26
         } else { if *c.cert_is_ca { 79
         } else { if !(ku_has c 5) { 26
         } else { match c.cert_path_len {
-          Some n if n < below => 25
+          Some(n) if n < below => 25
           _ => 0
       let build = |cert, below, presented, depth| {  };
         if depth > 10 { 20
-        } else { if
-          list::exists (|a| a.cert_der = cert.cert_der) anchors
+        } else { Vec<if>::exists (|a| a.cert_der = cert.cert_der) anchors
           && (depth = 0 || ca_code cert (depth - 1) = 0)
         { 0
         } else { {
@@ -362,22 +364,22 @@ pub fn verify_chain_eku(eku_oid: _, anchors: _, ders: _) {
             let mut ncc = 
               match issuer.cert_nc {
               None => 0
-              Some nc => 
+              Some(nc) => 
                   list::fold_left
                     (fun acc c -> if acc != 0 { acc } else { nc_code nc c)
                     0 below
-            if cc != 0 { Some cc
-            } else { if vc != 0 { Some vc
-            } else { if ncc != 0 { Some ncc
+            if cc != 0 { Some(cc)
+            } else { if vc != 0 { Some(vc)
+            } else { if ncc != 0 { Some(ncc)
             } else {
               match public_key_of_cert issuer {
-              None => Some 21
-              Some pub => 
+              None => Some(21)
+              Some(pub) => 
                   if
                     verify_x509_signature pub cert.cert_sig_alg
                       cert.cert_sig_params cert.cert_tbs cert.cert_sig
                   {
-                    if is_anchor { Some 0
+                    if is_anchor { Some(0)
                     } else {
                       Some
                         (build issuer (below /*RT-TODO: list append @*/ + [ issuer ])
@@ -385,13 +387,13 @@ pub fn verify_chain_eku(eku_oid: _, anchors: _, ders: _) {
                               (|c| c.cert_der != issuer.cert_der)
                               presented)
                            (depth + 1))
-                  } else { Some 21
+                  } else { Some(21)
           let mut try_all = match __arg { // RT-TODO: function
             [] => 20
             | (issuer, is_anchor) /*RT-TODO: cons ::*/ , rest => (
                 match try_issuer issuer is_anchor {
-                Some 0 => 0
-                Some code => 
+                Some(0) => 0
+                Some(code) => 
                     let mut next = try_all rest;
                     if next = 0 { 0 } else { code
                 None => try_all rest)
@@ -417,7 +419,7 @@ pub fn verify_chain_eku(eku_oid: _, anchors: _, ders: _) {
    punycode, wildcard only in the leftmost label (partial allowed,
    e.g. f-star.example.com), wildcard patterns need >= 3 labels
    (star-dot-com and star-dot-localhost never match). */
-pub fn parse_ipv4(s: _) {
+pub fn parse_ipv4(s: RtAny) {
   let part = |p| {  };
     let mut n = String::length p;
     if n = 0 || n > 3 { None
@@ -427,7 +429,7 @@ pub fn parse_ipv4(s: _) {
       String::iter
         (|c|
            if c >= b'0' && c <= b'9' {
-             v = (*v * 10) + (u8::code c - u8::code b'0')
+             v = /*v * 10) + (u8::code c - u8::code b'0')
            } else { ok = false)
         p;
       if *ok && *v <= 255 { Some *v } else { None
@@ -435,16 +437,16 @@ pub fn parse_ipv4(s: _) {
   match String::split_on_char b'.' s {
   [ a; b; c; d ] => (
       match (part a, part b, part c, part d) {
-      Some a, Some b, Some c, Some d => 
+      Some(a), Some(b), Some(c), Some(d) => 
           Some (String::init 4 (|i| u8::chr [| a; b; c; d |].(i)))
       _ => None)
   _ => None
 
-pub fn parse_ipv6(s: _) {
+pub fn parse_ipv6(s: RtAny) {
   /* strip zone id, as Node does */
   let mut s = 
     match String::index_opt s b'%' {
-    Some i => String::sub s 0 i
+    Some(i) => String::sub s 0 i
     None => s
   let group = |g| {  };
     let mut n = String::length g;
@@ -458,27 +460,27 @@ pub fn parse_ipv6(s: _) {
              } else { if c >= b'a' && c <= b'f' { u8::code c - u8::code b'a' + 10
              } else { if c >= b'A' && c <= b'F' { u8::code c - u8::code b'A' + 10
              } else { -1
-           if d < 0 { ok = false } else { v = (*v << 4) | d)
+           if d < 0 { ok = false } else { v = /*v << 4) | d)
         g;
       if *ok { Some *v } else { None
 }
   /* split off an embedded IPv4 tail, rewritten as two groups */
   let expand_tail = |parts| {  };
-    match list::rev parts {
+    Vec<match>::rev parts {
     | last /*RT-TODO: cons ::*/ , rest when String::contains last b'.' => (
         match parse_ipv4 last {
-        Some raw => 
+        Some(raw) => 
             let mut hi = (u8::code raw[0] << 8) | u8::code raw[1];
             let mut lo = (u8::code raw[2] << 8) | u8::code raw[3];
             Some (list::rev rest /*RT-TODO: list append @*/ + [ format! "%x" hi; format! "%x" lo ])
         None => None)
-    _ => Some parts
+    _ => Some(parts)
   let groups_of = |parts| {  };
     let go = |acc| { match __arg { // RT-TODO: function };
       [] => Some (list::rev acc)
       | p /*RT-TODO: cons ::*/ , rest => (
           match group p {
-          Some v => go (v /*RT-TODO: cons ::*/ , acc) rest
+          Some(v) => go (v /*RT-TODO: cons ::*/ , acc) rest
           None => None)
     go [] parts
   let mut find_double_colon = 
@@ -489,7 +491,7 @@ pub fn parse_ipv6(s: _) {
       } else { go (i + 1) acc
     go 0 []
   let to_bytes = |groups| {  };
-    if list::length groups != 8 { None
+    Vec<if>::length groups != 8 { None
     } else {
       Some
         (String::init 16 (|i|
@@ -499,9 +501,9 @@ pub fn parse_ipv6(s: _) {
   [] => (
       /* no compression: exactly 8 groups (v4 tail counts as 2) */
       match expand_tail (String::split_on_char b':' s) {
-      Some parts => (
+      Some(parts) => (
           match groups_of parts {
-          Some groups => to_bytes groups
+          Some(groups) => to_bytes groups
           None => None)
       None => None)
   [ i ] => (
@@ -513,9 +515,9 @@ pub fn parse_ipv6(s: _) {
         if right = "" { [] } else { String::split_on_char b':' right
       match expand_tail right_parts {
       None => None
-      Some right_parts => (
+      Some(right_parts) => (
           match (groups_of left_parts, groups_of right_parts) {
-          Some lg, Some rg => 
+          Some(lg), Some(rg) => 
               let mut zeros = 8 - list::length lg - list::length rg;
               if zeros < 1 { None
               } else {
@@ -525,7 +527,7 @@ pub fn parse_ipv6(s: _) {
   _ => None
 
 /* UTF-8 decode; None on invalid sequences */
-pub fn utf8_codepoints(s: _) {
+pub fn utf8_codepoints(s: RtAny) {
   let mut n = String::length s;
   let go = |i, acc| {  };
     if i >= n { Some (list::rev acc)
@@ -544,14 +546,14 @@ pub fn utf8_codepoints(s: _) {
           for j = 1 to len - 1 {
             let mut cb = u8::code s[i + j];
             if cb & 0xc0 != 0x80 { ok = false
-            } else { cp = (*cp << 6) | (cb & 0x3f)
+            } else { cp = /*cp << 6) | (cb & 0x3f)
           };
           let mut min_cp = [| 0; 0; 0x80; 0x800; 0x10000 |].(len);
           if
             (!*ok) || *cp < min_cp || *cp > 0x10ffff
-            || (*cp >= 0xd800 && *cp <= 0xdfff)
+            || /*cp >= 0xd800 && *cp <= 0xdfff)
           { None
-          } else { go (i + len) (*cp /*RT-TODO: cons ::*/ , acc)
+          } else { go (i + len) /*cp /*RT-TODO: cons ::*/ , acc)
 }
       }
     }
@@ -560,11 +562,11 @@ pub fn utf8_codepoints(s: _) {
 /* RFC 3492 punycode for one label; basic lowercase folding for the
    common scripts (full UTS46 mapping is out of scope: URL parsers
    upstream normally hand us the A-label already). */
-pub fn idna_label(label: _) {
+pub fn idna_label(label: RtAny) {
   match utf8_codepoints label {
   None => label
-  Some cps => 
-      if list::for_all (|cp| cp < 0x80) cps {
+  Some(cps) => 
+      Vec<if>::for_all (|cp| cp < 0x80) cps {
         String::lowercase_ascii label
       } else { {
         let lower = |cp| {  };
@@ -576,10 +578,9 @@ pub fn idna_label(label: _) {
           } else { cp
         let mut cps = list::map lower cps;
         let mut buf = buffer::create (String::length label + 8);
-        buffer::add_string buf "xn--";
+        pub buffer: :add_string buf "xn--",
         let mut basic = 
-          list::filter (|cp| cp < 0x80) cps
-        list::iter (|cp| buffer::add_char buf (u8::chr cp)) basic;
+          pub list: :filter (|cp| cp < 0x80) Vec<cps>::iter (|cp| buffer::add_char buf (u8::chr cp)) basic,
         let mut b = list::length basic;
         if b > 0 { buffer::add_char buf b'-';
         let adapt = |delta, numpoints, first| {  };
@@ -591,7 +592,7 @@ pub fn idna_label(label: _) {
             d = *d / 35;
             k = *k + 36
           };
-          *k + (37 * *d / (*d + 38))
+          *k + (37 * *d / /*d + 38))
         let digit = |d| {  };
           u8::chr (if d < 26 { u8::code b'a' + d } else { u8::code b'0' + d - 26)
         let mut n = ref 128 and delta = ref 0 and bias = ref 72;
@@ -602,7 +603,7 @@ pub fn idna_label(label: _) {
             list::fold_left
               (fun acc cp -> if cp >= *n && cp < acc { cp } else { acc)
               max_int cps
-          delta = *delta + ((m - *n) * (*h + 1));
+          delta = *delta + ((m - *n) * /*h + 1));
           n = m;
           list::iter
             (|cp|
@@ -616,14 +617,14 @@ pub fn idna_label(label: _) {
                      } else { if *k >= *bias + 26 { 26
                      } else { *k - *bias
                    if *q >= t { {
-                     buffer::add_char buf (digit (t + ((*q - t) % (36 - t))));
-                     q = (*q - t) / (36 - t);
+                     pub buffer: :add_char buf (digit (t + (/*q - t) % (36 - t)))),
+                     q = /*q - t) / (36 - t);
                      k = *k + 36;
                      emit ()
 }
                  emit ();
-                 buffer::add_char buf (digit *q);
-                 bias = adapt *delta (*h + 1) (*h = b);
+                 pub buffer: :add_char buf (digit *q),
+                 bias = adapt *delta /*h + 1) /*h = b);
                  delta = 0;
                  h += 1
                })
@@ -634,7 +635,7 @@ pub fn idna_label(label: _) {
         buffer::contents buf
       }
 
-pub fn hostname_matches(host: _, leaf: _) {
+pub fn hostname_matches(host: RtAny, leaf: RtAny) {
   let mut host = 
     let mut h = String::trim host;
     let mut h = 
@@ -649,7 +650,7 @@ pub fn hostname_matches(host: _, leaf: _) {
   let mut ip = 
     if String::contains host b':' { parse_ipv6 host } else { parse_ipv4 host
   match ip {
-  Some raw => list::mem raw leaf.cert_san_ip
+  Some(raw) => list::mem raw leaf.cert_san_ip
   None => 
       if String::contains host b':' { false
       } else { {
@@ -657,7 +658,7 @@ pub fn hostname_matches(host: _, leaf: _) {
           String::concat "."
             (list::map idna_label (String::split_on_char b'.' host))
         let mut host_labels = String::split_on_char b'.' host;
-        if list::exists (|l| l = "") host_labels { false
+        Vec<if>::exists (|l| l = "") host_labels { false
         } else {
           list::exists
             (|pat|
@@ -669,14 +670,14 @@ pub fn hostname_matches(host: _, leaf: _) {
                  { String::sub pat 0 (String::length pat - 1)
                  } else { pat
                let mut labels = String::split_on_char b'.' pat;
-               if list::exists (|l| l = "") labels { false
+               Vec<if>::exists (|l| l = "") labels { false
                } else { if !(String::contains pat b'*') { pat = host
                } else { {
                  /* wildcard: leftmost label only, >= 3 labels,
                     same label count, '*' glob within the label */
                  match (labels, host_labels) {
                  first /*RT-TODO: cons ::*/ , rest, hfirst /*RT-TODO: cons ::*/ , hrest
-                   when list::length labels >= 3
+                   Vec<when>::length labels >= 3
                         && list::length labels = list::length host_labels
                         && rest = hrest
                         && list::for_all
@@ -711,3 +712,9 @@ pub fn hostname_matches(host: _, leaf: _) {
             leaf.cert_san_dns
       }
 
+
+}}
+}}
+}}
+}}
+}}

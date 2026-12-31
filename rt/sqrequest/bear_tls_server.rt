@@ -1,4 +1,5 @@
 // Ported from sqrequest/bear_tls_server.mli (ococ 0.1.249)
+pub type RtAny = String; // RT-TODO: placeholder type
 
 // Vendored from bear's ocaml-sci (github.com/layola13/ocaml-sci,
 // branch bear-ocaml-asm, commit 2894ee5) lib/tls_server.mli for sqrequest's
@@ -123,15 +124,15 @@ pub struct ClientHello {
     pub session_id: String,
     pub ciphers: Vec<i64>,
     pub supported_versions: Vec<i64>,
-    pub key_shares: Vec<i64 ,  String>,
+    pub key_shares: Vec<(i64 ,  String)>,
     pub supported_groups: Vec<i64>,
     pub sigalgs: Vec<i64>,
     pub alpn: Vec<String>,
     pub has_sni: bool,
     pub raw: String,
-}
 
 // RT-STUB: interface val parse_client_hello : string -> (client_hello, int) result
+}
 pub fn parse_client_hello() { panic!("RT-STUB parse_client_hello") } // RT-TODO: signature String -> Result<client_hello, i64>
 
 // RT-STUB: interface val cipher_name : int -> string
@@ -184,9 +185,9 @@ pub struct HandshakeKeys {
     pub client_hs_iv: String,
     pub server_hs_key: String,
     pub server_hs_iv: String,
-}
 
 // RT-STUB: interface val derive_handshake_keys : cipher:int -> shared:string -> transcript_hash:string -> handshake_keys
+}
 pub fn derive_handshake_keys() { panic!("RT-STUB derive_handshake_keys") } // RT-TODO: signature cipher:i64 -> shared:String -> transcript_hash:String -> handshake_keys
 
 pub struct ApplicationKeys {
@@ -196,16 +197,16 @@ pub struct ApplicationKeys {
     pub client_app_iv: String,
     pub server_app_key: String,
     pub server_app_iv: String,
-}
 
 // RT-STUB: interface val derive_application_keys : cipher:int -> handshake_secret:string -> transcript_hash:string -> application_keys 
+}
 pub fn derive_application_keys() { panic!("RT-STUB derive_application_keys") } // RT-TODO: signature cipher:i64 -> handshake_secret:String -> transcript_hash:String -> application_keys
 
 pub struct Transport {
-    pub recv_exact: i64 -> String,
-    pub send_all: String -> (),
-}
+    pub recv_exact: RtAny,
+    pub send_all: RtAny,
 
+}
 pub struct Session; // RT-TODO: abstract type session 
 
 // RT-STUB: interface val accept_transport : ctx -> transport -> rng:(int -> string) -> (session, int) result

@@ -33,7 +33,7 @@ pub fn gc_space_overhead() { panic!("RT-STUB: Gc.space_overhead") }
 // RT-STUB: Gc.quick_stat
 pub fn gc_quick_stat() { panic!("RT-STUB: Gc.quick_stat") }
 // RT-STUB: Gc.heap_words
-pub fn gc_heap_words() { panic!("RT-STUB: Gc.heap_words") }
+pub fn gc_heap_words() -> i64 { panic!("RT-STUB: Gc.heap_words") }
 // RT-STUB: Gc.compact
 pub fn gc_compact() { panic!("RT-STUB: Gc.compact") }
 
@@ -89,7 +89,13 @@ pub use crate::sq_tls as Tls;
 //   [read] (fills the buffer, returns count, 0 = EOF) and pushes
 //   decompressed chunks through [write].
 // RT-STUB: sq_decode_dl (OCaml external decode_dl : string -> (Bytes.t -> int) -> (string -> unit) -> unit = "sq_decode_dl")
-pub fn decode_dl() { panic!("RT-STUB: sq_decode_dl") }
+pub fn decode_dl(
+    _kind: &str,
+    _read: Box<dyn FnMut(&mut [u8]) -> i64 + Send>,
+    _write: Box<dyn FnMut(String) + Send>,
+) {
+    panic!("RT-STUB: sq_decode_dl")
+}
 
 // OCaml exception Cancelled; per contract raises become Result<_, String>
 // with the verbatim name "Cancelled" (panic! at raise sites in copy phase).
@@ -433,76 +439,114 @@ pub fn parse_url<Arg0>(s: Arg0) {
 }
 
 // ---------- transport channel ----------
+// OCaml channel record of closures; read/write raise
+// Unix_error there, here they panic with the io error text
+// (RT-TODO: typed error channel, cf. sq_tls TlsResult).
 pub struct Channel {
-    pub read: Box<dyn Fn(Vec<u8>, i64, i64) -> i64>,
-    pub write_all: Box<dyn Fn(String) -> ()>,
-    pub close: Box<dyn Fn(()) -> ()>,
-    pub shutdown: Box<dyn Fn(()) -> ()>,
-    pub set_read_timeout: Box<dyn Fn(f64) -> ()>,
+    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Send>,
+    pub write_all: Box<dyn FnMut(String) + Send>,
+    pub close: Box<dyn FnMut() + Send>,
+    pub shutdown: Box<dyn FnMut() + Send>,
+    pub set_read_timeout: Box<dyn FnMut(f64) + Send>,
 }
 
-pub fn connect_plain<Arg0, Arg1>(host: Arg0, port: Arg1) {
-    let addrs =
-        /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-          crate::sq_dns::getaddrinfo host port
-        { Unix::Unix_error _ =>
-          panic! ("ENOTFOUND: sqrequest: cannot resolve " + host)
-      ;
-      if addrs == vec![] {
-        panic! ("ENOTFOUND: sqrequest: cannot resolve " + host);
-      // Happy-Eyeballs race + bounded budget, and a phase read/write
-    //     timeout so a silent peer (proxy CONNECT, response head)
-    //     cannot block forever; see Sq_tls.race_connect.
-      let fd = crate::tls::race_connect host addrs ;
-      crate::tls::set_fd_timeouts fd (crate::tls::phase_timeout_s ());
-      let closed = std::cell::RefCell::new false ;
-      {
-        read : (|buf, off, len| Unix::read fd buf off len),
-        write_all :
-          (|s|
-            let b = Bytes::unsafe_of_string s ;
-            /*RT-TODO: local recursive fn*/ let go = |off|
-              if off < Bytes::length b {
-                go (off + Unix::write fd b off (Bytes::length b - off))
-            ;
-            go 0),
-        close :
-          (|_|
-            if ! *closed { {
-              closed = true;
-              /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::close fd { _ => ()
-            }),
-        shutdown :
-          (|_| /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::shutdown fd Unix::SHUTDOWN_ALL { _ => ()),
-        set_read_timeout : (|secs| crate::tls::set_fd_timeouts fd secs),
-      }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
+pub fn connect_plain(host: &str, port: i64) -> Channel {
+    // OCaml: Sq_dns.getaddrinfo, Unix_error ->
+    // failwith "ENOTFOUND: sqrequest: cannot resolve " ^ host.
+    let addrs = crate::sq_dns::getaddrinfo(host, port);
+    if addrs.is_empty() {
+        panic!("ENOTFOUND: sqrequest: cannot resolve {}", host);
     }
+    // Happy-Eyeballs race + bounded budget, and a phase read/write
+    // timeout so a silent peer (proxy CONNECT, response head)
+    // cannot block forever; see Sq_tls.race_connect.
+    let fd = match Tls::race_connect(host, &addrs) {
+        Ok(fd) => fd,
+        Err(e) => panic!("{}", e),
+    };
+    Tls::set_fd_timeouts(&fd, Tls::phase_timeout_s());
+    let fd = std::sync::Arc::new(fd);
+    let closed = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let fd_read = fd.clone();
+    let fd_write = fd.clone();
+    let fd_close = fd.clone();
+    let closed_close = closed.clone();
+    let fd_shutdown = fd.clone();
+    let fd_timeout = fd.clone();
+    Channel {
+        read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
+            use std::io::Read;
+            let mut stream: &std::net::TcpStream = &fd_read;
+            match stream.read(&mut buf[off as usize..(off + len) as usize]) {
+                Ok(n) => n as i64,
+                Err(e) => panic!("{}", e),
+            }
+        }),
+        write_all: Box::new(move |s: String| {
+            use std::io::Write;
+            let mut stream: &std::net::TcpStream = &fd_write;
+            // OCaml: loop Unix.write until all bytes are out
+            // (a zero write would spin there; write_all errors).
+            if let Err(e) = stream.write_all(s.as_bytes()) {
+                panic!("{}", e);
+            }
+        }),
+        close: Box::new(move || {
+            if !*closed_close.lock().unwrap() {
+                *closed_close.lock().unwrap() = true;
+                // OCaml: try Unix.close fd with _ -> ().
+                // Dropping the last Rc closes; shutdown is the
+                // observable half available here.
+                let _ = fd_close.shutdown(std::net::Shutdown::Both);
+            }
+        }),
+        shutdown: Box::new(move || {
+            // OCaml: try Unix.shutdown fd SHUTDOWN_ALL with _ -> ().
+            let _ = fd_shutdown.shutdown(std::net::Shutdown::Both);
+        }),
+        set_read_timeout: Box::new(move |secs: f64| {
+            Tls::set_fd_timeouts(&fd_timeout, secs)
+        }),
     }
-    }
-    })() /*RT-TODO: catch arms*/ { }
 }
 
-pub fn channel_of_tls<Arg0>(c: Arg0) {
-    {
-        read : c.crate::tls::read,
-        write_all : c.crate::tls::write_all,
-        close : c.crate::tls::close,
-        shutdown : c.crate::tls::close,
-        set_read_timeout : c.crate::tls::set_read_timeout,
-      }
+pub fn channel_of_tls(c: Tls::Conn) -> Channel {
+    let c = std::sync::Arc::new(std::sync::Mutex::new(c));
+    let c_read = c.clone();
+    let c_write = c.clone();
+    let c_close = c.clone();
+    let c_shutdown = c.clone();
+    let c_timeout = c.clone();
+    Channel {
+        read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
+            match (c_read.lock().unwrap().read)(buf, off, len) {
+                Ok(n) => n,
+                Err(e) => panic!("{}", e),
+            }
+        }),
+        write_all: Box::new(move |s: String| {
+            if let Err(e) = (c_write.lock().unwrap().write_all)(s.as_bytes()) {
+                panic!("{}", e);
+            }
+        }),
+        close: Box::new(move || (c_close.lock().unwrap().close)()),
+        shutdown: Box::new(move || (c_shutdown.lock().unwrap().close)()),
+        set_read_timeout: Box::new(move |secs: f64| {
+            (c_timeout.lock().unwrap().set_read_timeout)(secs)
+        }),
+    }
 }
 
-pub fn connect<Arg0>(url: Arg0) {
+pub fn connect(url: &Url) -> Result<Channel, String> {
     if url.scheme == "https" || url.scheme == "wss" {
-        match crate::tls::connect host:url.host port:url.port {
-         Ok c => Ok (channel_of_tls c)
-        , Err e => Err e
-      } else if url.scheme == "http" || url.scheme == "ws" {
-        Ok (connect_plain host:url.host port:url.port)
-      } else { Err ("sqrequest: unsupported scheme " + url.scheme)
-    }
+        match Tls::connect(&url.host, url.port) {
+            Ok(c) => Ok(channel_of_tls(c)),
+            Err(e) => Err(e),
+        }
+    } else if url.scheme == "http" || url.scheme == "ws" {
+        Ok(connect_plain(&url.host, url.port))
+    } else {
+        Err(format!("sqrequest: unsupported scheme {}", url.scheme))
     }
 }
 

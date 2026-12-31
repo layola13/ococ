@@ -22,7 +22,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             | Some id -> crate::session_store::get ctx.store id
             | None -> None
           ;
-          /* Directory boundary: inside the parent session's
+          /* Directory boundary: inside the parent sessionRtAny
              directory tree, a sibling swarm worktree of it, or
              the process cwd tree. Anything else is refused, not
              silently widened. */
@@ -88,12 +88,12 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             let child =
               Session.create_new
                 ?parentID:
-                  (Option.map (fun (s : Session.t) -> s.id) parent)
+                  (Option.map (fun (s : Session) -> s.id) parent)
                 ~agent:agent_id ~model
                 ?title:(json_string_field "title" params)
                 location: 
                   { crate::session::directory; workspaceID = None }
-                /* Permission inheritance: the coordinator's session
+                /* Permission inheritance: the coordinatorRtAny session
                    rules verbatim; mode inheritance via the ask
                    closure below. Never broader. */
                 permissions: 
@@ -102,8 +102,8 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                    | None -> None)
                 ()
             in
-            ignore (crate::session::add_message child (crate::message::user prompt));
-            ignore (crate::session_store::put ctx.store child);
+            ignore ( crate_::session::add_message child ( crate_::message::user prompt));
+            ignore ( crate_::session_store::put ctx.store child);
             persist_session ctx child;
             with_swarm_jobs (fun () ->
                 rt_hashtbl_replace swarm_child_jobs child.crate::session::id "running");
@@ -116,7 +116,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                 try
                   stream_turn ~ask settle_final: true ctx session: child
                     ~agent_id ~model emit: (fun _ -> ())
-                with exn -> Error (crate::printexc::to_string exn)
+                with exn -> Error ( crate_::printexc::to_string exn)
               in
               let state =
                 match outcome with Ok () -> "done" | Error _ -> "error"
@@ -142,36 +142,36 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                        child.crate::session::id state body
                    ;
                    ignore
-                     (crate::session_deep::admit ctx.deep
+                     ( crate_::session_deep::admit ctx.deep
                         session_id: session.crate::session::id
                         id: ("msg_" + crate::message::identifier::ascending ())
                         kind: "synthetic"
                         payload: 
-                          (Json.Object
+                          (crate::json::Object
                              [
-                               ("text", Json.String text);
+                               ("text", crate::json::String text);
                                ( "metadata",
-                                 Json.Object
+                                 crate::json::Object
                                    [
-                                     ("source", Json.String "swarm");
-                                     ("childID", Json.String child.crate::session::id);
-                                     ("state", Json.String state);
+                                     ("source", crate::json::String "swarm");
+                                     ("childID", crate::json::String child.crate::session::id);
+                                     ("state", crate::json::String state);
                                    ] );
                              ])
                         delivery: "steer" admitted_after: 0);
                    wake_for_notice ctx session.crate::session::id
                | None -> ());
               ignore
-                (crate::plugin_wiring::host_board_post channel: "swarm"
+                ( crate_::plugin_wiring::host_board_post channel: "swarm"
                    kind: "worker-done"
                    text: 
                      (format! "worker %s %s" child.crate::session::id state)
                    meta: 
-                     (Json.Object
+                     (crate::json::Object
                         [
-                          ("to", Json.String "coordinator");
-                          ("sessionID", Json.String child.crate::session::id);
-                          ("state", Json.String state);
+                          ("to", crate::json::String "coordinator");
+                          ("sessionID", crate::json::String child.crate::session::id);
+                          ("state", crate::json::String state);
                         ])
                    ());
               outcome
@@ -179,22 +179,22 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             if json_bool_field "background" params then {
               ignore (rt_thread_create (fun () -> ignore (run ())) ());
               Ok
-                (Json.Object
+                (crate::json::Object
                    [
-                     ("sessionID", Json.String child.crate::session::id);
-                     ("state", Json.String "running");
+                     ("sessionID", crate::json::String child.crate::session::id);
+                     ("state", crate::json::String "running");
                    ])
             }
             else
               match run () with
               | Ok () ->
                   Ok
-                    (Json.Object
+                    (crate::json::Object
                        [
-                         ("sessionID", Json.String child.crate::session::id);
-                         ("state", Json.String "done");
+                         ("sessionID", crate::json::String child.crate::session::id);
+                         ("state", crate::json::String "done");
                          ( "output",
-                           Json.String
+                           crate::json::String
                              (rt_option_value (last_assistant_text child)
                                 default: "") );
                        ])
@@ -220,21 +220,21 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                       else "idle"
                 ;
                 Ok
-                  (Json.Object
+                  (crate::json::Object
                      [
-                       ("sessionID", Json.String id);
-                       ("state", Json.String state);
+                       ("sessionID", crate::json::String id);
+                       ("state", crate::json::String state);
                        ( "title",
                          match session.crate::session::title with
-                         | Some title -> Json.String title
-                         | None -> Json.Null );
+                         | Some title -> crate::json::String title
+                         | None -> crate::json::Null );
                        ( "output",
-                         Json.String
+                         crate::json::String
                            (rt_option_value (last_assistant_text session)
                               default: "") );
                        ( "updated",
-                         Json.Number
-                           (crate::int64::to_string session.crate::session::time_updated) );
+                         crate::json::Number
+                           ( crate_::i64::to_string session.crate::session::time_updated) );
                      ]))
       ;
       let abort params =
@@ -244,52 +244,52 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             match crate::session_store::get ctx.store id with
             | None -> Error ("session.abort: unknown session " + id)
             | Some _ ->
-                ignore (crate::session_execution::interrupt id);
+                ignore ( crate_::session_execution::interrupt id);
                 with_swarm_jobs (fun () ->
                     rt_hashtbl_replace swarm_child_jobs id "error");
                 Ok
-                  (Json.Object
+                  (crate::json::Object
                      [
-                       ("sessionID", Json.String id);
-                       ("state", Json.String "error");
+                       ("sessionID", crate::json::String id);
+                       ("state", crate::json::String "error");
                      ]))
       ;
-      let list params =
+      Vec<let> params =
         let directory = json_string_field "directory" params ;
         let sessions =
           crate::session_store::list ctx.store ?directory limit: 200 ()
         ;
         Ok
-          (Json.Array
+          (crate::json::Array
              (rt_list_map
                 (fun (session : crate::session::t) ->
-                  Json.Object
+                  crate::json::Object
                     [
-                      ("sessionID", Json.String session.id);
+                      ("sessionID", crate::json::String session.id);
                       ( "title",
                         match session.title with
-                        | Some title -> Json.String title
-                        | None -> Json.Null );
+                        | Some title -> crate::json::String title
+                        | None -> crate::json::Null );
                       ( "state",
-                        Json.String
+                        crate::json::String
                           (match
                              with_swarm_jobs (fun () ->
                                  rt_hashtbl_find_opt swarm_child_jobs session.id)
                            with
                            | Some state -> state
                            | None -> "idle") );
-                      ("directory", Json.String session.location.directory);
+                      ("directory", crate::json::String session.location.directory);
                       ( "parentID",
                         match session.parentID with
-                        | Some parent -> Json.String parent
-                        | None -> Json.Null );
+                        | Some parent -> crate::json::String parent
+                        | None -> crate::json::Null );
                     ])
                 sessions))
       ;
       crate::plugin_wiring::set_session_handler { spawn; status; abort; list };
       /* quota.query: real aggregates only. */
       let quota provider_id =
-        let config_dir = (crate::platform::paths::current ()).config ;
+        let config_dir = ( crate_::platform::paths::current ()).config ;
         let read_json path =
           try
             let ic = open_in_bin path ;
@@ -300,7 +300,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
         ;
         let float_field name json =
           match crate::json::find name json with
-          | Some (Json.Number raw) -> float_of_string_opt raw
+          | Some (crate::json::Number raw) -> float_of_string_opt raw
           | _ -> None
         ;
         /* cxu providers: quotaUsd limit + usedQuotaUsd used */
@@ -309,7 +309,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
           | None -> []
           | Some json -> (
               match crate::json::find "providers" json with
-              | Some (Json.Array providers) ->
+              | Some (crate::json::Array providers) ->
                   rt_list_filter_map
                     (fun provider ->
                       match json_string_field "id" provider with
@@ -376,7 +376,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                          (t.input + t.output + t.reasoning + t.cache_read
                         + t.cache_write),
                     cost + session.cost ))
-          (crate::session_store::list ctx.store limit: 1000 ());
+          ( crate_::session_store::list ctx.store limit: 1000 ());
         let ids =
           let all =
             rt_list_map (fun (id, _, _) -> id) cxu_entries
@@ -392,23 +392,23 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
         if ids = [] then
           /* No real source: explicit unknown, never invented. */
           Ok
-            (Json.Array
+            (crate::json::Array
                [
-                 Json.Object
+                 crate::json::Object
                    [
                      ( "providerID",
                        match provider_id with
-                       | Some id -> Json.String id
-                       | None -> Json.Null );
-                     ("used", Json.Null);
-                     ("limit", Json.Null);
-                     ("resetsAt", Json.Null);
-                     ("source", Json.String "unknown");
+                       | Some id -> crate::json::String id
+                       | None -> crate::json::Null );
+                     ("used", crate::json::Null);
+                     ("limit", crate::json::Null);
+                     ("resetsAt", crate::json::Null);
+                     ("source", crate::json::String "unknown");
                    ];
                ])
         else
           Ok
-            (Json.Array
+            (crate::json::Array
                (rt_list_map
                   (fun id ->
                     let cxu =
@@ -429,22 +429,22 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                         default: (0.0, 0.0)
                     ;
                     let num value =
-                      Json.Number (format! "%.6g" value)
+                      crate::json::Number (format! "%.6g" value)
                     ;
-                    Json.Object
+                    crate::json::Object
                       [
-                        ("providerID", Json.String id);
+                        ("providerID", crate::json::String id);
                         ( "used",
                           match used with
                           | Some value -> num value
-                          | None -> Json.Null );
+                          | None -> crate::json::Null );
                         ( "limit",
                           match limit with
                           | Some value -> num value
-                          | None -> Json.Null );
-                        ("resetsAt", Json.Null);
-                        ("source", Json.String source);
-                        ("requests", Json.Number (string_of_int requests));
+                          | None -> crate::json::Null );
+                        ("resetsAt", crate::json::Null);
+                        ("source", crate::json::String source);
+                        ("requests", crate::json::Number (string_of_int requests));
                         ("tokens", num (stat_tokens + sess_tokens));
                         ("costUsd", num (stat_cost + sess_cost));
                       ])
@@ -471,11 +471,11 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             | None -> false
           ;
           Ok
-            (Json.Object
+            (crate::json::Object
                [
-                 ("exists", Json.Bool (in_catalog || in_config));
+                 ("exists", crate::json::Bool (in_catalog || in_config));
                  ( "source",
-                   Json.String
+                   crate::json::String
                      (if in_catalog then "catalog"
                       else if in_config then "config"
                       else "none") );
@@ -510,22 +510,22 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                    | order -> order)
           ;
           Ok
-            (Json.Object
+            (crate::json::Object
                [
                  ( "models",
-                   Json.Array
+                   crate::json::Array
                      (rt_list_map
                         (fun
                           ( (provider : crate::models_catalog::provider_info),
                             (model : crate::models_catalog::model_info) )
                         ->
-                          Json.Object
+                          crate::json::Object
                             [
-                              ("providerID", Json.String provider.id);
-                              ("providerName", Json.String provider.name);
-                              ("modelID", Json.String model.id);
-                              ("name", Json.String model.name);
-                              ("source", Json.String "catalog");
+                              ("providerID", crate::json::String provider.id);
+                              ("providerName", crate::json::String provider.name);
+                              ("modelID", crate::json::String model.id);
+                              ("name", crate::json::String model.name);
+                              ("source", crate::json::String "catalog");
                             ])
                         paired) );
                ]))
@@ -534,7 +534,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
          a compaction summary takes (kind compaction, agent-shape
          tools on the wire -- tool-gated upstreams refuse plain
          chat, which made most cxu-save/priten model tests report
-         invalid -- with prompt_tool_names:[] so the session's
+         invalid -- with prompt_tool_names:[] so the sessionRtAny
          own system prefix keeps the exact shape compaction
          sends; the error returns verbatim).
          Tiny prompt, output capped at 64 tokens, 30s bound. */
@@ -545,7 +545,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             int_of_float ((rt_unix_gettimeofday () - started) * 1000.)
           ;
           let session =
-            rt_option_bind session_id (crate::session_store::get ctx.store)
+            rt_option_bind session_id ( crate_::session_store::get ctx.store)
           ;
           let agent_id =
             rt_option_value
@@ -572,17 +572,17 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
           ignore
             (rt_thread_create
                (fun () ->
-                 let result =
+                 let result_ =
                    try
                      crate::runner_routing::stream on_event: (fun _ -> ())
                        (runner_config ?session
-                          tools: (crate::runner_provider::agent_shape_tools ())
+                          tools: ( crate_::runner_provider::agent_shape_tools ())
                           prompt_tool_names: [] kind: "compaction"
                           output_cap: 64 ctx)
                        request
                    with exn ->
                      Error
-                       (crate::session_runner::provider_error
+                       ( crate_::session_runner::provider_error
                           {
                             crate::message::type_ = "probe.failed";
                             message = crate::printexc::to_string exn;
@@ -598,12 +598,12 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
             rt_thread_delay 0.02
           done;
           Ok
-            (Json.Object
+            (crate::json::Object
                (match *outcome with
                 | Some (Ok _) ->
                     [
-                      ("ok", Json.Bool true);
-                      ("latencyMs", Json.Number (string_of_int (latency_ms ())));
+                      ("ok", crate::json::Bool true);
+                      ("latencyMs", crate::json::Number (string_of_int (latency_ms ())));
                     ]
                 | Some (Error error) ->
                     let message =
@@ -614,26 +614,26 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                       | _ -> error.crate::session_runner::error.crate::message::message
                     ;
                     [
-                      ("ok", Json.Bool false);
-                      ("latencyMs", Json.Number (string_of_int (latency_ms ())));
-                      ("error", Json.String message);
+                      ("ok", crate::json::Bool false);
+                      ("latencyMs", crate::json::Number (string_of_int (latency_ms ())));
+                      ("error", crate::json::String message);
                       ( "errorType",
-                        Json.String
+                        crate::json::String
                           error.crate::session_runner::error.crate::message::type_ );
                     ]
                     @
                     (match error.crate::session_runner::error.crate::message::status with
                      | Some status ->
-                         [ ("status", Json.Number (string_of_int status)) ]
+                         [ ("status", crate::json::Number (string_of_int status)) ]
                      | None -> [])
                 | None ->
                     [
-                      ("ok", Json.Bool false);
-                      ("latencyMs", Json.Number (string_of_int (latency_ms ())));
+                      ("ok", crate::json::Bool false);
+                      ("latencyMs", crate::json::Number (string_of_int (latency_ms ())));
                       ( "error",
-                        Json.String
+                        crate::json::String
                           "probe timed out after 30s (the request may                        still finish in the background)" );
-                      ("errorType", Json.String "probe.timeout");
+                      ("errorType", crate::json::String "probe.timeout");
                     ])));
       /* save.status: host truth for the cxu save call limit of
          one session -- current model count/limit, rotate switch,
@@ -656,7 +656,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                     ( (match model with
                        | Some model ->
                            crate::save_limit::count_of state
-                             (crate::save_limit::model_key model.providerID
+                             ( crate_::save_limit::model_key model.providerID
                                 model.id)
                        | None -> 0),
                       state.crate::save_limit::limit,
@@ -671,24 +671,24 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                 rt_hashtbl_find_opt ctx.compaction_model_override session_id)
           ;
           Ok
-            (Json.Object
+            (crate::json::Object
                [
-                 ("count", Json.Number (string_of_int count));
+                 ("count", crate::json::Number (string_of_int count));
                  ( "limit",
                    match limit with
-                   | Some n -> Json.Number (string_of_int n)
-                   | None -> Json.Null );
-                 ("rotate", Json.Bool rotate);
+                   | Some n -> crate::json::Number (string_of_int n)
+                   | None -> crate::json::Null );
+                 ("rotate", crate::json::Bool rotate);
                  ( "saveModel",
                    match save_model with
                    | Some model ->
-                       Json.String (model.providerID + "/" + model.id)
-                   | None -> Json.Null );
+                       crate::json::String (model.providerID + "/" + model.id)
+                   | None -> crate::json::Null );
                  ( "model",
                    match model with
                    | Some model ->
-                       Json.String (model.providerID + "/" + model.id)
-                   | None -> Json.Null );
+                       crate::json::String (model.providerID + "/" + model.id)
+                   | None -> crate::json::Null );
                ]));
       /* priten.status: host truth for priten auto-follow-up of
          one session -- enabled/model/interval/count/consecutive
@@ -703,12 +703,12 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
         (fun session_id action upstream_id ->
           let result upstream =
             Ok
-              (Json.Object
+              (crate::json::Object
                  [
                    ( "upstreamID",
                      match upstream with
-                     | Some id -> Json.String id
-                     | None -> Json.Null );
+                     | Some id -> crate::json::String id
+                     | None -> crate::json::Null );
                  ])
           ;
           match action with
@@ -725,15 +725,15 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
           | "rotate" ->
               result
                 (Some
-                   (crate::upstream_session::rotate ctx.upstream_session_ids
+                   ( crate_::upstream_session::rotate ctx.upstream_session_ids
                       session_id))
           | _ -> Error ("unknown action: " + action))
 }
 
 // RT-TODO: pattern binding
-let () = plugin_host_hooks_register = Some register_plugin_host_hooks
+// RT-TODO init: let () = plugin_host_hooks_register = Some register_plugin_host_hooks
 
 
-pub fn goal_event_producer(erver_events: RtAny, t: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn goal_event_producer(erver_events: RtAny, t: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }

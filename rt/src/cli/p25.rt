@@ -6,7 +6,7 @@ pub type RtAny = String;
 // RT-TODO: continuation of mini_live_terminal (scope fixed in compile loop)
 pub fn mini_live_terminal_cont2() -> RtAny {
                    output_string oc
-                     (crate::json::to_string_pretty (Json.Object document) + "\n");
+                     ( crate_::json::to_string_pretty (crate::json::Object document) + "\n");
                    close_out oc
                  with Sys_error _ ->
                    crate::mini_live::engine_update engine (fun state ->
@@ -25,95 +25,95 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                 let mini = frontend_mini () ;
                 let goal_fields =
                   match goal_of ctx with
-                  | None -> [ ("goalEnabled", Json.Bool false) ]
+                  | None -> [ ("goalEnabled", crate::json::Bool false) ]
                   | Some goal -> (
                       match
                         crate::goal_wire::rpc_get goal mini.crate::mini::session.crate::session::id
                       with
                       | Some state ->
                           [
-                            ("goalEnabled", Json.Bool true);
-                            ("goalText", Json.String (crate::goal::describe state));
+                            ("goalEnabled", crate::json::Bool true);
+                            ("goalText", crate::json::String ( crate_::goal::describe state));
                             ( "goalRounds",
-                              Json.Number (string_of_int state.crate::goal::rounds) );
+                              crate::json::Number (string_of_int state.crate::goal::rounds) );
                             ( "goalMaxRounds",
-                              Json.Number
+                              crate::json::Number
                                 (string_of_int state.crate::goal::max_rounds) );
                           ]
-                      | None -> [ ("goalEnabled", Json.Bool true) ])
+                      | None -> [ ("goalEnabled", crate::json::Bool true) ])
                 ;
-                Json.Object
+                crate::json::Object
                   ([
-                     ("provider", Json.String mini.crate::mini::provider);
-                     ("model", Json.String mini.crate::mini::model);
+                     ("provider", crate::json::String mini.crate::mini::provider);
+                     ("model", crate::json::String mini.crate::mini::model);
                      ( "variant",
                        match mini.crate::mini::variant with
-                       | Some variant -> Json.String variant
-                       | None -> Json.Null );
-                     ("agent", Json.String mini.crate::mini::agent);
-                     ("directory", Json.String (rt_sys_getcwd ()));
-                     ("sessionID", Json.String mini.crate::mini::session.crate::session::id);
+                       | Some variant -> crate::json::String variant
+                       | None -> crate::json::Null );
+                     ("agent", crate::json::String mini.crate::mini::agent);
+                     ("directory", crate::json::String (rt_sys_getcwd ()));
+                     ("sessionID", crate::json::String mini.crate::mini::session.crate::session::id);
                      ( "messages",
-                       Json.Number
-                         (string_of_int (crate::session::count mini.crate::mini::session)) );
+                       crate::json::Number
+                         (string_of_int ( crate_::session::count mini.crate::mini::session)) );
                      ( "running",
-                       Json.Bool
-                         (crate::mini_live::is_running
-                            (crate::mini_live::engine_state engine)) );
+                       crate::json::Bool
+                         ( crate_::mini_live::is_running
+                            ( crate_::mini_live::engine_state engine)) );
                      ( "thinking",
-                       Json.Bool mini.crate::mini::options.crate::mini::thinking_show );
+                       crate::json::Bool mini.crate::mini::options.crate::mini::thinking_show );
                      ( "toolsDisplay",
-                       Json.Bool mini.crate::mini::options.crate::mini::tools_show );
+                       crate::json::Bool mini.crate::mini::options.crate::mini::tools_show );
                      ( "models",
-                       Json.Array
+                       crate::json::Array
                          (rt_list_map
                             (fun (m : crate::models_catalog::model_info) ->
-                              Json.Object
+                              crate::json::Object
                                 [
-                                  ("provider", Json.String m.provider_id);
-                                  ("id", Json.String m.id);
-                                  ("name", Json.String m.name);
+                                  ("provider", crate::json::String m.provider_id);
+                                  ("id", crate::json::String m.id);
+                                  ("name", crate::json::String m.name);
                                   ( "variants",
-                                    Json.Array
+                                    crate::json::Array
                                       (rt_list_map
                                          (fun
                                            (v : crate::models_catalog::variant) ->
-                                           Json.String v.id)
+                                           crate::json::String v.id)
                                          m.variants) );
                                 ])
                             (live_models ())) );
                      ( "agents",
-                       Json.Array
+                       crate::json::Array
                          (rt_list_map
                             (fun (agent : crate::agent::info) ->
-                              Json.String agent.id)
+                              crate::json::String agent.id)
                             (live_agents ())) );
                      ( "themes",
-                       Json.Array
+                       crate::json::Array
                          (rt_list_map
-                            (fun name -> Json.String name)
-                            (crate::tui_themes::all_names
+                            (fun name -> crate::json::String name)
+                            ( crate_::tui_themes::all_names
                                crate::tui_themes::empty_registry)) );
                      ( "connected",
-                       Json.Array
+                       crate::json::Array
                          (rt_list_map
-                            (fun id -> Json.String id)
+                            (fun id -> crate::json::String id)
                             ctx.connected_ids) );
                    ]
                   @ goal_fields)
               ;
               let action_str fields name =
                 match rt_list_assoc_opt name fields with
-                | Some (Json.String value) -> value
+                | Some (crate::json::String value) -> value
                 | _ -> ""
               ;
               let action_opt fields name =
                 match rt_list_assoc_opt name fields with
-                | Some (Json.String value) -> Some value
+                | Some (crate::json::String value) -> Some value
                 | _ -> None
               ;
               let action_bool fields name =
-                rt_list_assoc_opt name fields = Some (Json.Bool true)
+                rt_list_assoc_opt name fields = Some (crate::json::Bool true)
               ;
               /* Generic core mutations shared by command and tool
                  actions. [entry] adds the system entry command
@@ -147,7 +147,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                mini.crate::mini::entries
                                @ [
                                    {
-                                     crate::mini::kind = Mini.System;
+                                     crate::mini::kind = crate::mini::System;
                                      text =
                                        format!
                                          "已切换到模型 %s/%s（%s）" provider
@@ -177,7 +177,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                mini.crate::mini::entries
                                @ [
                                    {
-                                     crate::mini::kind = Mini.System;
+                                     crate::mini::kind = crate::mini::System;
                                      text = "已切换到 agent " + name;
                                      detail = "";
                                    };
@@ -210,7 +210,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                mini.crate::mini::entries
                                @ [
                                    {
-                                     crate::mini::kind = Mini.System;
+                                     crate::mini::kind = crate::mini::System;
                                      text =
                                        "思考强度已切换到 "
                                        + rt_option_value variant
@@ -250,7 +250,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                  mini.crate::mini::entries
                                  @ [
                                      {
-                                       crate::mini::kind = Mini.System;
+                                       crate::mini::kind = crate::mini::System;
                                        text = "工作目录已切换到 " + cwd;
                                        detail = "";
                                      };
@@ -260,7 +260,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       });
                   persist_session ctx (frontend_mini ()).crate::mini::session;
                   Ok cwd
-                with Unix.Unix_error (err, _, _) ->
+                with crate::unix::Unix_error (err, _, _) ->
                   Error
                     (format! "chdir %s: %s" dir
                        (rt_unix_error_message err))
@@ -291,7 +291,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                mini.crate::mini::entries
                                @ [
                                    {
-                                     crate::mini::kind = Mini.System;
+                                     crate::mini::kind = crate::mini::System;
                                      text =
                                        (if thinking then
                                           if on then "思考内容已显示"
@@ -318,7 +318,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
               let execute_command_action fields =
                 match action_str fields "op" with
                 | "reset" ->
-                    if crate::mini_live::is_running (crate::mini_live::engine_state engine)
+                    if crate::mini_live::is_running ( crate_::mini_live::engine_state engine)
                     then {
                       frontend_pending_reset = true;
                       frontend_pending_reset_notice =
@@ -361,7 +361,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                     true
                 | "goal_submit" ->
                     ignore
-                      (crate::mini_live::engine_submit engine
+                      ( crate_::mini_live::engine_submit engine
                          (action_str fields "text"));
                     true
                 | "rename" ->
@@ -378,7 +378,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       crate::session::history mini.crate::mini::session
                       |> rt_list_rev
                       |> rt_list_find_opt (function
-                           | Message.User _ -> true
+                           | crate::message::User _ -> true
                            | _ -> false)
                     ;
                     (match last_user with
@@ -389,7 +389,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                          match
                            crate::session_deep::stage_revert ctx.deep ctx.store
                              ~session_id
-                             message_id: (crate::message::id message) ()
+                             message_id: ( crate_::message::id message) ()
                          with
                          | Ok _ ->
                              frontend_notice
@@ -417,11 +417,11 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       crate::session::history mini.crate::mini::session
                       |> rt_list_rev
                       |> rt_list_find_map (function
-                           | Message.Assistant { content; _ } ->
+                           | crate::message::Assistant { content; _ } ->
                                let text =
                                  content
                                  |> rt_list_filter_map (function
-                                      | Message.Text { text; _ } -> Some text
+                                      | crate::message::Text { text; _ } -> Some text
                                       | _ -> None)
                                  |> rt_string_concat "\n"
                                ;
@@ -443,7 +443,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                     ;
                     (try
                        ignore
-                         (crate::session_store::put ctx.store mini.crate::mini::session);
+                         ( crate_::session_store::put ctx.store mini.crate::mini::session);
                        (match
                           crate::session_cmd::export_by_id ctx.store
                             project_id: mini.crate::mini::session.crate::session::projectID
@@ -465,12 +465,12 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                     let lines =
                       crate::session::history mini.crate::mini::session
                       |> rt_list_filter_map (function
-                           | Message.User { text; _ } ->
+                           | crate::message::User { text; _ } ->
                                Some ("› " + crate::mini::truncate 70 text)
-                           | Message.Assistant _ -> Some "  (assistant)"
-                           | Message.Shell { command; _ } ->
+                           | crate::message::Assistant _ -> Some "  (assistant)"
+                           | crate::message::Shell { command; _ } ->
                                Some ("$ " + crate::mini::truncate 70 command)
-                           | Message.Compaction _ -> Some "  (compaction)"
+                           | crate::message::Compaction _ -> Some "  (compaction)"
                            | _ -> None)
                     ;
                     frontend_notice
@@ -486,17 +486,17 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       |> rt_list_filter_map (fun message ->
                              let text =
                                match message with
-                               | Message.User { text; _ } -> text
-                               | Message.Assistant { content; _ } ->
+                               | crate::message::User { text; _ } -> text
+                               | crate::message::Assistant { content; _ } ->
                                    content
                                    |> rt_list_filter_map (function
-                                        | Message.Text { text; _ } -> Some text
+                                        | crate::message::Text { text; _ } -> Some text
                                         | _ -> None)
                                    |> rt_string_concat "\n"
                                | _ -> ""
                              ;
                              if text != "" && contains_text text query then
-                               Some (crate::mini::truncate 100 text)
+                               Some ( crate_::mini::truncate 100 text)
                              else None)
                     ;
                     frontend_notice
@@ -512,7 +512,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       |> rt_list_fold_left
                            (fun ((acc : crate::message::tokens), cost) message ->
                              match message with
-                             | Message.Assistant
+                             | crate::message::Assistant
                                  { tokens = Some t; cost = c; _ } ->
                                  ( {
                                      crate::message::input = acc.input + t.input;
@@ -537,14 +537,14 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                     ;
                     frontend_notice
                       (format! "用量 %s · 费用 $%.4f"
-                         (crate::mini_live::format_tokens totals) cost);
+                         ( crate_::mini_live::format_tokens totals) cost);
                     true
                 | "list_mcps" ->
                     let names =
                       match rt_list_assoc_opt "mcp" ctx.config.crate::config::extra with
-                      | Some (Json.Object fields) -> (
+                      | Some (crate::json::Object fields) -> (
                           match rt_list_assoc_opt "servers" fields with
-                          | Some (Json.Object servers) ->
+                          | Some (crate::json::Object servers) ->
                               rt_list_map fst servers
                           | _ -> rt_list_map fst fields)
                       | _ -> []
@@ -560,8 +560,8 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                     let names =
                       rt_option_value ctx.config.crate::config::plugins default: []
                       |> rt_list_map (function
-                           | Json.String s -> s
-                           | Json.Array (Json.String s :: _) -> s
+                           | crate::json::String s -> s
+                           | crate::json::Array (crate::json::String s :: _) -> s
                            | other -> crate::json::to_string other)
                     ;
                     frontend_notice
@@ -599,21 +599,21 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       crate::session::history mini.crate::mini::session
                       |> rt_list_rev
                       |> rt_list_find_map (function
-                           | Message.Assistant { content; _ } ->
+                           | crate::message::Assistant { content; _ } ->
                                content
                                |> rt_list_rev
                                |> rt_list_find_map (function
-                                    | Message.Tool
+                                    | crate::message::Tool
                                         {
                                           name = "todowrite";
                                           state =
-                                            Message.Completed { content; _ };
+                                            crate::message::Completed { content; _ };
                                           _;
                                         } ->
                                         let text =
                                           content
                                           |> rt_list_filter_map (function
-                                               | Message.ToolText { text } ->
+                                               | crate::message::ToolText { text } ->
                                                    Some text
                                                | _ -> None)
                                           |> rt_string_concat "\n"
@@ -666,12 +666,12 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                 children));
                     true
                 | "worktrees" ->
-                    let out = shell_text "git worktree list" ;
+                    let out = shell_text "git Vec<worktree>" ;
                     frontend_notice
                       ("worktree：\n" + if out = "" then "(无)" else out);
                     true
                 | "settings" ->
-                    ignore (crate::mini_live::engine_submit engine "/settings");
+                    ignore ( crate_::mini_live::engine_submit engine "/settings");
                     true
                 | "editor" ->
                     open_editor ();
@@ -681,13 +681,13 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                     true
                 | "btw" ->
                     ignore
-                      (crate::mini_live::engine_submit engine
+                      ( crate_::mini_live::engine_submit engine
                          (action_str fields "question"));
                     true
                 | _ -> false
               ;
               /* Execute one generic host action delegated by a
-                 plugin dialogue tool; the plugin's receipt becomes
+                 plugin dialogue tool; the pluginRtAny receipt becomes
                  the tool result. */
               let execute_tool_action fields =
                 let receipt = action_str fields "receipt" ;
@@ -719,7 +719,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       action_str fields "notice";
                     Ok receipt
                 | "compact" ->
-                    ignore (crate::mini_live::engine_submit engine "/compact");
+                    ignore ( crate_::mini_live::engine_submit engine "/compact");
                     Ok receipt
                 | "set_thinking" ->
                     apply_display entry: false thinking: true
@@ -742,7 +742,7 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                               files = [];
                               agents = [];
                               skills = [];
-                              delivery = Session_runner.Steer;
+                              delivery = crate::session_runner::Steer;
                             }
                         with
                         | Error message -> Error message
@@ -751,34 +751,34 @@ pub fn mini_live_terminal_cont2() -> RtAny {
               ;
               let message_json_of_json json =
                 let go = function
-                  | Json.Null -> Message.Null
-                  | Json.Bool value -> Message.Bool value
-                  | Json.Number n -> (
+                  | crate::json::Null -> crate::message::Null
+                  | crate::json::Bool value -> crate::message::Bool value
+                  | crate::json::Number n -> (
                       match int_of_string_opt n with
-                      | Some value -> Message.Int value
+                      | Some value -> crate::message::Int value
                       | None ->
-                          Message.Float
+                          crate::message::Float
                             (rt_option_value (float_of_string_opt n)
                                default: 0.))
-                  | Json.String value -> Message.String value
-                  | Json.Array items -> Message.Array (rt_list_map go items)
-                  | Json.Object fields ->
-                      Message.Object
+                  | crate::json::String value -> crate::message::String value
+                  | crate::json::Array items -> crate::message::Array (rt_list_map go items)
+                  | crate::json::Object fields ->
+                      crate::message::Object
                         (rt_list_map (fun (key, value) -> (key, go value)) fields)
                 ;
                 go json
               ;
               let json_of_message_json json =
                 let go = function
-                  | Message.Null -> Json.Null
-                  | Message.Bool value -> Json.Bool value
-                  | Message.Int value -> Json.Number (string_of_int value)
-                  | Message.Float value ->
-                      Json.Number (format! "%g" value)
-                  | Message.String value -> Json.String value
-                  | Message.Array items -> Json.Array (rt_list_map go items)
-                  | Message.Object fields ->
-                      Json.Object
+                  | crate::message::Null -> crate::json::Null
+                  | crate::message::Bool value -> crate::json::Bool value
+                  | crate::message::Int value -> crate::json::Number (string_of_int value)
+                  | crate::message::Float value ->
+                      crate::json::Number (format! "%g" value)
+                  | crate::message::String value -> crate::json::String value
+                  | crate::message::Array items -> crate::json::Array (rt_list_map go items)
+                  | crate::message::Object fields ->
+                      crate::json::Object
                         (rt_list_map (fun (key, value) -> (key, go value)) fields)
                 ;
                 go json
@@ -789,21 +789,21 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                 match
                   crate::frontend_plugin::capability renderer "tool"
                     [
-                      ("name", Json.String name);
+                      ("name", crate::json::String name);
                       ("input", json_of_message_json input);
                       ("state", frontend_state_json ());
                     ]
                 with
                 | Some fields -> (
                     match rt_list_assoc_opt "action" fields with
-                    | Some (Json.Object action_fields) ->
+                    | Some (crate::json::Object action_fields) ->
                         execute_tool_action action_fields
                     | _ -> (
                         match rt_list_assoc_opt "result" fields with
-                        | Some (Json.String text) -> Ok text
+                        | Some (crate::json::String text) -> Ok text
                         | _ -> (
                             match rt_list_assoc_opt "error" fields with
-                            | Some (Json.String text) -> Error text
+                            | Some (crate::json::String text) -> Error text
                             | _ -> Error ("Unknown settings tool: " + name))))
                 | None -> Error ("Unknown settings tool: " + name)
               ;
@@ -842,13 +842,13 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                       match
                         crate::frontend_plugin::capability renderer "command"
                           [
-                            ("text", Json.String text);
+                            ("text", crate::json::String text);
                             ("state", frontend_state_json ());
                           ]
                       with
                       | Some fields -> (
                           match rt_list_assoc_opt "action" fields with
-                          | Some (Json.Object action_fields) -> (
+                          | Some (crate::json::Object action_fields) -> (
                               match action_str action_fields "kind" with
                               | "prompt" -> false
                               | "exit" ->

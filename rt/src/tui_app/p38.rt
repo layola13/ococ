@@ -7,6 +7,25 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p38_fragment() {
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
                         match
                         find_row(
                         crate::i18n::tr(
@@ -967,3 +986,6 @@ event @ Key(_) => {
             ),
             Copy_selection(crate::tui_input::selected_text_expanded(state.input)),
         )
+}
+}
+}

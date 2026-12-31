@@ -17,48 +17,58 @@
    shapes here and are listed as stubs in docs/CXU-WEB.md;
    no fake data is invented. */
 
-pub enum Dispatch {
-    pub method_: String ->,
-    pub path: String ->,
-    pub query: (String * String) list ->,
-    pub body: String ->,
-    (i64 * crate::json::t) option
+pub type RtAny = String; // RT-TODO: placeholder type
+pub struct Dispatch {
+    pub method_: RtAny,
+    pub path: RtAny,
+    pub query: Vec<(String , String)> ,
+    pub body: RtAny,
+    Option<(i64 , crate::json::Json)>
     
     /* --- small json helpers --- */
     
+
 }
-pub fn str_field(name: _, json: _) {
+pub fn str_field(name: RtAny, json: RtAny) {
   match crate::json::find name json {
-  Some (crate::json::String value) => Some value
+  Some (crate::json::String(value)) => Some(value)
   _ => None
 
-}
-pub fn str_field_default(name: _, default: _, json: _) {
+
+
+}}
+pub fn str_field_default(name: RtAny, default: RtAny, json: RtAny) {
   option::value (str_field name json) default
 
+
 }
-pub fn num(value: _) {
+pub fn num(value: RtAny) {
     crate::json::Number (format! "%.0f" value)
+
 }
 pub fn now_s() {
     unix::gettimeofday ()
-}
-pub fn obj(fields: _) {
-    crate::json::Object fields
-}
-pub fn s(value: _) {
-    crate::json::String value
 
 }
-pub fn opt_field(name: _) {
+pub fn obj(fields: RtAny) {
+    crate::json::Object(fields)
+
+}
+pub fn s(value: RtAny) {
+    crate::json::String(value)
+
+
+}
+pub fn opt_field(name: RtAny) {
     function
-  Some value => [ (name, value) ]
+  Some(value) => [ (name, Value) ]
   None => []
 
+
 }
-pub fn opt_str(name: _) {
+pub fn opt_str(name: RtAny) {
     function
-  Some value => [ (name, crate::json::String value) ]
+  Some(value) => [ (name, crate::json::String(value)) ]
   None => []
 
 /* --- credential gate --- */
@@ -70,21 +80,22 @@ pub fn opt_str(name: _) {
    x-codex-ui-token header (HTTP) and ?token= (WS). Any of
    those three presentations counts; a plain native API
    client carries none and keeps native behavior. */
+
 }
-pub fn credential_ok(headers: _, query: _) {
+pub fn credential_ok(headers: RtAny, query: RtAny) {
   match crate::cxu_web::token () {
   None => false
-  Some expected => 
+  Some(expected) => 
       let matches = |candidate| {  };
         crate::server_auth::ct_equal candidate expected
-      (match list::assoc_opt "x-codex-ui-token" headers {
-       Some value => matches value
+      (Vec<Match>::assoc_opt "x-codex-ui-token" headers {
+       Some(value) => matches value
        None => false)
-      || (match list::assoc_opt "token" query {
-          Some value => matches value
+      || (Vec<Match>::assoc_opt "token" query {
+          Some(value) => matches value
           None => false)
-      || (match list::assoc_opt "cookie" headers {
-          Some cookie => 
+      || (Vec<Match>::assoc_opt "cookie" headers {
+          Some(cookie) => 
               String::split_on_char b';' cookie
               /*RT-TODO: pipe |>*/ list::exists (|part|
                      let mut part = 
@@ -98,7 +109,7 @@ pub fn credential_ok(headers: _, query: _) {
                        String::sub part start
                          (String::length part - start)
                      match String::index_opt part b'=' {
-                     Some i => 
+                     Some(i) => 
                          String::sub part 0 i = "cxu_web_token"
                          && matches
                               (String::sub part (i + 1)
@@ -108,45 +119,52 @@ pub fn credential_ok(headers: _, query: _) {
 
 /* --- dispatch helpers --- */
 
-}
-pub fn call(dispatch: _, method_: _, path: _, (query: Option<_>) {
-    []) ?(body = crate::json::Null) () =
-  let mut body_text = 
-    match body with crate::json::Null -> "" | _ -> crate::json::to_string body
+
+
+}}}}}}}
+pub fn call(dispatch: RtAny, method_: RtAny, path: RtAny, query: Option<RtAny>) {
+    []) body: RtAny () =
+  let mut body_text =
+    match body { crate::json::Null -> "" | _ -> crate::json::Jsono_string body
   match dispatch method_ path query /*~*/body: body_text {
   None => Error ("no ococ route for " + method_ + " " + path)
-  Some (status, json) => 
+  Some (status, Json) => 
       if status >= 200 && status < 300 {
         Ok
           (match crate::json::find "data" json {
-           Some data => data
+           Some(data) => data
            None => json)
       } else {
         let mut message = 
           match str_field "message" json {
-          Some message => message
+          Some(message) => message
           None => (
               match str_field "error" json {
-              Some message => message
+              Some(message) => message
               None => 
                   format! "ococ %s %s failed (%d)" method_
                     path status)
         Error message
 
-}
-pub fn version_of(dispatch: _) {
+
+
+
+}}}}}}}
+pub fn version_of(dispatch: RtAny) {
   match call dispatch /*~*/method_: "GET" /*~*/path: "/api/info" () {
-  Ok info => str_field_default "version" "2.6.6" info
+  Ok(info) => str_field_default "version" "2.6.6" info
   Error _ => "2.6.6"
 
 /* --- thread projection --- */
 
-}
-pub fn ms_to_s(json: _) {
+
+
+}}
+pub fn ms_to_s(json: RtAny) {
   match json {
-  Some (crate::json::Number text) => (
+  Some (crate::json::Number(text)) => (
       match float_of_string_opt text {
-      Some ms => Some (num (ms / 1000.))
+      Some(ms) => Some (num (ms / 1000.))
       None => None)
   _ => None
 
@@ -157,16 +175,18 @@ pub fn ms_to_s(json: _) {
    without decoding, reopening a thread cannot restore its
    relay/group selection and the composer falls back to the
    default relay (user 2026-12-31 composer sync). */
-}
-pub fn decode_relay_entry(provider_id: _) {
+
+
+}}}
+pub fn decode_relay_entry(provider_id: RtAny) {
   let parse_len = |text, start| {  };
     match String::index_from_opt text start b'-' {
-    Some dash => (
+    Some(dash) => (
         match
           int_of_string_opt
             (String::sub text start (dash - start))
         { // RT-TODO: with
-        Some len if len > 0 && dash + 1 + len <= String::length text => 
+        Some(len) if len > 0 && dash + 1 + len <= String::length text => 
             Some (len, dash + 1)
         _ => None)
     None => None
@@ -175,13 +195,13 @@ pub fn decode_relay_entry(provider_id: _) {
     && String::sub provider_id 0 (String::length prefix) = prefix
   if starts "cxu-auto-" {
     match parse_len provider_id 9 {
-    Some (len, start)
+    Some (len, Start)
       when start + len = String::length provider_id ->
         Some (String::sub provider_id start len, None)
     _ => None
   } else { if starts "cxu-" {
     match parse_len provider_id 4 {
-    Some (len, start)
+    Some (len, Start)
       when start + len < String::length provider_id
            && provider_id[start + len] = b'-' ->
         Some
@@ -192,13 +212,15 @@ pub fn decode_relay_entry(provider_id: _) {
     _ => None
   } else { None
 
-}
-pub fn thread_of_session(cli_backend: Option<_>, session: _) {
+
+
+}}}}}}}
+pub fn thread_of_session(cli_backend: Option<RtAny>, session: RtAny) {
   let mut id = str_field_default "id" "" session;
   let mut title = str_field "title" session;
   let mut directory = 
     match crate::json::find "location" session {
-    Some location => str_field "directory" location
+    Some(location) => str_field "directory" location
     None => None
   let mut time = crate::json::find "time" session;
   let mut created = 
@@ -207,20 +229,20 @@ pub fn thread_of_session(cli_backend: Option<_>, session: _) {
     option::bind time (|t| ms_to_s (crate::json::find "updated" t))
   let mut archived = 
     match time {
-    Some t => crate::json::find "archived" t != None
+    Some(t) => crate::json::find "archived" t != None
     None => false
   let model = |__arg0, __arg1, variant| {  };
     match crate::json::find "model" session {
-    Some model => 
+    Some(model) => 
         ( str_field "id" model,
           str_field "providerID" model,
           str_field "variant" model )
     None => (None, None, None)
   let relay_provider = |__arg0, relay_group| {  };
     match model_provider {
-    Some provider_id => (
+    Some(provider_id) => (
         match decode_relay_entry provider_id {
-        Some (provider, group) => (Some provider, group)
+        Some (provider, Group) => (Some(provider), Group)
         None => (None, None))
     None => (None, None)
   /* ococ sessions live in the same store the TUI/mini use;
@@ -228,7 +250,7 @@ pub fn thread_of_session(cli_backend: Option<_>, session: _) {
      threads without a cliBackend, so a session created in
      the web UI vanished from history after reload */
   let mut cli_backend = 
-    match cli_backend with Some _ as value -> value | None -> Some "mini"
+    match cli_backend { Some(_) as value -> value | None -> Some("mini")
   obj
     ([ ("id", s id);
        ("status", s (if archived { "archived" } else { "idle"));
@@ -253,23 +275,28 @@ pub fn thread_of_session(cli_backend: Option<_>, session: _) {
 /* Relay group -> ococ provider entry id, mirroring the cxu
    plugin sync naming (cxu_common.entry_id): length-prefixed
    so provider/group splits cannot collide. */
-}
-pub fn relay_entry_id(provider_id: _, group_id: _) {
+
+
+
+}}}}}}}}
+pub fn relay_entry_id(provider_id: RtAny, group_id: RtAny) {
   format! "cxu-%d-%s-%s" (String::length provider_id)
     provider_id group_id
 
+
 }
-pub fn relay_auto_entry_id(provider_id: _) {
+pub fn relay_auto_entry_id(provider_id: RtAny) {
   format! "cxu-auto-%d-%s" (String::length provider_id)
     provider_id
 
 /* Relay provider ids from the same cxu.json the TUI edits;
    a composer providerId outside this set is an opencode
    catalog provider (free/connected) and routes directly. */
+
 }
 pub fn relay_provider_ids() {
   match crate::cxu_web::providers_json_public () {
-  crate::json::Array providers => 
+  crate::json::Array(providers) => 
       list::filter_map (str_field "id") providers
   _ => []
 
@@ -277,24 +304,26 @@ pub fn relay_provider_ids() {
    modelProvider/effort selection to an ococ model ref
    {id, providerID, variant?}. None means "leave the
    session default" rather than guessing a channel. */
-}
-pub fn resolve_model(dispatch: _, params: _) {
+
+
+}}
+pub fn resolve_model(dispatch: RtAny, params: RtAny) {
   let mut model = str_field "model" params;
   let mut provider_id = str_field "providerId" params;
   let mut group_id = str_field "groupId" params;
   let mut model_provider = str_field "modelProvider" params;
   let mut effort = 
     match str_field "effort" params {
-    Some _ as value => value
+    Some(_) as value => value
     None => str_field "reasoningEffort" params
   let ref_of = |provider, model_id| {  };
     obj
       ([ ("id", s model_id); ("providerID", s provider) ]
       /*RT-TODO: list append @*/ + opt_str "variant" effort)
-  match (provider_id, group_id, model) {
-  Some provider, Some group, Some model_id
+  match (provider_id, GroupId, Model) {
+  Some(provider), Some(group), Some(model_id)
     when provider != "" && group != "" && model_id != "" ->
-      if list::mem provider (relay_provider_ids ()) {
+      Vec<If>::mem provider (relay_provider_ids ()) {
         Some
           (ref_of
              (if group = "auto" { relay_auto_entry_id provider
@@ -304,9 +333,9 @@ pub fn resolve_model(dispatch: _, params: _) {
         /* catalog provider (opencode free / connected in
            the TUI): the provider id is the route itself */
         Some (ref_of provider model_id)
-  _, _, Some model_id if model_id != "" => (
+  _, _, Some(model_id) if model_id != "" => (
       match String::index_opt model_id b'/' {
-      Some i if i > 0 && i + 1 < String::length model_id => 
+      Some(i) if i > 0 && i + 1 < String::length model_id => 
           Some
             (ref_of
                (String::sub model_id 0 i)
@@ -314,7 +343,7 @@ pub fn resolve_model(dispatch: _, params: _) {
                   (String::length model_id - i - 1)))
       _ => (
           match model_provider {
-          Some provider if provider != "" => 
+          Some(provider) if provider != "" => 
               Some (ref_of provider model_id)
           _ => (
               /* bare model name: first catalog entry { // RT-TODO: with
@@ -323,16 +352,15 @@ pub fn resolve_model(dispatch: _, params: _) {
               match
                 call dispatch /*~*/method_: "GET" /*~*/path: "/api/model" ()
               { // RT-TODO: with
-              Ok (crate::json::Array models) => (
-                  match
-                    list::find_opt
+              Ok (crate::json::Array(models)) => (
+                  Vec<Match>::find_opt
                       (|entry|
-                        str_field "id" entry = Some model_id)
+                        str_field "id" entry = Some(model_id))
                       models
                   { // RT-TODO: with
-                  Some entry => (
+                  Some(entry) => (
                       match str_field "providerID" entry {
-                      Some provider => 
+                      Some(provider) => 
                           Some (ref_of provider model_id)
                       None => None)
                   None => None)
@@ -341,57 +369,63 @@ pub fn resolve_model(dispatch: _, params: _) {
 
 /* --- message -> turn/item projection (history) --- */
 
-}
-pub fn tool_item_type(name: _) {
+
+
+}}}}}}}}}}
+pub fn tool_item_type(name: RtAny) {
   match name {
   "bash" | "shell" => "commandExecution"
   "edit" | "write" | "apply_patch" | "patch" => "fileChange"
   _ => "toolCall"
 
-}
-pub fn tool_output_text(content: _) {
+
+
+}}
+pub fn tool_output_text(content: RtAny) {
   match content {
-  Some (crate::json::Array items) => 
+  Some (crate::json::Array(items)) => 
       items
       /*RT-TODO: pipe |>*/ list::filter_map (|item|
              match str_field "type" item {
-             Some "text" => str_field "text" item
+             Some("text") => str_field "text" item
              _ => None)
       /*RT-TODO: pipe |>*/ String::concat "\n"
   _ => ""
 
-}
-pub fn item_of_content(message_id: _, index: _, content: _) {
+
+
+}}}
+pub fn item_of_content(message_id: RtAny, index: RtAny, content: RtAny) {
   let mut fallback_id = 
     format! "%s:%d" message_id index
   match str_field "type" content {
-  Some "text" => 
+  Some("text") => 
       Some
         (obj
            [ ("id", s fallback_id);
              ("type", s "agentMessage");
              ("status", s "completed");
              ("text", s (str_field_default "text" "" content)) ])
-  Some "reasoning" => 
+  Some("reasoning") => 
       Some
         (obj
            [ ("id", s fallback_id);
              ("type", s "reasoning");
              ("status", s "completed");
              ("text", s (str_field_default "text" "" content)) ])
-  Some "tool" => 
+  Some("tool") => 
       let mut name = str_field_default "name" "tool" content;
       let mut state = crate::json::find "state" content;
       let mut status = 
-        match option::bind state (str_field "status") {
-        Some "completed" => "completed"
-        Some "error" => "failed"
+        Option<Match>::bind state (str_field "status") {
+        Some("completed") => "completed"
+        Some("error") => "failed"
         _ => "inProgress"
       let mut input = 
         option::bind state (crate::json::find "input")
       let mut output = 
         tool_output_text
-          (option::bind state (crate::json::find "content"))
+          (option_::bind state (crate::json::find "content"))
       Some
         (obj
            ([ ("id", s (str_field_default "id" fallback_id content));
@@ -401,19 +435,18 @@ pub fn item_of_content(message_id: _, index: _, content: _) {
               ("name", s name) ]
            /*RT-TODO: list append @*/ + opt_field "arguments" input
            /*RT-TODO: list append @*/ + (match input {
-              Some input => (
+              Some(input) => (
                   match str_field "command" input {
-                  Some command => [ ("command", s command) ]
+                  Some(command) => [ ("command", s command) ]
                   None => [])
               None => [])
            /*RT-TODO: list append @*/ + (if output != "" {
                 [ ("output", s output);
                   ("aggregatedOutput", s output) ]
               } else { [])
-           /*RT-TODO: list append @*/ + (match
-                option::bind state (crate::json::find "error")
+           /*RT-TODO: list append @*/ + (Option<Match>::bind state (crate::json::find "error")
               { // RT-TODO: with
-              Some error => 
+              Some(error) => 
                   [ ( "error",
                       obj
                         [ ( "message",
@@ -421,7 +454,7 @@ pub fn item_of_content(message_id: _, index: _, content: _) {
                               (str_field_default "message"
                                  "tool failed" error) ) ] ) ]
               None => [])))
-  Some "compaction" => 
+  Some("compaction") => 
       Some
         (obj
            [ ("id", s fallback_id);
@@ -433,30 +466,31 @@ pub fn item_of_content(message_id: _, index: _, content: _) {
    messages' content items belong to it. Turn id is the
    user message id, the same id turn/start returns, so
    live notifications and history agree. */
-}
-pub fn turns_of_messages(messages: _) {
+
+
+}}}}}}}
+pub fn turns_of_messages(messages: RtAny) {
   let mut turns = ref [];
   let mut current = ref None;
   let flush = || {  };
     match *current {
-    Some (id, started, items) => 
+    Some (id, Started, Items) => 
         turns =
           obj
             ([ ("id", s id); ("status", s "completed");
-               ("items", crate::json::Array (list::rev items)) ]
+               ("items", crate::json::Array (list_::rev items)) ]
             /*RT-TODO: list append @*/ + opt_field "startedAt" started)
           /*RT-TODO: cons ::*/ , *turns;
         current = None
-    None => ()
-  list::iter
+    None => Vec<()>::iter
     (|message|
       let mut id = str_field_default "id" "" message;
       let mut created = 
         match crate::json::find "time" message {
-        Some time => ms_to_s (crate::json::find "created" time)
+        Some(time) => ms_to_s (crate::json::find "created" time)
         None => None
       match str_field "type" message {
-      Some "user" => 
+      Some("user") => 
           flush ();
           let mut item = 
             obj
@@ -471,59 +505,61 @@ pub fn turns_of_messages(messages: _) {
                           ( "text",
                             s (str_field_default "text" "" message) )
                         ] ] ) ]
-          current = Some (id, created, [ item ])
-      Some "assistant" => 
+          current = Some (id, Created, [ item ])
+      Some("assistant") => 
           let mut items = 
             match crate::json::find "content" message {
-            Some (crate::json::Array contents) => 
+            Some (crate::json::Array(contents)) => 
                 list::filter_map
-                  (fun (index, content) ->
+                  (|index, content|
                     item_of_content /*~*/message_id: id index content)
-                  (list::mapi (fun i c -> (i, c)) contents)
+                  (list_::mapi (fun i c -> (i, c)) contents)
             _ => []
           (match *current {
-           Some (turn_id, started, existing) => 
+           Some (turn_id, Started, Existing) => 
                current =
-                 Some (turn_id, started, list::rev items /*RT-TODO: list append @*/ + existing)
+                 Some (turn_id, Started, list_::rev items /*RT-TODO: list append @*/ + existing)
            None => 
-               current = Some (id, created, list::rev items))
+               current = Some (id, Created, list_::rev items))
       _ => ())
     messages;
   flush ();
   list::rev *turns
 
-}
-pub fn fetch_messages(dispatch: _, session_id: _) {
+
+
+}}}}}}
+pub fn fetch_messages(dispatch: RtAny, session_id: RtAny) {
   /* message list caps limit at 200; walk the next cursor
      for longer histories (bounded, history view only) */
-  let go = |cursor, acc, pages| {  };
-    if pages <= 0 { Ok (list::rev acc)
+  let go = |cursor, Acc, pages| {  };
+    if pages <= 0 { Ok (list_::rev acc)
     } else {
       let mut query = 
         [ ("limit", "200"); ("order", "asc") ]
         /*RT-TODO: list append @*/ + (match cursor {
-           Some cursor => [ ("cursor", cursor) ]
+           Some(cursor) => [ ("cursor", Cursor) ]
            None => [])
       match
         dispatch /*~*/method_: "GET"
           /*~*/path: ("/api/session/" + session_id + "/message")
           query /*~*/body: ""
       { // RT-TODO: with
-      Some (status, json) if status >= 200 && status < 300 => (
+      Some (status, Json) if status >= 200 && status < 300 => (
           let mut data = 
             match crate::json::find "data" json {
-            Some (crate::json::Array items) => items
+            Some (crate::json::Array(items)) => items
             _ => []
           let mut next = 
             match crate::json::find "cursor" json {
-            Some cursor => str_field "next" cursor
+            Some(cursor) => str_field "next" cursor
             None => None
           let mut acc = list::rev data /*RT-TODO: list append @*/ + acc;
           match next {
-          Some next if data != [] && list::length data >= 200 => 
-              go (Some next) acc (pages - 1)
-          _ => Ok (list::rev acc))
-      Some (status, json) => 
+          Some(next) if data != [] && list::length data >= 200 => 
+              go (Some(next)) acc (pages - 1)
+          _ => Ok (list_::rev acc))
+      Some (status, Json) => 
           Error
             (format! "message list failed (%d): %s" status
                (str_field_default "message" "" json))
@@ -535,22 +571,25 @@ pub fn fetch_messages(dispatch: _, session_id: _) {
 /* Turn ids are user message ids. The adapter mints the
    prompt id itself so the turn id is known (and registered
    for event translation) before admission. */
-}
+
+
+}}}}}}}
 pub fn mint_turn_id() {
   format! "msg_cxu%013.0f%04d" (now_s () * 1000.)
     (random::i64 10000)
 
+
 }
 pub struct ConnState {
-    pub watched: (String, ()) hashtbl::t,
+    pub watched: std::collections::HashMap<String, ()>,
     /* session id -> current turn id */
-    pub turns: (String, String) hashtbl::t,
+    pub turns: std::collections::HashMap<String, String>,
     /* item id -> accumulated streamed text */
-    pub item_text: (String, buffer::t) hashtbl::t,
+    pub item_text: std::collections::HashMap<String, buffer::t>,
     pub heartbeat_seq: i64,
     pub last_heartbeat: f64,
-}
 
+}
 pub fn make_conn_state() {
   { watched = hashtbl::create 8;
     turns = hashtbl::create 8;
@@ -558,31 +597,32 @@ pub fn make_conn_state() {
     heartbeat_seq = 0;
     last_heartbeat = 0. }
 
+
 }
-pub fn input_text_and_files(params: _) {
+pub fn input_text_and_files(params: RtAny) {
   let mut texts = ref [];
   let mut files = ref [];
   (match crate::json::find "input" params {
-   Some (crate::json::Array items) => 
+   Some (crate::json::Array(items)) => 
        list::iter
          (|item|
            match str_field "type" item {
-           Some "text" => (
+           Some("text") => (
                match str_field "text" item {
-               Some text => texts = text /*RT-TODO: cons ::*/ , *texts
+               Some(text) => texts = text /*RT-TODO: cons ::*/ , *texts
                None => ())
-           Some "localImage" => (
+           Some("localImage") => (
                match str_field "path" item {
-               Some path => 
+               Some(path) => 
                    files =
                      obj
                        [ ("uri", s ("file://" + path));
                          ("name", s (filename::basename path)) ]
                      /*RT-TODO: cons ::*/ , *files
                None => ())
-           Some "mention" => (
+           Some("mention") => (
                match str_field "path" item {
-               Some path => texts = ("@" + path) /*RT-TODO: cons ::*/ , *texts
+               Some(path) => texts = ("@" + path) /*RT-TODO: cons ::*/ , *texts
                None => ())
            /* skill elements are not mapped onto prompt
               skills: an unknown skill id fails the whole
@@ -591,21 +631,25 @@ pub fn input_text_and_files(params: _) {
            _ => ())
          items
    _ => ());
-  (String::concat "\n" (list::rev *texts), list::rev *files)
+  (String::concat "\n" (list_::rev *texts), list_::rev *files)
 
-}
-pub fn thread_id_of(params: _) {
+
+
+}}}}}}
+pub fn thread_id_of(params: RtAny) {
   match str_field "threadId" params {
-  Some id if id != "" => Ok id
+  Some(id) if id != "" => Ok(id)
   _ => (
       match str_field "thread_id" params {
-      Some id if id != "" => Ok id
+      Some(id) if id != "" => Ok(id)
       _ => Error "threadId is required")
 
-}
-let ( let* ) = result::bind
 
-pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
+// RT-TODO: local operator definition
+
+
+}}}
+pub fn rpc(dispatch: RtAny, state: RtAny, method_: RtAny, params: RtAny) {
   /* dynamicTools / developerInstructions / vmPolicy /
      collaborationMode are deliberately never read here:
      they must not reach the ococ system prompt. */
@@ -622,17 +666,17 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
         (obj
            [ ( "config",
                obj (opt_str "model" model) ) ])
-  "account/read" => Ok crate::json::Null
+  "account/read" => Ok(crate::json::Null)
   "model/list" => (
       match call dispatch /*~*/method_: "GET" /*~*/path: "/api/model" () {
-      Ok (crate::json::Array models) => 
+      Ok (crate::json::Array(models)) => 
           let mut projected = 
             list::filter_map
               (|entry|
                 match
                   (str_field "id" entry, str_field "providerID" entry)
                 { // RT-TODO: with
-                Some id, Some provider => 
+                Some(id), Some(provider) => 
                     let mut full = provider + "/" + id;
                     Some
                       (obj
@@ -643,57 +687,57 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
                            ( "displayName",
                              s
                                (str_field_default "name" id entry) );
-                           ("hidden", crate::json::Bool false) ])
+                           ("hidden", crate::json::Bool(false)) ])
                 _ => None)
               models
-          Ok (obj [ ("data", crate::json::Array projected) ])
-      Ok _ => Ok (obj [ ("data", crate::json::Array []) ])
+          Ok (obj [ ("data", crate::json::Array(projected)) ])
+      Ok(_) => Ok (obj [ ("data", crate::json::Array []) ])
       Error message => Error message)
   "thread/list" => 
       let mut limit = 
         match crate::json::find "limit" params {
-        Some value => (
+        Some(value) => (
             match crate::json::as_int value {
-            Some n if n > 0 => min n 200
+            Some(n) if n > 0 => min n 200
             _ => 50)
         None => 50
       let mut archived = 
         match crate::json::find "archived" params {
-        Some (crate::json::Bool value) => value
+        Some (crate::json::Bool(value)) => value
         _ => false
       let mut query = 
         [ ("limit", string_of_int limit);
           ("order", "desc");
           ("archived", if archived { "true" } else { "false") ]
         /*RT-TODO: list append @*/ + (match str_field "searchTerm" params {
-           Some term if term != "" => [ ("search", term) ]
+           Some(term) if term != "" => [ ("search", Term) ]
            _ => [])
         /*RT-TODO: list append @*/ + (match str_field "cursor" params {
-           Some cursor if cursor != "" => [ ("cursor", cursor) ]
+           Some(cursor) if cursor != "" => [ ("cursor", Cursor) ]
            _ => [])
       (match
          dispatch /*~*/method_: "GET" /*~*/path: "/api/session" query
            /*~*/body: ""
        { // RT-TODO: with
-       Some (status, json) if status >= 200 && status < 300 => 
+       Some (status, Json) if status >= 200 && status < 300 => 
            let mut data = 
              match crate::json::find "data" json {
-             Some (crate::json::Array sessions) => 
+             Some (crate::json::Array(sessions)) => 
                  list::map (thread_of_session) sessions
              _ => []
            let mut next = 
              match crate::json::find "cursor" json {
-             Some cursor => str_field "next" cursor
+             Some(cursor) => str_field "next" cursor
              None => None
            Ok
              (obj
-                [ ("data", crate::json::Array data);
+                [ ("data", crate::json::Array(data));
                   ( "nextCursor",
                     match next {
-                    Some cursor if list::length data >= limit => 
+                    Some(cursor) Vec<If>::length data >= limit => 
                         s cursor
                     _ => crate::json::Null ) ])
-       Some (status, json) => 
+       Some (status, Json) => 
            Error
              (format! "thread/list failed (%d): %s" status
                 (str_field_default "message" "" json))
@@ -703,7 +747,7 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
       let mut body = 
         obj
           ((match cwd {
-            Some dir
+            Some(dir)
               when dir != "" && dir[0] = b'/' ->
                 [ ( "location",
                     obj [ ("directory", s dir) ] ) ]
@@ -712,7 +756,7 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
       (match
          call dispatch /*~*/method_: "POST" /*~*/path: "/api/session" body ()
        { // RT-TODO: with
-       Ok session => 
+       Ok(session) => 
            Ok
              (obj
                 [ ( "thread",
@@ -729,7 +773,7 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
         method_ = "thread/read"
         &&
         match crate::json::find "includeTurns" params {
-        Some (crate::json::Bool false) => false
+        Some (crate::json::Bool(false)) => false
         _ => true
       if *include_turns {
         Ok (obj [ ("thread", thread_of_session session) ])
@@ -737,21 +781,21 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
         let* messages = fetch_messages dispatch thread_id;
         let mut thread = 
           match thread_of_session session {
-          crate::json::Object fields => 
+          crate::json::Object(fields) => 
               obj
                 (fields
                 /*RT-TODO: list append @*/ + [ ("turns", crate::json::Array (turns_of_messages messages)) ])
           other => other
-        Ok (obj [ ("thread", thread) ])
+        Ok (obj [ ("thread", Thread) ])
   "thread/turns/list" => 
       let* thread_id = thread_id_of params;
       let* messages = fetch_messages dispatch thread_id;
       let mut turns = turns_of_messages messages;
       let mut limit = 
         match crate::json::find "limit" params {
-        Some value => (
+        Some(value) => (
             match crate::json::as_int value {
-            Some n if n > 0 => n
+            Some(n) if n > 0 => n
             _ => 32)
         None => 32
       let mut page = 
@@ -761,26 +805,26 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
           list::filteri (fun i _ -> i >= total - limit) turns
       Ok
         (obj
-           [ ("data", crate::json::Array page);
+           [ ("data", crate::json::Array(page));
              ("nextCursor", crate::json::Null) ])
   "turn/start" | "turn/steer" => 
       let* thread_id = thread_id_of params;
-      let text = |__arg0, files| { input_text_and_files params in };
+      let text = |__arg0, files| { input_text_and_files params }
       if text = "" && files = [] {
         Error "turn input is empty"
       } else { {
         /* model selection may ride the turn; switch first
            so this turn runs on the chosen channel */
         (match resolve_model dispatch params {
-         Some model => 
+         Some(model) => 
              ignore
                (call dispatch /*~*/method_: "POST"
                   /*~*/path: ("/api/session/" + thread_id + "/model")
-                  /*~*/body: (obj [ ("model", model) ]) ())
+                  /*~*/body: (obj [ ("model", Model) ]) ())
          None => ());
         let mut turn_id = mint_turn_id ();
-        hashtbl::replace state.turns thread_id turn_id;
-        hashtbl::replace state.watched thread_id ();
+        hashtbl::replace state.turns thread_id turn_id,
+        hashtbl::replace state.watched thread_id (),
         let mut body = 
           obj
             ([ ("id", s turn_id); ("text", s text);
@@ -788,13 +832,13 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
                  s (if method_ = "turn/steer" { "steer" } else { "steer") )
              ]
             /*RT-TODO: list append @*/ + (if files = [] { []
-               } else { [ ("files", crate::json::Array files) ]))
+               } else { [ ("files", crate::json::Array(files)) ]))
         (match
            call dispatch /*~*/method_: "POST"
              /*~*/path: ("/api/session/" + thread_id + "/prompt")
              body ()
          { // RT-TODO: with
-         Ok _ => 
+         Ok(_) => 
              Ok
                (obj
                   [ ( "turn",
@@ -804,9 +848,9 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
                           ("status", s "inProgress");
                           ("startedAt", num (now_s ())) ] ) ])
          Error message => 
-             hashtbl::remove state.turns thread_id;
+             hashtbl::remove state.turns thread_id,
              Error message)
-}
+
   "turn/interrupt" => 
       let* thread_id = thread_id_of params;
       (match
@@ -814,16 +858,16 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
            /*~*/path: ("/api/session/" + thread_id + "/interrupt")
            /*~*/body: (obj []) ()
        { // RT-TODO: with
-       Ok _ => Ok (obj [])
+       Ok(_) => Ok (obj [])
        Error message => Error message)
   "thread/archive" => 
       let* thread_id = thread_id_of params;
       (match
          call dispatch /*~*/method_: "PATCH"
            /*~*/path: ("/api/session/" + thread_id)
-           /*~*/body: (obj [ ("archived", crate::json::Bool true) ]) ()
+           /*~*/body: (obj [ ("archived", crate::json::Bool(true)) ]) ()
        { // RT-TODO: with
-       Ok _ => Ok (obj [])
+       Ok(_) => Ok (obj [])
        Error message => Error message)
   "thread/delete" => 
       let* thread_id = thread_id_of params;
@@ -831,20 +875,20 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
          call dispatch /*~*/method_: "DELETE"
            /*~*/path: ("/api/session/" + thread_id) ()
        { // RT-TODO: with
-       Ok _ => Ok (obj [])
+       Ok(_) => Ok (obj [])
        Error message => Error message)
   "thread/name/set" => 
       let* thread_id = thread_id_of params;
       let mut name = 
         match str_field "name" params {
-        Some name => name
+        Some(name) => name
         None => str_field_default "title" "" params
       (match
          call dispatch /*~*/method_: "PATCH"
            /*~*/path: ("/api/session/" + thread_id)
            /*~*/body: (obj [ ("title", s name) ]) ()
        { // RT-TODO: with
-       Ok _ => Ok (obj [])
+       Ok(_) => Ok (obj [])
        Error message => Error message)
   "thread/compact/start" => 
       let* thread_id = thread_id_of params;
@@ -853,7 +897,7 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
            /*~*/path: ("/api/session/" + thread_id + "/compact")
            /*~*/body: (obj []) ()
        { // RT-TODO: with
-       Ok _ => Ok (obj [])
+       Ok(_) => Ok (obj [])
        Error message => Error message)
   /* tooling six: empty shapes, panels render empty rather
      than erroring (stub list in docs/CXU-WEB.md) */
@@ -862,14 +906,14 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
   "skills/list" => 
       let mut cwds = 
         match crate::json::find "cwds" params {
-        Some (crate::json::Array items) => 
+        Some (crate::json::Array(items)) => 
             list::filter_map crate::json::as_string items
         _ => [ sys::getcwd () ]
       Ok
         (obj
            [ ( "data",
                crate::json::Array
-                 (list::map
+                 (list_::map
                     (|cwd|
                       obj
                         [ ("cwd", s cwd);
@@ -879,14 +923,14 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
   "hooks/list" => 
       let mut cwds = 
         match crate::json::find "cwds" params {
-        Some (crate::json::Array items) => 
+        Some (crate::json::Array(items)) => 
             list::filter_map crate::json::as_string items
         _ => [ sys::getcwd () ]
       Ok
         (obj
            [ ( "data",
                crate::json::Array
-                 (list::map
+                 (list_::map
                     (|cwd|
                       obj
                         [ ("cwd", s cwd);
@@ -908,3 +952,6 @@ pub fn rpc(dispatch: _, state: _, method_: _, params: _) {
 
 /* --- HTTP boot + panel stub surface --- */
 
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

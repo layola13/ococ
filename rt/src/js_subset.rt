@@ -818,19 +818,17 @@ pub fn exec<Arg0, Arg1>(env: Arg0, __arg: Arg1) {
 
 // [input] is bound as the [input] variable, matching the
 //   automation code contract.
-pub fn eval_program<Arg0>(input: Arg0, code: String) -> Result<Value, String> {
-    /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-        let parser = { toks : lex code, i : 0 } ;
-        let stmts = parse_stmts parser top:true ;
-        let env = Hashtbl::create 16 ;
-        Hashtbl::replace env "input" input;
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-           exec env stmts;
-           Ok crate::message::Null
-         { Return_value v => Ok v)
-      {
-       Js_error message => Err message
-      , Stack_overflow => Err "automation code: stack overflow"
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
+// RT-TODO: try/catch -> Result match: OCaml arms are
+//   Return_value v -> Ok v (inner), Js_error message ->
+//   Err message, Stack_overflow ->
+//   Err "automation code: stack overflow" (outer). They land
+//   when exec/eval raise sites become Result-shaped instead
+//   of panic! (see return_value_error / js_error_error).
+pub fn eval_program(input: Value, code: String) -> Result<Value, String> {
+    let parser = Parser { toks: lex(code), i: 0 };
+    let stmts = parse_stmts(parser, true);
+    let mut env = Env::new();
+    env.insert("input".to_string(), input);
+    exec(env, stmts);
+    Ok(crate::message::Json::Null)
 }

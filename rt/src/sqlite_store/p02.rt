@@ -5,7 +5,7 @@
 // placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-pub const schema_sql = r#"
+pub const schema_sql: &str = r#"
 CREATE TABLE IF NOT EXISTS `account_state` (
           `id` integer PRIMARY KEY,
           `active_account_id` text,
@@ -416,54 +416,52 @@ CREATE INDEX IF NOT EXISTS `space_tombstone_idx` ON `space` (`space`,`revision`,
 // database.ts pragmas, in the original order.
 // page cache: 64 MB in the original; the sqlite3 child is part of
 //   the session budget on a --mem tier (Gc_policy.tier) 
-pub const cache_size_pragma = format!("PRAGMA cache_size = -%d;\n")
-    (crate::gc_policy::by_tier /*full*/ 64000 /*t128*/ 8000 /*t64*/ 2000 /*t32*/ 512 /*t16*/ 256 ());
+pub fn cache_size_pragma() -> String {
+    format!("PRAGMA cache_size = -{};\n",
+      crate::gc_policy::by_tier(/*full*/ 64000, /*t128*/ 8000, /*t64*/ 2000, /*t32*/ 512, /*t16*/ 256, ()))
+}
 
-pub const bootstrap_sql = ".bail on\n.mode list\n.headers off\n"
-  + /*^*/ "PRAGMA journal_mode = WAL;\n"
-  + /*^*/ "PRAGMA synchronous = NORMAL;\n"
-  + /*^*/ "PRAGMA busy_timeout = 5000;\n"
-  + /*^*/ cache_size_pragma()
-  + /*^*/ "PRAGMA foreign_keys = ON;\n" + /*^*/ schema_sql;
+pub fn bootstrap_sql() -> String {
+    ".bail on\n.mode list\n.headers off\n".to_string()
+  + "PRAGMA journal_mode = WAL;\n"
+  + "PRAGMA synchronous = NORMAL;\n"
+  + "PRAGMA busy_timeout = 5000;\n"
+  + &cache_size_pragma()
+  + "PRAGMA foreign_keys = ON;\n" + schema_sql
+}
 
 pub fn mkdir_p(dir: &str) { // RT-TODO: signature types for mkdir_p
-      let go = |path|
+      fn go(path: &str) {
         if path == "" || path == "." || rt_sys_file_exists(path) { ()
-        } else { {
-          go((rt_filename_dirname(path)));
-          match rt_try(|| { rt_unix_mkdir(path) 0o755 }) { Unix_Unix_error /* RT-TODO: Unix(ctor) */ (Unix_EEXIST /* RT-TODO: Unix(ctor) */, _, _) => { () } }
-        } /*close-if*/
+        } else {
+          go(rt_filename_dirname(path));
+          match rt_try(|| { rt_unix_mkdir(path, 0o755) }) { Unix_Unix_error(Unix_EEXIST, _, _) => { () } }
         }
-    ;
+      }
       go(dir)
 }
 
 // database.ts restrictToOwner: create missing file 0600, chmod the
 //   database and any existing -wal/-shm sidecars to 0600 (non-Windows). 
 pub fn restrict_to_owner(path: &str) { // RT-TODO: signature types for restrict_to_owner
-      if path != ":memory:" { {
-        mkdir_p((rt_filename_dirname(path)));
-        if !(rt_sys_file_exists(path)) { {
-          let fd = rt_unix_openfile path vec![ Unix_O_CLOEXEC /* RT-TODO: Unix(ctor) */, Unix_O_CREAT /* RT-TODO: Unix(ctor) */, Unix_O_WRONLY /* RT-TODO: Unix(ctor) */ ] 0o600;
-          rt_unix_close(fd)
-        };
+      if path != ":memory:" {
+        mkdir_p(rt_filename_dirname(path));
+        if !(rt_sys_file_exists(path)) {
+          let fd = rt_unix_openfile(path, vec![ Unix_O_CLOEXEC, Unix_O_CREAT, Unix_O_WRONLY ], 0o600);
+          rt_unix_close(fd);
+        }
         // The database holds credentials: a chmod failure on an
-//       existing file must surface, not leave it group/world
-//       readable in silence. Missing -wal/-shm sidecars are the
-//       only tolerated absence (ENOENT race included). 
-        rt_list_iter
-          (|file|
+        // existing file must surface, not leave it group/world
+        // readable in silence. Missing -wal/-shm sidecars are the
+        // only tolerated absence (ENOENT race included).
+        rt_list_iter((|file|
             if rt_sys_file_exists(file) {
-              match rt_try(|| { rt_unix_chmod(file) 0o600
-              })) { /*try*/
-              crate::unix::Unix::Unix_error(crate::unix::Unix::ENOENT, _, _) => { ())
-              } /*close-arm*/
-              } /*close-try*/
-            } /*close-if*/
-          vec![ path, path + /*^*/ "-wal", path + /*^*/ "-shm" ]
-        } /*close-if*/
+              match rt_try(|| { rt_unix_chmod(file, 0o600) }) {
+              crate::unix::Unix::Unix_error(crate::unix::Unix::ENOENT, _, _) => { () }
+              }
+            }),
+          vec![ path, path.to_string() + "-wal", path.to_string() + "-shm" ]);
       }
-      } /*close-if*/
 }
 
 pub fn connect(store: &mut SqliteStore) { // RT-TODO: signature types for connect
@@ -489,7 +487,7 @@ pub fn connect(store: &mut SqliteStore) { // RT-TODO: signature types for connec
       Ok(_) => { 
           store.bootstrapped = true;
           restrict_to_owner(store.path);
-          Ok ()
+          Ok()
       } /*close-arm*/
       Err(error) => { 
           mark_dead(store);
@@ -499,42 +497,35 @@ pub fn connect(store: &mut SqliteStore) { // RT-TODO: signature types for connec
 }
 
 pub fn open_store(sqlite3: Option<RtTodo> /* RT-TODO: default "sqlite3" */, schema: Option<RtTodo> /* RT-TODO: default true */, path: &str) { // RT-TODO: signature types for open_store
-      (match rt_try(|| { rt_sys_set_signal(rt_sys_sigpipe, rt_sys_signal_ignore) }) { Invalid_argument(_) => { ()); } }
+      (match rt_try(|| { rt_sys_set_signal(rt_sys_sigpipe, rt_sys_signal_ignore) }) { Invalid_argument(_) => { () } });
       restrict_to_owner(path);
       let store =
-        /*record*/ {
-          path,
-          sqlite3,
-          schema, pid: None, stdin_fd: None, stdout_fd: None, counter: 0, media_blob: false, blob_dir: None, in_transaction: false, bootstrapped: false, mutex: rt_mutex_create(()), saved_messages: rt_hashtbl_create(16), fork_sources: rt_hashtbl_create(16),
-        }
-    ;
-      match connect(store) { Ok() => { Ok(store) }, Err(e) => { Err(e) } }
+        SqliteStore {
+          path: path, sqlite3: sqlite3, schema: schema, pid: None, stdin_fd: None, stdout_fd: None, counter: 0, media_blob: false, blob_dir: None, in_transaction: false, bootstrapped: false, mutex: rt_mutex_create(()), saved_messages: rt_hashtbl_create(16), fork_sources: rt_hashtbl_create(16),
+        };
+      match connect(store) { Ok(_) => { Ok(store) }, Err(e) => { Err(e) } }
 }
 
 // Platform.Paths.db already applies OPENCODE_DB / XDG rules.
 pub fn open_default(sqlite3: RtTodo) { // RT-TODO: signature types for open_default
-      open_store(sqlite3) (crate::platform::paths::current()).crate::platform::paths::db
+      open_store(sqlite3, crate::platform::paths::current().db)
 }
 
 pub fn close(store: &mut SqliteStore) { // RT-TODO: signature types for close
       (match store.stdin_fd {
-       Some(_) => { rt_ignore((run_script(store, ".quit")))
-       } /*close-arm*/
-       None => { ());
-      } /*close-arm*/
-      } /*close-match*/
+       Some(_) => { rt_ignore(run_script(store, ".quit")) }
+       None => { () }
+      });
       mark_dead(store)
 }
 
 pub fn ensure_open(store: &mut SqliteStore) { // RT-TODO: signature types for ensure_open
       match store.pid {
-      Some(_) => { Ok ()
+      Some(_) => { Ok()
       } /*close-arm*/
       None => { 
           if store.path == ":memory:" {
-            Error
-              (Sqlite_error
-                 "sqlite3 connection is closed and :memory: cannot be reopened")
+            Err(Sqlite_error("sqlite3 connection is closed and :memory: cannot be reopened"))
           } else { connect(store)
           } /*close-if*/
       } /*close-arm*/
@@ -545,39 +536,35 @@ pub fn ensure_open(store: &mut SqliteStore) { // RT-TODO: signature types for en
 //   lines. Callers must not interpolate untrusted input; the typed CRUD
 //   below never does. 
 pub fn exec(store: &mut SqliteStore, script: &str) { // RT-TODO: signature types for exec
-      let /*let* Result bind*/ () == ensure_open(store);
+      let /*let* Result bind*/ () = ensure_open(store);
       run_script(store, script)
 }
 
 pub fn query(store: &mut SqliteStore, columns: Vec<String>, rest: &str) { // RT-TODO: signature types for query
-      let /*let* Result bind*/ lines == exec(store, (select_encoded(columns, rest)));
+      let /*let* Result bind*/ lines = exec(store, select_encoded(columns, rest));
       match rt_try(|| {
-        Ok
-          (rt_list_filter_map
-             (|line|
-               if is_encoded_row(line) { Some (decode_row(line)) } else { None)
-               } /*close-if*/
-             lines)
-      })) { /*try*/
-      Invalid_argument(message) => { Error((Decode_error message))
-      } /*close-arm*/
-      } /*close-try*/
+        Ok(rt_list_filter_map((|line|
+               if is_encoded_row(line) { Some(decode_row(line)) } else { None }
+             ), lines))
+      }) {
+      Invalid_argument(message) => { Err(Decode_error(message)) }
+      }
 }
 
 pub fn query_one(store: &mut SqliteStore, columns: Vec<String>, rest: &str) { // RT-TODO: signature types for query_one
-      let /*let* Result bind*/ rows == query(store, columns, rest);
-      Ok (match rows /*record*/ { row /*:: cons*/ + _ => { Some(row) }, Vec::new() => { None) } }
+      let /*let* Result bind*/ rows = query(store, columns, rest);
+      Ok(match rows { [row, ..] => { Some(row) }, [] => { None } })
 }
 
 pub fn exists(store: &mut SqliteStore, table: &str, id: &str) { // RT-TODO: signature types for exists
-      let /*let* Result bind*/ row ==
-        query_one store vec![ "1" ]
-          ("FROM " + /*^*/ table + /*^*/ " WHERE id = " + /*^*/ sql_text(id) + /*^*/ " LIMIT 1")
+      let /*let* Result bind*/ row =
+        query_one(store, vec![ "1" ],
+          ("FROM " + /*^*/ table + /*^*/ " WHERE id = " + /*^*/ sql_text(id) + /*^*/ " LIMIT 1"))
     ;
-      Ok (rt_option_is_some(row))
+      Ok(rt_option_is_some(row))
 }
 
-pub const now_ms = crate::message::now_ms();
+pub fn now_ms() -> i64 { crate::message::now_ms() }
 
 // session/store.ts claim/release/listSuspended: time_suspended is
 //   the durable execution claim. Set when execution starts (the
@@ -586,23 +573,21 @@ pub const now_ms = crate::message::now_ms();
 //   whose process died or shut down mid-turn. Claim bookkeeping
 //   never counts as user activity: time_updated is pinned. 
 pub fn claim_session(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for claim_session
-      let /*let* Result bind*/ _ ==
-        exec(store)
-          (format!
-             "UPDATE session_v2 SET time_suspended = %Ld, time_updated = time_updated WHERE id = %s AND time_suspended IS NULL;"
-             (now_ms()) (sql_text(session_id)))
-    ;
-      Ok ()
+      let /*let* Result bind*/ _ =
+        exec(store, format!(
+             "UPDATE session_v2 SET time_suspended = {}, time_updated = time_updated WHERE id = {} AND time_suspended IS NULL;",
+             now_ms(), sql_text(session_id)));
+
+      Ok()
 }
 
 pub fn release_session_claim(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for release_session_claim
-      let /*let* Result bind*/ _ ==
-        exec(store)
-          (format!
-             "UPDATE session_v2 SET time_suspended = NULL, resume_attempts = 0, time_updated = time_updated WHERE id = %s;"
-             (sql_text(session_id)))
-    ;
-      Ok ()
+      let /*let* Result bind*/ _ =
+        exec(store, format!(
+             "UPDATE session_v2 SET time_suspended = NULL, resume_attempts = 0, time_updated = time_updated WHERE id = {};",
+             sql_text(session_id)));
+
+      Ok()
 }
 
 // session.view acknowledgement: advance time_viewed to the
@@ -611,50 +596,45 @@ pub fn release_session_claim(store: &mut SqliteStore, session_id: &str) { // RT-
 //   update: the caller may hold a metadata copy without history,
 //   so this must not go through save_session. 
 pub fn mark_session_viewed(store: &mut SqliteStore, session_id: &str, viewed: RtTodo) { // RT-TODO: signature types for mark_session_viewed
-      let /*let* Result bind*/ _ ==
-        exec(store)
-          (format!
-             "UPDATE session_v2 SET time_viewed = CASE WHEN time_viewed IS NULL OR time_viewed < %Ld THEN %Ld ELSE time_viewed END, time_updated = time_updated WHERE id = %s;"
-             viewed viewed (sql_text(session_id)))
-    ;
-      Ok ()
+      let /*let* Result bind*/ _ =
+        exec(store, format!(
+             "UPDATE session_v2 SET time_viewed = CASE WHEN time_viewed IS NULL OR time_viewed < {} THEN {} ELSE time_viewed END, time_updated = time_updated WHERE id = {};",
+             viewed, viewed, sql_text(session_id)));
+
+      Ok()
 }
 
 pub fn session_claimed(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for session_claimed
-      let /*let* Result bind*/ row ==
-        query_one store vec![ "1" ]
+      let /*let* Result bind*/ row =
+        query_one(store, vec![ "1" ],
           ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id)
-         + /*^*/ " AND time_suspended IS NOT NULL LIMIT 1")
+         + /*^*/ " AND time_suspended IS NOT NULL LIMIT 1"))
     ;
-      Ok (rt_option_is_some(row))
+      Ok(rt_option_is_some(row))
 }
 
 pub fn list_suspended_sessions(store: &mut SqliteStore) { // RT-TODO: signature types for list_suspended_sessions
-      let /*let* Result bind*/ rows ==
-        query store vec![ "id" ]
-          "FROM session_v2 WHERE time_suspended IS NOT NULL"
+      let /*let* Result bind*/ rows =
+        query(store, vec![ "id" ],
+          "FROM session_v2 WHERE time_suspended IS NOT NULL")
     ;
-      Ok (rt_list_filter_map((match __arg { vec![ Some(id) ] => { Some(id) }, _ => { None), rows)) } }
+      Ok(rt_list_filter_map((|__arg| match __arg { [ Some(id) ] => { Some(id) }, _ => { None } }), rows))
 }
 
 pub fn count_session_resume(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for count_session_resume
-      let /*let* Result bind*/ _ ==
-        exec(store)
-          (format!
-             "UPDATE session_v2 SET resume_attempts = resume_attempts + 1, time_updated = time_updated WHERE id = %s;"
-             (sql_text(session_id)))
+      let /*let* Result bind*/ _ =
+        exec(store, format!(
+             "UPDATE session_v2 SET resume_attempts = resume_attempts + 1, time_updated = time_updated WHERE id = {};",
+             sql_text(session_id)));
+
+      let /*let* Result bind*/ row =
+        query_one(store, vec![ "resume_attempts" ],
+          ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id) + /*^*/ " LIMIT 1"))
     ;
-      let /*let* Result bind*/ row ==
-        query_one store vec![ "resume_attempts" ]
-          ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id) + /*^*/ " LIMIT 1")
-    ;
-      Ok
-        (match row /*record*/ {
-         Some(vec)![ Some(attempts) ] => { rt_int_of_string_opt(attempts)
-         } /*close-arm*/
-         _ => { None)
-        } /*close-arm*/
-        } /*close-match*/
+      Ok(match row {
+         Some([ Some(attempts) ]) => { rt_int_of_string_opt(attempts) }
+         _ => { None }
+        })
 }
 
 // instruction-entry.ts: per-session instructions state rows
@@ -662,27 +642,22 @@ pub fn count_session_resume(store: &mut SqliteStore, session_id: &str) { // RT-T
 //   catalog delta reads/writes its core/codemode row here so a
 //   resumed session diffs against what the model was shown. 
 pub fn instruction_entries(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for instruction_entries
-      let /*let* Result bind*/ rows ==
-        query store vec![ "key", "value", "removed" ]
-          ("FROM instruction_entry WHERE session_id = " + /*^*/ sql_text(session_id))
+      let /*let* Result bind*/ rows =
+        query(store, vec![ "key", "value", "removed" ],
+          ("FROM instruction_entry WHERE session_id = " + /*^*/ sql_text(session_id)))
     ;
-      Ok
-        (rt_list_filter_map
-           (match __arg { /*function*/
-             vec![ Some(key), Some(value), Some(removed) ] => { 
+      Ok(rt_list_filter_map((|__arg| match __arg {
+             [ Some(key), Some(value), Some(removed) ] => {
                  if removed == "1" || value == "" { None
                  } else {
-                   (match crate::json::parse(value) {
-                    Ok(json) => { Some (key, json)
-                    } /*close-arm*/
-                    Err(_) => { None)
-                   } /*close-arm*/
-                   } /*close-match*/
-             | _ -> None)
-                 } /*close-if*/
-           } /*close-arm*/
-           } /*close-function*/
-           rows)
+                   match crate::json::parse(value) {
+                    Ok(json) => { Some((key, json)) }
+                    Err(_) => { None }
+                   }
+                 }
+             }
+             _ => { None }
+           }), rows))
 }
 
 pub fn instruction_entry_put(store: &mut SqliteStore, session_id: &str, key: &str, value: &str) { // RT-TODO: signature types for instruction_entry_put
@@ -695,13 +670,12 @@ pub fn instruction_entry_put(store: &mut SqliteStore, session_id: &str, key: &st
         } /*close-arm*/
         } /*close-match*/
     ;
-      let /*let* Result bind*/ _ ==
-        exec(store)
-          (format!
-             "INSERT INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) VALUES (%s, %s, %s, %s, %Ld, %Ld) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, removed = excluded.removed, time_updated = excluded.time_updated;"
-             (sql_text(session_id)) (sql_text(key)) value_sql(removed, now, now))
-    ;
-      Ok ()
+      let /*let* Result bind*/ _ =
+        exec(store, format!(
+             "INSERT INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) VALUES ({}, {}, {}, {}, {}, {}) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, removed = excluded.removed, time_updated = excluded.time_updated;",
+             sql_text(session_id), sql_text(key), value_sql, removed, now, now));
+
+      Ok()
 }
 
 // experimental.media_blob write side (session/blob.ts): when on,
@@ -717,7 +691,7 @@ pub fn blob_dir_of(store: &mut SqliteStore) { // RT-TODO: signature types for bl
       Some(dir) => { dir
       } /*close-arm*/
       None => { 
-          if store.path == ":memory:" { rt_filename_concat (crate::filename::get_temp_dir_name(())) "opencode-blobs"
+          if store.path == ":memory:" { rt_filename_concat(crate::filename::get_temp_dir_name(()), "opencode-blobs")
           } else { rt_filename_concat((rt_filename_dirname(store.path)), "blobs")
           } /*close-if*/
       } /*close-arm*/

@@ -2,7 +2,7 @@
 // part 02 of platform
 
 pub fn open_devnull<T0, T1>(arg0: T0 /*RT-TODO pattern ?(perm = 0o666)*/, flags: T1) {
- crate::unix::openfile devnull_path flags perm
+ crate::unix::openfile(devnull_path, flags, perm)
 
 // Credential prompts must never reach the TUI: git reads
 // usernames/passwords from /dev/tty directly, bypassing a
@@ -17,21 +17,22 @@ pub fn open_devnull<T0, T1>(arg0: T0 /*RT-TODO pattern ?(perm = 0o666)*/, flags:
 
 
 pub fn credential_prompt_env() {
-  [ ("GIT_TERMINAL_PROMPT", "0"); ("GCM_INTERACTIVE", "never") ]
+  [ ("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never") ]
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn noninteractive_env<T0>(env: T0) {
-  let forced = crate::list::map fst credential_prompt_env ;
+  let forced = crate::list::map(fst, credential_prompt_env) ;
   let kept =
-    crate::array::to_list env
-    |> crate::list::filter (|entry|
-           match crate::string::index_opt entry '=' /*RT-TODO with*/
-           Some i => !(crate::list::mem (crate::string::sub entry 0 i) forced)
-           None => true)
+    crate::array::to_list(env)
+    |> crate::list::filter((|entry|)
+           match crate::string::index_opt(entry, '=') {
+           Some(i) => !(crate::list::mem((crate::string::sub(entry, 0, i)), forced)),
+           None => true),
+           }
   ;
   crate::array::of_list
-    (kept /*RT-TODO append*/ + crate::list::map (|k,, v| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v) credential_prompt_env)
+    (kept /*RT-TODO append*/ + crate::list::map((|(k, v)| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v), credential_prompt_env))
 
 // CSPRNG bytes: BCryptGenRandom on Windows (no /dev/urandom
 // there -- opening it crashed bare startup on real hardware),
@@ -98,27 +99,27 @@ pub fn real_pid() { panic!("RT-STUB real_pid") } // RT-TODO: signature i64 -> i6
 
 
 pub fn cwd_mutex() {
- crate::mutex::create ()
+ crate::mutex::create(())
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn with_cwd<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(optional = false)*/, cwd: T1, f: T2) {
-  match cwd /*RT-TODO with*/
-  None => f ()
-  Some dir =>
-      crate::mutex::lock cwd_mutex;
+  match cwd {
+  None => f (),
+  Some(dir) =>
+      crate::mutex::lock(cwd_mutex);
       crate::fun::protect
-        /*RT-TODO label*/ finally: (|| crate::mutex::unlock cwd_mutex)
+        , (|| crate::mutex::unlock(cwd_mutex))
         (||
-          let old = crate::sys::getcwd () ;
-          match crate::unix::chdir dir /*RT-TODO with*/
+          let old = crate::sys::getcwd(()) ;
+          match crate::unix::chdir(dir) {
           () =>
               crate::fun::protect
-                /*RT-TODO label*/ finally: (|| /*RT-TODO try*/ crate::unix::chdir old /*RT-TODO with*/ _ -> ())
-                f
-          exception crate::unix::unix_error (error, _, _) =>
-              if optional { /*RT-TODO if-then*/ f ()
-              } else { /*RT-TODO else*/ panic! /*RT-TODO raise*/ (crate::unix::unix_error (error, "chdir", dir)))
+                , (|| /*RT-TODO try*/ crate::unix::chdir(old) /*RT-TODO with*/ _ -> ())
+                f,
+          exception crate::unix::unix_error((error, _, _)) =>
+              if optional { f ()
+              } else { panic! /*RT-TODO raise*/ (crate::unix::unix_error((error, "chdir", dir))))
 
 // Termux (Play build) exec rewrite: Android 10+ SELinux
 // forbids execve of files in the app data directory
@@ -141,17 +142,19 @@ pub fn with_cwd<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(optional = false)*/, cw
 // into the Termux prefix, bionic env as above.
 // System binaries (/system/...) and anything outside the
 // app data tree exec directly as before.
+          },
+}}
+
+
 }
-
-
 pub fn termux_linker64() {
  "/system/bin/linker64"
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn starts_with<T0, T1>(prefix: T0, s: T1) {
-  crate::string::length s >= crate::string::length prefix
-  && crate::string::sub s 0 (crate::string::length prefix) = prefix
+  crate::string::length(s) >= crate::string::length(prefix)
+  && crate::string::sub(s, 0, (crate::string::length(prefix))) = prefix
 }
 
 
@@ -159,11 +162,11 @@ pub fn read_file_prefix<T0, T1>(path: T0, max_len: T1) {
   /*RT-TODO try*/
     let ic = open_in_bin path ;
     crate::fun::protect
-      /*RT-TODO label*/ finally: (|| close_in_noerr ic)
+      , (|| close_in_noerr ic)
       (||
-        let buf = crate::bytes::create max_len ;
+        let buf = crate::bytes::create(max_len) ;
         let n = input ic buf 0 max_len ;
-        crate::bytes::sub_string buf 0 n)
+        crate::bytes::sub_string(buf, 0, n))
   /*RT-TODO with*/ _ -> ""
 
 // [Some interp] for a dynamic ELF, [None] for a static ELF
@@ -173,18 +176,18 @@ pub fn read_file_prefix<T0, T1>(path: T0, max_len: T1) {
 
 pub fn elf_interp<T0>(path: T0) {
   let head = read_file_prefix path 4096 ;
-  let len = crate::string::length head ;
-  if len < 64 || crate::string::sub head 0 4 != "\x7fELF" || head.[4] != '\x02'
-  { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
+  let len = crate::string::length(head) ;
+  if len < 64 || crate::string::sub(head, 0, 4) != "\x7fELF" || head.[4] != '\x02'
+  { None
+  } else {
     let u16 off =
-      crate::char::code head.[off] | (crate::char::code head.[off + 1] << 8)
+      crate::char::code(head).[off] | (crate::char::code(head).[off + 1] << 8)
     ;
     let u32 off =
-      crate::char::code head.[off]
-      | (crate::char::code head.[off + 1] << 8)
-      | (crate::char::code head.[off + 2] << 16)
-      | (crate::char::code head.[off + 3] << 24)
+      crate::char::code(head).[off]
+      | (crate::char::code(head).[off + 1] << 8)
+      | (crate::char::code(head).[off + 2] << 16)
+      | (crate::char::code(head).[off + 3] << 24)
     ;
     let u64 off =
       let lo = u32 off and hi = u32 (off + 4) ;
@@ -194,41 +197,43 @@ pub fn elf_interp<T0>(path: T0) {
     let phentsize = u16 54 ;
     let phnum = u16 56 ;
     let /*RT-TODO rec*/ scan i =
-      if i >= phnum { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/
+      if i >= phnum { None
+      } else {
         let off = phoff + (i * phentsize) ;
-        if off + 56 > len { /*RT-TODO if-then*/ None
-        } else { /*RT-TODO else*/ if u32 off = 3 // PT_INTERP { /*RT-TODO if-then*/
+        if off + 56 > len { None
+        } else { if u32 off = 3 // PT_INTERP { /*RT-TODO if-then*/
           let str_off = u64 (off + 8) ;
           let str_len = u64 (off + 32) ;
-          if str_off + str_len > len { /*RT-TODO if-then*/ None
-          } else { /*RT-TODO else*/
-            let raw = crate::string::sub head str_off str_len ;
+          if str_off + str_len > len { None
+          } else {
+            let raw = crate::string::sub(head, str_off, str_len) ;
             let raw =
-              match crate::string::index_opt raw '\x00' /*RT-TODO with*/
-              Some z => crate::string::sub raw 0 z
-              None => raw
+              match crate::string::index_opt(raw) '\x00' {
+              Some(z) => crate::string::sub(raw, 0, z),
+              None => raw,
+              }
             ;
-            Some raw
-        } else { /*RT-TODO else*/ scan (i + 1)
+            Some(raw)
+        } else { scan (i + 1)
     ;
     scan 0
 }
 
 
+}}}}
 pub fn env_set<T0, T1, T2>(env: T0, key: T1, value: T2) {
   let prefix = key  /*RT-TODO concat*/ +  "=" ;
   let kept =
-    crate::array::to_list env
-    |> crate::list::filter (|entry| !(starts_with prefix entry))
+    crate::array::to_list(env)
+    |> crate::list::filter((|entry| !(starts_with prefix entry)))
   ;
-  crate::array::of_list (kept /*RT-TODO append*/ + [ prefix  /*RT-TODO concat*/ +  value ])
+  crate::array::of_list((kept /*RT-TODO append*/ + [ prefix  /*RT-TODO concat*/ +  value ]))
 }
 
 
 pub fn env_unset<T0, T1>(env: T0, keys: T1) {
-  crate::array::to_list env
-  |> crate::list::filter (|entry|
+  crate::array::to_list(env)
+  |> crate::list::filter((|entry|)
          !(crate::list::exists
               (|key| starts_with (key  /*RT-TODO concat*/ +  "=") entry)
               keys))
@@ -238,166 +243,177 @@ pub fn env_unset<T0, T1>(env: T0, keys: T1) {
 
 pub fn termux_exec_plan<T0, T1, T2, T3>(prefix: T0, prog: T1, argv: T2, env: T3) {
   let env_array =
-    crate::option::value env /*RT-TODO label*/ default: (crate::unix::environment ())
+    crate::option::value(env) , (crate::unix::environment(()))
   ;
   let env_list =
-    crate::array::to_list env_array
-    |> crate::list::filter_map (|entry|
-           match crate::string::index_opt entry '=' /*RT-TODO with*/
-           Some i =>
+    crate::array::to_list(env_array)
+    |> crate::list::filter_map((|entry|)
+           match crate::string::index_opt(entry, '=') {
+           Some(i) =>
                Some
-                 ( crate::string::sub entry 0 i,
-                   crate::string::sub entry (i + 1)
-                     (crate::string::length entry - i - 1) )
-           None => None)
+                 ( crate::string::sub(entry, 0, i),
+                   crate::string::sub(entry, (i + 1))
+                     (crate::string::length(entry) - i - 1) ),
+           None => None),
+           }
   ;
   let resolved =
-    if crate::string::contains prog '/' { /*RT-TODO if-then*/
-      if crate::filename::is_relative prog { /*RT-TODO if-then*/
-        Some (crate::filename::concat (crate::sys::getcwd ()) prog)
-      } else { /*RT-TODO else*/ Some prog
-    } else { /*RT-TODO else*/ crate::which::which /*RT-TODO label*/ env: env_list prog
+    if crate::string::contains(prog, '/') {
+      if crate::filename::is_relative(prog) {
+        Some(crate::filename::concat((crate::sys::getcwd(())), prog))
+      } else { Some(prog)
+    } else { crate::which::which , env_list prog
   ;
-  match resolved /*RT-TODO with*/
-  None => (prog, argv, env)
-  Some path =>
+  match resolved {
+  None => (prog, argv, env),
+  Some(path) =>
       let in_app_data =
         starts_with prefix path
         || starts_with "/data/data/" path
         || starts_with "/data/user/" path
       ;
-      if !in_app_data { /*RT-TODO if-then*/ (prog, argv, env)
-      } else { /*RT-TODO else*/
+      if !in_app_data { (prog, argv, env)
+      } else {
         let rest =
-          if crate::array::length argv > 1 { /*RT-TODO if-then*/
-            crate::array::sub argv 1 (crate::array::length argv - 1)
-          } else { /*RT-TODO else*/ vec![]
+          if crate::array::length(argv) > 1 {
+            crate::array::sub(argv, 1, (crate::array::length(argv) - 1))
+          } else { vec![]
         ;
         let bionic_env () =
           let preload = prefix  /*RT-TODO concat*/ +  "/lib/libtermux-exec.so" ;
-          if crate::sys::file_exists preload { /*RT-TODO if-then*/
+          if crate::sys::file_exists(preload) {
             let current =
-              crate::list::assoc_opt "LD_PRELOAD" env_list
-              |> crate::option::value /*RT-TODO label*/ default: ""
+              crate::list::assoc_opt("LD_PRELOAD", env_list)
+              |> crate::option::value , ""
             ;
             if starts_with preload current
-               || crate::string::split_on_char ':' current
-                  |> crate::list::mem preload
-            { /*RT-TODO if-then*/ Some env_array
-            } else { /*RT-TODO else*/
+               || crate::string::split_on_char(':', current)
+                  |> crate::list::mem(preload)
+            { Some(env_array)
+            } else {
               Some
                 (env_set env_array "LD_PRELOAD"
-                   (if current = "" { /*RT-TODO if-then*/ preload
-                    } else { /*RT-TODO else*/ preload  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  current))
-          } else { /*RT-TODO else*/ Some env_array
+                   (if current = "" { preload
+                    } else { preload  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  current))
+          } else { Some(env_array)
         ;
         let head = read_file_prefix path 256 ;
-        if crate::string::length head >= 2 && crate::string::sub head 0 2 = "#!" { /*RT-TODO if-then*/
+        if crate::string::length(head) >= 2 && crate::string::sub(head, 0, 2) = "#!" {
           // Script: parse the shebang interpreter.
           let line =
-            match crate::string::index_opt head '\n' /*RT-TODO with*/
-            Some i => crate::string::sub head 2 (i - 2)
-            None => crate::string::sub head 2 (crate::string::length head - 2)
+            match crate::string::index_opt(head, '\n') {
+            Some(i) => crate::string::sub(head, 2, (i - 2)),
+            None => crate::string::sub(head, 2, (crate::string::length(head) - 2)),
+            }
           ;
           let parts =
-            crate::string::split_on_char ' ' (crate::string::trim line)
-            |> crate::list::filter (|part| part != "")
+            crate::string::split_on_char(' ', (crate::string::trim(line)))
+            |> crate::list::filter((|part| part != ""))
           ;
-          match parts /*RT-TODO with*/
-          Vec::new() => (prog, argv, env)
-          interp /*RT-TODO cons*/ :: shebang_args =>
+          match parts {
+          Vec::new() => (prog, argv, env),
+          [interp, shebang_args @ ..] =>
               let interp =
                 if starts_with "/bin/" interp
                    || starts_with "/usr/bin/" interp
-                { /*RT-TODO if-then*/ prefix  /*RT-TODO concat*/ +  "/bin/"  /*RT-TODO concat*/ +  crate::filename::basename interp
-                } else { /*RT-TODO else*/ interp
+                { prefix  /*RT-TODO concat*/ +  "/bin/"  /*RT-TODO concat*/ +  crate::filename::basename(interp)
+                } else { interp
               ;
               ( termux_linker64,
                 crate::array::concat
                   [
-                    vec![ termux_linker64; interp ];
-                    crate::array::of_list shebang_args;
-                    vec![ path ];
-                    rest;
+                    vec![ termux_linker64, interp ],
+                    crate::array::of_list(shebang_args),
+                    vec![ path ],
+                    rest,
                   ],
-                bionic_env () )
-        } else { /*RT-TODO else*/ if crate::string::length head >= 4
-                && crate::string::sub head 0 4 = "\x7fELF"
-        { /*RT-TODO if-then*/
-          match elf_interp path /*RT-TODO with*/
-          Some _ =>
+                bionic_env () ),
+          }
+        } else { if crate::string::length(head) >= 4
+                && crate::string::sub(head, 0, 4) = "\x7fELF"
+        {
+          match elf_interp path {
+          Some(_) =>
               // Bionic dynamic ELF.
               ( termux_linker64,
-                crate::array::concat [ vec![ termux_linker64; path ]; rest ],
-                bionic_env () )
+                crate::array::concat [ vec![ termux_linker64, path ], rest ],
+                bionic_env () ),
           None =>
               // Static-pie (musl) ELF: strip bionic preload.
               ( termux_linker64,
-                crate::array::concat [ vec![ termux_linker64; path ]; rest ],
+                crate::array::concat [ vec![ termux_linker64, path ], rest ],
                 Some
                   (env_unset env_array
-                     [ "LD_PRELOAD"; "LD_LIBRARY_PATH" ]) )
-        } else { /*RT-TODO else*/ (prog, argv, env)
-}
+                     [ "LD_PRELOAD", "LD_LIBRARY_PATH" ]) ),
+          }
+        } else { (prog, argv, env),
+}}
 
 
+}}}}}}}}}}
 pub fn spawn<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(env: T0, cwd: T1, arg2: T2 /*RT-TODO pattern ?(cwd_optional = false)*/, arg3: T3 /*RT-TODO pattern ?(setsid = false)*/, arg4: T4 /*RT-TODO pattern ?(search_path = true)*/, exec_fail_message: T5, prog: T6, argv: T7, stdin: T8, stdout: T9, stderr: T10) {
-  (match crate::sys::getenv_opt "OCC_SPAWN_DEBUG" /*RT-TODO with*/
-   Some _ =>
+  (match crate::sys::getenv_opt("OCC_SPAWN_DEBUG") {
+   Some(_) =>
        crate::printf::eprintf
          "[spawn-debug] prog={} termux={} real_android={} prefix={}\n%!"
          prog is_termux is_real_android
-         (crate::option::value termux_prefix /*RT-TODO label*/ default: "-")
+         (crate::option::value(termux_prefix) , "-"),
    None => ());
+  }
   let prog, argv, env, search_path =
-    match termux_prefix /*RT-TODO with*/
-    | Some prefix
+    match termux_prefix {
+    | Some(prefix)
       if /*RT-TODO guard*/ (!is_windows) && is_real_android
-           && crate::sys::file_exists termux_linker64 ->
+           && crate::sys::file_exists(termux_linker64) ->
         let prog, argv, env =
           termux_exec_plan prefix prog argv env
         ;
-        if prog = termux_linker64 { /*RT-TODO if-then*/ (prog, argv, env, false)
-        } else { /*RT-TODO else*/ (prog, argv, env, search_path)
-    _: > (prog, argv, env, search_path)
+        if prog == termux_linker64 { (prog, argv, env, false)
+        } else { (prog, argv, env, search_path)
+    _ => (prog, argv, env, search_path),
+    }
   ;
-  if is_windows { /*RT-TODO if-then*/
-    with_cwd /*RT-TODO label*/ optional: cwd_optional cwd (||
-        crate::unix::create_process_env prog argv
-          (crate::option::value env /*RT-TODO label*/ default: (crate::unix::environment ()))
+  if is_windows {
+    with_cwd , cwd_optional cwd (||
+        crate::unix::create_process_env(prog, argv)
+          (crate::option::value(env) , (crate::unix::environment(())))
           stdin stdout stderr)
-  } else { /*RT-TODO else*/
-    match crate::unix::fork () /*RT-TODO with*/
+  } else {
+    match crate::unix::fork(()) {
     0 =>
         (/*RT-TODO try*/
-           if setsid { /*RT-TODO if-then*/ let _ = (crate::unix::setsid ());
-           (match cwd /*RT-TODO with*/
-            None => ()
-            Some dir => (
-                /*RT-TODO try*/ crate::unix::chdir dir
-                /*RT-TODO with*/ crate::unix::unix_error _ ->
-                  if !cwd_optional { /*RT-TODO if-then*/ Unix._exit 127));
-           crate::unix::dup2 stdin crate::unix::stdin;
-           crate::unix::dup2 stdout crate::unix::stdout;
-           crate::unix::dup2 stderr crate::unix::stderr;
-           (match (env, search_path) /*RT-TODO with*/
-            Some env, true => crate::unix::execvpe prog argv env
-            Some env, false => crate::unix::execve prog argv env
-            None, true => crate::unix::execvp prog argv
-            None, false => crate::unix::execv prog argv)
+           if setsid { let _ = (crate::unix::setsid(()));
+           (match cwd {
+            None => (),
+            Some(dir) => (
+                /*RT-TODO try*/ crate::unix::chdir(dir)
+                /*RT-TODO with*/ crate::unix::unix_error(_) ->
+                  if !cwd_optional { Unix._exit 127));
+           }
+           crate::unix::dup2(stdin, crate)::unix::stdin;
+           crate::unix::dup2(stdout, crate)::unix::stdout;
+           crate::unix::dup2(stderr, crate)::unix::stderr;
+           (match (env, search_path) {
+            Some(env), true => crate::unix::execvpe(prog, argv, env),
+            Some(env), false => crate::unix::execve(prog, argv, env),
+            None, true => crate::unix::execvp(prog, argv),
+            None, false => crate::unix::execv(prog, argv)),
+           }
          /*RT-TODO with*/ exn ->
            // Report on the child's stderr (often a pipe the
 // parent reads) so exec failure is not a bare EOF.
-           (match exec_fail_message /*RT-TODO with*/
-            Some make => (
+           (match exec_fail_message {
+            Some(make) => (
                 /*RT-TODO try*/
                   let message = make exn  /*RT-TODO concat*/ +  "\n" ;
-                  let _ = (crate::unix::write crate::unix::stderr
-                       (crate::bytes::unsafe_of_string message)
-                       0 (crate::string::length message))
-                /*RT-TODO with*/ _ -> ())
+                  let _ = (crate::unix::write(crate)::unix::stderr
+                       (crate::bytes::unsafe_of_string(message))
+                       0 (crate::string::length(message)))
+                /*RT-TODO with*/ _ -> ()),
             None => ()));
-        Unix._exit 127
+           }
+        Unix._exit 127,
+    }
     pid: > pid
 
 // Double-fork detached work (migration): Unix keeps the exact
@@ -407,18 +423,20 @@ pub fn spawn<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(env: T0, cwd: T1, arg2
 }
 
 
+}}}}
 pub fn fork_detached<T0>(f: T0) {
-  if is_windows { /*RT-TODO if-then*/ let _ = (crate::thread::create f ())
-  } else { /*RT-TODO else*/
-    match crate::unix::fork () /*RT-TODO with*/
+  if is_windows { let _ = (crate::thread::create(f, ()))
+  } else {
+    match crate::unix::fork(()) {
     0 => (
-        (match crate::unix::fork () /*RT-TODO with*/
+        (match crate::unix::fork(()) {
          0 => (/*RT-TODO try*/ f () /*RT-TODO with*/ _ -> ())
-         _pid: > ()
-         exception crate::unix::unix_error _ => ());
-        Unix._exit 0)
-    pid: > (/*RT-TODO try*/ let _ = (crate::unix::waitpid Vec::new() pid) /*RT-TODO with*/ _ -> ())
-    exception crate::unix::unix_error _ => ()
+         _pid: > (),
+         exception crate::unix::unix_error(_) => ());
+        }
+        Unix._exit 0),
+    pid: > (/*RT-TODO try*/ let _ = (crate::unix::waitpid Vec::new() pid) /*RT-TODO with*/ _ => ()),
+    exception crate::unix::unix_error(_) => ()
 
 // Unix.create_process[_env] drop-in that routes through
 // [spawn] on real Android/Termux, where direct execve of
@@ -432,42 +450,43 @@ pub fn fork_detached<T0>(f: T0) {
 // 2026-12-22: service self-spawn and sqrequest spawn both
 // died "Permission denied" through create_process while
 // Platform.spawn callers worked.
+}}
+
+
 }
-
-
 pub fn create_process_env<T0, T1, T2, T3, T4, T5>(prog: T0, argv: T1, env: T2, stdin: T3, stdout: T4, stderr: T5) {
-  match termux_prefix /*RT-TODO with*/
-  Some _ if /*RT-TODO guard*/ (!is_windows) && is_real_android =>
-      spawn env prog argv stdin stdout stderr ()
-  _: > crate::unix::create_process_env prog argv env stdin stdout stderr
-}
+  match termux_prefix {
+  Some(_) if (!is_windows) && is_real_android =>
+      spawn env prog argv stdin stdout stderr (),
+  _ => crate::unix::create_process_env(prog, argv, env, stdin, stdout, stderr),
+}}
 
 
 pub fn create_process<T0, T1, T2, T3, T4>(prog: T0, argv: T1, stdin: T2, stdout: T3, stderr: T4) {
-  match termux_prefix /*RT-TODO with*/
-  Some _ if /*RT-TODO guard*/ (!is_windows) && is_real_android =>
-      spawn prog argv stdin stdout stderr ()
-  _: > crate::unix::create_process prog argv stdin stdout stderr
+  match termux_prefix {
+  Some(_) if (!is_windows) && is_real_android =>
+      spawn prog argv stdin stdout stderr (),
+  _ => crate::unix::create_process(prog, argv, stdin, stdout, stderr)
 
 // Re-exec this binary with [argv]: Unix.execv everywhere
 // except real Android, where direct execve of the app-data
 // binary is SELinux-denied -- spawn (linker64 rewrite),
 // wait, and mirror the exit code (128+signal).  Never
 // returns on the execv path.
-}
+}}
 
 
 pub fn exec_self<T0>(argv: T0) {
-  if crate::android::is_real { /*RT-TODO if-then*/ {
+  if crate::android::is_real { {
     let pid =
-      create_process crate::sys::executable_name argv crate::unix::stdin crate::unix::stdout
+      create_process crate::sys::executable_name(argv, crate)::unix::stdin crate::unix::stdout
         crate::unix::stderr
     ;
-    match snd (crate::unix::waitpid Vec::new() pid) /*RT-TODO with*/
-    crate::unix::w_e_x_i_t_e_d code => code
-    crate::unix::w_s_i_g_n_a_l_e_d signal | crate::unix::w_s_t_o_p_p_e_d signal => 128 + signal
-  }
-  } else { /*RT-TODO else*/ crate::unix::execv crate::sys::executable_name argv
+    match snd (crate::unix::waitpid Vec::new() pid) {
+    crate::unix::w_e_x_i_t_e_d(code) => code,
+    crate::unix::w_s_i_g_n_a_l_e_d(signal) | crate::unix::w_s_t_o_p_p_e_d(signal) => 128 + signal,
+}}
+  } else { crate::unix::execv(crate)::sys::executable_name argv
 
 // Fork a child running [f] (daemon-in-process): Unix only.
 // Windows raises [Failure]; callers must have a re-exec path
@@ -475,13 +494,15 @@ pub fn exec_self<T0>(argv: T0) {
 }
 
 
+}
 pub fn fork_child<T0>(f: T0) {
-  if is_windows { /*RT-TODO if-then*/ panic! "Unix.fork not implemented"
-  } else { /*RT-TODO else*/
-    match crate::unix::fork () /*RT-TODO with*/
+  if is_windows { panic! "Unix.fork not implemented"
+  } else {
+    match crate::unix::fork(()) {
     0 =>
         (/*RT-TODO try*/ f () /*RT-TODO with*/ _ -> ());
-        Unix._exit 0
+        Unix._exit 0,
+    }
     pid: > pid
 
 // ---------- kill: signal mapping + process-tree kill ----------
@@ -489,9 +510,9 @@ pub fn fork_child<T0>(f: T0) {
 // Windows has no POSIX signals and no process groups, and the
 // [Sys.sig*] numbers for signals Windows does not have (sigkill,
 // sighup, sigusr1, sigtstp, ...) collapse to one unavailable
-// value there, so an [int] signal cannot tell "kill it" from
+// value there, so an [int_] signal cannot tell "kill it" from
 // "interrupt its turn" (session_claim's SIGUSR1) once compiled
-// for Win32.  Callers therefore name the signal with this type;
+// for Win32.  Callers therefore name the signal with this type_;
 // on Unix it maps straight back to the [Sys] number and [kill]
 // is [Unix.kill] verbatim (negative pid = process group, pid 0
 // = own group, signal 0 = existence probe), so Linux behaviour
@@ -524,6 +545,7 @@ pub fn fork_child<T0>(f: T0) {
 }
 
 
+}
 pub enum Signal {
     Probe,
     Term,
@@ -536,16 +558,16 @@ pub enum Signal {
 }
 
 
-pub fn signal_number() {
- match /*RT-TODO function*/
-  Probe => 0
-  Term => crate::sys::sigterm
-  Kill => crate::sys::sigkill
-  Int => crate::sys::sigint
-  Hup => crate::sys::sighup
-  Usr1 => crate::sys::sigusr1
-  Tstp => crate::sys::sigtstp
-  Number number => number
+pub fn signal_number<T0>(arg0: T0) { match arg0 {
+  Probe => 0,
+  Term => crate::sys::sigterm,
+  Kill => crate::sys::sigkill,
+  Int => crate::sys::sigint,
+  Hup => crate::sys::sighup,
+  Usr1 => crate::sys::sigusr1,
+  Tstp => crate::sys::sigtstp,
+  Number number => number,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -559,48 +581,52 @@ pub enum KillAction {
 
 pub fn windows_kill_action<T0, T1, T2>(tree: T0, pid: T1, signal: T2) {
   let terminating =
-    match signal /*RT-TODO with*/
-    Term | Kill | Int | Hup => true
+    match signal {
+    Term | Kill | Int | Hup => true,
     Number number =>
-        number < 0 || crate::list::mem number [ 1; 2; 9; 15 ]
-    Probe | Usr1 | Tstp => false
+        number < 0 || crate::list::mem(number, [ 1, 2, 9, 15 ]),
+    Probe | Usr1 | Tstp => false,
+    }
   ;
   let probe =
-    match signal /*RT-TODO with*/ Probe | Number 0 -> true | _ -> false
+    match signal { Number 0 => true, _ => false }
   ;
-  if pid = 0 { /*RT-TODO if-then*/ if probe { /*RT-TODO if-then*/ Probe_process } else { /*RT-TODO else*/ Unsupported_signal
-  } else { /*RT-TODO else*/ if probe { /*RT-TODO if-then*/ Probe_process
-  } else { /*RT-TODO else*/ if !terminating { /*RT-TODO if-then*/ Unsupported_signal
-  } else { /*RT-TODO else*/ if tree || pid < 0 { /*RT-TODO if-then*/ Terminate_tree
-  } else { /*RT-TODO else*/ Terminate_process
+  if pid == 0 { if probe { Probe_process } else { Unsupported_signal
+  } else { if probe { Probe_process
+  } else { if !terminating { Unsupported_signal
+  } else { if tree || pid < 0 { Terminate_tree
+  } else { Terminate_process
 
 // Original argv order: taskkill /pid <pid> /T /F.
 }
 
 
+}}}}}
 pub fn taskkill_argv<T0, T1>(tree: T0, pid: T1) {
-  if tree { /*RT-TODO if-then*/ vec![ "taskkill"; "/pid"; string_of_int pid; "/T"; "/F" ]
-  } else { /*RT-TODO else*/ vec![ "taskkill"; "/pid"; string_of_int pid; "/F" ]
+  if tree { vec![ "taskkill", "/pid", string_of_int pid, "/T", "/F" ]
+  } else { vec![ "taskkill", "/pid", string_of_int pid, "/F" ]
 }
 
 
+}
 pub fn run_taskkill<T0, T1>(tree: T0, pid: T1) {
   // taskkill needs the real pid; a spawn pid is the process
 // handle value on Windows (see real_pid).
-  let pid = match real_pid pid /*RT-TODO with*/ 0 -> pid | real -> real ;
+  let pid = match real_pid pid { 0 => pid, real => real };
   let devnull = open_devnull [ crate::unix::o__r_d_w_r ] ;
   match
-    spawn /*RT-TODO label*/ prog: "taskkill" /*RT-TODO label*/ argv: (taskkill_argv tree pid)
-      /*RT-TODO label*/ stdin: devnull /*RT-TODO label*/ stdout: devnull /*RT-TODO label*/ stderr: devnull ()
+    spawn , "taskkill" , (taskkill_argv tree pid)
+      , devnull , devnull , devnull ()
   /*RT-TODO with*/
   child: >
-      crate::unix::close devnull;
-      (match crate::unix::waitpid Vec::new() child /*RT-TODO with*/
-       _, crate::unix::w_e_x_i_t_e_d 0 => true
-       _: > false
-       exception crate::unix::unix_error _ => false)
-  exception crate::unix::unix_error _ =>
-      crate::unix::close devnull;
+      crate::unix::close(devnull);
+      (match crate::unix::waitpid Vec::new() child {
+       _, crate::unix::w_e_x_i_t_e_d(0) => true,
+       _ => false,
+       exception crate::unix::unix_error(_) => false),
+      }
+  exception crate::unix::unix_error(_) =>
+      crate::unix::close(devnull);
       false
 }
 
@@ -608,39 +634,40 @@ pub fn run_taskkill<T0, T1>(tree: T0, pid: T1) {
 pub fn terminate_one_windows<T0>(pid: T0) {
   // Sigkill is the one signal Win32 Unix.kill implements
 // (TerminateProcess); sigterm raises EINVAL there.
-  match crate::unix::kill pid crate::sys::sigkill /*RT-TODO with*/
-  () => true
-  exception crate::unix::unix_error _ => run_taskkill /*RT-TODO label*/ tree: false pid
-}
+  match crate::unix::kill(pid, crate)::sys::sigkill {
+  () => true,
+  exception crate::unix::unix_error(_) => run_taskkill , false pid,
+}}
 
 
 pub fn probe_windows<T0>(pid: T0) {
-  if pid != 0 && !(process_alive (abs pid)) { /*RT-TODO if-then*/
-    panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_s_r_c_h, "kill", string_of_int pid))
+  if pid != 0 && !(process_alive (abs pid)) {
+    panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_s_r_c_h, "kill", string_of_int pid)))
 }
 
 
+}
 pub fn kill_tree_windows<T0>(pid: T0) {
-  run_taskkill /*RT-TODO label*/ tree: true pid || terminate_one_windows pid
+  run_taskkill , true pid || terminate_one_windows pid
 }
 
 
 pub fn kill<T0, T1>(pid: T0, signal: T1) {
   logf "spawn kill pid={} signal={} own={} stack={}" pid
-    (signal_number signal) (crate::unix::getpid ())
-    (crate::printexc::raw_backtrace_to_string (crate::printexc::get_callstack 8));
-  if !is_windows { /*RT-TODO if-then*/ crate::unix::kill pid (signal_number signal)
-  } else { /*RT-TODO else*/
-    match windows_kill_action /*RT-TODO label*/ tree: false pid signal /*RT-TODO with*/
-    Probe_process => probe_windows pid
+    (signal_number signal) (crate::unix::getpid(()))
+    (crate::printexc::raw_backtrace_to_string((crate::printexc::get_callstack(8))));
+  if !is_windows { crate::unix::kill(pid, (signal_number signal))
+  } else {
+    match windows_kill_action , false pid signal {
+    Probe_process => probe_windows pid,
     Terminate_process =>
-        if !(terminate_one_windows pid) { /*RT-TODO if-then*/
-          panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_s_r_c_h, "kill", string_of_int pid))
+        if !(terminate_one_windows pid) {
+          panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_s_r_c_h, "kill", string_of_int pid))),
     Terminate_tree =>
-        if !(kill_tree_windows (-pid)) { /*RT-TODO if-then*/
-          panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_s_r_c_h, "kill", string_of_int pid))
+        if !(kill_tree_windows (-pid)) {
+          panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_s_r_c_h, "kill", string_of_int pid))),
     Unsupported_signal =>
-        panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_i_n_v_a_l, "kill", string_of_int pid))
+        panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_i_n_v_a_l, "kill", string_of_int pid)))
 
 // Process-group/tree kill for a setsid child: Unix signals the
 // group then the leader (each best-effort, as the historical
@@ -649,30 +676,31 @@ pub fn kill<T0, T1>(pid: T0, signal: T1) {
 // an already-dead tree is not an error for cancel/stop paths.
 // [pid] must be positive -- a group/tree root, never 0 or a
 // pre-negated group id.
-}
+}}
 
 
+}}}
 pub fn kill_tree<T0, T1>(pid: T0, signal: T1) {
   logf "spawn kill_tree pid={} signal={} own={} stack={}" pid
-    (signal_number signal) (crate::unix::getpid ())
-    (crate::printexc::raw_backtrace_to_string (crate::printexc::get_callstack 8));
-  if pid <= 0 { /*RT-TODO if-then*/
-    panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_i_n_v_a_l, "kill", string_of_int pid))
-  } else { /*RT-TODO else*/ if !is_windows { /*RT-TODO if-then*/ {
-    (/*RT-TODO try*/ crate::unix::kill (-pid) (signal_number signal) /*RT-TODO with*/ _ -> ());
-    /*RT-TODO try*/ crate::unix::kill pid (signal_number signal) /*RT-TODO with*/ _ -> ()
+    (signal_number signal) (crate::unix::getpid(()))
+    (crate::printexc::raw_backtrace_to_string((crate::printexc::get_callstack(8))));
+  if pid <= 0 {
+    panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_i_n_v_a_l, "kill", string_of_int pid)))
+  } else { if !is_windows { {
+    (/*RT-TODO try*/ crate::unix::kill((-pid), (signal_number signal)) /*RT-TODO with*/ _ -> ());
+    /*RT-TODO try*/ crate::unix::kill(pid, (signal_number signal)) /*RT-TODO with*/ _ -> ()
   }
-  } else { /*RT-TODO else*/
-    match windows_kill_action /*RT-TODO label*/ tree: true pid signal /*RT-TODO with*/
-    Probe_process => probe_windows pid
-    Terminate_tree | Terminate_process => let _ = (kill_tree_windows pid)
+  } else {
+    match windows_kill_action , true pid signal {
+    Probe_process => probe_windows pid,
+    Terminate_tree | Terminate_process => let _ = (kill_tree_windows pid),
     Unsupported_signal =>
-        panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_i_n_v_a_l, "kill", string_of_int pid))
+        panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_i_n_v_a_l, "kill", string_of_int pid)))
 
 // Blocking wait stub: console handles + high-resolution timer
 // (spawn_stubs.c).  Returns signaled index, -1 timeout, -2
 // error.  Empty array = precise slice sleep.
-}
+}}
 
 
 // RT-STUB: external wait_handles = "caml_spawn_wait"  // Pipe/console-safe select.  Returns (readable, writable,
@@ -701,32 +729,36 @@ pub fn kill_tree<T0, T1>(pid: T0, signal: T1) {
 // Retry with the remaining timeout so the deadline is kept;
 // timeout < 0 waits forever.
 
+}}
 pub fn wait_handles() { panic!("RT-STUB wait_handles") } // RT-TODO: signature crate::unix::Vec<file_descr> -> i64 -> i64
 
 
 pub fn unix_select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3) {
   let deadline =
-    if timeout < 0.0 { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some (crate::unix::gettimeofday () + timeout)
+    if timeout < 0.0 { None } else { Some(crate::unix::gettimeofday(()) + timeout)
   ;
   let /*RT-TODO rec*/ go () =
     let remaining =
-      match deadline /*RT-TODO with*/
-      None => -1.0
-      Some d => max 0.0 (d - crate::unix::gettimeofday ())
+      match deadline {
+      None => -1.0,
+      Some(d) => max 0.0 (d - crate::unix::gettimeofday(())),
+      }
     ;
-    match crate::unix::select readers writers except remaining /*RT-TODO with*/
+    match crate::unix::select(readers, writers, except, remaining) {
     result: > result
-    exception crate::unix::unix_error (crate::unix::e_i_n_t_r, _, _) => go ()
+    exception crate::unix::unix_error((crate::unix::e_i_n_t_r, _, _)) => go (),
+    }
   ;
   go ()
 }
 
 
+}
 pub fn select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3) {
-  if !is_windows { /*RT-TODO if-then*/ unix_select readers writers except timeout
-  } else { /*RT-TODO else*/
+  if !is_windows { unix_select readers writers except timeout
+  } else {
     let deadline =
-      if timeout < 0.0 { /*RT-TODO if-then*/ infinity } else { /*RT-TODO else*/ crate::unix::gettimeofday () + timeout
+      if timeout < 0.0 { infinity } else { crate::unix::gettimeofday(()) + timeout
     ;
     // Classify once.  Socket detection by probing Unix.select
 // itself: GetFileType on a Winsock socket can report
@@ -738,86 +770,91 @@ pub fn select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3)
     let classify fd =
       /*RT-TODO try*/
         let _ = (unix_select [ fd ] [ fd ] [ fd ] 0.0);
-        `Socket fd
-      /*RT-TODO with*/ crate::unix::unix_error _ -> (
-        match fd_kind fd /*RT-TODO with*/
-        1 => `Pipe fd
-        2 => `Console fd
-        _: > `Ready fd)
+        Socket fd
+      /*RT-TODO with*/ crate::unix::unix_error(_) -> (
+        match fd_kind fd {
+        1 => Pipe fd,
+        2 => Console fd,
+        _ => Ready fd),
+        }
     ;
-    let readers = crate::list::map classify readers ;
-    let writers = crate::list::map classify writers ;
-    let except = crate::list::map classify except ;
+    let readers = crate::list::map(classify, readers) ;
+    let writers = crate::list::map(classify, writers) ;
+    let except = crate::list::map(classify, except) ;
     let all_socket =
-      crate::list::for_all (match /*RT-TODO function*/ `Socket _ -> true | _ -> false)
+      crate::list::for_all((match /*RT-TODO function*/ Socket _ -> true | _ -> false))
         (readers /*RT-TODO append*/ + writers /*RT-TODO append*/ + except)
     ;
     if all_socket && (readers != Vec::new() || writers != Vec::new() || except != Vec::new())
-    { /*RT-TODO if-then*/
+    {
       unix_select
-        (crate::list::map (match /*RT-TODO function*/ `Socket fd -> fd | _ -> assert false) readers)
-        (crate::list::map (match /*RT-TODO function*/ `Socket fd -> fd | _ -> assert false) writers)
-        (crate::list::map (match /*RT-TODO function*/ `Socket fd -> fd | _ -> assert false) except)
+        (crate::list::map((match arg0 { Socket fd -> fd | _ -> assert false), readers))
+        (crate::list::map((match arg0 { Socket fd => fd | _ -> assert false), writers)),
+        (crate::list::map((match /*RT-TODO function*/ Socket fd => fd | _ -> assert false), except)),
+}}
         timeout
-    } else { /*RT-TODO else*/ if readers = Vec::new() && writers = Vec::new() && except = Vec::new() { /*RT-TODO if-then*/ {
+    } else { if readers = Vec::new() && writers = Vec::new() && except = Vec::new() { {
       // Pure sleep (machine.ml): one precise timer wait.
       let ms =
-        if timeout < 0.0 { /*RT-TODO if-then*/ -1
-        } else { /*RT-TODO else*/ max 0 (int_of_float (ceil (timeout * 1000.0)))
+        if timeout < 0.0 { -1
+        } else { max 0 (int_of_float (ceil (timeout * 1000.0)))
       ;
       let _ = (wait_handles vec![] ms);
       (Vec::new(), Vec::new(), Vec::new())
     }
-    } else { /*RT-TODO else*/
+    } else {
       let socket_ready fd =
         /*RT-TODO try*/
           let r, w, e = unix_select [ fd ] [ fd ] [ fd ] 0.0 ;
           (r != Vec::new(), w != Vec::new(), e != Vec::new())
-        /*RT-TODO with*/ crate::unix::unix_error _ -> (false, false, false)
+        /*RT-TODO with*/ crate::unix::unix_error(_) -> (false, false, false)
       ;
       let console_fds =
         crate::list::filter_map
-          (match /*RT-TODO function*/ `Console fd -> Some fd | _ -> None)
+          (match /*RT-TODO function*/ Console fd -> Some fd | _ -> None)
           readers
         |> crate::array::of_list
       ;
       let has_pipe_reader =
-        crate::list::exists (match /*RT-TODO function*/ `Pipe _ -> true | _ -> false) readers
+        crate::list::exists((match /*RT-TODO function*/ Pipe _ -> true | _ -> false), readers)
       ;
       let has_socket =
-        crate::list::exists (match /*RT-TODO function*/ `Socket _ -> true | _ -> false)
+        crate::list::exists((match /*RT-TODO function*/ Socket _ -> true | _ -> false))
           (readers /*RT-TODO append*/ + writers /*RT-TODO append*/ + except)
       ;
-      let /*RT-TODO rec*/ loop () =
+      let /*RT-TODO rec*/ loop_ () =
         let console_kinds =
           crate::list::filter_map
-            (match /*RT-TODO function*/
-              `Console fd => Some (fd, console_event_kind fd)
-              _: > None)
+            (match arg0 {
+              Console fd => Some((fd, console_event_kind fd)),
+              _ => None),
+            }
             readers
         ;
         let readable =
           crate::list::filter_map
-            (match /*RT-TODO function*/
-              `Socket fd =>
+            (match arg0 {
+              Socket fd =>
                   let r, _, _ = socket_ready fd ;
-                  if r { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
-              `Pipe fd => if pipe_available fd { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
-              `Console fd =>
-                  if crate::list::assoc_opt fd console_kinds = Some 1 { /*RT-TODO if-then*/ Some fd
-                  } else { /*RT-TODO else*/ None
-              `Ready fd => Some fd)
+                  if r { Some fd } else { None,
+              Pipe fd => if pipe_available fd { Some fd } else { None,
+              Console fd =>
+                  if crate::list::assoc_opt(fd, console_kinds) == Some 1 { Some(fd)
+                  } else { None,
+              Ready fd => Some(fd)),
+            }
             readers
         ;
         let writable =
           crate::list::filter_map
-            (match /*RT-TODO function*/
-              `Socket fd =>
+            (match arg0 {
+              Socket fd =>
                   let _, w, _ = socket_ready fd ;
-                  if w { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
+                  if w { Some fd } else { None
               // Pipe/console/disk writers have no readiness query
 // without blocking; report them writable.
-              `Pipe fd | `Console fd | `Ready fd => Some fd)
+              Pipe fd | Console fd | Ready fd => Some(fd)),
+            }
             writers
         ;
         let exceptional =
@@ -825,32 +862,33 @@ pub fn select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3)
 // surfaces once, not twice.
           (let all =
              crate::list::filter_map
-               (match /*RT-TODO function*/
-                 `Socket fd =>
+               (match arg0 {
+                 Socket fd =>
                      let _, _, e = socket_ready fd ;
-                     if e { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
-                 `Console fd =>
-                     if crate::list::assoc_opt fd console_kinds = Some 2 { /*RT-TODO if-then*/
-                       Some fd
-                     } else { /*RT-TODO else*/ None
-                 `Pipe _ | `Ready _ => None)
+                     if e { Some fd } else { None,
+                 Console fd =>
+                     if crate::list::assoc_opt(fd, console_kinds) == Some 2 {
+                       Some(fd)
+                     } else { None,
+                 Pipe _ | Ready _ => None),
+               }
                except
              /*RT-TODO append*/ + crate::list::filter_map
-                 (|fd,, kind| if kind = 2 { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None)
+                 (|(fd, kind)| if kind = 2 { Some fd } else { None)
                  console_kinds
            ;
            crate::list::fold_left
              (|acc, fd|
-               if crate::list::exists (|seen| seen == fd) acc { /*RT-TODO if-then*/ acc
-               } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ fd ])
+               if crate::list::exists((|seen| seen == fd), acc) { acc
+               } else { acc /*RT-TODO append*/ + [ fd ])
              Vec::new() all)
         ;
-        if readable != Vec::new() || writable != Vec::new() || exceptional != Vec::new() { /*RT-TODO if-then*/
+        if readable != Vec::new() || writable != Vec::new() || exceptional != Vec::new() {
           (readable, writable, exceptional)
-        } else { /*RT-TODO else*/
-          let remaining = deadline - crate::unix::gettimeofday () ;
-          if remaining <= 0.0 { /*RT-TODO if-then*/ (Vec::new(), Vec::new(), Vec::new())
-          } else { /*RT-TODO else*/
+        } else {
+          let remaining = deadline - crate::unix::gettimeofday(()) ;
+          if remaining <= 0.0 { (Vec::new(), Vec::new(), Vec::new())
+          } else {
             // Wait strategy: console-only readers block for the
 // whole remaining timeout (the handle wakes on the
 // key; non-byte records are discarded by
@@ -859,36 +897,37 @@ pub fn select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3)
 // readiness is re-checked: 2ms for pipes (streaming
 // chunk latency), 10ms for sockets alone.
             let slice =
-              if crate::array::length console_fds > 0 && !has_pipe_reader
+              if crate::array::length(console_fds) > 0 && !has_pipe_reader
                  && !has_socket
-              { /*RT-TODO if-then*/ remaining
-              } else { /*RT-TODO else*/ if has_pipe_reader { /*RT-TODO if-then*/ min remaining 0.002
-              } else { /*RT-TODO else*/ if crate::array::length console_fds > 0 { /*RT-TODO if-then*/
+              { remaining
+              } else { if has_pipe_reader { min remaining 0.002
+              } else { if crate::array::length(console_fds) > 0 {
                 min remaining 0.01
-              } else { /*RT-TODO else*/ min remaining 0.01
+              } else { min remaining 0.01
             ;
             let slice_ms =
-              if slice = infinity { /*RT-TODO if-then*/ -1
-              } else { /*RT-TODO else*/ max 1 (int_of_float (ceil (slice * 1000.0)))
+              if slice == infinity { -1
+              } else { max 1 (int_of_float (ceil (slice * 1000.0)))
             ;
             let waited =
-              if crate::array::length console_fds > 0 { /*RT-TODO if-then*/
+              if crate::array::length(console_fds) > 0 {
                 wait_handles console_fds slice_ms
-              } else { /*RT-TODO else*/ wait_handles vec![] slice_ms
+              } else { wait_handles vec![] slice_ms
             ;
             // -2 (wait error): brief precise sleep, never spin.
-            if waited = -2 { /*RT-TODO if-then*/ let _ = (wait_handles vec![] 5);
-            loop ()
+            if waited == -2 { let _ = (wait_handles vec![] 5);
+            loop_ ()
       ;
-      loop ()
+      loop_ ()
 
 // [Unix.set_nonblock] on a Windows pipe is not supported; the
 // pipe-safe [select] above is the readiness mechanism there.
 }
 
 
+}}}}}}}}}}}}}}}}}}}}}
 pub fn set_nonblock<T0>(fd: T0) {
- if !is_windows { /*RT-TODO if-then*/ crate::unix::set_nonblock fd
+ if !is_windows { crate::unix::set_nonblock(fd)
 
 // Socket read/write timeout in seconds.  OCaml win32unix passes
 // a struct timeval to setsockopt, but Windows SO_RCVTIMEO /
@@ -898,13 +937,13 @@ pub fn set_nonblock<T0>(fd: T0) {
 }
 
 
-pub fn set_sockopt_timeout<T0, T1, T2>(fd: T0, option: T1, secs: T2) {
+}
+pub fn set_sockopt_timeout<T0, T1, T2>(fd: T0, option_: T1, secs: T2) {
   let value =
-    if is_windows { /*RT-TODO if-then*/ float_of_int (int_of_float (secs * 1000.0))
-    } else { /*RT-TODO else*/ secs
+    if is_windows { float_of_int (int_of_float (secs * 1000.0))
+    } else { secs
   ;
-  crate::unix::setsockopt_float fd option value
+  crate::unix::setsockopt_float(fd, option_, value)
 
-}
-}
+}}
 

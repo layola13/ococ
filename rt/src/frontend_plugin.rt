@@ -1,14 +1,10 @@
 // Ported from lib/frontend_plugin.ml (ococ 0.1.249).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: closures (fun) (x6)
-// RT-TODO: labelled/optional arguments (x6)
-// RT-TODO: list cons :: (x1)
-// RT-TODO: pipe |> (x3)
-// RT-TODO: string/list concat ^ @ -> + (x2)
-// RT-TODO: try/catch exception handling (x8)
+// Compile/fix round 1 (shard5 group C): spawn/close/request
+// hand-rewritten from the OCaml original; the remaining
+// functions converted to the same shapes. Rattle std has
+// io::pipe (PipeReader/PipeWriter) but no process spawn,
+// waitpid or kill: those go through named RT-STUB fns below
+// that panic loud, per contract.
 
 // Host side of the plugin frontend-renderer protocol (see
 //   Plugin_sdk.serve_frontend). A plugin ships its own renderer
@@ -19,6 +15,8 @@
 //   transcript cells, composer, footer/status and keymap state
 //   are the plugin's; session engine, input editing and the tty
 //   stay host-side. No plugin-specific logic lives here.
+use std::io::{BufRead, BufReader, Write};
+
 pub struct FrontendPlugin {
     pub name: String,
     pub exit_slashes: Vec<String>,
@@ -26,10 +24,14 @@ pub struct FrontendPlugin {
     pub session_id: Option<String>,
     pub global_session: bool,
     pub title: Option<String>,
+    // renderer draws question/permission blocker footers itself
     pub blockers: bool,
     pub mutex: std::sync::Mutex<()>,
-    pub oc: std::io::BufWriter<std::fs::File>,
-    pub ic: std::io::BufReader<std::fs::File>,
+    // OCaml out_channel (child stdin pipe write end);
+    // Option so close can close_out (drop).
+    pub oc: Option<std::io::PipeWriter>,
+    // OCaml in_channel (child stdout pipe read end).
+    pub ic: BufReader<std::io::PipeReader>,
     pub pid: i64,
     pub alive: bool, // OCaml mutable
     pub modal: bool, // OCaml mutable
@@ -43,145 +45,214 @@ pub struct Frame {
     pub footer: Vec<String>,
     pub cursor_row: i64,
     pub cursor_col: i64,
+    // generic renderer request riding the frame, e.g.
+    // "load-older-history" (see Plugin_sdk.fe_frame_action)
     pub action: Option<String>,
 }
 
-pub fn strings_field<Arg0, Arg1>(fields: Arg0, name: Arg1) {
-    match List::assoc_opt name fields {
-       Some (crate::json::Array items) =>
-          List::filter_map (match __arg { crate::json::String s => Some s , _ => None) items
-      , _ => vec![]
-    }
-    }
-}
-
-pub fn string_field<Arg0, Arg1>(fields: Arg0, name: Arg1) {
-    match List::assoc_opt name fields {
-       Some (crate::json::String s) => Some s
-      , _ => None
-    }
-}
-
-pub fn int_field<Arg0, Arg1>(fields: Arg0, name: Arg1) {
-    match List::assoc_opt name fields {
-       Some (crate::json::Number n) => int_of_string_opt n /*RT-TODO: pipe*/ Option::value default:0
-      , _ => 0
+pub fn strings_field(
+    fields: &[(String, crate::json::Json)],
+    name: &str,
+) -> Vec<String> {
+    match fields.iter().find(|(k, _)| k == name).map(|(_, v)| v) {
+        Some(crate::json::Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                crate::json::Json::String(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
-pub fn spawn<Arg0>(path: Arg0) {
-    if ! (Sys::file_exists path) { None
-      } else {
-        /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-          let stdin_read, stdin_write == Unix::pipe cloexec:true () ;
-          let stdout_read, stdout_write == Unix::pipe cloexec:true () ;
-          let stderr_read, stderr_write == Unix::pipe cloexec:true () ;
-          let pid =
-            crate::platform::process::create_process_env path vec![ path ,] (Unix::environment ())
-              stdin_read stdout_write stderr_write
-          ;
-          List::iter Unix::close [ stdin_read, stdout_write, stderr_write ];
-          let ic = Unix::in_channel_of_descr stdout_read ;
-          let oc = Unix::out_channel_of_descr stdin_write ;
-          let ec = Unix::in_channel_of_descr stderr_read ;
-          drop
-            (Thread::create
-               (|_|
-                 /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-                   while true {
-                     drop (input_line ec)
-                   }
-                 { End_of_file , Sys_error _ => ())
-               ());
-          match input_line ic {
-           exception End_of_file =>
-              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( drop (Unix::waitpid [] pid) { Unix::Unix_error _ => ());
-              None
-          , line => (
-              match crate::json::parse line {
-               Ok (crate::json::Object fields)
-                if string_field fields "type" == Some "hello" =>
-                  Some
-                    {
-                      name :
-                        Option::value (string_field fields "name")
-                          default:"frontend",
-                      exit_slashes : strings_field fields "exitSlashes",
-                      keys : strings_field fields "keys",
-                      session_id : string_field fields "sessionId",
-                      global_session :
-                        List::assoc_opt "globalSession" fields
-                        : Some (crate::json::Bool true),
-                      title : string_field fields "title",
-                      blockers :
-                        List::assoc_opt "blockers" fields : Some (crate::json::Bool true),
-                      mutex : Mutex::create (),
-                      oc,
-                      ic,
-                      pid,
-                      alive : true,
-                      modal : false,
-                      sent_settled : 0,
-                      sent_width : 0,
-                    }
-              , _ =>
-                  (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( crate::platform::process::kill pid crate::platform::process::Term { Unix::Unix_error _ => ());
-                  None)
-        { Unix::Unix_error _ , Sys_error _ => None
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
+pub fn string_field(
+    fields: &[(String, crate::json::Json)],
+    name: &str,
+) -> Option<String> {
+    match fields.iter().find(|(k, _)| k == name).map(|(_, v)| v) {
+        Some(crate::json::Json::String(s)) => Some(s.clone()),
+        _ => None,
     }
 }
 
-pub fn close<Arg0>(renderer: Arg0) {
-    if renderer.alive { {
+pub fn int_field(fields: &[(String, crate::json::Json)], name: &str) -> i64 {
+    match fields.iter().find(|(k, _)| k == name).map(|(_, v)| v) {
+        Some(crate::json::Json::Number(n)) => n.parse::<i64>().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+// RT-STUB: Platform.Process.create_process_env (Unix.pipe x3
+// + create_process_env path [|path|] (Unix.environment ())).
+// Rattle std has no fork/exec/spawn. Returns (pid, stdin
+// write end, stdout read end, stderr read end); the OCaml
+// Unix_error/Sys_error arm maps to Err, which spawn turns
+// into None.
+pub fn create_process_env(
+    _path: &str,
+) -> Result<
+    (
+        i64,
+        std::io::PipeWriter,
+        std::io::PipeReader,
+        std::io::PipeReader,
+    ),
+    String,
+> {
+    panic!("RT-STUB: Platform.Process.create_process_env")
+}
+
+// RT-STUB: Unix.waitpid [] pid (no std equivalent).
+pub fn waitpid(_pid: i64) {
+    panic!("RT-STUB: Unix.waitpid")
+}
+
+// RT-STUB: Platform.Process.kill pid Term (no std SIGTERM).
+pub fn kill_term(_pid: i64) {
+    panic!("RT-STUB: Platform.Process.kill Term")
+}
+
+pub fn spawn(path: &str) -> Option<FrontendPlugin> {
+    if !std::path::Path::new(path).exists() {
+        return None;
+    }
+    // OCaml: Unix.pipe x3 + create_process_env; the parent
+    // ends of the pipes are closed in the stub's contract,
+    // Unix_error/Sys_error -> None.
+    let (pid, oc, stdout, stderr) = match create_process_env(path) {
+        Ok(parts) => parts,
+        Err(_) => return None,
+    };
+    // Drain stderr so the renderer never blocks on a full pipe;
+    // OCaml: Thread.create (fun () -> try while true do
+    // ignore (input_line ec) done with End_of_file | Sys_error _ -> ()).
+    std::thread::spawn(move || {
+        let mut ec = BufReader::new(stderr);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match ec.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+    });
+    let mut ic = BufReader::new(stdout);
+    let mut line = String::new();
+    match ic.read_line(&mut line) {
+        // OCaml exception End_of_file: reap, then None. A read
+        // Sys_error lands in the outer Unix_error/Sys_error arm,
+        // also None (without the waitpid).
+        Ok(0) => {
+            waitpid(pid);
+            None
+        }
+        Err(_) => None,
+        Ok(_) => {
+            let line = line.trim_end_matches(['\n', '\r']);
+            match crate::json::parse(line) {
+                Ok(crate::json::Json::Object(fields))
+                    if string_field(&fields, "type").as_deref()
+                        == Some("hello") =>
+                {
+                    Some(FrontendPlugin {
+                        name: string_field(&fields, "name")
+                            .unwrap_or_else(|| "frontend".to_string()),
+                        exit_slashes: strings_field(&fields, "exitSlashes"),
+                        keys: strings_field(&fields, "keys"),
+                        session_id: string_field(&fields, "sessionId"),
+                        global_session: fields
+                            .iter()
+                            .find(|(k, _)| k == "globalSession")
+                            .map(|(_, v)| v)
+                            == Some(&crate::json::Json::Bool(true)),
+                        title: string_field(&fields, "title"),
+                        blockers: fields
+                            .iter()
+                            .find(|(k, _)| k == "blockers")
+                            .map(|(_, v)| v)
+                            == Some(&crate::json::Json::Bool(true)),
+                        mutex: std::sync::Mutex::new(()),
+                        oc: Some(oc),
+                        ic,
+                        pid,
+                        alive: true,
+                        modal: false,
+                        sent_settled: 0,
+                        sent_width: 0,
+                    })
+                }
+                _ => {
+                    // OCaml: Platform.Process.kill pid Term,
+                    // Unix_error ignored (stub panics loud).
+                    kill_term(pid);
+                    None
+                }
+            }
+        }
+    }
+}
+
+pub fn close(renderer: &mut FrontendPlugin) {
+    if renderer.alive {
         renderer.alive = false;
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-           output_string renderer.oc "{\"type\":\"cleanup\"}\n";
-           flush renderer.oc
-         { Sys_error _ => ());
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( close_out renderer.oc { Sys_error _ => ());
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( drop (Unix::waitpid [] renderer.pid)
-         { Unix::Unix_error _ => ())
-      }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
+        // OCaml: output_string oc "{\"type\":\"cleanup\"}\n";
+        // flush oc, Sys_error ignored.
+        if let Some(oc) = renderer.oc.as_mut() {
+            let _ = oc.write_all(b"{\"type\":\"cleanup\"}\n");
+            let _ = oc.flush();
+        }
+        // OCaml: close_out oc, Sys_error ignored.
+        renderer.oc = None;
+        // OCaml: ignore (Unix.waitpid [] pid), Unix_error
+        // ignored (stub panics loud: no std equivalent).
+        waitpid(renderer.pid);
     }
 }
 
 // Serialized: paints (frame), turn context/tool calls and
 //   command dispatch may come from different threads; NDJSON
-//   request/reply pairs must never interleave.
-pub fn request<Arg0, Arg1>(renderer: Arg0, payload: Arg1) {
-    Mutex::lock renderer.mutex;
-      let result =
-        if ! renderer.alive { None
-        } else {
-          /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-            output_string renderer.oc (crate::json::to_string payload + "\n");
-            flush renderer.oc;
-            match input_line renderer.ic {
-             exception End_of_file =>
-                renderer.alive = false;
-                None
-            , line => (
-                match crate::json::parse line {
-                 Ok (crate::json::Object fields) => Some fields
-                , _ => None)
-          { Sys_error _ =>
+//   request/reply pairs must never interleave. (OCaml locks
+//   renderer.mutex around the pair; here &mut already makes
+//   the pair exclusive, and the mutex field is kept for shape.)
+pub fn request(
+    renderer: &mut FrontendPlugin,
+    payload: crate::json::Json,
+) -> Option<Vec<(String, crate::json::Json)>> {
+    if !renderer.alive {
+        return None;
+    }
+    // OCaml Sys_error anywhere below: alive <- false, None.
+    let written = match renderer.oc.as_mut() {
+        Some(oc) => oc
+            .write_all(crate::json::to_string(payload).as_bytes())
+            .and_then(|()| oc.write_all(b"\n"))
+            .and_then(|()| oc.flush()),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "frontend renderer stdin closed",
+        )),
+    };
+    if written.is_err() {
+        renderer.alive = false;
+        return None;
+    }
+    let mut line = String::new();
+    match renderer.ic.read_line(&mut line) {
+        // OCaml exception End_of_file (and read Sys_error via
+        // the outer arm): alive <- false, None.
+        Ok(0) | Err(_) => {
             renderer.alive = false;
             None
-      ;
-      Mutex::unlock renderer.mutex;
-      result
-    }
-    }
-    })() /*RT-TODO: catch arms*/ { }
+        }
+        Ok(_) => {
+            let line = line.trim_end_matches(['\n', '\r']);
+            match crate::json::parse(line) {
+                Ok(crate::json::Json::Object(fields)) => Some(fields),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -190,80 +261,118 @@ pub fn request<Arg0, Arg1>(renderer: Arg0, payload: Arg1) {
 //   -> action), tool (model tool call -> result/error/action),
 //   header (initial entry text), layout (frame composition for
 //   a layout renderer). All plugin logic lives plugin-side.
-pub fn capability<Arg0, Arg1, Arg2>(renderer: Arg0, kind: Arg1, fields: Arg2) {
-    request renderer
-        (crate::json::Object (("type", crate::json::String kind) /*RT-TODO: cons*/ , fields))
+pub fn capability(
+    renderer: &mut FrontendPlugin,
+    kind: &str,
+    fields: Vec<(String, crate::json::Json)>,
+) -> Option<Vec<(String, crate::json::Json)>> {
+    let mut all = vec![(
+        "type".to_string(),
+        crate::json::Json::String(kind.to_string()),
+    )];
+    all.extend(fields);
+    request(renderer, crate::json::Json::Object(all))
 }
 
 // One paint. [settled] is the full settled entry list; only the
 //   tail the renderer has not seen is sent (reset on shrink or
 //   width change, when its rendered scrollback is stale).
-pub fn frame<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5>(renderer: Arg0, width: Arg1, height: Arg2, settled: Arg3, live: Arg4, state_fields: Arg5) {
-    let total = List::length settled ;
-      let reset =
-        total < renderer.sent_settled || width != renderer.sent_width
-      ;
-      let fresh =
-        if reset { settled
-        } else { List::filteri (|i, _| i >= renderer.sent_settled) settled
-      ;
-      let entry_json = |kind|
-        crate::json::Object
-          [
-            ("kind", crate::json::String kind),
-            ("text", crate::json::String text),
-            ("detail", crate::json::String detail),
-          ]
-      ;
-      let payload =
-        crate::json::Object
-          (vec![
-             ("type", crate::json::String "frame"),
-             ("width", crate::json::Number (string_of_int width)),
-             ("height", crate::json::Number (string_of_int height)),
-             ("reset", crate::json::Bool reset),
-             ("settled", crate::json::Array (List::map entry_json fresh)),
-             ("live", crate::json::Array (List::map entry_json live)),
-           ]
-          + state_fields)
-      ;
-      match request renderer payload {
-       Some fields
-        if string_field fields "type" == Some "frame_result" =>
-          renderer.sent_settled = total;
-          renderer.sent_width = width;
-          Some
-            {
-              settled : strings_field fields "settled",
-              live : strings_field fields "live",
-              footer : strings_field fields "footer",
-              cursor_row : int_field fields "cursorRow",
-              cursor_col : int_field fields "cursorCol",
-              action : string_field fields "action",
-            }
-      , _ => None
-    }
+pub fn frame(
+    renderer: &mut FrontendPlugin,
+    width: i64,
+    height: i64,
+    settled: &[(String, String, String)],
+    live: &[(String, String, String)],
+    state_fields: Vec<(String, crate::json::Json)>,
+) -> Option<Frame> {
+    let total = settled.len() as i64;
+    let reset = total < renderer.sent_settled || width != renderer.sent_width;
+    let fresh: &[(String, String, String)] = if reset {
+        settled
+    } else {
+        &settled[renderer.sent_settled as usize..]
+    };
+    let entry_json = |(kind, text, detail): &(String, String, String)| {
+        crate::json::Json::Object(vec![
+            ("kind".to_string(), crate::json::Json::String(kind.clone())),
+            ("text".to_string(), crate::json::Json::String(text.clone())),
+            (
+                "detail".to_string(),
+                crate::json::Json::String(detail.clone()),
+            ),
+        ])
+    };
+    let mut fields = vec![
+        (
+            "type".to_string(),
+            crate::json::Json::String("frame".to_string()),
+        ),
+        (
+            "width".to_string(),
+            crate::json::Json::Number(width.to_string()),
+        ),
+        (
+            "height".to_string(),
+            crate::json::Json::Number(height.to_string()),
+        ),
+        ("reset".to_string(), crate::json::Json::Bool(reset)),
+        (
+            "settled".to_string(),
+            crate::json::Json::Array(fresh.iter().map(entry_json).collect()),
+        ),
+        (
+            "live".to_string(),
+            crate::json::Json::Array(live.iter().map(entry_json).collect()),
+        ),
+    ];
+    fields.extend(state_fields);
+    match request(renderer, crate::json::Json::Object(fields)) {
+        Some(fields)
+            if string_field(&fields, "type").as_deref()
+                == Some("frame_result") =>
+        {
+            renderer.sent_settled = total;
+            renderer.sent_width = width;
+            Some(Frame {
+                settled: strings_field(&fields, "settled"),
+                live: strings_field(&fields, "live"),
+                footer: strings_field(&fields, "footer"),
+                cursor_row: int_field(&fields, "cursorRow"),
+                cursor_col: int_field(&fields, "cursorCol"),
+                action: string_field(&fields, "action"),
+            })
+        }
+        _ => None,
     }
 }
 
 // Key dispatch. The renderer may answer "modal" / "unmodal"
 //   to enter/leave a modal surface (e.g. a transcript pager):
 //   while modal, the host forwards navigation keys to it.
-pub fn key<Arg0, Arg1>(renderer: Arg0, name: Arg1) {
-    match
-        request renderer
-          (crate::json::Object
-             [ ("type", crate::json::String "key"), ("key", crate::json::String name) ])
-      {
-       Some fields =>
-          let action = string_field fields "action" ;
-          (match action {
-            Some "modal" => renderer.modal = true
-           , Some "unmodal" => renderer.modal = false
-           , _ => ());
-          action
-      , None => None
-    }
+pub fn key(renderer: &mut FrontendPlugin, name: &str) -> Option<String> {
+    match request(
+        renderer,
+        crate::json::Json::Object(vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("key".to_string()),
+            ),
+            (
+                "key".to_string(),
+                crate::json::Json::String(name.to_string()),
+            ),
+        ]),
+    ) {
+        Some(fields) => {
+            let action = string_field(&fields, "action");
+            match action.as_deref() {
+                Some("modal") => renderer.modal = true,
+                Some("unmodal") => renderer.modal = false,
+                _ => {}
+            }
+            action
+        }
+        None => None,
     }
 }
 
@@ -272,45 +381,45 @@ pub fn key<Arg0, Arg1>(renderer: Arg0, name: Arg1) {
 //   executable whose hello name matches. Used when switching
 //   between plugin frontends from inside one (/mini-mode inside
 //   muse etc.), where no TUI dispatch carried the renderer path.
-pub fn discover<Arg0>(name: Arg0) {
-    let home = Option::value (Sys::getenv_opt "HOME") default:"." ;
-      let config =
-        match Sys::getenv_opt "XDG_CONFIG_HOME" {
-         Some dir if dir != "" => dir
-        , _ => Filename::concat home ".config"
-      ;
-      let roots =
-        vec![
-          Filename::concat (Filename::concat config "opencode") "plugin",
-          Filename::concat (Filename::concat config "opencode") "plugins",
-          Filename::concat (Filename::concat (Sys::getcwd ()) ".opencode") "plugin",
-          Filename::concat (Filename::concat (Sys::getcwd ()) ".opencode") "plugins",
-        ]
-      ;
-      let candidates =
-        List::concat_map
-          (|root|
-            match Sys::readdir root {
-             exception Sys_error _ => vec![]
-            , entries =>
-                Array::to_list entries
-                /*RT-TODO: pipe*/ List::map (|entry|
-                       // Win32 packages ship [frontend.exe]
-                       crate::plugin_ocaml::sibling_executable
-                         (Filename::concat root entry) "frontend")
-                /*RT-TODO: pipe*/ List::filter Sys::file_exists)
-          roots
-      ;
-      List::find_map
-        (|path|
-          match spawn path {
-           Some renderer if renderer.name == name => Some (path, renderer)
-          , Some renderer =>
-              close renderer;
-              None
-          , None => None)
-        candidates
+pub fn discover(name: &str) -> Option<(String, FrontendPlugin)> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    let config = match std::env::var("XDG_CONFIG_HOME") {
+        Ok(dir) if !dir.is_empty() => dir,
+        _ => format!("{home}/.config"),
+    };
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let roots = [
+        format!("{config}/opencode/plugin"),
+        format!("{config}/opencode/plugins"),
+        format!("{cwd}/.opencode/plugin"),
+        format!("{cwd}/.opencode/plugins"),
+    ];
+    let mut candidates: Vec<String> = Vec::new();
+    for root in &roots {
+        // OCaml: Sys.readdir root, Sys_error -> [].
+        if let Ok(entries) = std::fs::read_dir(root) {
+            for entry in entries.flatten() {
+                // Win32 packages ship [frontend.exe]
+                let path = crate::plugin_ocaml::sibling_executable(
+                    &format!("{root}/{}", entry.file_name().to_string_lossy()),
+                    "frontend",
+                );
+                if std::path::Path::new(&path).exists() {
+                    candidates.push(path);
+                }
+            }
+        }
     }
+    for path in candidates {
+        match spawn(&path) {
+            Some(renderer) if renderer.name == name => {
+                return Some((path, renderer));
+            }
+            Some(mut renderer) => close(&mut renderer),
+            None => {}
+        }
     }
-    }
+    None
 }

@@ -29,15 +29,15 @@ pub fn parse_document(
                         {
                             match crate::config::decode(normalized) {
                             Ok((info, found)) => {
-                                ((Some(info), super::p01::rt_map((|diagnostic| SourcedDiagnostic { source, diagnostic }), (super::p01::rt_append(legacy_diagnostics, found))), references))
+                                ((Some(info), super::p01::rt_map(|diagnostic| SourcedDiagnostic { source, diagnostic }, (super::p01::rt_append(legacy_diagnostics, found))), references))
                             }
                             Error(found) => {
-                                ((None, super::p01::rt_map((|diagnostic| SourcedDiagnostic { source, diagnostic }), (super::p01::rt_append(legacy_diagnostics, found))), references))
+                                ((None, super::p01::rt_map(|diagnostic| SourcedDiagnostic { source, diagnostic }, (super::p01::rt_append(legacy_diagnostics, found))), references))
                             }
                         }
                         }
                     }
-                    _ => ((None, super::p01::rt_map((|diagnostic| SourcedDiagnostic { source, diagnostic }), legacy_diagnostics), references)),
+                    _ => ((None, super::p01::rt_map(|diagnostic| SourcedDiagnostic { source, diagnostic }, legacy_diagnostics), references)),
                 }
             }
             }
@@ -80,7 +80,7 @@ pub fn load_file(getenv: Option<super::RtTodo>, home: super::RtTodo, path: super
             let (
                 info, (diagnostics, references)
             ) = parse_document(getenv, home, (std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string())), path, text);
-            let entry = (info).map((|info| Document { path: Some(path), info }));
+            let entry = (info).map(|info| Document { path: Some(path), info });
             ((entry, diagnostics, super::p01::rt_cons(path, references)))
         }
     }
@@ -89,10 +89,10 @@ pub fn load_file(getenv: Option<super::RtTodo>, home: super::RtTodo, path: super
 // loadDirectory: opencode.json then opencode.jsonc, then the
 // directory entry itself, even when the directory is absent.
 pub fn load_directory(getenv: Option<super::RtTodo>, home: super::RtTodo, directory: super::RtTodo) -> super::RtTodo {
-    let (entries, (diagnostics, references)) = super::p01::rt_fold_left((|(entries, diagnostics, references), name| {
+    let (entries, (diagnostics, references)) = super::p01::rt_fold_left(|(entries, diagnostics, references), name| {
         let (entry, (found, refs)) = load_file(getenv, home, (join(directory, name)));
         ((super::p01::rt_append(entries, (entry).into_iter().collect::<Vec<_>>()), super::p01::rt_append(diagnostics, found), super::p01::rt_append(references, refs)))
-    }), ((Vec::new(), Vec::new(), Vec::new())), crate::config_discovery::names);
+    }, ((Vec::new(), Vec::new(), Vec::new())), crate::config_discovery::names);
     ((super::p01::rt_append(entries, vec![Directory(directory)]), diagnostics, references))
 }
 
@@ -103,11 +103,11 @@ pub fn load_directory(getenv: Option<super::RtTodo>, home: super::RtTodo, direct
 pub fn project_overlay_enabled(getenv: Option<super::RtTodo>, entries: super::RtTodo) -> super::RtTodo {
     let getenv = (getenv).unwrap_or(|__rt_name: &str| std::env::var(__rt_name).ok());
     let overrides = ((getenv("OPENCODE_FLAGS"))).unwrap_or("");
-    let env = (super::p01::rt_map((|item| if item.as_bytes()[0 as usize] == b'-' {
+    let env = (super::p01::rt_map(|item| if item.as_bytes()[0 as usize] == b'-' {
         (((item)[(1) as usize..((1) + (((item).len() as i64 - 1))) as usize].to_string(), false))
     } else {
         ((item, true))
-    }), super::p01::rt_filter((|item| item != ""), super::p01::rt_map(|__rt_s: String| __rt_s.trim().to_string(), (overrides).split((b',') as char).map(|s| s.to_string()).collect::<Vec<_>>())))).into_iter().rev().collect::<Vec<_>>();
+    }, super::p01::rt_filter(|item| item != "", super::p01::rt_map(|__rt_s: String| __rt_s.trim().to_string(), (overrides).split((b',') as char).map(|s| s.to_string()).collect::<Vec<_>>())))).into_iter().rev().collect::<Vec<_>>();
     fn experimental_of(__rt_arg: super::RtTodo) -> super::RtTodo {
         match __rt_arg {
             Document { info, .. } => super::p01::rt_assoc_opt("experimental", info.extra),
@@ -116,11 +116,11 @@ pub fn project_overlay_enabled(getenv: Option<super::RtTodo>, entries: super::Rt
             Directory(_) => None,
         }
     }
-    let last_experimental = super::p01::rt_fold_left((|acc, entry| match experimental_of(entry) {
+    let last_experimental = super::p01::rt_fold_left(|acc, entry| match experimental_of(entry) {
         value @ Some(_) => value,
         None => acc,
-    }), None, entries);
-    let all_flags = super::p01::rt_fold_left((|acc, entry| match experimental_of(entry) {
+    }, None, entries);
+    let all_flags = super::p01::rt_fold_left(|acc, entry| match experimental_of(entry) {
         Some(experimental) => {
             {
                 match crate::json::find("all_flags", experimental) {
@@ -130,7 +130,7 @@ pub fn project_overlay_enabled(getenv: Option<super::RtTodo>, entries: super::Rt
             }
         }
         None => acc,
-    }), false, entries);
+    }, false, entries);
     let override_ = match super::p01::rt_assoc_opt("project_overlay", env) {
         value @ Some(_) => value,
         None => if super::p01::rt_assoc_opt("all", env) == Some(true) { Some(true) } else { None },
@@ -215,15 +215,15 @@ pub fn load(
         }
         None => Vec::new(),
     };
-    let direct = super::p01::rt_concat_map((|path| collect({
+    let direct = super::p01::rt_concat_map(|path| collect({
         {
         let (entry, (found, refs)) = load_file(getenv, home, path);
         (((entry).into_iter().collect::<Vec<_>>(), found, refs))
     }
-    })), sources.direct);
+    }), sources.direct);
     let project = super::p01::rt_concat_map(
         (|(directory, _)| collect((load_directory(getenv, home, directory)))),
-        super::p01::rt_filter((|(_, present)| present), sources.project)
+        super::p01::rt_filter(|(_, present)| present, sources.project)
     );
     let content_entries = match content {
         None => Vec::new(),
@@ -231,7 +231,7 @@ pub fn load(
             let (info, (found, refs)) = parse_document(getenv, home, start, "OPENCODE_CONFIG_CONTENT", text);
             *diagnostics = super::p01::rt_append(*diagnostics, found);
             *references = super::p01::rt_append(*references, refs);
-            (((info).map((|info| Document { path: None, info })))).into_iter().collect::<Vec<_>>()
+            (((info).map(|info| Document { path: None, info }))).into_iter().collect::<Vec<_>>()
         }
     };
     // Project overlay: <global config>/project/<project-id>, read
@@ -305,7 +305,7 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
     fn without_credentials(__rt_arg: super::RtTodo) -> super::RtTodo {
         match __rt_arg {
             Json::Object(fields) => {
-                Json::Object((super::p01::rt_filter((|(key, _)| !(super::p01::rt_mem(key, vec!["apiKey", "authToken", "accessToken"]))), fields)))
+                Json::Object((super::p01::rt_filter(|(key, _)| !(super::p01::rt_mem(key, vec!["apiKey", "authToken", "accessToken"])), fields)))
             }
             other => other,
         }
@@ -322,7 +322,7 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
         match __rt_arg {
             Json::Object(fields) => {
                 let fields = sanitize_settings(fields);
-                let fields = super::p01::rt_map((|(key, value)| match ((key, value)) {
+                let fields = super::p01::rt_map(|(key, value)| match ((key, value)) {
                     ("variants", Json::Array(variants)) => {
                         ((key, Json::Array((super::p01::rt_map({
                             |__rt_arg| match __rt_arg {
@@ -332,7 +332,7 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
                         }, variants)))))
                     }
                     _ => ((key, value)),
-                }), fields);
+                }, fields);
                 Some((Json::Object(fields)))
             }
             _ => None,
@@ -341,7 +341,7 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
     fn sanitize_provider(__rt_arg: super::RtTodo) -> super::RtTodo {
         match __rt_arg {
             Json::Object(fields) => {
-                let fields = sanitize_settings(super::p01::rt_filter((|(key, _)| key != "env"), fields));
+                let fields = sanitize_settings(super::p01::rt_filter(|(key, _)| key != "env", fields));
                 let models = match super::p01::rt_assoc_opt("models", fields) {
                     None => Some(fields),
                     Some(Json::Object(models)) => {
@@ -358,11 +358,11 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
                                 }
                             }
                         }
-                        ((go(Vec::new(), models))).map((|models| super::p01::rt_map((|(key, value)| if key == "models" { ((key, Json::Object(models))) } else { ((key, value)) }), fields)))
+                        ((go(Vec::new(), models))).map(|models| super::p01::rt_map(|(key, value)| if key == "models" { ((key, Json::Object(models))) } else { ((key, value)) }, fields))
                     }
                     Some(_) => None,
                 };
-                (models).map((|fields| Json::Object(fields)))
+                (models).map(|fields| Json::Object(fields))
             }
             _ => None,
         }
@@ -464,7 +464,7 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
                                         [_, _ @ ..] => None,
                                     }
                                 }
-                                ((go(Vec::new(), servers))).map((|__rt_arg1| (__rt_arg1).map((|servers| Json::Object(vec![(("servers", Json::Object(servers)))])))))
+                                ((go(Vec::new(), servers))).map(|__rt_arg1| (__rt_arg1).map(|servers| Json::Object(vec![(("servers", Json::Object(servers)))])))
                             }
                             Some(_) => None,
                         }
@@ -501,12 +501,12 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
                                 known("effect", vec!["allow", "deny"], statement)),
                             statements
                         );
-                        if super::p01::rt_for_all((|statement| match ((((crate::json::find("action", statement))).and_then(crate::json::as_string), ((crate::json::find("resource", statement))).and_then(crate::json::as_string), ((crate::json::find("effect", statement))).and_then(crate::json::as_string))) {
+                        if super::p01::rt_for_all(|statement| match ((((crate::json::find("action", statement))).and_then(crate::json::as_string), ((crate::json::find("resource", statement))).and_then(crate::json::as_string), ((crate::json::find("effect", statement))).and_then(crate::json::as_string))) {
                             (
                                 Some(action), Some(_), Some(effect)
                             ) => super::p01::rt_mem(action, policy_actions) && ((effect == "allow") || (effect == "deny")),
                             _ => false,
-                        }), kept) {
+                        }, kept) {
                             Some((Some(kept)))
                         } else {
                             None
@@ -562,12 +562,12 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
                                     };
                                     let permissions = match super::p01::rt_assoc_opt("permissions", agent) {
                                         Some(Json::Array(rules)) => {
-                                            let rules = super::p01::rt_filter((|rule| match ((((crate::json::find("action", rule))).and_then(crate::json::as_string), ((crate::json::find("resource", rule))).and_then(crate::json::as_string), ((crate::json::find("effect", rule))).and_then(crate::json::as_string))) {
+                                            let rules = super::p01::rt_filter(|rule| match ((((crate::json::find("action", rule))).and_then(crate::json::as_string), ((crate::json::find("resource", rule))).and_then(crate::json::as_string), ((crate::json::find("effect", rule))).and_then(crate::json::as_string))) {
                                                 (
                                                     Some(_), Some(_), Some(effect)
                                                 ) => super::p01::rt_mem(effect, vec!["deny", "ask"]),
                                                 _ => false,
-                                            }), rules);
+                                            }, rules);
                                             if rules == Vec::new() { Vec::new() } else { vec![(("permissions", Json::Array(rules)))] }
                                         }
                                         _ => Vec::new(),
@@ -593,7 +593,7 @@ pub fn sanitize_remote(remote: crate::json::Json) -> Option<crate::json::Json> {
                         }
                         let agents = match get("agents") {
                             Some(Json::Object(agents)) => {
-                                Some((Json::Object((super::p01::rt_filter_map((|(id, agent)| ((sanitize_agent(agent))).map((|agent| ((id, agent))))), agents)))))
+                                Some((Json::Object((super::p01::rt_filter_map(|(id, agent)| ((sanitize_agent(agent))).map(|agent| ((id, agent))), agents)))))
                             }
                             _ => None,
                         };

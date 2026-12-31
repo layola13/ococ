@@ -6,8 +6,8 @@ pub type RtAny = String;
 // RT-TODO: continuation of load_context (scope fixed in compile loop)
 pub fn load_context_cont1() -> RtAny {
                                   [
-                                    ("baseURL", Json.String (root + "/v1"));
-                                    ("provider", Json.String "litellm");
+                                    ("baseURL", crate::json::String (root + "/v1"));
+                                    ("provider", crate::json::String "litellm");
                                   ]);
                          };
                        models =
@@ -21,12 +21,12 @@ pub fn load_context_cont1() -> RtAny {
         | None -> catalog
         | Some google ->
             replace_snapshot catalog
-              (crate::subscription_models::google_plan_snapshot google)
+              ( crate_::subscription_models::google_plan_snapshot google)
       ;
       /* GitLab workflow discovery (gitlab.ts load): stored logins only,
          instance pinned by OAuth metadata, project from the origin
          remote, aiChatAvailableModels for its root namespace. Failure
-         keeps the previous overlay (failed list). */
+         keeps the previous overlay (Vec<failed>). */
       let discover_gitlab catalog =
         match find_snapshot catalog "gitlab" with
         | None -> (catalog, [])
@@ -34,10 +34,10 @@ pub fn load_context_cont1() -> RtAny {
             let credential = credential_for "gitlab" ;
             let auth, credential_instance =
               match credential with
-              | Some { value = Credential.OAuth { access; metadata; _ }; _ } ->
+              | Some { value = crate::credential::OAuth { access; metadata; _ }; _ } ->
                   ( Some (Poly::Oauth access),
                     metadata_string metadata "instanceUrl" )
-              | Some { value = Credential.Key { key; _ }; _ } ->
+              | Some { value = crate::credential::Key { key; _ }; _ } ->
                   (Some (Poly::Key key), None)
               | _ -> (None, None)
             ;
@@ -46,7 +46,7 @@ pub fn load_context_cont1() -> RtAny {
             | Some auth ->
                 let provider_instance =
                   rt_option_bind snapshot.provider.settings
-                    (crate::models_catalog::field_string "instanceUrl")
+                    ( crate_::models_catalog::field_string "instanceUrl")
                 ;
                 let instance =
                   crate::subscription_models::gitlab_discovery::instance_url
@@ -63,7 +63,7 @@ pub fn load_context_cont1() -> RtAny {
                   rt_string_iter
                     (fun ch ->
                       match ch with
-                      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
+                      | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | '-' | RtAny' | '.'
                       | '~' ->
                           rt_buffer_add_char buffer ch
                       | ch ->
@@ -103,7 +103,7 @@ pub fn load_context_cont1() -> RtAny {
                               /* Root namespace is the first segment of
                                  the project's full path. */
                               let full_path =
-                                rt_option_bind (crate::json::find "path_with_namespace" project)
+                                rt_option_bind ( crate_::json::find "path_with_namespace" project)
                                   crate::json::as_string
                               ;
                               match full_path with
@@ -124,7 +124,7 @@ pub fn load_context_cont1() -> RtAny {
                                   | None -> None
                                   | Some group -> (
                                       match crate::json::find "id" group with
-                                      | Some (Json.Number id) ->
+                                      | Some (crate::json::Number id) ->
                                           Some ("gid://gitlab/Group/" + id)
                                       | _ -> None))))
                 ;
@@ -132,16 +132,16 @@ pub fn load_context_cont1() -> RtAny {
                  | None -> (catalog, [ "gitlab" ])
                  | Some root_namespace -> (
                      let body =
-                       Json.Object
+                       crate::json::Object
                          [
                            ( "query",
-                             Json.String
+                             crate::json::String
                                crate::subscription_models::gitlab_discovery::query );
                            ( "variables",
-                             Json.Object
+                             crate::json::Object
                                [
                                  ( "rootNamespaceId",
-                                   Json.String root_namespace );
+                                   crate::json::String root_namespace );
                                ] );
                          ]
                      ;
@@ -150,7 +150,7 @@ pub fn load_context_cont1() -> RtAny {
                          url: (instance + "/api/graphql")
                          headers: 
                            (("content-type", "application/json") :: headers)
-                         body: (Some (crate::json::to_string body))
+                         body: (Some ( crate_::json::to_string body))
                      with
                      | None -> (catalog, [ "gitlab" ])
                      | Some json ->
@@ -169,7 +169,7 @@ pub fn load_context_cont1() -> RtAny {
                              [] ))))
       ;
       /* Watching starts when the console_watches flag is on and the
-         Console's config says the workspace has event watches, and
+         ConsoleRtAny config says the workspace has event watches, and
          stops when either no longer holds (opencode.ts publish +
          syncWatches). Headers resolve on every use, so a refreshed
          token is the one sent. */
@@ -178,7 +178,7 @@ pub fn load_context_cont1() -> RtAny {
         else
           let org_id =
             match rt_list_assoc_opt "orgID" metadata with
-            | Some (Json.String org_id) -> Some org_id
+            | Some (crate::json::String org_id) -> Some org_id
             | _ -> None
           ;
           crate::console_watch::sync
@@ -186,33 +186,33 @@ pub fn load_context_cont1() -> RtAny {
                {
                  crate::console_watch::key =
                    crate::json::to_string
-                     (Json.Array
+                     (crate::json::Array
                         [
-                          Json.String server;
-                          Json.String connection_id;
+                          crate::json::String server;
+                          crate::json::String connection_id;
                           (match org_id with
-                          | Some org_id -> Json.String org_id
-                          | None -> Json.Null);
+                          | Some org_id -> crate::json::String org_id
+                          | None -> crate::json::Null);
                         ]);
                  server;
                  headers =
                    (fun () ->
                      match crate::credential::active_entry credentials "opencode" with
-                     | Some { crate::credential::value = Credential.External _; _ }
+                     | Some { crate::credential::value = crate::credential::External _; _ }
                      | None ->
                          None
                      | Some { crate::credential::value; _ } ->
                          let access, metadata =
                            match value with
-                           | Credential.OAuth { access; metadata; _ } ->
+                           | crate::credential::OAuth { access; metadata; _ } ->
                                (access, metadata)
-                           | Credential.Key { key; metadata } -> (key, metadata)
-                           | Credential.External _ -> ("", None)
+                           | crate::credential::Key { key; metadata } -> (key, metadata)
+                           | crate::credential::External _ -> ("", None)
                          ;
                          if access = "" then None
                          else
                            Some
-                             (crate::connect::console_headers ~access
+                             ( crate_::connect::console_headers ~access
                                 metadata: (rt_option_value metadata default: [])));
                })
       ;
@@ -237,9 +237,9 @@ pub fn load_context_cont1() -> RtAny {
         | Some ({ id = connection_id; value; _ } : crate::credential::entry) -> (
             let access, metadata =
               match value with
-              | Credential.OAuth { access; metadata; _ } -> (access, metadata)
-              | Credential.Key { key; metadata } -> (key, metadata)
-              | Credential.External _ -> ("", None)
+              | crate::credential::OAuth { access; metadata; _ } -> (access, metadata)
+              | crate::credential::Key { key; metadata } -> (key, metadata)
+              | crate::credential::External _ -> ("", None)
             ;
             if access = "" then {
               console_entry = None;
@@ -263,7 +263,7 @@ pub fn load_context_cont1() -> RtAny {
                   | Some entry -> (
                       match crate::config_load::entry_info entry with
                       | Some info ->
-                          fst (crate::models_catalog::apply_config catalog info)
+                          fst ( crate_::models_catalog::apply_config catalog info)
                       | None -> catalog)
                   | None -> catalog
                 else {
@@ -275,7 +275,7 @@ pub fn load_context_cont1() -> RtAny {
               ;
               match
                 crate::console_watch::http_transport method_: "GET"
-                  url: (crate::connect::console_config_url ~server)
+                  url: ( crate_::connect::console_config_url ~server)
                   headers: 
                     (("user-agent", user_agent ())
                     :: ("accept", "application/json")
@@ -292,21 +292,21 @@ pub fn load_context_cont1() -> RtAny {
                 when status >= 200 && status < 300 -> (
                   match crate::json::parse body with
                   | Ok remote -> (
-                      /* ConfigIntegration.Remote + make: only the
+                      /* crate::configintegration::Remote + make: only the
                          allow-listed, sanitized keys enter config
                          entries; a strict-key malformation rejects
                          the document and keeps the last one. */
                       match crate::config_load::remote_document remote with
                       | Some remote_config ->
                           let entry =
-                            Config_load.Integration
+                            crate::config_load::Integration
                               {
                                 integration_id = "opencode";
                                 organization =
                                   (match metadata with
                                    | Some fields -> (
                                        match rt_list_assoc_opt "orgName" fields with
-                                       | Some (Json.String name) -> Some name
+                                       | Some (crate::json::String name) -> Some name
                                        | _ -> None)
                                    | None -> None);
                                 info = remote_config;
@@ -330,10 +330,10 @@ pub fn load_context_cont1() -> RtAny {
                           console_entry = Some entry;
                           console_connection = Some connection_id;
                           let info =
-                            rt_option_value (crate::config_load::entry_info entry)
+                            rt_option_value ( crate_::config_load::entry_info entry)
                               default: crate::config::empty
                           ;
-                          fst (crate::models_catalog::apply_config catalog info)
+                          fst ( crate_::models_catalog::apply_config catalog info)
                       | None -> keep_last ())
                   | Error _ -> keep_last ())
               | _ -> keep_last ())
@@ -364,9 +364,9 @@ pub fn load_context_cont1() -> RtAny {
                          active/newest, credential decides. */
                       match
                         rt_list_rev
-                          (crate::credential::list credentials entry.integration_id)
+                          ( crate_::credential::list credentials entry.integration_id)
                       with
-                      | { crate::credential::value = Credential.Key { key; _ }; _ }
+                      | { crate::credential::value = crate::credential::Key { key; _ }; _ }
                         :: _ ->
                           Some [ (auth.crate::wellknown::env, key) ]
                       | _ -> None)
@@ -393,11 +393,11 @@ pub fn load_context_cont1() -> RtAny {
                               | Some _ as value -> value
                               | None -> rt_sys_getenv_opt name)
                             home: paths.home dir: entry.origin
-                            source: entry.origin (crate::json::to_string config)
+                            source: entry.origin ( crate_::json::to_string config)
                         with
                         | Some info, _, _ ->
                             let document =
-                              Config_load.Wellknown
+                              crate::config_load::Wellknown
                                 { integration_id = entry.integration_id; info }
                             ;
                             let document =
@@ -410,10 +410,10 @@ pub fn load_context_cont1() -> RtAny {
                             documents = *documents @ [ document ];
                             let info =
                               rt_option_value
-                                (crate::config_load::entry_info document)
+                                ( crate_::config_load::entry_info document)
                                 default: crate::config::empty
                             ;
-                            fst (crate::models_catalog::apply_config catalog info)
+                            fst ( crate_::models_catalog::apply_config catalog info)
                         | None, _, _ -> catalog)
                       catalog configs)
               catalog
@@ -432,7 +432,7 @@ pub fn load_context_cont1() -> RtAny {
          well-known documents have their own reload/poll, so both
          stay inline in [discover_models]. */
       /* Claude Agent catalog (provider.ts + claude/status.ts): the
-         saved model list injects at once; when connected, a probe
+         saved Vec<model> injects at once; when connected, a probe
          (never sends a message) refreshes models and login status.
          Remote environments skip the plugin in the original; this
          process is always local. */
@@ -474,7 +474,7 @@ pub fn load_context_cont1() -> RtAny {
           ;
           claude_agent_status = status;
           (match status with
-           | Claude_agent.Ready { probe; _ } ->
+           | crate::claude_agent::Ready { probe; _ } ->
                let models =
                  crate::claude_agent::catalog_from_probe probe.models saved
                ;
@@ -487,7 +487,7 @@ pub fn load_context_cont1() -> RtAny {
                  crate::claude_agent::price_source_of_account probe.account base_url
                ;
                crate::claude_agent::catalog_save_full storage ?price_source models;
-               ( crate::claude_agent::inject_catalog ?price_source catalog models,
+               ( crate_::claude_agent::inject_catalog ?price_source catalog models,
                  [] )
            | _ -> (catalog, []))
       ;
@@ -505,19 +505,19 @@ pub fn load_context_cont1() -> RtAny {
           | None -> ""
           | Some entry ->
               crate::json::to_string
-                (Json.Object
+                (crate::json::Object
                    [
                      ( "organization",
                        match entry with
-                       | Config_load.Integration { organization; _ } ->
-                           rt_option_fold none: Json.Null
-                             some: (fun name -> Json.String name)
+                       | crate::config_load::Integration { organization; _ } ->
+                           rt_option_fold none: crate::json::Null
+                             some: (fun name -> crate::json::String name)
                              organization
-                       | _ -> Json.Null );
+                       | _ -> crate::json::Null );
                      ( "info",
                        match crate::config_load::entry_info entry with
                        | Some info -> crate::config::info_to_json info
-                       | None -> Json.Null );
+                       | None -> crate::json::Null );
                    ])
         ;
         ( catalog,
@@ -535,12 +535,12 @@ pub fn load_context_cont1() -> RtAny {
           |> rt_list_map (fun (id, (item : crate::config::provider)) ->
                  id + "="
                  + crate::json::to_string
-                     (Json.Object
+                     (crate::json::Object
                         [
                           ( "settings",
-                            rt_option_value item.settings default: Json.Null );
+                            rt_option_value item.settings default: crate::json::Null );
                           ( "discovery",
-                            rt_option_value item.discovery default: Json.Null );
+                            rt_option_value item.discovery default: crate::json::Null );
                         ]))
           |> rt_string_concat ";"
         ;
@@ -549,7 +549,7 @@ pub fn load_context_cont1() -> RtAny {
             (rt_list_map
                (fun (entry : crate::credential::entry) ->
                  entry.integration_id + ":" + entry.id)
-               (crate::credential::all credentials))
+               ( crate_::credential::all credentials))
         + "|"
         + rt_string_concat ","
             (rt_list_map
@@ -557,7 +557,7 @@ pub fn load_context_cont1() -> RtAny {
                  name + "="
                  + (match rt_sys_getenv_opt name with
                     | Some value when value != "" ->
-                        crate::digest::to_hex (crate::digest::string value)
+                        crate::digest::to_hex ( crate_::digest::string value)
                     | _ -> ""))
                [
                  "COPILOT_GITHUB_TOKEN";
@@ -600,7 +600,7 @@ pub fn load_context_cont1() -> RtAny {
                          poll every 5 min instead of 30 s (config
                          changes still retry at once, below) */
                       rt_thread_delay
-                        (crate::gc_policy::by_tier full: 30.0 t128: 300.0 t64: 600.0
+                        ( crate_::gc_policy::by_tier full: 30.0 t128: 300.0 t64: 600.0
                            t32: 1800.0 ());
                       loop ()
                     ;
@@ -620,7 +620,7 @@ pub fn load_context_cont1() -> RtAny {
         apply_discovery catalog |> discover_google_plan |> discover_wellknown
       ;
       let connected_ids = ref (connected_ids_of ()) ;
-      let connected = ref (rt_list_mem crate::free_models::provider_id *connected_ids) ;
+      let connected = ref (rt_list_mem crate::free_models::provider_id, connected_ids) ;
       /* Catalog: models.dev base through Catalog_fetch (populate /
          refresh / KV cache, offline falls back to cache or empty),
          prepared like the models-dev plugin, configured
@@ -655,7 +655,7 @@ pub fn load_context_cont1() -> RtAny {
            the first discovery poll lands (provider.ts register). */
         let saved, price_source =
           crate::claude_agent::catalog_load_full
-            (crate::claude_agent::file_storage
+            ( crate_::claude_agent::file_storage
                (rt_filename_concat paths.state "plugin-storage.json"))
         ;
         crate::claude_agent::inject_catalog ?price_source overlaid saved
@@ -685,10 +685,10 @@ pub fn load_context_cont1() -> RtAny {
       let catalog_base = ref (if defer_catalog then [] else compute_catalog ()) ;
       let agents =
         crate::agent::apply_documents home: paths.home
-          (crate::agent::registry_of
-             (crate::agent::builtins home: paths.home
+          ( crate_::agent::registry_of
+             ( crate_::agent::builtins home: paths.home
                 full_codemode: 
-                  (crate::server_seed::resolve_flags channel: app_channel config_entries
+                  ( crate_::server_seed::resolve_flags channel: app_channel config_entries
                    |> rt_list_assoc_opt "full_codemode"
                    |> rt_option_map (fun (state : crate::server_seed::flag_state) ->
                           state.enabled)
@@ -724,18 +724,18 @@ pub fn load_context_cont1() -> RtAny {
                 ;
                 "/" + rt_string_concat "/" (rt_list_rev parts)
             ;
-            not (crate::managed_policy::plugin_denied statements ~target ~spec))
+            not ( crate_::managed_policy::plugin_denied statements ~target ~spec))
           plugin_entries
       ;
       let seed_commands =
         crate::server_seed::commands_with entries: config_entries mcp_prompts: [] config
         |> rt_list_filter_map (fun command ->
                match crate::json::find "name" command with
-               | Some (Json.String name) ->
+               | Some (crate::json::String name) ->
                    Some
                      ( name,
                        match crate::json::find "description" command with
-                       | Some (Json.String description) -> Some description
+                       | Some (crate::json::String description) -> Some description
                        | _ -> None )
                | _ -> None)
       ;
@@ -756,9 +756,9 @@ pub fn load_context_cont1() -> RtAny {
         let catalog =
           rt_list_filter
             (fun (snap : crate::models_catalog::snapshot) ->
-              not (crate::managed_policy::denied statements "provider.use" snap.provider.id)
+              not ( crate_::managed_policy::denied statements "provider.use" snap.provider.id)
               && not
-                   (crate::managed_policy::integration_denied statements credentials
+                   ( crate_::managed_policy::integration_denied statements credentials
                       (rt_option_value snap.provider.integration_id
                          default: snap.provider.id)))
             catalog
@@ -852,7 +852,7 @@ pub fn load_context_cont1() -> RtAny {
           let prepared = crate::models_catalog::prepare raw ;
           crate::gc_policy::trace "refresh.apply.prepared";
           let configured =
-            fst (crate::models_catalog::apply_config prepared (live_config ()))
+            fst ( crate_::models_catalog::apply_config prepared (live_config ()))
           ;
           crate::gc_policy::trace "refresh.apply.configured";
 }

@@ -1,15 +1,17 @@
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn form_id_create() {
     "frm_" + crate::message::identifier::ascending ()
 
 /* Form.Field wire order (schema decode): base keys, then type,
    then variant keys; external is key/type/url/title/description. */
+
 }
-pub fn form_field_json(field: _) {
+pub fn form_field_json(field: RtAny) {
   match field {
-  crate::json::Object fields => 
+  crate::json::Object(fields) => 
       let mut base = [ "key"; "title"; "description"; "required"; "hidden"; "when" ];
       let mut order = 
-        match list::assoc_opt "type" fields {
+        Vec<Match>::assoc_opt "type" fields {
         Some (crate::json::String "external") => 
             [ "key"; "type"; "url"; "title"; "description" ]
         Some (crate::json::String "string") => 
@@ -26,191 +28,217 @@ pub fn form_field_json(field: _) {
          label/min/max/bogus never echo back), including nested
          option/when members. */
       let ranked_keys = |keys| { match __arg { // RT-TODO: function };
-        crate::json::Object member => 
+        crate::json::Object(member) => 
             crate::json::Object
-              (list::filter_map
+              (list_::filter_map
                  (|key|
                    option::map
-                     (|value| (key, value))
-                     (list::assoc_opt key member))
+                     (|value| (key, Value))
+                     (list_::assoc_opt key member))
                  keys)
         other => other
       let normalize = |key, value| {  };
-        match (key, value) {
-        "options", crate::json::Array options => 
+        match (key, Value) {
+        "options", crate::json::Array(options) => 
             crate::json::Array
-              (list::map (ranked_keys [ "value"; "label"; "description" ]) options)
-        "if", crate::json::Array conditions => 
+              (list_::map (ranked_keys [ "value"; "label"; "description" ]) options)
+        "if", crate::json::Array(conditions) => 
             crate::json::Array
-              (list::map (ranked_keys [ "key"; "op"; "value" ]) conditions)
+              (list_::map (ranked_keys [ "key"; "op"; "value" ]) conditions)
         _ => value
       crate::json::Object
-        (list::filter_map
+        (list_::filter_map
            (|key|
              option::map
                (|value| (key, normalize key value))
-               (list::assoc_opt key fields))
+               (list_::assoc_opt key fields))
            order)
   other => other
 
-}
-pub fn form_info_json(entry: _) {
+
+
+}}}}}}
+pub fn form_info_json(entry: RtAny) {
   crate::json::Object
     ([ ("id", crate::json::String entry.form_id);
        ("sessionID", crate::json::String entry.session_id);
        ("title", crate::json::String entry.title) ]
     /*RT-TODO: list append @*/ + (match entry.metadata {
-       Some metadata => [ ("metadata", metadata) ]
+       Some(metadata) => [ ("metadata", Metadata) ]
        None => [])
-    /*RT-TODO: list append @*/ + [ ("fields", crate::json::Array (list::map form_field_json entry.fields)) ])
+    /*RT-TODO: list append @*/ + [ ("fields", crate::json::Array (list_::map form_field_json entry.fields)) ])
 
-}
-pub fn form_detail_json(entry: _) {
+
+
+}}
+pub fn form_detail_json(entry: RtAny) {
   match form_info_json entry {
-  crate::json::Object fields => 
+  crate::json::Object(fields) => 
       crate::json::Object (fields /*RT-TODO: list append @*/ + [ ("state", entry.state) ])
   other => other
 
-}
-pub fn form_list(state: _, session_id: Option<_>) {
+
+
+}}
+pub fn form_list(state: RtAny, session_id: Option<RtAny>) {
   list::filter_map
     (|id|
       match hashtbl::find_opt state.forms id {
-      Some entry
+      Some(entry)
         when crate::json::find "status" entry.state = Some (crate::json::String "pending")
              && (match session_id {
                  None => true
-                 Some session_id => entry.session_id = session_id) ->
-          Some entry
+                 Some(session_id) => entry.session_id = session_id) ->
+          Some(entry)
       _ => None)
     !(state.form_order)
 
 /* The original's form store is an LRU map: any lookup (get, reply,
    cancel, duplicate create -- even a cross-session 404) moves the
    form to the end of the pending list (dual-serve par169). */
-}
-pub fn form_touch(state: _, id: _) {
+
+
+}}}
+pub fn form_touch(state: RtAny, id: RtAny) {
   if hashtbl::mem state.forms id {
     state.form_order =
       list::filter (|existing| existing != id) !(state.form_order)
       /*RT-TODO: list append @*/ + [ id ]
 
-}
-pub fn form_get(state: _, id: _) {
+
+
+}}
+pub fn form_get(state: RtAny, id: RtAny) {
   form_touch state id;
   hashtbl::find_opt state.forms id
 
 /* Bus publication seam (form.created/replied/cancelled ephemeral
    events): the serve producer registers here. */
+
 }
 pub enum FormEvent {
     Form_created(form_entry),
-    Form_replied(form_entry, (String, crate::json::t) list),
+    Form_replied(form_entry, Vec<(String, crate::Json::Json)>),
     Form_cancelled(form_entry),
     
+
 }
-pub fn form_event_hook(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (form_event -> unit)*/, ref: _) {
-    ref (fun _ -> ())
+pub fn form_event_hook(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (form_event -> unit)*/, ref_: RtAny) {
+    ref (|_| ())
+
 }
-pub fn set_form_event_hook(hook: _) {
+pub fn set_form_event_hook(hook: RtAny) {
     form_event_hook = hook
+
 }
-pub fn emit_form_event(event: _) {
+pub fn emit_form_event(event: RtAny) {
     try *form_event_hook event with _ -> ()
 
+
 }
-pub fn field_key(field: _) {
+pub fn field_key(field: RtAny) {
   match crate::json::find "key" field {
-  Some (crate::json::String key) => Some key
+  Some (crate::json::String(key)) => Some(key)
   _ => None
 
-}
-pub fn field_type(field: _) {
+
+
+}}
+pub fn field_type(field: RtAny) {
   match crate::json::find "type" field {
-  Some (crate::json::String type_) => Some type_
+  Some (crate::json::String(type_)) => Some(type_)
   _ => None
 
-}
-pub fn string_field(field: _, name: _) {
+
+
+}}
+pub fn string_field(field: RtAny, name: RtAny) {
   match crate::json::find name field {
-  Some (crate::json::String value) => Some value
+  Some (crate::json::String(value)) => Some(value)
   _ => None
 
-}
-pub fn bool_field(field: _, name: _) {
+
+
+}}
+pub fn bool_field(field: RtAny, name: RtAny) {
   match crate::json::find name field {
-  Some (crate::json::Bool value) => Some value
+  Some (crate::json::Bool(value)) => Some(value)
   _ => None
 
-}
-pub fn number_field(field: _, name: _) {
+
+
+}}
+pub fn number_field(field: RtAny, name: RtAny) {
   match crate::json::find name field {
-  Some value => crate::json::as_float value
+  Some(value) => crate::json::as_float value
   None => None
 
 /* validateWhen */
-}
-pub fn validate_when(when_: _, target: _) {
-  let mut value = crate::json::find "value" when_;
+
+
+}}
+pub fn validate_when(when_: RtAny, target: RtAny) {
+  let value = crate::json::find "value" when_;
   match field_type target {
-  Some "boolean" => 
+  Some("boolean") => 
       (match value {
-       Some (crate::json::Bool _) => None
-       _ => Some "Form field condition value must be a boolean")
+       Some (crate::json::Bool(_)) => None
+       _ => Some("Form field condition value must be a boolean"))
   Some ("number" | "integer") => 
       (match value {
-       Some (crate::json::Number _) => None
-       _ => Some "Form field condition value must be a number")
+       Some (crate::json::Number(_)) => None
+       _ => Some("Form field condition value must be a number"))
   _ => (
       match value {
-      Some (crate::json::String wanted) => 
-          let mut custom = bool_field target "custom" = Some true;
+      Some (crate::json::String(wanted)) => 
+          let mut custom = bool_field target "custom" = Some(true);
           let mut options = 
             match crate::json::find "options" target {
-            Some (crate::json::Array options) => Some options
+            Some (crate::json::Array(options)) => Some(options)
             _ => None
           let mut closed = 
             match field_type target {
-            Some "multiselect" => *custom
+            Some("multiselect") => *custom
             _ => options != None && *custom
           if
             closed
             && not
-                 (list::exists
+                 (list_::exists
                     (|option|
-                      crate::json::find "value" option = Some (crate::json::String wanted))
-                    (option::value options /*~*/default: []))
+                      crate::json::find "value" option = Some (crate::json::String(wanted)))
+                    (option_::value options /*~*/default: []))
           {
-            Some "Form field condition value must be one of the field's options"
+            Some("Form field condition value must be one of the field's options")
           } else { None
-      _ => Some "Form field condition value must be a string")
+      _ => Some("Form field condition value must be a string"))
 
 /* validateFields */
-}
-pub fn validate_fields(fields: _) {
-  if fields = [] { Some "Form must have at least one field"
+
+
+}}}}}}}}
+pub fn validate_fields(fields: RtAny) {
+  if fields = [] { Some("Form must have at least one field")
   } else {
     let go = |earlier, keys| { match __arg { // RT-TODO: function };
       [] => None
       | field /*RT-TODO: cons ::*/ , rest => (
           match field_key field {
-          None => Some "Form field key is required"
-          Some key => 
-              if list::mem key keys {
+          None => Some("Form field key is required")
+          Some(key) => 
+              Vec<If>::mem key keys {
                 Some ("Duplicate form field key: " + key)
-              } else { if field_type field = Some "external" {
-                go earlier (key /*RT-TODO: cons ::*/ , keys) rest
+              } else { if field_type field = Some("external") {
+                go earlier (key /*RT-TODO: cons ::*/ , Keys) rest
               } else {
                 let mut whens = 
                   match crate::json::find "when" field {
-                  Some (crate::json::Array whens) => whens
+                  Some (crate::json::Array(whens)) => whens
                   _ => []
                 let mut check = match __arg { // RT-TODO: function
                   [] => None
                   | when_ /*RT-TODO: cons ::*/ , rest => (
                       let mut target_key = string_field when_ "key";
-                      match
-                        option::bind target_key (|k|
+                      Option<Match>::bind target_key (|k|
                             list::assoc_opt k earlier)
                       { // RT-TODO: with
                       None => 
@@ -219,34 +247,37 @@ pub fn validate_fields(fields: _) {
                                "Form field condition must reference an \
                                 earlier field: %s -> %s"
                                key
-                               (option::value target_key /*~*/default: ""))
-                      Some target => (
+                               (option_::value target_key /*~*/default: ""))
+                      Some(target) => (
                           match validate_when when_ target {
-                          Some invalid => 
+                          Some(invalid) => 
                               Some
                                 (format! "%s: %s -> %s" invalid key
-                                   (option::value target_key /*~*/default: ""))
+                                   (option_::value target_key /*~*/default: ""))
                           None => check rest))
                 match check whens {
-                Some _ as invalid => invalid
-                None => go ((key, field) /*RT-TODO: cons ::*/ , earlier) (key /*RT-TODO: cons ::*/ , keys) rest)
+                Some(_) as invalid => invalid
+                None => go ((key, Field) /*RT-TODO: cons ::*/ , Earlier) (key /*RT-TODO: cons ::*/ , Keys) rest)
     go [] [] fields
 
-}
+
+
+}}}}}}}}}}}}
 pub enum FormCreateError {
     Form_already_exists(String),
     Form_invalid(String),
     
+
 }
-pub fn form_create(state: _, id: _, session_id: _, title: _, metadata: _, fields: _) {
-  let mut id = option::value id /*~*/default: (form_id_create ());
+pub fn form_create(state: RtAny, id: RtAny, session_id: RtAny, title: RtAny, metadata: RtAny, fields: RtAny) {
+  let id = option::value id /*~*/default: (form_id_create ());
   if hashtbl::mem state.forms id { {
     form_touch state id;
     Error (Form_already_exists id)
-}
+
   } else {
     match validate_fields fields {
-    Some invalid => Error (Form_invalid invalid)
+    Some(invalid) => Error (Form_invalid invalid)
     None => 
         let mut entry = 
           {
@@ -257,35 +288,39 @@ pub fn form_create(state: _, id: _, session_id: _, title: _, metadata: _, fields
             fields;
             state = crate::json::Object [ ("status", crate::json::String "pending") ];
           }
-        hashtbl::replace state.forms id entry;
+        hashtbl::replace state.forms id entry,
         state.form_order = !(state.form_order) /*RT-TODO: list append @*/ + [ id ];
         emit_form_event (Form_created entry);
-        Ok entry
+        Ok(entry)
 
 /* validateAnswer helpers */
 
-pub fn matches_when(when_: _, answer: _) {
-  let mut key = option::value (string_field when_ "key") /*~*/default: "";
-  let mut op = option::value (string_field when_ "op") /*~*/default: "eq";
-  match list::assoc_opt key answer {
+
+}}}}
+pub fn matches_when(when_: RtAny, answer: RtAny) {
+  let key = option::value (string_field when_ "key") /*~*/default: "";
+  let op = option::value (string_field when_ "op") /*~*/default: "eq";
+  Vec<Match>::assoc_opt key answer {
   None => false
-  Some value => 
+  Some(value) => 
       let mut wanted = crate::json::find "value" when_;
       /* form.ts matches: === on the parsed values, so a numeric
          condition spelled 1.0 or 1e2 hits an answer spelled 1;
          structural equality on the raw number text misses it */
       let mut hit = 
-        match (value, wanted) {
-        crate::json::Array items, Some wanted => 
+        match (value, Wanted) {
+        crate::json::Array(items), Some(wanted) => 
             list::exists (|item| crate::json::equal item wanted) items
-        _, Some wanted => crate::json::equal value wanted
+        _, Some(wanted) => crate::json::equal value wanted
         _, None => false
       if op = "eq" { hit } else { *hit
 
-}
-pub fn is_active_field(field: _, answer: _) {
+
+
+}}}}
+pub fn is_active_field(field: RtAny, answer: RtAny) {
   match crate::json::find "when" field {
-  Some (crate::json::Array whens) => 
+  Some (crate::json::Array(whens)) => 
       list::for_all (|when_| matches_when when_ answer) whens
   _ => true
 
@@ -294,15 +329,19 @@ pub fn is_active_field(field: _, answer: _) {
    already ports (Auth_login.form_pattern_match), not grep -E,
    whose \d is a literal d, whose . is a byte, and which reads
    the value a line at a time. */
-}
-pub fn pattern_test(pattern: _, value: _) {
+
+
+}}
+pub fn pattern_test(pattern: RtAny, value: RtAny) {
   match crate::auth_login::form_pattern_match pattern value {
-  Some true => Match
-  Some false => No_match
+  Some(true) => Match
+  Some(false) => No_match
   None => Invalid
 
-}
-pub fn is_email(value: _) {
+
+
+}}
+pub fn is_email(value: RtAny) {
   /* core/src/form.ts validateField email arm:
      /^[^\s@]+@[^\s@]+\.[^\s@]+$/ with the JS \s set (tab, NBSP
      and FEFF reject, NEL passes -- unlike the TUI copy in
@@ -319,13 +358,15 @@ pub fn is_email(value: _) {
             i < len - 1 && ((domain[i] = b'.' && i > 0) || dot (i + 1))
           dot 0)
       && not
-           (list::exists
-              (fun (cp, _) -> crate::fuzzy::is_js_whitespace cp)
+           (list_::exists
+              (|cp, _| crate::fuzzy::is_js_whitespace cp)
               (crate::tui_util::codepoints value))
   _ => false
 
-}
-pub fn is_uri(value: _) {
+
+
+}}
+pub fn is_uri(value: RtAny) {
   /* core/src/form.ts validateField uri arm: URL.canParse(value),
      the WHATWG parser -- leading/trailing C0-or-space trims,
      tab/LF/CR drop anywhere, a scheme starts with a letter, the
@@ -337,9 +378,10 @@ pub fn is_uri(value: _) {
      here exactly as URL.canParse accepts it. */
   crate::auth_login::form_valid_url_shape value
 
+
 }
-pub fn is_date(value: _) {
-  let digits = |s| {  };
+pub fn is_date(value: RtAny) {
+  pub fn digits(s: RtAny) {  };
     s != "" && String::for_all (|c| c >= b'0' && c <= b'9') s
   match String::split_on_char b'-' value {
   [ year; month; day ]
@@ -350,12 +392,14 @@ pub fn is_date(value: _) {
       let mut year = int_of_string year;
       let mut leap = year % 4 = 0 && (year % 100 != 0 || year % 400 = 0);
       let mut days = 
-        [| 31; (if leap { 29 } else { 28); 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 |]
-      month >= 1 && month <= 12 && day >= 1 && day <= days.(month - 1)
+        vec![ 31; (if leap { 29 } else { 28); 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 ];
+      month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]
   _ => false
 
-}
-pub fn is_date_time(value: _) {
+
+
+}}}
+pub fn is_date_time(value: RtAny) {
   /* core/src/form.ts isDateTime: !isNaN(new Date(value)). The
      spec-defined Date Time String Format is YYYY[-MM[-DD]]
      with an optional time (HH:mm, optional :ss and fraction,
@@ -366,18 +410,18 @@ pub fn is_date_time(value: _) {
      previous check read only a 19-char date prefix, so it
      refused "2026-01-01" and "2026-01-01T12:00" yet took
      "2026-01-01T99:99:99" and any garbage suffix. */
-  let mut len = String::length value;
-  let digit = |i| { i < len && value[i] >= b'0' && value[i] <= b'9' in };
-  let number = |i, count| {  };
+  let len = String::length value;
+  pub fn digit(i: RtAny) { i < len && value[i] >= b'0' && value[i] <= b'9' }
+  pub fn number(i: RtAny, count: RtAny) {  };
     let go = |j, acc| {  };
       if j < i + count {
         if digit j { go (j + 1) ((acc * 10) + u8::code value[j] - 48)
         } else { None
-      } else { Some acc
+      } else { Some(acc)
     go i 0
   let days_in = |year, month| {  };
     let mut leap = year % 4 = 0 && (year % 100 != 0 || year % 400 = 0);
-    [| 31; (if leap { 29 } else { 28); 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 |]
+    vec![ 31; (if leap { 29 } else { 28); 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 ];
       .(month - 1)
   /* the time after a full date, starting at the separator */
   let time = |i| {  };
@@ -386,16 +430,16 @@ pub fn is_date_time(value: _) {
       false
     } else {
       match (number (i + 1) 2, number (i + 4) 2) {
-      Some hour, Some minute
+      Some(hour), Some(minute)
         when i + 6 <= len && value[i + 3] = b':' && hour <= 24 && minute <= 59
         ->
           let mut j = i + 6;
           let second = |__arg0, __arg1, j| {  };
             if j < len && value[j] = b':' {
               match number (j + 1) 2 {
-              Some second if second <= 59 => (second, true, j + 3)
-              _ => (-1, false, j)
-            } else { (0, false, j)
+              Some(second) if second <= 59 => (second, True, j + 3)
+              _ => (-1, False, j)
+            } else { (0, False, j)
           if second < 0 { false
           } else {
             let fraction_zero = |__arg0, j| {  };
@@ -404,7 +448,7 @@ pub fn is_date_time(value: _) {
                   let scan = |k, zero| {  };
                     if digit k { scan (k + 1) (zero && value[k] = b'0')
                     } else { (zero, k)
-                  let zero = |__arg0, k| { scan (j + 1) true in };
+                  let zero = |__arg0, k| { scan (j + 1) true }
                   if k = j + 1 { (false, -1) } else { (zero, k)
                 } else { (false, -1)
               } else { (true, j)
@@ -416,7 +460,7 @@ pub fn is_date_time(value: _) {
             } else { if value[j] = b'Z' || value[j] = b'z' { j + 1 = len
             } else { if value[j] = b'+' || value[j] = b'-' {
               match (number (j + 1) 2, number (j + 4) 2) {
-              Some offset_hour, Some offset_minute => 
+              Some(offset_hour), Some(offset_minute) => 
                   j + 6 = len && value[j + 3] = b':' && offset_hour <= 23
                   && offset_minute <= 59
               _ => false
@@ -426,22 +470,22 @@ pub fn is_date_time(value: _) {
   let year = |__arg0, i| {  };
     if len > 0 && (value[0] = b'+' || value[0] = b'-') {
       match number 1 6 {
-      Some year => ((if value[0] = b'-' { -year } else { year), 7)
+      Some(year) => ((if value[0] = b'-' { -year } else { year), 7)
       None => (0, -1)
     } else {
-      match number 0 4 with Some year -> (year, 4) | None -> (0, -1)
+      match number 0 4 { Some(year) -> (year, 4) | None -> (0, -1)
   if i < 0 || (i = 7 && year = 0) || abs year > 275760 { false
   } else { if i >= len { true
   } else { if value[i] != b'-' { false
   } else {
     match number (i + 1) 2 {
-    Some month if month >= 1 && month <= 12 => 
+    Some(month) if month >= 1 && month <= 12 => 
         let mut j = i + 3;
         if j >= len { true
         } else { if value[j] != b'-' { false
         } else {
           (match number (j + 1) 2 {
-           Some day if day >= 1 && day <= days_in year month => 
+           Some(day) if day >= 1 && day <= days_in year month => 
                time (j + 3)
            _ => false)
     _ => false
@@ -449,8 +493,11 @@ pub fn is_date_time(value: _) {
 /* JS string length counts UTF-16 code units; form minLength/
    maxLength compare against that, not UTF-8 bytes (par191:
    one emoji is length 2, two CJK chars are length 2). */
-}
-pub fn utf16_length(text: _) {
+
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn utf16_length(text: RtAny) {
   let mut length = String::length text;
   let loop = |i, units| {  };
     if i >= length { units
@@ -462,31 +509,33 @@ pub fn utf16_length(text: _) {
       } else { loop (i + 4) (units + 2)
   loop 0 0
 
-}
-pub fn validate_field(field: _, value: _) {
+
+
+}}}}}
+pub fn validate_field(field: RtAny, value: RtAny) {
   let mut key = option::value (field_key field) /*~*/default: "";
-  let mut required = bool_field field "required" = Some true;
+  let mut required = bool_field field "required" = Some(true);
   match field_type field {
-  Some "string" => (
+  Some("string") => (
       match value {
-      crate::json::String text => 
+      crate::json::String(text) => 
           if required && text = "" {
             Some ("Missing required form field: " + key)
           } else { if
             match number_field field "minLength" {
-            Some min => float_of_int (utf16_length text) < min
+            Some(min) => float_of_int (utf16_length text) < min
             None => false
           { Some ("Form field is too short: " + key)
           } else { if
             match number_field field "maxLength" {
-            Some max => float_of_int (utf16_length text) > max
+            Some(max) => float_of_int (utf16_length text) > max
             None => false
           { Some ("Form field is too long: " + key)
           } else {
             let mut pattern_result = 
               match string_field field "pattern" {
               None => None
-              Some pattern => (
+              Some(pattern) => (
                   match pattern_test pattern text {
                   Match => None
                   No_match => 
@@ -494,27 +543,27 @@ pub fn validate_field(field: _, value: _) {
                   Invalid => 
                       Some ("Form field has invalid pattern: " + key))
             (match pattern_result {
-             Some _ as invalid => invalid
+             Some(_) as invalid => invalid
              None => 
                  let mut format = string_field field "format";
-                 if format = Some "email" && !(is_email text) {
+                 if format = Some("email") && !(is_email text) {
                    Some ("Expected email for form field: " + key)
-                 } else { if format = Some "uri" && !(is_uri text) {
+                 } else { if format = Some("uri") && !(is_uri text) {
                    Some ("Expected URI for form field: " + key)
-                 } else { if format = Some "date" && !(is_date text) {
+                 } else { if format = Some("date") && !(is_date text) {
                    Some ("Expected date for form field: " + key)
                  } else { if
-                   format = Some "date-time" && !(is_date_time text)
+                   format = Some("date-time") && !(is_date_time text)
                  { Some ("Expected date-time for form field: " + key)
                  } else {
                    (match crate::json::find "options" field {
-                    Some (crate::json::Array options)
-                      when bool_field field "custom" != Some true
+                    Some (crate::json::Array(options))
+                      when bool_field field "custom" != Some(true)
                            && not
-                                (list::exists
+                                (list_::exists
                                    (|option|
                                      crate::json::find "value" option
-                                     = Some (crate::json::String text))
+                                     = Some (crate::json::String(text)))
                                    options) ->
                         Some ("Invalid option for form field: " + key)
                     _ => None))
@@ -522,7 +571,7 @@ pub fn validate_field(field: _, value: _) {
   Some ("number" | "integer" as type_) => (
       match crate::json::as_float value {
       None => Some ("Expected number for form field: " + key)
-      Some number => 
+      Some(number) => 
           /* form.ts: !Number.isFinite rejects before the integer
              check, so a 1e999 answer (Infinity after JSON.parse)
              is "Expected number" even for an integer field */
@@ -532,49 +581,49 @@ pub fn validate_field(field: _, value: _) {
             Some ("Expected integer for form field: " + key)
           } else { if
             match number_field field "minimum" {
-            Some minimum => number < minimum
+            Some(minimum) => number < minimum
             None => false
           { Some ("Form field is too small: " + key)
           } else { if
             match number_field field "maximum" {
-            Some maximum => number > maximum
+            Some(maximum) => number > maximum
             None => false
           { Some ("Form field is too large: " + key)
           } else { None)
-  Some "boolean" => (
+  Some("boolean") => (
       match value {
-      crate::json::Bool _ => None
+      crate::json::Bool(_) => None
       _ => Some ("Expected boolean for form field: " + key))
-  Some "multiselect" => (
+  Some("multiselect") => (
       match value {
       crate::json::Array items
-        when list::for_all
+        Vec<When>::for_all
                (function crate::json::String _ -> true | _ -> false)
                items ->
           if required && items = [] {
             Some ("Missing required form field: " + key)
           } else { if
             match number_field field "minItems" {
-            Some min => float_of_int (list::length items) < min
+            Some(min) => float_of_int (list_::length items) < min
             None => false
           { Some ("Too few selections for form field: " + key)
           } else { if
             match number_field field "maxItems" {
-            Some max => float_of_int (list::length items) > max
+            Some(max) => float_of_int (list_::length items) > max
             None => false
           { Some ("Too many selections for form field: " + key)
           } else {
             let mut options = 
               match crate::json::find "options" field {
-              Some (crate::json::Array options) => options
+              Some (crate::json::Array(options)) => options
               _ => []
             if
-              bool_field field "custom" != Some true
+              bool_field field "custom" != Some(true)
               && list::exists
                    (|item|
                      not
-                       (list::exists
-                          (|option| crate::json::find "value" option = Some item)
+                       (list_::exists
+                          (|option| crate::json::find "value" option = Some(item))
                           options))
                    items
             { Some ("Invalid option for form field: " + key)
@@ -583,15 +632,16 @@ pub fn validate_field(field: _, value: _) {
   _ => None
 
 /* validateAnswer */
-}
-pub fn validate_answer(fields: _, answer: _) {
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn validate_answer(fields: RtAny, answer: RtAny) {
   let mut keys = list::filter_map field_key fields;
   /* form.ts walks Object.keys(answer): canonical array-index
      keys first ascending, then insertion order, so an unknown
      "2" is reported before an unknown "a" written ahead of it */
-  match
-    list::find_opt
-      (fun (key, _) -> !(list::mem key keys))
+  Vec<Match>::find_opt
+      (|key, _| !(list_::mem key keys))
       (crate::model_preference::js_order answer)
   { // RT-TODO: with
   Some (key, _) => Some ("Unknown form field: " + key)
@@ -601,57 +651,62 @@ pub fn validate_answer(fields: _, answer: _) {
         | field /*RT-TODO: cons ::*/ , rest => (
             let mut key = option::value (field_key field) /*~*/default: "";
             let mut value = list::assoc_opt key answer;
-            if field_type field = Some "external" {
-              if value != Some (crate::json::Bool true) {
+            if field_type field = Some("external") {
+              if value != Some (crate::json::Bool(true)) {
                 Some ("External form field must be acknowledged: " + key)
               } else { go rest
             } else {
               let mut active = is_active_field field answer;
               match value {
               None => 
-                  if bool_field field "required" = Some true && active {
+                  if bool_field field "required" = Some(true) && active {
                     Some ("Missing required form field: " + key)
                   } else { go rest
-              Some value => 
+              Some(value) => 
                   if *active {
                     Some ("Form field is not active: " + key)
                   } else {
                     match validate_field field value {
-                    Some _ as invalid => invalid
+                    Some(_) as invalid => invalid
                     None => go rest)
       go fields
 
-}
+
+
+}}}}}}}}}
 pub enum FormSettleError {
     Form_not_found,
     Form_already_settled,
     Form_invalid_answer(String),
     
+
 }
-pub fn form_reply(state: _, id: _, answer: _) {
+pub fn form_reply(state: RtAny, id: RtAny, answer: RtAny) {
   match form_get state id {
   None => Error Form_not_found
-  Some entry => 
+  Some(entry) => 
       if crate::json::find "status" entry.state != Some (crate::json::String "pending") {
         Error Form_already_settled
       } else {
         match validate_answer entry.fields answer {
-        Some invalid => Error (Form_invalid_answer invalid)
+        Some(invalid) => Error (Form_invalid_answer invalid)
         None => 
             entry.state <-
               crate::json::Object
                 [
                   ("status", crate::json::String "answered");
-                  ("answer", crate::json::Object answer);
+                  ("answer", crate::json::Object(answer));
                 ];
-            emit_form_event (Form_replied (entry, answer));
+            emit_form_event (Form_replied (entry, Answer));
             Ok ()
 
-}
-pub fn form_cancel(state: _, id: _, message: _) {
+
+
+}}}}
+pub fn form_cancel(state: RtAny, id: RtAny, message: RtAny) {
   match form_get state id {
   None => Error Form_not_found
-  Some entry => 
+  Some(entry) => 
       if crate::json::find "status" entry.state != Some (crate::json::String "pending") {
         Error Form_already_settled
       } else { {
@@ -660,16 +715,17 @@ pub fn form_cancel(state: _, id: _, message: _) {
             ([ ("status", crate::json::String "cancelled") ]
             /*RT-TODO: list append @*/ +
             match message {
-            Some message => [ ("message", crate::json::String message) ]
+            Some(message) => [ ("message", crate::json::String(message)) ]
             None => []);
         emit_form_event (Form_cancelled entry);
         Ok ()
-}
 
 /* Deleted settles pending forms the session owned (form.ts
    InteractionSettlement): cancel across every live form state;
    polling askers observe the cancelled terminal state. */
-pub fn cancel_session_forms(session_id: _) {
+
+}}}}}
+pub fn cancel_session_forms(session_id: RtAny) {
   list::iter
     (|state|
       list::iter
@@ -678,8 +734,10 @@ pub fn cancel_session_forms(session_id: _) {
         (form_list state session_id ()))
     *all_states
 
+
 }
 pub fn init() {
     crate::session_execution::on_settle_asks cancel_session_forms
+
 
 }

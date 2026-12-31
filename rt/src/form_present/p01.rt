@@ -14,12 +14,13 @@
    minimum/maximum, min/maxItems) the TUI validates against
    (util/form.ts formValidateValue) and the core re-validates on
    reply (core/src/form.ts validateAnswer). */
+pub type RtAny = String; // RT-TODO: placeholder type
 pub struct WhenCondition {
     pub when_key: String,
-    pub when_op: String; /* "eq" | "neq" */,
-    pub when_value: crate::json::t,
-}
+    pub when_op: String, /* "eq" | "neq" */
+    pub when_value: crate::json::Json,
 
+}
 pub struct Field {
     pub key: String,
     pub title: Option<String>,
@@ -28,8 +29,8 @@ pub struct Field {
     pub required: bool,
     pub custom: bool,
     pub hidden: bool,
-    pub default: crate::json::t option,
-    pub options: (String * String * Option<String>) list,
+    pub default: Option<crate::json::Json>,
+    pub options: Vec<(String , String , Option<String>)>,
     pub has_options: bool,
     /* schema StringField options is optional: a present but
          empty options array is still an options field in
@@ -44,15 +45,15 @@ pub struct Field {
     pub maximum: Option<f64>,
     pub min_items: Option<i64>,
     pub max_items: Option<i64>,
-    pub when_: when_condition list,
-    pub url: Option<String>; /* external fields */,
-}
+    pub when_: Vec<WhenCondition>,
+    pub url: Option<String>, /* external fields */
 
-pub fn make_field(title: Option<_>, description: Option<_>, (required: Option<_>) {
-    false) ?(custom = false)
-    ?(hidden = false) ?default ?(options = []) ?has_options ?format ?min_length
+}
+pub fn make_field(title: Option<RtAny>, description: Option<RtAny>, required: Option<RtAny>) {
+    false) custom: RtAny
+    hidden: RtAny ?default options: RtAny ?has_options ?format ?min_length
     ?max_length ?pattern ?placeholder ?minimum ?maximum ?min_items
-    ?max_items ?(when_ = []) ?url key type_ =
+    ?max_items when_: RtAny ?url key type_ =
   {
     key;
     title;
@@ -77,22 +78,25 @@ pub fn make_field(title: Option<_>, description: Option<_>, (required: Option<_>
     url;
   }
 
+
 }
 pub enum Outcome {
-    Answered((String, crate::json::t) list),
+    Answered(Vec<(String, crate::Json::Json)>),
     Cancelled,
     
+
 }
-pub enum Presenter {
-    pub session_id: Option<String> ->,
-    pub title: String ->,
-    pub message: Option<String> ->,
-    pub fields: field list ->,
-    pub timeout_ms: Option<i64> ->,
-    outcome option
+pub struct Presenter {
+    pub session_id: RtAny,
+    pub title: RtAny,
+    pub message: RtAny,
+    pub fields: RtAny,
+    pub timeout_ms: RtAny,
+    Option<Outcome>
     
+
 }
-pub fn presenter(__arg0: _ /*RT-TODO: pattern :*/, presenter: _, option: _, ref: _) {
+pub fn presenter(__arg0: RtAny /*RT-TODO: pattern :*/, presenter: RtAny, option_: RtAny, ref_: RtAny) {
     ref None
 
 /* routes/session/form.rs SessionForms context.waiting: the
@@ -103,56 +107,67 @@ pub fn presenter(__arg0: _ /*RT-TODO: pattern :*/, presenter: _, option: _, ref:
    first still shows. Global forms (no session) never count:
    the original sums subtree owners only, and a global form
    shows only once no subtree form waits. */
+
 }
 pub fn pending_mutex() {
     mutex::create ()
+
 }
 pub fn pending_next() {
     ref 0
+
 }
-pub fn pending_forms(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (int * string)*/, list: _, ref: _) {
+pub fn pending_forms(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (int * string)*/, list_: RtAny, ref_: RtAny) {
     ref []
 
+
 }
-pub fn register_pending(owner: _) {
-  mutex::lock pending_mutex;
+pub fn register_pending(owner: RtAny) {
+  mutex::lock pending_mutex,
   pending_next += 1;
-  let mut id = *pending_next;
-  pending_forms = (id, owner) /*RT-TODO: cons ::*/ , *pending_forms;
-  mutex::unlock pending_mutex;
+  let id = *pending_next;
+  pending_forms = (id, Owner) /*RT-TODO: cons ::*/ , *pending_forms;
+  mutex::unlock pending_mutex,
   id
 
+
 }
-pub fn unregister_pending(id: _) {
-  mutex::lock pending_mutex;
+pub fn unregister_pending(id: RtAny) {
+  mutex::lock pending_mutex,
   pending_forms =
-    list::filter (fun (pending, _) -> pending != id) *pending_forms;
+    list::filter (|pending, _| pending != id) *pending_forms,
   mutex::unlock pending_mutex
 
-}
-pub fn waiting_count(owners: _) {
-  mutex::lock pending_mutex;
-  let mut count = 
-    list::fold_left
-      (fun acc (_, owner) ->
-        if owner != "" && list::mem owner owners { acc + 1 } else { acc)
-      0 *pending_forms
-  mutex::unlock pending_mutex;
-  count
 
 }
-pub fn waiting_label(waiting: _) {
+pub fn waiting_count(owners: RtAny) {
+  mutex::lock pending_mutex,
+  let mut count =
+    list::fold_left
+      (fun acc (_, Owner) ->
+        if owner != "" && list::mem owner owners { acc + 1 } else { acc)
+      0 *pending_forms
+  mutex::unlock pending_mutex,
+  count
+
+
+
+
+}}
+pub fn waiting_label(waiting: RtAny) {
   if waiting > 1 { Some (format! "1 of %d" waiting) } else { None
 
 /* form.tsx message memo: metadata.message, shown under the
    title when it is a non-empty string */
-}
-pub fn present(session_id: _, title: _, message: _, fields: _, timeout_ms: _) {
+
+
+}}
+pub fn present(session_id: RtAny, title: RtAny, message: RtAny, fields: RtAny, timeout_ms: RtAny) {
   match *presenter {
   None => None
-  Some present => 
+  Some(present) => 
       let mut pending = 
-        register_pending (option::value session_id /*~*/default: "")
+        register_pending (option_::value session_id /*~*/default: "")
       fun_mod::protect
         /*~*/finally: (|| unregister_pending pending)
         (|| present session_id title message fields timeout_ms)
@@ -164,29 +179,31 @@ pub fn present(session_id: _, title: _, message: _, fields: _, timeout_ms: _) {
    form.tsx store.custom: the per-field custom-answer text,
    kept across tab switches and option picks; [text] is the
    current field's textarea buffer (textual or custom edit). */
-}
+
+
+}}
 pub struct View {
     pub view_title: String,
     pub view_message: Option<String>,
-    pub view_fields: field list,
-    pub tab: i64; /* fields index, or List.length fields = review */,
-    pub answers: (String * crate::json::t) list,
-    pub custom: (String * String) list,
+    pub view_fields: Vec<Field>,
+    pub tab: i64, /* fields index, or List.length fields = review */
+    pub answers: Vec<(String , crate::json::Json)>,
+    pub custom: Vec<(String , String)>,
     pub selected: i64,
-    pub editing: bool; /* custom-answer textarea focused */,
-    pub text: String; /* textual / custom input */,
+    pub editing: bool, /* custom-answer textarea focused */
+    pub text: String, /* textual / custom input */
     pub error: String,
-    pub review_scroll: i64; /* Submit review scrollbox offset, rows */,
+    pub review_scroll: i64, /* Submit review scrollbox offset, rows */
     pub external_ready: Vec<String>,
     /* form.tsx store.externalReady: external keys whose link
          was opened or copied, so enter confirms instead of
          reopening */
-    pub effect: [ Open_external of String | Copy_external of String ] option,
+    pub effect: Option<RtAny>,
     /* pending openUrl/clipboard side effect for the surface
          loop; it reports back through [external_opened] /
          [external_copied] / [external_failed] */
-}
 
+}
 pub enum ViewKey {
     Tab_key,
     Shift_tab_key,
@@ -202,43 +219,49 @@ pub enum ViewKey {
     Backspace_key,
     Char_key(String),
     
+
 }
-pub fn textual(field: field) {
+pub fn textual(field: Field) {
   field.type_ = "number" || field.type_ = "integer"
   || (field.type_ = "string" && *field.has_options)
 
 /* ui/form.rs rows(): only boolean (Yes/No), multiselect and
    string-with-options carry choice rows; a number, external or
    unknown field that happens to carry options shows none */
+
 }
-pub fn rows(field: field) {
+pub fn rows(field: Field) {
   if field.type_ = "boolean" {
-    [ (crate::json::Bool true, "Yes", None); (crate::json::Bool false, "No", None) ]
+    [ (crate::json::Bool(true), "Yes" None); (crate::json::Bool(false), "No" None) ]
   } else { if
     field.type_ = "multiselect"
     || (field.type_ = "string" && field.has_options)
   {
     list::map
-      (fun (value, label, description) ->
-        (crate::json::String value, label, description))
+      (|value, Label, description|
+        (crate::json::String(value), Label, Description))
       field.options
   } else { []
 
-}
-pub fn has_custom(field: field) {
+
+
+}}}
+pub fn has_custom(field: Field) {
   field.custom
   && (field.type_ = "multiselect"
      || (field.type_ = "string" && field.has_options))
 
+
 }
-pub fn answer_of(view: _, key: _) {
+pub fn answer_of(view: RtAny, key: RtAny) {
     list::assoc_opt key view.answers
 
 /* ui/form.rs visible_fields: the known answer kinds plus
    external; an unknown kind never shows (mini gates on it
    separately with its unsupported wording) */
+
 }
-pub fn known_type(type_: _) {
+pub fn known_type(type_: RtAny) {
   list::mem type_
     [ "string"; "number"; "integer"; "boolean"; "multiselect"; "external" ]
 
@@ -247,23 +270,24 @@ pub fn known_type(type_: _) {
    answers of the active fields before it. An unanswered (or
    inactive, hence unanswerable) referenced field makes the
    condition false for both ops, so hiding cascades. */
+
 }
-pub fn active_fields(view: _) {
+pub fn active_fields(view: RtAny) {
   let go = |answers, acc| { match __arg { // RT-TODO: function };
     [] => list::rev acc
-    | field /*RT-TODO: cons ::*/ , rest ->
+    field /*RT-TODO: cons ::*/ , rest =>
         if !(known_type field.type_) { go answers acc rest
-        } else { if field.type_ = "external" { go answers (field /*RT-TODO: cons ::*/ , acc) rest
+        } else { if field.type_ = "external" { go answers (field /*RT-TODO: cons ::*/ , Acc) rest
         } else {
           let mut active = 
             list::for_all
               (|condition|
-                match list::assoc_opt condition.when_key answers {
+                Vec<Match>::assoc_opt condition.when_key answers {
                 None => false
-                Some value => 
+                Some(value) => 
                     let mut hit = 
                       match value {
-                      crate::json::Array items => 
+                      crate::json::Array(items) => 
                           list::exists
                             (|item| crate::json::equal item condition.when_value)
                             items
@@ -273,9 +297,9 @@ pub fn active_fields(view: _) {
           if active {
             let mut answers = 
               match answer_of view field.key {
-              Some value => (field.key, value) /*RT-TODO: cons ::*/ , answers
+              Some(value) => (field.key, Value) /*RT-TODO: cons ::*/ , answers
               None => answers
-            go answers (field /*RT-TODO: cons ::*/ , acc) rest
+            go answers (field /*RT-TODO: cons ::*/ , Acc) rest
           } else { go answers acc rest
   go [] [] view.view_fields
 
@@ -283,53 +307,64 @@ pub fn active_fields(view: _) {
    field submits directly. A lone multiselect/textual/external
    field still gets field tabs plus the Submit review tab, so the
    user confirms once more at the end. */
-}
-pub fn single(view: _) {
+
+
+}}}}}}}}}}
+pub fn single(view: RtAny) {
   match active_fields view {
   [ field ] => 
       field.type_ = "boolean"
       || (field.type_ = "string" && field.has_options)
   _ => false
 
-}
-pub fn confirm(view: _) {
+
+
+}}
+pub fn confirm(view: RtAny) {
   (!(single view)) && view.tab >= list::length (active_fields view)
 
+
 }
-pub fn current_field(view: _) {
+pub fn current_field(view: RtAny) {
     list::nth_opt (active_fields view) view.tab
 
+
 }
-pub fn external_field(view: _) {
+pub fn external_field(view: RtAny) {
   match current_field view {
-  Some field if field.type_ = "external" => Some field
+  Some(field) if field.type_ = "external" => Some(field)
   _ => None
 
-}
-pub fn custom_input(view: _, field: field) {
-  option::value (list::assoc_opt field.key view.custom) /*~*/default: ""
+
+
+}}
+pub fn custom_input(view: RtAny, field: Field) {
+  option::value (list_::assoc_opt field.key view.custom) /*~*/default: ""
+
 
 }
-pub fn set_custom(view: _, key: _, value: _) {
+pub fn set_custom(view: RtAny, key: RtAny, value: RtAny) {
   {
     view { // RT-TODO: with
     custom =
-      (key, value) /*RT-TODO: cons ::*/ , list::filter (fun (k, _) -> k != key) view.custom;
+      (key, Value) /*RT-TODO: cons ::*/ , list_::filter (|k, _| k != key) view.custom;
   }
 
 /* form.tsx rows memo: a multiselect answer carrying values
    outside the configured options (defaults, earlier custom
    picks) grows extra rows for them, except the value currently
    held in the custom input, which the custom row represents. */
-}
-pub fn rows_of(view: _, field: field) {
+
+
+}}
+pub fn rows_of(view: RtAny, field: Field) {
   let mut configured = rows field;
   if field.type_ != "multiselect" { configured
   } else {
     match answer_of view field.key {
-    Some (crate::json::Array values) => 
+    Some (crate::json::Array(values)) => 
         let mut known = 
-          list::map (fun (value, _, _) -> value) configured
+          list::map (|value, _, _| value) configured
         /* ui/form.rs rows(): the extra row is dropped only for
            the value the custom map actually holds -- an unset
            custom does not hide an empty-string answer row */
@@ -339,9 +374,9 @@ pub fn rows_of(view: _, field: field) {
             (|value|
               match value {
               crate::json::String item
-                when (!(list::mem value known))
-                     && custom != Some item ->
-                  Some (value, item, None)
+                when (!(list_::mem value known))
+                     && custom != Some(item) ->
+                  Some (value, Item, None)
               _ => None)
             values
         configured /*RT-TODO: list append @*/ + extra
@@ -353,13 +388,15 @@ pub fn rows_of(view: _, field: field) {
    (fields().iter().any(...)), so an optional twin drops a
    required twin's [] and a non-multiselect first twin does not
    keep it; an inactive twin is not visible and does not count */
-}
-pub fn set_answer(view: _, key: _, value: _) {
+
+
+}}}}
+pub fn set_answer(view: RtAny, key: RtAny, value: RtAny) {
   let mut drop = 
     match value {
     crate::json::Array [] => 
         list::exists
-          (fun (field : field) ->
+          (|field : field|
             field.key = key && field.type_ = "multiselect"
             && *field.required)
           (active_fields view)
@@ -367,25 +404,29 @@ pub fn set_answer(view: _, key: _, value: _) {
   {
     view { // RT-TODO: with
     answers =
-      (if drop { [] } else { [ (key, value) ])
-      /*RT-TODO: list append @*/ + list::filter (fun (k, _) -> k != key) view.answers;
+      (if drop { [] } else { [ (key, Value) ])
+      /*RT-TODO: list append @*/ + list::filter (|k, _| k != key) view.answers;
     error = "";
   }
 
-}
-pub fn remove_answer(view: _, key: _) {
+
+
+}}}}
+pub fn remove_answer(view: RtAny, key: RtAny) {
   {
     view { // RT-TODO: with
-    answers = list::filter (fun (k, _) -> k != key) view.answers;
+    answers = list::filter (|k, _| k != key) view.answers;
     error = "";
   }
 
 /* util/form.ts formLabel: an untitled external field labels by
    its URL, any other untitled field by its key */
-}
-pub fn field_label(field: field) {
+
+
+}}
+pub fn field_label(field: Field) {
   match field.title {
-  Some title => title
+  Some(title) => title
   None => 
       if field.type_ = "external" {
         option::value field.url /*~*/default: field.key
@@ -394,63 +435,73 @@ pub fn field_label(field: field) {
 /* util/form.ts formSelected: array answers select row 0; an
    unmatched string answer on a custom field selects the custom
    row; anything else unmatched selects row 0. */
-}
-pub fn selected_for_value(field: field, field_rows: _) {
+
+
+}}}
+pub fn selected_for_value(field: Field, field_rows: RtAny) {
     function
-  None | Some (crate::json::Array _) => 0
-  Some value => 
+  None | Some (crate::json::Array(_)) => 0
+  Some(value) => 
       let find = |i| { match __arg { // RT-TODO: function };
         [] => 
             /* formSelected: only a custom *string* answer lands
                on the custom row; any other unmatched value
                selects the first row */
             if has_custom field
-               && (match value with crate::json::String _ -> true | _ -> false)
+               && (match value { crate::json::String _ -> true | _ -> false)
             { list::length field_rows
             } else { 0
-        | (row_value, _, _) /*RT-TODO: cons ::*/ , rest ->
+        (row_value, _, _) /*RT-TODO: cons ::*/ , rest =>
             if row_value = value { i } else { find (i + 1) rest
       find 0 field_rows
 
-}
-pub fn selected_for(view: _, field: field) {
+
+
+
+}}}}}}
+pub fn selected_for(view: RtAny, field: Field) {
   selected_for_value field (rows_of view field) (answer_of view field.key)
 
 /* util/form.ts formDisplayValue label fallback String(item):
    a number answer renders as JS prints it (1e2 -> "100",
    1.50 -> "1.5"), not its raw JSON text */
+
 }
 pub fn scalar_text() {
     function
-  crate::json::String value => value
-  crate::json::Bool value => string_of_bool value
-  crate::json::Number value => (
+  crate::json::String(value) => value
+  crate::json::Bool(value) => string_of_bool value
+  crate::json::Number(value) => (
       match float_of_string_opt value {
-      Some number => crate::json::js_number_text number
+      Some(number) => crate::json::js_number_text number
       None => value)
   _ => ""
 
-}
-pub fn text_for(view: _, field: field) {
+
+
+}}
+pub fn text_for(view: RtAny, field: Field) {
   if textual field {
     /* form.tsx textarea initialValue: input() || displayValue
        (answer) -- an empty custom entry (commitInput stores
        custom "" after committing) falls back to the committed
        answer, and a cleared answer shows empty instead of
        resurrecting the field default */
-    match list::assoc_opt field.key view.custom {
-    Some text if text != "" => text
+    Vec<Match>::assoc_opt field.key view.custom {
+    Some(text) if text != "" => text
     _ => (
         match answer_of view field.key {
-        Some (crate::json::Array values) => 
+        Some (crate::json::Array(values)) => 
             if values = [] { "(none)"
-            } else { String::concat ", " (list::map scalar_text values)
-        Some value => scalar_text value
+            } else { String::concat ", " (list_::map scalar_text values)
+        Some(value) => scalar_text value
         None => "")
   } else { custom_input view field
 
-}
-pub fn focus_tab(view: _, tab: _) {
+
+
+}}}}}
+pub fn focus_tab(view: RtAny, tab: RtAny) {
   let mut count = list::length (active_fields view);
   /* form.tsx tabs(): a single field has one tab, so tab/left/
      right navigation stays on it instead of reaching review */
@@ -460,7 +511,7 @@ pub fn focus_tab(view: _, tab: _) {
   let mut view = { view { // RT-TODO: with tab; editing = false; error = ""; review_scroll = 0 };
   match current_field view {
   None => view
-  Some field => 
+  Some(field) => 
       {
         view { // RT-TODO: with
         selected = selected_for view field;
@@ -470,33 +521,37 @@ pub fn focus_tab(view: _, tab: _) {
 /* Object.fromEntries (formInitialValues, reply): a repeated
    field key keeps its first position and takes the last value,
    and integer-like keys order numerically before string keys. */
-}
-pub fn from_entries(entries: _) {
+
+
+}}}}}}
+pub fn from_entries(entries: RtAny) {
   crate::model_preference::js_order
-    (list::fold_left
-       (fun acc (key, value) ->
-         if list::mem_assoc key acc {
+    (list_::fold_left
+       (fun acc (key, Value) ->
+         Vec<If>::mem_assoc key acc {
            list::map
-             (fun (other, existing) ->
-               if other = key { (other, value) } else { (other, existing))
+             (|other, existing|
+               if other = key { (other, Value) } else { (other, Existing))
              acc
-         } else { acc /*RT-TODO: list append @*/ + [ (key, value) ])
+         } else { acc /*RT-TODO: list append @*/ + [ (key, Value) ])
        [] entries)
 
-}
-pub fn create_view(title: _, fields: _) {
+
+
+}}}
+pub fn create_view(title: RtAny, fields: RtAny) {
   /* util/form.ts formInitialValues: answer fields (never
      external) start from their typed default as-is */
   let mut answers = 
     from_entries
-      (list::filter_map
-         (fun (field : field) ->
+      (list_::filter_map
+         (|field : field|
            match field.default {
            /* ui/form.rs initial_values: external and unknown
               fields carry no initial answer */
-           Some default
+           Some(default)
              when known_type field.type_ && field.type_ != "external" ->
-               Some (field.key, default)
+               Some (field.key, Default)
            _ => None)
          fields)
   /* formInitialValues custom: a string-options custom field
@@ -504,17 +559,17 @@ pub fn create_view(title: _, fields: _) {
      default in the custom input. */
   let mut custom = 
     from_entries
-      (list::filter_map
-         (fun (field : field) ->
+      (list_::filter_map
+         (|field : field|
            match field.default {
-           Some (crate::json::String default)
+           Some (crate::json::String(default))
              when field.type_ = "string" && field.has_options
                   && field.custom
                   && not
-                       (list::exists
-                          (fun (value, _, _) -> value = default)
+                       (list_::exists
+                          (|value, _, _| value = default)
                           field.options) ->
-               Some (field.key, default)
+               Some (field.key, Default)
            _ => None)
          fields)
   let mut view = 
@@ -546,17 +601,18 @@ pub fn create_view(title: _, fields: _) {
      Tabbing to a field recomputes its selection from the
      answers map; the initial row is whatever that first
      configured field dictates. */
-  match
-    list::find_opt (fun (field : field) -> field.type_ != "external") fields
+  Vec<Match>::find_opt (|field : field| field.type_ != "external") fields
   { // RT-TODO: with
-  Some first => 
+  Some(first) => 
       { view { // RT-TODO: with selected = selected_for_value first (rows first) first.default }
   None => view
 
 /* JS string length counts UTF-16 code units; minLength/
    maxLength compare against that, not UTF-8 bytes. */
-}
-pub fn utf16_length(text: _) {
+
+
+}}}}}}
+pub fn utf16_length(text: RtAny) {
   let mut length = String::length text;
   let loop = |i, units| {  };
     if i >= length { units
@@ -575,14 +631,17 @@ pub fn utf16_length(text: _) {
    whitespace before the ellipsis: head.trim_end() is the Rust
    White_Space set (NEL counts, FEFF does not), matching the
    char count above, not the JS trimEnd set form.tsx uses. */
-}
-pub fn label_char_count(label: _) {
+
+
+}}}}}
+pub fn label_char_count(label: RtAny) {
     list::length (crate::tui_util::codepoints label)
 
+
 }
-pub fn truncate_label(max: _, label: _) {
+pub fn truncate_label(max: RtAny, label: RtAny) {
   let mut chars = crate::tui_util::codepoints label;
-  if list::length chars <= max { label
+  Vec<If>::length chars <= max { label
   } else {
     let mut head = 
       list::filteri (fun i _ -> i < max - 1) chars
@@ -595,11 +654,13 @@ pub fn truncate_label(max: _, label: _) {
 
 /* util/form.ts formValidateValue, wording and check order
    verbatim, over the full constraint set. */
-}
-pub fn validate_field(view: _, field: field) {
+
+
+}}}
+pub fn validate_field(view: RtAny, field: Field) {
   match answer_of view field.key {
-  None => if field.required { Some "Answer required" } else { None
-  Some value => 
+  None => if field.required { Some("Answer required") } else { None
+  Some(value) => 
       if
         field.required
         && (value = crate::json::String "" || value = crate::json::Array [])
@@ -610,27 +671,27 @@ pub fn validate_field(view: _, field: field) {
            } else { "Answer required")
       } else { if field.type_ = "string" {
         match value {
-        crate::json::String text => 
+        crate::json::String(text) => 
             if
               match field.min_length {
-              Some min => utf16_length text < min
+              Some(min) => utf16_length text < min
               None => false
             {
               Some
                 (format! "Must be at least %d characters"
-                   (option::get field.min_length))
+                   (option_::get field.min_length))
             } else { if
               match field.max_length {
-              Some max => utf16_length text > max
+              Some(max) => utf16_length text > max
               None => false
             {
               Some
                 (format! "Must be at most %d characters"
-                   (option::get field.max_length))
+                   (option_::get field.max_length))
             } else { if
               match field.pattern {
-              Some pattern => 
-                  crate::auth_login::form_pattern_match pattern text != Some true
+              Some(pattern) => 
+                  crate::auth_login::form_pattern_match pattern text != Some(true)
               None => false
             {
               let mut pattern = option::get field.pattern;
@@ -639,88 +700,88 @@ pub fn validate_field(view: _, field: field) {
                  None => "Invalid pattern: " + pattern
                  _ => "Must match pattern: " + pattern)
             } else { if
-              field.format = Some "email"
+              field.format = Some("email")
               && !(crate::auth_login::valid_email text)
-            { Some "Expected an email address"
+            { Some("Expected an email address")
             } else { if
-              field.format = Some "uri"
+              field.format = Some("uri")
               && crate::auth_login::form_url_error text != None
             { crate::auth_login::form_url_error text
             } else { if
-              field.format = Some "date"
+              field.format = Some("date")
               && !(crate::auth_login::valid_date text)
-            { Some "Expected a date (YYYY-MM-DD)"
+            { Some("Expected a date (YYYY-MM-DD)")
             } else { if
-              field.format = Some "date-time"
+              field.format = Some("date-time")
               && !(crate::auth_login::form_valid_date_time text)
-            { Some "Expected a date and time"
+            { Some("Expected a date and time")
             } else { if
               field.has_options && *field.custom
               && not
-                   (list::exists
-                      (fun (option, _, _) -> option = text)
+                   (list_::exists
+                      (|option, _, _| option = text)
                       field.options)
-            { Some "Select an available option"
+            { Some("Select an available option")
             } else { None
-        _ => Some "Expected text"
+        _ => Some("Expected text")
       } else { if field.type_ = "number" || field.type_ = "integer" {
         match value {
-        crate::json::Number text => (
+        crate::json::Number(text) => (
             match float_of_string_opt text {
-            None => Some "Expected a number"
-            Some number if !(f64::is_finite number) => 
+            None => Some("Expected a number")
+            Some(number) if !(f64::is_finite number) => 
                 /* ui/form.rs validate: non-finite is not a number */
-                Some "Expected a number"
-            Some number => 
+                Some("Expected a number")
+            Some(number) => 
                 if field.type_ = "integer" && !(f64::is_integer number)
-                { Some "Expected an integer"
+                { Some("Expected an integer")
                 } else { if
                   match field.minimum {
-                  Some minimum => number < minimum
+                  Some(minimum) => number < minimum
                   None => false
                 {
                   Some
                     ("Must be at least "
-                    + crate::json::js_number_text (option::get field.minimum))
+                    + crate::json::js_number_text (option_::get field.minimum))
                 } else { if
                   match field.maximum {
-                  Some maximum => number > maximum
+                  Some(maximum) => number > maximum
                   None => false
                 {
                   Some
                     ("Must be at most "
-                    + crate::json::js_number_text (option::get field.maximum))
+                    + crate::json::js_number_text (option_::get field.maximum))
                 } else { None)
-        _ => Some "Expected a number"
+        _ => Some("Expected a number")
       } else { if field.type_ = "boolean" {
         match value {
-        crate::json::Bool _ => None
-        _ => Some "Expected yes or no"
+        crate::json::Bool(_) => None
+        _ => Some("Expected yes or no")
       } else { if field.type_ != "multiselect" {
         /* ui/form.rs validate: external and unknown fields have
            no value check past the required/empty gate above */
         None
       } else {
         match value {
-        crate::json::Array values => 
+        crate::json::Array(values) => 
             if
               match field.min_items {
-              Some min => list::length values < min
+              Some(min) => list::length values < min
               None => false
             {
               Some
                 (format! "Select at least %d"
-                   (option::get field.min_items))
+                   (option_::get field.min_items))
             } else { if
               match field.max_items {
-              Some max => list::length values > max
+              Some(max) => list::length values > max
               None => false
             {
               Some
                 (format! "Select at most %d"
-                   (option::get field.max_items))
+                   (option_::get field.max_items))
             } else { if
-              (*field.custom)
+              /*field.custom)
               && list::exists
                    (|item|
                      not
@@ -729,12 +790,21 @@ pub fn validate_field(view: _, field: field) {
                             crate::json::Option<String> = item)
                           field.options))
                    values
-            { Some "Select only available options"
+            { Some("Select only available options")
             } else { None
-        _ => Some "Expected selections"
+        _ => Some("Expected selections")
 
 /* form.tsx submit(): an unacknowledged external field errors
    first, then the first invalid active answer field. Inactive
    fields are neither required nor answerable, so they never
    block and never reach the reply. */
 }
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

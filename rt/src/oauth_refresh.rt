@@ -101,7 +101,6 @@ pub fn with_file_lock<T, F: FnOnce() -> T>(lock_dir: Option<&str>, id: &str, f: 
         Some(dir) => {
             let path = std::path::Path::new(dir).join(lock_filename(id));
             // Unix.openfile path [O_CLOEXEC; O_CREAT; O_RDWR] 0o600
-            #[cfg(unix)]
             let fd = {
                 use std::os::unix::fs::OpenOptionsExt;
                 std::fs::OpenOptions::new()
@@ -113,13 +112,7 @@ pub fn with_file_lock<T, F: FnOnce() -> T>(lock_dir: Option<&str>, id: &str, f: 
                     .open(&path)
                     .unwrap_or_else(|e| panic!("Unix.openfile {}: {}", path.display(), e))
             };
-            #[cfg(not(unix))]
-            let fd = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .open(&path)
-                .unwrap_or_else(|e| panic!("Unix.openfile {}: {}", path.display(), e));
+            // RT-TODO: non-unix openfile branch removed; target is x86_64-linux, rattle cfg only allows cfg(test)
             // Fun.protect ~finally:(close fd)
             let result = {
                 stub_lockf(&fd, true); // Unix.lockf fd F_LOCK 0
@@ -133,7 +126,6 @@ pub fn with_file_lock<T, F: FnOnce() -> T>(lock_dir: Option<&str>, id: &str, f: 
     }
 }
 
-#[cfg(unix)]
 fn libc_o_cloexec() -> i32 {
     // O_CLOEXEC on Linux.
     0o2000000

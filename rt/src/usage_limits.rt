@@ -180,7 +180,7 @@ pub fn budget_of_json(__arg: String /* RT-TODO: param type */) {
         Json::Object(fields) => {
             let mut models = match list_assoc_opt("models", fields) {
                 Some(Json::Array(items)) => {
-                    list_fold_right(((|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
+                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
                         match (item, acc) {
                             (Json::Object(model), Some(rest)) => {
                                 (match (string_field(model, "providerID"), string_field(model, "modelID"), string_field(model, "name")) {
@@ -197,13 +197,13 @@ pub fn budget_of_json(__arg: String /* RT-TODO: param type */) {
                             },
                             _ => { None }
                         }
-                    })), items, (Some(Vec::new())))
+                    }, items, (Some(Vec::new())))
                 },
                 _ => { None }
             };
             let mut vendors = match list_assoc_opt("vendors", fields) {
                 Some(Json::Array(items)) => {
-                    list_fold_right(((|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
+                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
                         match (item, acc) {
                             (Json::Object(vendor), Some(rest)) => {
                                 (match string_field(vendor, "name") {
@@ -213,7 +213,7 @@ pub fn budget_of_json(__arg: String /* RT-TODO: param type */) {
                             },
                             _ => { None }
                         }
-                    })), items, (Some(Vec::new())))
+                    }, items, (Some(Vec::new())))
                 },
                 _ => { None }
             };
@@ -268,12 +268,12 @@ pub fn read_budgets(mut service: Service, mut server: String, mut credential: St
             (match crate::json::parse(body) {
                 Ok(Json::Array(items)) => {
                     ( {
-                        let mut budgets = list_fold_right(((|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
+                        let mut budgets = list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
                             match (budget_of_json(item), acc) {
                                 (Some(budget), Some(rest)) => { Some((cons(budget, rest))) },
                                 _ => { None }
                             }
-                        })), items, (Some(Vec::new())));
+                        }, items, (Some(Vec::new())));
                         match budgets {
                             Some(budgets) => { Ok(budgets) },
                             None => { Error((unavailable("OpenCode Console budgets are unavailable: invalid response"))) }
@@ -395,14 +395,14 @@ pub fn meter_to_json(mut meter: Meter) {
 }
 
 pub fn budget_to_json(mut budget: Budget) {
-    Json::Object((list_append(vec![("id", Json::String(budget.id)), ("limit", number(budget.limit)), ("spent", number(budget.spent)), ("scope", Json::String(budget.scope)), ("per", Json::String(budget.per)), ("coverage", Json::String(budget.coverage)), ("models", Json::Array((list_map(((|mut model: BudgetModel| {
+    Json::Object((list_append(vec![("id", Json::String(budget.id)), ("limit", number(budget.limit)), ("spent", number(budget.spent)), ("scope", Json::String(budget.scope)), ("per", Json::String(budget.per)), ("coverage", Json::String(budget.coverage)), ("models", Json::Array((list_map(|mut model: BudgetModel| {
                 Json::Object((list_append(vec![("providerID", Json::String(model.provider_id)), ("modelID", Json::String(model.model_id)), ("name", Json::String(model.name))],
             match model.spent {
             Some(spent) => { vec![("spent", number(spent))] },
             None => { Vec::new() }
         })))
-    })), budget.models)))), ("vendors", Json::Array((list_map(((|mut name: String| { Json::String(name)
-    })), budget.vendors))))], list_append((match budget.input_price_at_least {
+    }, budget.models)))), ("vendors", Json::Array((list_map(|mut name: String| { Json::String(name)
+    }, budget.vendors))))], list_append((match budget.input_price_at_least {
         Some(price) => { vec![("inputPriceAtLeast", number(price))] },
         None => { Vec::new() }
     }),
@@ -454,7 +454,7 @@ pub fn budget_of_wire(__arg: String /* RT-TODO: param type */) {
         Json::Object(fields) => {
             let mut models = match list_assoc_opt("models", fields) {
                 Some(Json::Array(items)) => {
-                    list_fold_right(((|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
+                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
                         match (item, acc) {
                             (Json::Object(model), Some(rest)) => {
                                 (match (string_field(model, "providerID"), string_field(model, "modelID"), string_field(model, "name")) {
@@ -469,18 +469,18 @@ pub fn budget_of_wire(__arg: String /* RT-TODO: param type */) {
                             },
                             _ => { None }
                         }
-                    })), items, (Some(Vec::new())))
+                    }, items, (Some(Vec::new())))
                 },
                 _ => { None }
             };
             let mut vendors = match list_assoc_opt("vendors", fields) {
                 Some(Json::Array(items)) => {
-                    list_fold_right(((|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
+                    list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
                         match (crate::json::as_string(item), acc) {
                             (Some(name), Some(rest)) => { Some((cons(name, rest))) },
                             _ => { None }
                         }
-                    })), items, (Some(Vec::new())))
+                    }, items, (Some(Vec::new())))
                 },
                 _ => { None }
             };
@@ -533,12 +533,12 @@ pub fn info_of_json(__arg: String /* RT-TODO: param type */) {
                 };
                 let mut budgets = match list_assoc_opt("budgets", fields) {
                     Some(Json::Array(items)) => {
-                        list_fold_right(((|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
+                        list_fold_right(|mut item: String /* RT-TODO: param type */, mut acc: String /* RT-TODO: param type */| {
                             match (budget_of_wire(item), acc) {
                                 (Some(budget), Some(rest)) => { Some((cons(budget, rest))) },
                                 _ => { None }
                             }
-                        })), items, (Some(Vec::new())))
+                        }, items, (Some(Vec::new())))
                     },
                     _ => { None }
                 };
@@ -574,11 +574,11 @@ pub fn signed_in(__arg: String /* RT-TODO: param type */) {
 // RT-TODO: global value as accessor fn (call sites add ())
 pub fn engine_http() -> Http {
     Http {
-        get: ((|mut url: String, mut headers: Vec<String>| {
+        get: (|mut url: String, mut headers: Vec<String>| {
             let mut curl_argv = |mut _config: String /* RT-TODO: param type */| {
-                list_append(vec!["curl", "-sSL", "-i", "--max-time", "15"], list_append(list_concat_map(((|(name, value): String /* RT-TODO: param type */| {
+                list_append(vec!["curl", "-sSL", "-i", "--max-time", "15"], list_append(list_concat_map(|(name, value): String /* RT-TODO: param type */| {
                     vec!["-H", string_cat(name, string_cat(": ", value))]
-                })), headers), vec![url]))
+                }, headers), vec![url]))
             };
             match crate::http_engine::request("GET", url, headers, None, 5, curl_argv, ((unix_gettimeofday() + 15.0)), ()) {
                 Error(message) => { Error(message) },
@@ -608,6 +608,6 @@ pub fn engine_http() -> Http {
                     })
                 }
             }
-        }))
+        })
     }
 }

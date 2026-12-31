@@ -25,46 +25,46 @@ pub fn setup_url() {
 
 /* query-options.ts ISOLATION_ENV, verbatim: [None] unsets the
    variable in the child even when opencode inherited it. */ let isolation_env = [
-    ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", Some "1");
-    ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", Some "1");
-    ("DISABLE_AUTO_COMPACT", Some "1");
+    ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", Some("1")),
+    ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", Some("1")),
+    ("DISABLE_AUTO_COMPACT", Some("1")),
     /* Even with auto-compaction disabled, this caps the capacity
        Claude reports in rawMaxTokens. */
-    ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None);
-    ("CLAUDE_CODE_ENABLE_AWAY_SUMMARY", Some "0");
-    ("ENABLE_TOOL_SEARCH", Some "false");
-    ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", Some "1");
-    ("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK", Some "1");
-    ("CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK", Some "1");
+    ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None),
+    ("CLAUDE_CODE_ENABLE_AWAY_SUMMARY", Some("0")),
+    ("ENABLE_TOOL_SEARCH", Some("false")),
+    ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", Some("1")),
+    ("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK", Some("1")),
+    ("CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK", Some("1")),
     /* Raised so opencode's own truncation applies instead. */
-    ("MAX_MCP_OUTPUT_TOKENS", Some "200000");
+    ("MAX_MCP_OUTPUT_TOKENS", Some("200000")),
     /* OpenCode changes the system prompt and tools mid-session
        (agent switches, instruction edits). Without this, Claude
        Code replays thinking bound to the old prompt and the API
        rejects the request. */
-    ("CLAUDE_CODE_POLISHED_DEWDROP", Some "drop");
+    ("CLAUDE_CODE_POLISHED_DEWDROP", Some("drop")),
     /* The SDK's default `sdk-ts` label uses the 5-hour plan limit
        about 1.8x faster (anthropics/claude-code#97074). */
-    ("CLAUDE_CODE_ENTRYPOINT", Some "opencode");
+    ("CLAUDE_CODE_ENTRYPOINT", Some("opencode")),
     /* Skips OAuth, so the subscription would not be used. */
-    ("CLAUDE_CODE_SIMPLE", None);
+    ("CLAUDE_CODE_SIMPLE", None),
     /* A shell-level effort override would take precedence over
        OpenCode's live effort settings. */
-    ("CLAUDE_CODE_EFFORT_LEVEL", None);
+    ("CLAUDE_CODE_EFFORT_LEVEL", None),
     /* Caps every OpenCode tool call, which would fail subagents
-       and permission prompts that run longer. */ ("MCP_TOOL_TIMEOUT", None); ]
+       and permission prompts that run longer. */ ("MCP_TOOL_TIMEOUT", None), ]
 }
-pub fn home_of(getenv: _) {
-match getenv "HOME" { /* RT-TODO: match arms/close */ Some home when home != "" => home | _ => "/"
+pub fn home_of<T0>(getenv: T0) {
+match getenv "HOME" { /* RT-TODO: match arms/close */ Some(home) if home != "" => home | _ => "/"
 
 /* query-options.ts configDirs: a string or list of strings, ~/
    expanded against the home directory, resolved absolute. Claude
    Code does not expand ~, so a configDir like ~/.claude-work
-   would point inside the project. */ let config_dirs getenv value = let items =
+   would point inside the project. */ let config_dirs = |getenv, value| let items =
     match value { /* RT-TODO: match arms/close */
-    Some (crate::json::Array items) => items | Some item => [ item ] | None => Vec::new();
+    Some (crate::json::Array items) => items | Some(item) => [ item ] | None => Vec::new();
   list_filter_map (match _arg { /* RT-TODO: function arms/close */ | crate::json::String item => let dir =
-            if string_length item >= 2 && string_sub item 0 2 = "~/" {
+            if string_length item >= 2 && string_sub item 0 2 == "~/" {
               filename_concat (home_of getenv)
                 (string_sub item 2 (string_length item - 2)) } else { item in Some
             (if filename_is_relative dir {
@@ -73,24 +73,24 @@ match getenv "HOME" { /* RT-TODO: match arms/close */ Some home when home != "" 
 /* query-options.ts connectionEnv: provider settings/headers/body
    become the child's Anthropic environment. The first configDir
    is the login-check / model-list folder. */
-}
-pub fn connection_env(getenv: _, settings: _, headers: _, body: _) /* RT-TODO: labelled/optional params */ {
-let mut env = Vec::new();
-  let add name value = env = env + [ (name, value) ] in let field name =
+}}}}}}
+pub fn connection_env<T0, T1, T2, T3>(getenv: T0, settings: T1, headers: T2, body: T3) /* RT-TODO: labelled/optional params */ {
+let mut = |env| Vec::new();
+  let add = |name, value| env = env + [ (name, value) ] in let field = |name|
     match settings { /* RT-TODO: match arms/close */
-    Some settings => crate::json::find name settings | None => None in let string_field name =
-    match field name { /* RT-TODO: match arms/close */ Some (crate::json::String value) => Some value | _ => None;
+    Some(settings) => crate::json::find name settings | None => None in let string_field = |name|,
+    match field name { /* RT-TODO: match arms/close */ Some (crate::json::String value) => Some(value) | _ => None;
   option_iter (add "ANTHROPIC_BASE_URL") (string_field "baseURL");
   option_iter (add "ANTHROPIC_API_KEY") (string_field "apiKey");
   option_iter (add "ANTHROPIC_AUTH_TOKEN") (string_field "authToken");
-  (match field "headerTimeout" { /* RT-TODO: match arms/close */ | Some value => option_iter
+  (match field "headerTimeout" { /* RT-TODO: match arms/close */ | Some(value) => option_iter
          (|ms| add "API_TIMEOUT_MS" (string_of_int (int_of_float ms)))
-         (crate::json::as_float value) | None => ()); (match field "chunkTimeout" { /* RT-TODO: match arms/close */
-   Some value => option_iter (|ms|            add "CLAUDE_STREAM_IDLE_TIMEOUT_MS"
+         (crate::json::as_float value) | None => ()); (match field "chunkTimeout" { /* RT-TODO: match arms/close */,
+   Some(value) => option_iter (|ms|            add "CLAUDE_STREAM_IDLE_TIMEOUT_MS",
              (string_of_int (int_of_float ms))) (crate::json::as_float value) | None => ());
   (match config_dirs getenv (field "configDir") { /* RT-TODO: match arms/close */
-   dir  /* RT-TODO: cons */ +  _ => add "CLAUDE_CONFIG_DIR" dir | Vec::new() => ()); (match headers { /* RT-TODO: match arms/close */
-   Some ((_  /* RT-TODO: cons */ +  _) as headers) => add "ANTHROPIC_CUSTOM_HEADERS" (string_concat "\n"
+   dir  /* RT-TODO: cons */ +  _ => add "CLAUDE_CONFIG_DIR" dir | Vec::new() => ()); (match headers { /* RT-TODO: match arms/close */,
+   Some ((_  /* RT-TODO: cons */ +  _) as headers) => add "ANTHROPIC_CUSTOM_HEADERS" (string_concat "\n",
             (list_map (|(name, value)| name + ": " + value) headers)) | _ => ());
   (match body { /* RT-TODO: match arms/close */
    Some (crate::json::Object (_  /* RT-TODO: cons */ +  _)) as body =>        add "CLAUDE_CODE_EXTRA_BODY" (crate::json::to_string (option_get body)) | _ => ()); env
@@ -101,142 +101,142 @@ let mut env = Vec::new();
    which can hold an older model list, so the default folder is
    used by not naming it -- unless opencode itself inherited the
    variable, where leaving it out would run that folder instead. */
-}
-pub fn without_default_folder(getenv: _, connection: _) {
+}}}}}}}}
+pub fn without_default_folder<T0, T1>(getenv: T0, connection: T1) {
 let default_dir = filename_concat (home_of getenv) ".claude";
-  if list_assoc_opt "CLAUDE_CONFIG_DIR" connection != Some default_dir { connection
-  } } else { if getenv "CLAUDE_CONFIG_DIR" != None { connection
+  if list_assoc_opt "CLAUDE_CONFIG_DIR" connection != Some(default_dir) { connection
+  } else { if getenv "CLAUDE_CONFIG_DIR" != None { connection
   } else { list_remove_assoc "CLAUDE_CONFIG_DIR" connection
 
 /* io.ts which: OPENCODE_CLAUDE_PATH wins, else `claude` on PATH. */
-}
-pub fn which_claude(getenv: _) {
+}}}
+pub fn which_claude<T0>(getenv: T0) {
 match getenv "OPENCODE_CLAUDE_PATH" { /* RT-TODO: match arms/close */
-  Some path when path != "" => Some path | _ => ( match getenv "PATH" { /* RT-TODO: match arms/close */ | None => None
-      Some path => string_split_on_char ':' path  /* RT-TODO: pipe */  list_find_map (|dir|                  let dir = if dir = "" { "." } else { dir;
+  Some(path) if path != "" => Some(path) | _ => ( match getenv "PATH" { /* RT-TODO: match arms/close */ | None => None,
+      Some(path) => string_split_on_char ':' path  /* RT-TODO: pipe */  list_find_map (|dir|                  let dir = if dir = "" { "." } else { dir;
                  let candidate = filename_concat dir "claude" in /* RT-TODO: try/exception => Result match */ {
-                   unix_access candidate [ unix_X_OK ]; Some candidate
+                   unix_access candidate [ unix_X_OK ]; Some(candidate)
                  with unix_Unix_error _ => None))
-}
+}}}}}
 pub fn uuid() {
 let bytes = bytes_create 16;
-  (match (/* RT-TODO: try/exception => Result match */ { Some (crate::platform::Process.random_bytes 16) { /* RT-TODO: match arms/close */ _ => None) with
-   Some random => bytes_blit random 0 bytes 0 16 | None =>        for i in 0..=15 {
+  (match (/* RT-TODO: try/exception => Result match */ { Some (crate::platform::Process.random_bytes 16) { /* RT-TODO: match arms/close */ _ => None) with,
+   Some(random) => bytes_blit random 0 bytes 0 16 | None =>        for i in 0..=15 {
          bytes_set bytes i (char_chr (random_int 256)) }); bytes_set bytes 6
     (char_chr ((char_code (bytes_get bytes 6) & 0x0f) | 0x40)); bytes_set bytes 8
     (char_chr ((char_code (bytes_get bytes 8) & 0x3f) | 0x80));
-  let hex i = printf_sprintf "%02x" (char_code (bytes_get bytes i)) in string_concat "" [
-      hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6; hex 7;
-      "-"; hex 8; hex 9; "-"; hex 10; hex 11; hex 12; hex 13; hex 14; hex 15; ]
+  let hex = |i| printf_sprintf "%02x" (char_code (bytes_get bytes i)) in string_concat "" [
+      hex 0, hex 1, hex 2, hex 3, "-", hex 4, hex 5, "-", hex 6, hex 7,
+      "-", hex 8, hex 9, "-", hex 10, hex 11, hex 12, hex 13, hex 14, hex 15, ]
 
 /* Spawn arguments as the SDK builds them (recordings fixture):
    stream-json both ways, no built-in tools, no setting sources,
    dontAsk permissions (real permission checks run in opencode
    when it executes the tool), hooks disabled in settings because
    ours arrive over the control channel. */
-}
-pub fn argv(model: _, effort: _, include_partial: _, session_id: _, resume: _, persist: _) /* RT-TODO: labelled/optional params */ {
-[ "--output-format"; "stream-json"; "--verbose"; "--input-format"; "stream-json" ]
+}}}
+pub fn argv<T0, T1, T2, T3, T4, T5>(model: T0, effort: T1, include_partial: T2, session_id: T3, resume: T4, persist: T5) /* RT-TODO: labelled/optional params */ {
+[ "--output-format", "stream-json", "--verbose", "--input-format", "stream-json" ]
   + (if include_partial {
-       [ "--thinking=adaptive"; "--thinking-display=summarized" ] } else { Vec::new())
-  + (match effort { /* RT-TODO: match arms/close */ Some effort => [ "--effort=" + effort ] | None => Vec::new())
-  + (match model { /* RT-TODO: match arms/close */ Some model => [ "--model=" + model ] | None => Vec::new())
-  + (match resume { /* RT-TODO: match arms/close */ Some id => [ "--resume=" + id ] | None => Vec::new())
-  + [ "--allowedTools=mcp__opencode__*"; "--tools="; "--setting-sources=";
-      "--strict-mcp-config"; "--permission-mode=dontAsk" ]
-  + (if include_partial { [ "--include-partial-messages" ] } else { Vec::new())
+       [ "--thinking=adaptive", "--thinking-display=summarized" ] } else { Vec::new() }
+  + (match effort { /* RT-TODO: match arms/close */ Some(effort) => [ "--effort=" + effort ] | None => Vec::new()),
+  + (match model { /* RT-TODO: match arms/close */ Some(model) => [ "--model=" + model ] | None => Vec::new()),
+  + (match resume { /* RT-TODO: match arms/close */ Some(id) => [ "--resume=" + id ] | None => Vec::new())
+  + [ "--allowedTools=mcp__opencode__*", "--tools=", "--setting-sources=",
+      "--strict-mcp-config", "--permission-mode=dontAsk" ]
+  + (if include_partial { [ "--include-partial-messages" ] } else { Vec::new() }
   + (match (resume, session_id) { /* RT-TODO: match arms/close */
-     None, Some id => [ "--session-id=" + id ] | _ => Vec::new())
-  + (if persist { Vec::new() } else { [ "--no-session-persistence" ])
-  + [ "--settings"; r#"{"disableAllHooks":true}"# ]
+     None, Some(id) => [ "--session-id=" + id ] | _ => Vec::new())
+  + (if persist { Vec::new() } else { [ "--no-session-persistence" ] }
+  + [ "--settings", r#"{"disableAllHooks":true}"# ]
 
 /* claude/websearch.ts query options as the SDK spawns them
    (websearch recording): thinking disabled, two turns at most,
    the haiku model, WebSearch the only tool, nothing persisted. */
-}
+}}}}}
 pub fn argv_websearch() {
-[ "--output-format"; "stream-json"; "--verbose"; "--input-format";
-    "stream-json"; "--thinking=disabled"; "--max-turns=2"; "--model=haiku";
-    "--allowedTools=WebSearch"; "--tools=WebSearch"; "--setting-sources=";
-    "--strict-mcp-config"; "--permission-mode=dontAsk";
-    "--no-session-persistence"; "--settings"; r#"{"disableAllHooks":true}"# ]
+[ "--output-format", "stream-json", "--verbose", "--input-format",
+    "stream-json", "--thinking=disabled", "--max-turns=2", "--model=haiku",
+    "--allowedTools=WebSearch", "--tools=WebSearch", "--setting-sources=",
+    "--strict-mcp-config", "--permission-mode=dontAsk",
+    "--no-session-persistence", "--settings", r#"{"disableAllHooks":true}"# ]
 }
 pub enum System {
     Preset_append(String /* claude_code preset + append */),
     Replace(Vec<String> /* utility: opencode's own prompt */),
 }
-pub type ToolDef = {
-  name : String; /* original opencode name */
-  description : String; input_schema : crate::json::Json; }
-
-/* tools/server.ts definitions: short MCP names, readOnlyHint
+pub struct ToolDef {
+    pub name: String,
+    // RT-TODO: record field /* original opencode name */   description : String
+    pub input_schema: crate::json::Json,
+}/* tools/server.ts definitions: short MCP names, readOnlyHint
    false (Claude serializes non-read-only tools, so each handler
    takes the ID from the preceding hook), alwaysLoad, and the
-   500k-char result ceiling. */ let tool_definitions tools = crate::json::Array (list_map
-       (fun tool -> crate::json::Object [ ( "name", crate::json::String
-                 (crate::provider_plugins::Claude_agent.short_tool_name tool.name) );
-             ("description", crate::json::String tool.description);
-             ("inputSchema", tool.input_schema);
-             ("annotations", crate::json::Object [ ("readOnlyHint", crate::json::Bool false) ]); ( "_meta",
+   500k-char result ceiling. */ let tool_definitions = |tools| crate::json::Array (list_map
+       (|tool| crate::json::Object [ ( "name", crate::json::String
+                 (crate::provider_plugins::Claude_agent.short_tool_name tool.name) ),
+             ("description", crate::json::String tool.description),
+             ("inputSchema", tool.input_schema),
+             ("annotations", crate::json::Object [ ("readOnlyHint", crate::json::bool false) ]), ( "_meta",
                crate::json::Object [
-                   ("anthropic/alwaysLoad", crate::json::Bool true);
-                   ("anthropic/maxResultSizeChars", crate::json::Number "500000"); ] ); ]) tools)
+                   ("anthropic/alwaysLoad", crate::json::bool true),
+                   ("anthropic/maxResultSizeChars", crate::json::Number "500000"), ] ), ]) tools)
 
 /* The initialize control_request the SDK sends first: hook
    callback ids (hook_0 PreToolUse, hook_1 PostToolUse), the
    in-process MCP server manifest, system prompt form, no skills,
-   and bare-name tool aliases when tools are offered. */;
-pub fn initialize_request(hooks: _, true: _, system: _, tools: _) /* RT-TODO: labelled/optional params */ {
-let fields = [ ("subtype", crate::json::String "initialize") ] in let fields = if not hooks { fields } else { fields + [
+   and bare-name tool aliases when tools are offered. */
+pub fn initialize_request<T0, T1, T2, T3>(hooks: T0, true_arg1: T1, system: T2, tools: T3) /* RT-TODO: labelled/optional params */ {
+let fields = [ ("subtype", crate::json::String "initialize") ] in let fields = if !hooks { fields } else { fields + [
         ( "hooks", crate::json::Object [ ( "PreToolUse", crate::json::Array [ crate::json::Object [
                         ( "hookCallbackIds",
-                          crate::json::Array [ crate::json::String "hook_0" ] ); ]; ] ); ( "PostToolUse",
+                          crate::json::Array [ crate::json::String "hook_0" ] ), ], ] ), ( "PostToolUse",
                 crate::json::Array [ crate::json::Object [ ( "hookCallbackIds",
-                          crate::json::Array [ crate::json::String "hook_1" ] ); ]; ] ); ] ); ];
+                          crate::json::Array [ crate::json::String "hook_1" ] ), ], ] ), ] ), ];
   let fields = if tools = Vec::new() { fields } else { fields + [
-          ("sdkMcpServers", crate::json::Array [ crate::json::String "opencode" ]);
+          ("sdkMcpServers", crate::json::Array [ crate::json::String "opencode" ]),
           ( "sdkMcpServerManifests", crate::json::Object [ ( "opencode", crate::json::Object [
                       ( "initializeResult", crate::json::Object [
-                            ("protocolVersion", crate::json::String "2025-11-25"); ( "capabilities",
-                              crate::json::Object [ ("tools", crate::json::Object Vec::new()) ] ); ( "serverInfo",
-                              crate::json::Object [ ("name", crate::json::String "opencode");
-                                  ("version", crate::json::String "1.0.0"); ] ); ] );
+                            ("protocolVersion", crate::json::String "2025-11-25"), ( "capabilities",
+                              crate::json::Object [ ("tools", crate::json::Object Vec::new()) ] ), ( "serverInfo",
+                              crate::json::Object [ ("name", crate::json::String "opencode"),
+                                  ("version", crate::json::String "1.0.0"), ] ), ] ),
                       ( "toolsListResult",
-                        crate::json::Object [ ("tools", tool_definitions tools) ] ); ] ); ] ); ];
-  let fields = fields + (match system { /* RT-TODO: match arms/close */ | Preset_append append => [
-             ("appendSystemPrompt", crate::json::String append);
+                        crate::json::Object [ ("tools", tool_definitions tools) ] ), ] ), ] ), ];
+  let fields = fields + (match system { /* RT-TODO: match arms/close */ | Preset_append(append) => [
+             ("appendSystemPrompt", crate::json::String append),
              /* Agent changes must take effect when a process
                 resumes the same native session. */
-             ("systemPromptSnapshot", crate::json::Bool false); ] | Replace blocks => [
+             ("systemPromptSnapshot", crate::json::bool false), ] | Replace(blocks) => [
              ( "systemPrompt",
-               crate::json::Array (list_map (|block| crate::json::String block) blocks) ); ]);
+               crate::json::Array (list_map (|block| crate::json::String block) blocks) ), ]);
   let fields = fields + [ ("skills", crate::json::Array Vec::new()) ] in let fields = match
       crate::provider_plugins::Claude_agent.tool_aliases
-        (list_map (|tool| tool.name) tools) with | None => fields | Some aliases =>         fields + [ ( "toolAliases", crate::json::Object (list_map
-                   (|(name, target)| (name, crate::json::String target)) aliases) ); ];
+        (list_map (|tool| tool.name) tools) with | None => fields | Some(aliases) =>         fields + [ ( "toolAliases", crate::json::Object (list_map
+                   (|(name, target)| (name, crate::json::String target)) aliases) ), ];
   crate::json::Object fields
-}
+}}}}
 pub struct ClaudeAgentProc {
     pub pid: i64,
-    pub stdin: unix_file_descr,
-    pub stdout: unix_file_descr,
+    pub stdin: UnixFileDescr,
+    pub stdout: UnixFileDescr,
     pub buffer: String,
-    pub inbox: crate::json::Vec<t>,
+    pub inbox: Vec<crate::json::Json>,
     pub ended: bool,
-    pub exit_status: unix_Option<process_status>,
+    pub exit_status: unix_Option<ProcessStatus>,
     pub counter: i64,
-    pub stderr_tail: String ref,
+    pub stderr_tail: std::sync::Arc<std::sync::Mutex<String>>,
 }
 /* RT-TODO: exception */ pub struct Ended(pub String);
-pub fn child_env(getenv: _, connection: _, max_output_tokens: _) {
+pub fn child_env<T0, T1, T2>(getenv: T0, connection: T1, max_output_tokens: T2) {
 let base = unix_environment ()
-    > array_to_list  /* RT-TODO: pipe */  list_filter_map (|entry|            match string_index_opt entry '=' { /* RT-TODO: match arms/close */ | Some i => Some ( string_sub entry 0 i,
+    array_to_list  /* RT-TODO: pipe */  list_filter_map (|entry|            match string_index_opt entry '=' { /* RT-TODO: match arms/close */ | Some(i) => Some ( string_sub entry 0 i,
                    string_sub entry (i + 1) (string_length entry - i - 1) ) | None => None)
-  in let mut merged = base in let set name value =
+  in let mut = |merged| base in let set = |name, value|
     merged = list_remove_assoc name merged + [ (name, value) ];
-  let unset name = merged = list_remove_assoc name merged;
+  let unset = |name| merged = list_remove_assoc name merged;
   list_iter (|(name, value)| set name value) connection; list_iter
-    (|(name, value)|       match value { /* RT-TODO: match arms/close */ Some value => set name value | None => unset name) isolation_env;
+    (|(name, value)|       match value { /* RT-TODO: match arms/close */ Some(value) => set name value | None => unset name) isolation_env;
   option_iter
     (|tokens| set "CLAUDE_CODE_MAX_OUTPUT_TOKENS" (string_of_int tokens))
     max_output_tokens; let _ = getenv; array_of_list
@@ -245,13 +245,13 @@ let base = unix_environment ()
 /* Spawn with pipes for stdin/stdout and a drained stderr pipe
    (kept as a short tail for error reporting, never inherited:
    the TUI owns the terminal). */
-}
-pub fn spawn(getenv: _, executable: _, directory: _, connection: _, max_output_tokens: _, args: _) /* RT-TODO: labelled/optional params */ {
-let stdin_r, stdin_w = unix_pipe ~cloexec:true ();
-  let stdout_r, stdout_w = unix_pipe ~cloexec:true ();
-  let stderr_r, stderr_w = unix_pipe ~cloexec:true ();
+}}}
+pub fn spawn<T0, T1, T2, T3, T4, T5>(getenv: T0, executable: T1, directory: T2, connection: T3, max_output_tokens: T4, args: T5) /* RT-TODO: labelled/optional params */ {
+let stdin_r, stdin_w = unix_pipe true ();
+  let stdout_r, stdout_w = unix_pipe true ();
+  let stderr_r, stderr_w = unix_pipe true ();
   let env = child_env getenv connection max_output_tokens;
-  let mut stderr_tail = "";
+  let mut = |stderr_tail| "";
   /* [execve] shape: no PATH search, and a failed chdir to
      [directory] is ignored ([cwd_optional]).  On Windows a
      CreateProcess failure raises here instead of the child
@@ -261,17 +261,17 @@ let stdin_r, stdin_w = unix_pipe ~cloexec:true ();
      so callers still see [Ended] from the first read. */
   let pid, ended, exit_status =
     match
-      crate::platform::Process.spawn ~env ~cwd:directory ~cwd_optional:true ~search_path:false
-        ~prog:executable ~argv:(array_of_list (executable  /* RT-TODO: cons */ +  args))
-        ~stdin:stdin_r ~stdout:stdout_w ~stderr:stderr_w ()
+      crate::platform::Process.spawn env directory true false
+        executable (array_of_list (executable  /* RT-TODO: cons */ +  args))
+        stdin_r stdout_w stderr_w ()
     with
-    pid => (pid, false, None)
-    exception unix_Unix_error (error, _, _) when crate::platform::is_windows =>         stderr_tail = unix_error_message error;
+    pid => (pid, false, None),
+    exception unix_Unix_error (error, _, _) if crate::platform::is_windows =>         stderr_tail = unix_error_message error;
         /* No child exists.  [exit_status] is preset, so
            [poll_exit]/[close] never signal this placeholder pid
            and their waitpid on it fails ECHILD. */
         (unix_getpid (), true, Some (unix_WEXITED 127));
-  list_iter unix_close [ stdin_r; stdout_w; stderr_w ];
+  list_iter unix_close [ stdin_r, stdout_w, stderr_w ];
   let _ = (thread_create (|()| let chunk = bytes_create 4096 in (/* RT-TODO: try/exception => Result match */ { while true {
               let read = unix_read stderr_r chunk 0 4096 in if read = 0 { return Err(/* RT-TODO: raise */ Exit;
               let text = stderr_tail + bytes_sub_string chunk 0 read in stderr_tail =
@@ -281,185 +281,187 @@ let stdin_r, stdin_w = unix_pipe ~cloexec:true ();
          /* RT-TODO: try/exception => Result match */ { unix_close stderr_r { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()) ());
   { pid; stdin: stdin_w; stdout: stdout_r; buffer: ""; inbox: Vec::new(); ended;
     exit_status; counter: 0; stderr_tail; }
-}
-pub fn send(proc: _, json: _) {
+}}}}}}
+pub fn send<T0, T1>(proc: T0, json: T1) {
 let line = crate::json::to_string json + "\n";
   let bytes = bytes_of_string line in let /* RT-TODO: local rec fn */ write offset =
     if offset < bytes_length bytes { let written =
         unix_write proc.stdin bytes offset (bytes_length bytes - offset);
       write (offset + written) in /* RT-TODO: try/exception => Result match */ { write 0 { /* RT-TODO: match arms/close */ unix_Unix_error (error, _, _) =>     return Err(/* RT-TODO: raise */ (Ended ("claude stdin closed: " + unix_error_message error))
-}
-pub fn request_id(proc: _) {
+}}}}
+pub fn request_id<T0>(proc: T0) {
 proc.counter = proc.counter + 1;
   printf_sprintf "oc%d-%d" (unix_getpid ()) proc.counter
 }
-pub fn send_control(proc: _, request: _) {
+pub fn send_control<T0, T1>(proc: T0, request: T1) {
 let id = request_id proc in send proc (crate::json::Object [
-         ("request_id", crate::json::String id);
-         ("type", crate::json::String "control_request"); ("request", request); ]); id
+         ("request_id", crate::json::String id),
+         ("type", crate::json::String "control_request"), ("request", request), ]); id
 }
-pub fn send_control_response(proc: _, request_id: _, response: _) /* RT-TODO: labelled/optional params */ {
+pub fn send_control_response<T0, T1, T2>(proc: T0, request_id: T1, response: T2) /* RT-TODO: labelled/optional params */ {
 send proc (crate::json::Object [
-         ("type", crate::json::String "control_response"); ( "response", crate::json::Object [
-               ("subtype", crate::json::String "success");
-               ("request_id", crate::json::String request_id); ("response", response); ] ); ])
+         ("type", crate::json::String "control_response"), ( "response", crate::json::Object [
+               ("subtype", crate::json::String "success"),
+               ("request_id", crate::json::String request_id), ("response", response), ] ), ])
 }
-pub fn send_control_error(proc: _, request_id: _, message: _) /* RT-TODO: labelled/optional params */ {
+pub fn send_control_error<T0, T1, T2>(proc: T0, request_id: T1, message: T2) /* RT-TODO: labelled/optional params */ {
 send proc (crate::json::Object [
-         ("type", crate::json::String "control_response"); ( "response", crate::json::Object [
-               ("subtype", crate::json::String "error");
-               ("request_id", crate::json::String request_id); ("error", crate::json::String message); ] );
+         ("type", crate::json::String "control_response"), ( "response", crate::json::Object [
+               ("subtype", crate::json::String "error"),
+               ("request_id", crate::json::String request_id), ("error", crate::json::String message), ] ),
        ])
 
 /* session.ts begin/addUser frames. [priority] is "next" for a
    steer added to a running turn. */
 }
-pub fn send_user(proc: _, priority: _, uuid: _, content: _) /* RT-TODO: labelled/optional params */ {
+pub fn send_user<T0, T1, T2, T3>(proc: T0, priority: T1, uuid: T2, content: T3) /* RT-TODO: labelled/optional params */ {
 send proc (crate::json::Object ([
-          ("type", crate::json::String "user"); ("uuid", crate::json::String uuid); ] + (match priority { /* RT-TODO: match arms/close */
-          Some priority => [ ("priority", crate::json::String priority) ] | None => Vec::new()) + [
+          ("type", crate::json::String "user"), ("uuid", crate::json::String uuid), ] + (match priority { /* RT-TODO: match arms/close */
+          Some(priority) => [ ("priority", crate::json::String priority) ] | None => Vec::new()) + [
            ( "message", crate::json::Object
-               [ ("role", crate::json::String "user"); ("content", content) ] );
-           ("parent_tool_use_id", crate::json::Null);
-           ("client_composed", crate::json::Bool true); ]))
+               [ ("role", crate::json::String "user"), ("content", content) ] ),
+           ("parent_tool_use_id", crate::json::Null),
+           ("client_composed", crate::json::bool true), ]))
 
 /* The SDK string-prompt user frame (websearch recording): no
    uuid, empty session_id, the query as one text block. */
-}
-pub fn send_user_text(proc: _, text: _) {
+}}
+pub fn send_user_text<T0, T1>(proc: T0, text: T1) {
 send proc (crate::json::Object [
-      ("type", crate::json::String "user"); ("session_id", crate::json::String "");
-      ( "message", crate::json::Object [ ("role", crate::json::String "user");
+      ("type", crate::json::String "user"), ("session_id", crate::json::String ""),
+      ( "message", crate::json::Object [ ("role", crate::json::String "user"),
             ( "content", crate::json::Array [ crate::json::Object [
-                    ("type", crate::json::String "text"); ("text", crate::json::String text); ]; ] );
-          ] );
-      ("parent_tool_use_id", crate::json::Null); ("client_composed", crate::json::Bool true); ])
+                    ("type", crate::json::String "text"), ("text", crate::json::String text), ], ] ),
+          ] ),
+      ("parent_tool_use_id", crate::json::Null), ("client_composed", crate::json::bool true), ])
 }
-pub fn poll_exit(proc: _) {
-if proc.exit_status = None {
-    match unix_waitpid [ unix_WNOHANG ] proc.pid { /* RT-TODO: match arms/close */ | 0, _ => () | _, status =>         proc.exit_status = Some status; proc.ended = true
+pub fn poll_exit<T0>(proc: T0) {
+if proc.exit_status == None {
+    match unix_waitpid [ unix_WNOHANG ] proc.pid { /* RT-TODO: match arms/close */ | 0, _ => () | _, status =>         proc.exit_status = Some(status); proc.ended = true,
     exception unix_Unix_error (unix_ECHILD, _, _) => proc.ended = true
-}
-pub fn ended(proc: _) {
+}}}
+pub fn ended<T0>(proc: T0) {
 poll_exit proc; proc.ended
 
 /* Read one NDJSON frame. [timeout_ms] bounds the wait for the
    next chunk; a frame split across chunks keeps reading. */
 }
-pub fn read_frame(proc: _, timeout_ms: _) /* RT-TODO: labelled/optional params */ {
+pub fn read_frame<T0, T1>(proc: T0, timeout_ms: T1) /* RT-TODO: labelled/optional params */ {
 let deadline = option_map
       (|ms| unix_gettimeofday () + (float_of_int ms / 1000.)) timeout_ms;
   let /* RT-TODO: local rec fn */ loop () =
-    match string_index_opt proc.buffer '\n' { /* RT-TODO: match arms/close */ | Some i =>         let line = string_sub proc.buffer 0 i in proc.buffer =
+    match string_index_opt proc.buffer '\n' { /* RT-TODO: match arms/close */ | Some(i) =>         let line = string_sub proc.buffer 0 i in proc.buffer =
           string_sub proc.buffer (i + 1) (string_length proc.buffer - i - 1);
-        if string_trim line = "" { loop () } else { ( match crate::json::parse line { /* RT-TODO: match arms/close */
-          Ok json => json | Err _ => loop ()) | None => let wait = match deadline { /* RT-TODO: match arms/close */
-          None => -1. | Some deadline =>               let remaining = deadline - unix_gettimeofday ();
+        if string_trim line == "" { loop () } else { ( match crate::json::parse line { /* RT-TODO: match arms/close */
+          Ok(json) => json | Err(_) => loop ()) | None => let wait = match deadline { /* RT-TODO: match arms/close */,
+          None => -1. | Some(deadline) =>               let remaining = deadline - unix_gettimeofday ();
               if remaining <= 0. { return Err(/* RT-TODO: raise */ (Ended "timeout"); remaining;
         let readable, _, _ = crate::platform::Process.select [ proc.stdout ] Vec::new() Vec::new() wait;
         if readable = Vec::new() { return Err(/* RT-TODO: raise */ (Ended "timeout"); let chunk = bytes_create 65536;
         let read =
           /* RT-TODO: try/exception => Result match */ { unix_read proc.stdout chunk 0 65536 { /* RT-TODO: match arms/close */ unix_Unix_error _ => 0;
-        if read = 0 { { proc.ended = true; poll_exit proc;
+        if read == 0 { { proc.ended = true; poll_exit proc;
           let tail = string_trim !(proc.stderr_tail) in return Err(/* RT-TODO: raise */ (Ended
                (if tail = "" { "Claude Code session has stopped"
                 } else { "Claude Code session has stopped: " + tail)) };
         proc.buffer = proc.buffer + bytes_sub_string chunk 0 read; loop () in loop ()
-}
-pub fn field(name: _, json: _) {
-crate::json::find name json let string_field name json =
-  match field name json { /* RT-TODO: match arms/close */ Some (crate::json::String value) => Some value | _ => None
-}
-pub fn frame_type(json: _) {
+}}}}}}}}}}}
+pub fn field<T0, T1>(name: T0, json: T1) {
+crate::json::find name json let string_field = |name, json|
+  match field name json { /* RT-TODO: match arms/close */ Some (crate::json::String value) => Some(value) | _ => None
+}}
+pub fn frame_type<T0>(json: T0) {
 string_field "type" json
 }
-pub fn is_control_response_for(id: _, json: _) {
-frame_type json = Some "control_response" && match field "response" json { /* RT-TODO: match arms/close */
-  Some response => string_field "request_id" response = Some id | None => false
+pub fn is_control_response_for<T0, T1>(id: T0, json: T1) {
+frame_type json = Some("control_response") && match field "response" json { /* RT-TODO: match arms/close */
+  Some(response) => string_field "request_id" response = Some(id) | None => false
 
 /* Reverse requests from Claude Code: hook_callback and
    mcp_message. The handler answers synchronously or defers by
    returning [None] (a parked tool call); the session layer
    later sends the response itself. */ type reverse_reply = | Reply of crate::json::Json
   Error_reply of string | Defer
-}
-pub type ReverseHandler = crate::json::Json -> reverse_reply;
-pub fn handle_reverse(proc: _, on_reverse: _, json: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub type ReverseHandler = Box<dyn Fn(crate::json::Json) -> reverse_reply>;
+pub fn handle_reverse<T0, T1, T2>(proc: T0, on_reverse: T1, json: T2) /* RT-TODO: labelled/optional params */ {
 match (frame_type json, string_field "request_id" json) { /* RT-TODO: match arms/close */
-  Some "control_request", Some request_id => ( match on_reverse json { /* RT-TODO: match arms/close */
-      Reply response => send_control_response proc ~request_id response
-      Error_reply message => send_control_error proc ~request_id message | Defer => ())
+  Some("control_request"), Some(request_id) => ( match on_reverse json { /* RT-TODO: match arms/close */,
+      Reply response => send_control_response proc request_id response,
+      Error_reply message => send_control_error proc request_id message | Defer => ()),
   _ => ()
 
 /* Next inbound frame that is not a reverse request; reverse
    requests are dispatched as they arrive. Queued frames (read
    while awaiting a control response) come first. */
-}
-pub fn next_frame(proc: _, on_reverse: _, timeout_ms: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn next_frame<T0, T1, T2>(proc: T0, on_reverse: T1, timeout_ms: T2) /* RT-TODO: labelled/optional params */ {
 match proc.inbox { /* RT-TODO: match arms/close */ | frame  /* RT-TODO: cons */ +  rest =>       proc.inbox = rest;
-      if frame_type frame = Some "control_request" { {
-        handle_reverse proc ~on_reverse frame;
-        next_frame proc ~on_reverse ~timeout_ms } } else { frame | Vec::new() =>       let frame = read_frame proc ~timeout_ms;
-      if frame_type frame = Some "control_request" { {
-        handle_reverse proc ~on_reverse frame;
-        next_frame proc ~on_reverse ~timeout_ms } } else { frame
+      if frame_type frame == Some("control_request") { {
+        handle_reverse proc on_reverse frame;
+        next_frame proc on_reverse timeout_ms } else { frame | Vec::new() =>       let frame = read_frame proc timeout_ms;
+      if frame_type frame == Some("control_request") { {
+        handle_reverse proc on_reverse frame;
+        next_frame proc on_reverse timeout_ms } else { frame
 
 /* Send a control request and wait for its response, queueing
    every other frame for the turn reader. Returns the inner
    response object; an error subtype raises [Ended]. */
-}
-pub fn control(proc: _, on_reverse: _, timeout_ms: _, request: _) /* RT-TODO: labelled/optional params */ {
+}}}}}}
+pub fn control<T0, T1, T2, T3>(proc: T0, on_reverse: T1, timeout_ms: T2, request: T3) /* RT-TODO: labelled/optional params */ {
 let id = send_control proc request in let deadline = option_map
       (|ms| unix_gettimeofday () + (float_of_int ms / 1000.)) timeout_ms;
   let /* RT-TODO: local rec fn */ loop () = let remaining = option_map (|deadline|           max 0 (int_of_float ((deadline - unix_gettimeofday ()) * 1000.))) deadline;
-    let frame = read_frame proc ~timeout_ms:remaining;
+    let frame = read_frame proc remaining;
     if is_control_response_for id frame { match field "response" frame { /* RT-TODO: match arms/close */
-      Some response => (
-          match string_field "subtype" response { /* RT-TODO: match arms/close */ | Some "success" =>               option_value (field "response" response) ~default:(crate::json::Object Vec::new()) | _ =>               return Err(/* RT-TODO: raise */ (Ended
+      Some(response) => (
+          match string_field "subtype" response { /* RT-TODO: match arms/close */ | Some("success") =>               option_value (field "response" response) (crate::json::Object Vec::new()) | _ =>               return Err(/* RT-TODO: raise */ (Ended
                    (option_value (string_field "error" response)
-                      ~default:"Claude Code control request failed")))
+                      "Claude Code control request failed")))
       None => crate::json::Object Vec::new()
-    } } else { if frame_type frame = Some "control_request" { {
-      handle_reverse proc ~on_reverse frame; loop () } } else { {
+    } else { if frame_type frame = Some("control_request") { {
+      handle_reverse proc on_reverse frame; loop () } else { {
       proc.inbox = proc.inbox + [ frame ]; loop () } in loop ()
-}
-pub fn control_subtype(subtype: _, fields: _) {
+}}}}}}
+pub fn control_subtype<T0, T1>(subtype: T0, fields: T1) {
 crate::json::Object (("subtype", crate::json::String subtype)  /* RT-TODO: cons */ +  fields)
 
 /* session.ts controls: set_model, apply_flag_settings
    {effortLevel}, get_context_usage, interrupt. */
 }
-pub fn set_model(proc: _, on_reverse: _, timeout_ms: _, _000: _, model: _) /* RT-TODO: labelled/optional params */ {
+pub fn set_model<T0, T1, T2, T3, T4>(proc: T0, on_reverse: T1, timeout_ms: T2, _000: T3, model: T4) /* RT-TODO: labelled/optional params */ {
 let _ =
-    (control proc ~on_reverse ~timeout_ms:(Some timeout_ms)
+    (control proc on_reverse (Some(timeout_ms))
        (control_subtype "set_model" [ ("model", crate::json::String model) ]))
 }
-pub fn set_effort(proc: _, on_reverse: _, effort: _) /* RT-TODO: labelled/optional params */ {
+pub fn set_effort<T0, T1, T2>(proc: T0, on_reverse: T1, effort: T2) /* RT-TODO: labelled/optional params */ {
 let _ =
-    (control proc ~on_reverse ~timeout_ms:(Some 30_000)
+    (control proc on_reverse (Some 30_000)
        (control_subtype "apply_flag_settings" [ ( "settings", crate::json::Object [ ( "effortLevel",
                     match effort { /* RT-TODO: match arms/close */
-                    Some effort => crate::json::String effort | None => crate::json::Null ); ] ); ]))
-}
-pub fn context_usage(proc: _, on_reverse: _, timeout_ms: _, _000: _) /* RT-TODO: labelled/optional params */ {
-control proc ~on_reverse ~timeout_ms:(Some timeout_ms)
+                    Some(effort) => crate::json::String effort | None => crate::json::Null ), ] ), ]))
+}}
+pub fn context_usage<T0, T1, T2, T3>(proc: T0, on_reverse: T1, timeout_ms: T2, _000: T3) /* RT-TODO: labelled/optional params */ {
+control proc on_reverse (Some(timeout_ms))
     (control_subtype "get_context_usage"
        [ ("detail", crate::json::String "summary") ])
 }
-pub fn interrupt(proc: _, on_reverse: _) /* RT-TODO: labelled/optional params */ {
+pub fn interrupt<T0, T1>(proc: T0, on_reverse: T1) /* RT-TODO: labelled/optional params */ {
 let _ =
-    (control proc ~on_reverse ~timeout_ms:(Some 30_000) (control_subtype "interrupt" Vec::new()))
+    (control proc on_reverse (Some 30_000) (control_subtype "interrupt" Vec::new()))
 
 /* Close stdin, give the child a moment, then kill. The
-   transcript on disk is what a later --resume reads. */ let close proc =
+   transcript on disk is what a later --resume reads. */ let close = |proc|
   (/* RT-TODO: try/exception => Result match */ { unix_close proc.stdin { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
   let deadline = unix_gettimeofday () + 2. in let /* RT-TODO: local rec fn */ wait () = poll_exit proc;
-    if proc.exit_status = None && unix_gettimeofday () < deadline { {
+    if proc.exit_status == None && unix_gettimeofday () < deadline { {
       unix_sleepf 0.02; wait () } in wait ();
-  if proc.exit_status = None { {
+  if proc.exit_status == None { {
     (/* RT-TODO: try/exception => Result match */ { crate::platform::Process.kill proc.pid crate::platform::Process.Term { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()); unix_sleepf 0.2;
     poll_exit proc; if proc.exit_status = None {
       /* RT-TODO: try/exception => Result match */ { crate::platform::Process.kill proc.pid crate::platform::Process.Kill { /* RT-TODO: match arms/close */ unix_Unix_error _ => () };
   (/* RT-TODO: try/exception => Result match */ { let _ = (unix_waitpid Vec::new() proc.pid) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()); proc.ended = true;
   /* RT-TODO: try/exception => Result match */ { unix_close proc.stdout { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()
 }
+
+}}}}}}}}}}}}}

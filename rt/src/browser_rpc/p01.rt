@@ -234,27 +234,21 @@ pub fn base64_encode<T0>(data: T0) {
 { let n = (data.len() as i64); { let mut buf = String::with_capacity((((((n + 2)) / 3) * 4)) as usize);
             { fn go(i: i64) {  if (i < n) { { { let b0 = (data.as_bytes()[i as usize] as i64); { let b1 = if ((i + 1) < n) { (data.as_bytes()[(i + 1) as usize] as i64) } else { 0 };
                                 { let b2 = if ((i + 2) < n) { (data.as_bytes()[(i + 2) as usize] as i64) } else { 0 };
-                                { { buf.push(base64_alphabet.as_bytes()[b0(lsr, 2) as usize] as char);
-                                }; { buf.push(base64_alphabet.as_bytes()[((b0(land, 3))(lsl,
-                                4))(lor, (b1(lsr, 4))) as usize] as char); }; { buf.push((if ((i + 1) < n) { base64_alphabet.as_bytes()[((b1(land,
-                                15))(lsl, 2))(lor, (b2(lsr, 6))) as usize] } else { b'=' }) as char);
-                                }; { buf.push((if ((i + 2) < n) { base64_alphabet.as_bytes()[b2(land,
-                                63) as usize] } else { b'=' }) as char); }; go(((i + 3))) } } } } };
+                                { { buf.push(base64_alphabet.as_bytes()[(b0 >> 2) as usize] as char);
+                                }; { buf.push(base64_alphabet.as_bytes()[(((((b0 & 3)) << 4)) | ((b1 >> 4))) as usize] as char); }; { buf.push((if ((i + 1) < n) { base64_alphabet.as_bytes()[(((((b1 & 15)) << 2)) | ((b2 >> 6))) as usize] } else { b'=' }) as char);
+                                }; { buf.push((if ((i + 2) < n) { base64_alphabet.as_bytes()[(b2 & 63) as usize] } else { b'=' }) as char); }; go(((i + 3))) } } } } };
                         } } /*RT-TODO: recursive local fn captures*/ { go(0); buf.clone() } } } }
 }
 
 pub fn base64_decode(text: String) {
 
 { let value = |c| {  if ((c >= b'A') && (c <= b'Z')) { ((c as i64) - (b'A' as i64)) } else { if ((c >= b'a') && (c <= b'z')) { (((c as i64) - (b'a' as i64)) + 26) } else { if ((c >= b'0') && (c <= b'9')) { (((c as i64) - (b'0' as i64)) + 52) } else { if (c == b'+') { 62 } else { if (c == b'/') { 63 } else { (-1) } } } } } };
-        { let n = (text.len() as i64); if (n(mod_, 4) != 0) { Error("invalid base64 length") } else { { let padding = if (((n >= 2) && (text.as_bytes()[(n - 1) as usize] == b'=')) && (text.as_bytes()[(n - 2) as usize] == b'=')) { 2 } else { if ((n >= 1) && (text.as_bytes()[(n - 1) as usize] == b'=')) { 1 } else { 0 } };
+        { let n = (text.len() as i64); if ((n % 4) != 0) { Error("invalid base64 length") } else { { let padding = if (((n >= 2) && (text.as_bytes()[(n - 1) as usize] == b'=')) && (text.as_bytes()[(n - 2) as usize] == b'=')) { 2 } else { if ((n >= 1) && (text.as_bytes()[(n - 1) as usize] == b'=')) { 1 } else { 0 } };
                     { let mut buf = String::with_capacity((((n / 4) * 3)) as usize); { fn go(i: i64) {  if (i >= n) { Ok((buf.clone())) } else { { let last = ((i + 4) == n);
                                 { let digit = |j: i64| {  { let c = text.as_bytes()[(i + j) as usize];
                                 if (c == b'=') { if (last && (j >= (4 - padding))) { 0 } else { (-1) } } else { value(c) } } };
                                 { let d0 = digit(0); let d1 = digit(1); let d2 = digit(2); let d3 = digit(3);
-                                if ((((d0 < 0) || (d1 < 0)) || (d2 < 0)) || (d3 < 0)) { Error("invalid base64") } else { { { { buf.push(((((d0(lsl,
-                                2))(lor, (d1(lsr, 4)))) as u8)) as char); }; if (!((last && (padding >= 2)))) { { buf.push((((((d1(land,
-                                15))(lsl, 4))(lor, (d2(lsr, 2)))) as u8)) as char); }; }; if (!((last && (padding >= 1)))) { { buf.push((((((d2(land,
-                                3))(lsl, 6))(lor, d3)) as u8)) as char); }; }; go(((i + 4))) } } } } } } } } /*RT-TODO: recursive local fn captures*/ go(0) } } } } } }
+                                if ((((d0 < 0) || (d1 < 0)) || (d2 < 0)) || (d3 < 0)) { Error("invalid base64") } else { { { { buf.push(((((((d0 << 2)) | ((d1 >> 4)))) as u8)) as char); }; if (!((last && (padding >= 2)))) { { buf.push(((((((((d1 & 15)) << 4)) | ((d2 >> 2)))) as u8)) as char); }; }; if (!((last && (padding >= 1)))) { { buf.push(((((((((d2 & 3)) << 6)) | d3)) as u8)) as char); }; }; go(((i + 4))) } } } } } } } } /*RT-TODO: recursive local fn captures*/ go(0) } } } } } }
 }
 
 /* ---------- JSON Schema helpers (Message.json) ---------- */

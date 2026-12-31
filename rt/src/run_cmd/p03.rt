@@ -6,7 +6,7 @@ use super::p02::*;
 pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Transport, mut sink: Sink, mut piped: Option<String> /* RT-TODO: param type */, mut directory: Option<String>, mut now: Option<String> /* RT-TODO: param type */, mut validate_agent: Option<String> /* RT-TODO: param type */, mut options: Options) {
     let mut directory = directory.unwrap_or(sys_getcwd());
     let mut now = now.unwrap_or(crate::message::now_ms);
-    let mut validate_agent = validate_agent.unwrap_or((|_: String /* RT-TODO: param type */| { Ok(()) }));
+    let mut validate_agent = validate_agent.unwrap_or(|_: String /* RT-TODO: param type */| { Ok(()) });
     let mut fail = |mut session_id: Option<String>, mut message: String| {
         report_error(sink, options.format, Some(session_id), message);
         Outcome { session_id: session_id, ..((failed_outcome(options))).clone() }
@@ -69,15 +69,15 @@ pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Trans
                                                                 };
                                                                 {
                                                                                                                                         let mut prompt_text = string_concat("\n\n",
-                                                                        (cons(message, list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                                        (cons(message, list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                                                         Text_file(text) => { Some(text) },
                                                                         Attachment(_) => { None }
-                                                                    })), file_parts))));
-                                                                    let mut attachments = list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                                    }, file_parts))));
+                                                                    let mut attachments = list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
                                                                         Attachment { uri, name }
                                                                         => { Some((uri, name)) },
                                                                         Text_file(_) => { None }
-                                                                    })), file_parts);
+                                                                    }, file_parts);
                                                                     {
                                                                                                                                                 let _ = (crate::session::add_message(session,
                                                                             (crate::message::user(prompt_text))));
@@ -329,9 +329,9 @@ pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Trans
                                                                                                 timestamp,
                                                                                                 vec![("part", part)]))) {
                                                                                                                                                                                                 block((string_cat("> ",
-                                                                                                    string_cat(target.agent, string_cat(" · ", option_fold("", ((|mut m: crate::message::ModelRef| {
+                                                                                                    string_cat(target.agent, string_cat(" · ", option_fold("", (|mut m: crate::message::ModelRef| {
                                                                                                     m.id
-                                                                                                })), target.model))))));
+                                                                                                }), target.model))))));
                                                                                             }
                                                                                         };
                                                                                     }
@@ -342,9 +342,9 @@ pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Trans
                                                                                 => {
                                                                                     let mut tokens = crate::turn::tokens_of_usage(usage);
                                                                                                                                                                         let mut cost = option_value(option_bind(usage,
-                                                                                        ((|mut u: String /* RT-TODO: param type */| {
+                                                                                        (|mut u: String /* RT-TODO: param type */| {
                                                                                         u.cost_usd
-                                                                                    }))), 0.0);
+                                                                                    })), 0.0);
                                                                                                                                                                         let mut part = Json::Object(vec![("id",
                                                                                         Json::String((part_id((format!("step-finish-{}", index)))))),
                                                                                         ("sessionID", Json::String(session_id)),
@@ -490,9 +490,9 @@ pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Trans
                                                                                         });
                                                                                         {
                                                                                                                                                                                         let _ = (crate::session::add_message(session,
-                                                                                                (crate::message::assistant((crate::message::now_ms()), (crate::turn::finish_reason_to_string(result.finish.reason)), Some((option_bind(result.usage, ((|mut u: String /* RT-TODO: param type */| {
+                                                                                                (crate::message::assistant((crate::message::now_ms()), (crate::turn::finish_reason_to_string(result.finish.reason)), Some((option_bind(result.usage, (|mut u: String /* RT-TODO: param type */| {
                                                                                                 u.cost_usd
-                                                                                                                                                                                        }))))),
+                                                                                                                                                                                        })))),
                                                                                                 result.tokens,
                                                                                                 target.agent,
                                                                                                 model, result.content))));

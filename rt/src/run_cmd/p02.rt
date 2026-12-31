@@ -47,10 +47,10 @@ pub fn fork_session(mut db: Option<String> /* RT-TODO: param type */, mut store:
         Ok(session) => {
             let mut history = list_filter(crate::session_deep::is_settled, crate::session::history(source));
             let mut event_id = crate::message::create_id();
-            let mut forked_ids = list_mapi(((|mut seq: String /* RT-TODO: param type */, mut message: String| {
+            let mut forked_ids = list_mapi(|mut seq: String /* RT-TODO: param type */, mut message: String| {
                 (crate::message::id(message), format!("{}_{}", event_id, seq))
-            })), history);
-            list_iter2(((|mut message: String, (_, new_id): String /* RT-TODO: param type */| {
+            }, history);
+            list_iter2(|mut message: String, (_, new_id): String /* RT-TODO: param type */| {
                 (match db {
                     Some(db) => { crate::sqlite_store::note_fork_copy(db, new_id, source.id, (crate::message::id(message))) },
                     None => { () }
@@ -58,7 +58,7 @@ pub fn fork_session(mut db: Option<String> /* RT-TODO: param type */, mut store:
                 {
                     let _ = (crate::session::add_message(session, (crate::session_deep::copy_message(forked_ids, new_id, message))));
                 }
-            })), history, forked_ids);
+            }, history, forked_ids);
             (match list_rev(history) {
                 /* RT-TODO: cons pattern */ [last, _ @ ..] => {
                     session.fork = Some(/* RT-TODO: record type */ RtRecord {
@@ -113,7 +113,7 @@ pub fn resolve_target(mut store: String /* RT-TODO: param type */, mut options: 
         _ => {
             let mut selected_model = match explicit_model {
                 Some(_) => { explicit_model },
-                None => { option_bind(selected, ((|mut s: String /* RT-TODO: param type */| { s.model }))) }
+                None => { option_bind(selected, (|mut s: String /* RT-TODO: param type */| { s.model })) }
             };
             (match explicit_model {
                 Some(ref_) if ((ref_.variant != None) && (selected_model == None)) => {
@@ -122,7 +122,7 @@ pub fn resolve_target(mut store: String /* RT-TODO: param type */, mut options: 
                 _ => {
                     let mut agent = match options.agent {
                         Some(agent) => { Some(agent) },
-                        None => { option_bind(selected, ((|mut s: String /* RT-TODO: param type */| { s.agent }))) }
+                        None => { option_bind(selected, (|mut s: String /* RT-TODO: param type */| { s.agent })) }
                     };
                     let mut (session, resume) = match selected {
                         Some(session) => { (session, true) },
@@ -206,7 +206,7 @@ pub fn json_of_message(__arg: String /* RT-TODO: param type */) {
         crate::message::Message::String(s) => { Json::String(s) },
         crate::message::Message::Array(items) => { Json::Array((list_map(json_of_message, items))) },
         crate::message::Message::Object(fields) => {
-            Json::Object((list_map(((|(k, v): String /* RT-TODO: param type */| { (k, json_of_message(v)) })), fields)))
+            Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| { (k, json_of_message(v)) }, fields)))
         }
     }
 }

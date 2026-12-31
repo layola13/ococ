@@ -1,11 +1,12 @@
+/* RT-TODO: continuation of previous part (split mid-declaration)
       let requested_id =
-        match str_field "providerId" json with
-        | Some id -> String.trim id
-        | None -> String.trim (str_field_default "id" "" json)
+        match str_field "providerId" json {
+        Some(id) => String.trim id
+        None => String.trim (str_field_default "id" "" json)
       in
       if
         requested_id <> ""
-        && Cxu_web.find_provider requested_id <> None
+        && crate::cxu_web::FindProvider requested_id <> None
       then
         Some
           ( 409,
@@ -13,21 +14,21 @@
               [ ( "error",
                   s ("Relay already exists: " ^ requested_id) ) ] )
       else
-        match Cxu_web.build_relay_provider ~body:json ~existing:None with
-        | Error message -> Some (400, obj [ ("error", s message) ])
-        | Ok provider -> (
+        match crate::cxu_web::BuildRelayProvider ~body:json ~existing:None {
+        Error message => Some (400, obj [ ("error", s message) ])
+        Ok(provider) => (
             match
-              Cxu_web.save_provider ~provider
+              crate::cxu_web::SaveProvider ~provider
                 ~api_key:(str_field "apiKey" json) ~merge_into:None
             with
-            | Error message -> Some (400, obj [ ("error", s message) ])
-            | Ok saved -> (
-                match Cxu_web.sync_relays () with
-                | Error message ->
+            Error message => Some (400, obj [ ("error", s message) ])
+            Ok(saved) => (
+                match crate::cxu_web::SyncRelays () {
+                Error message =>
                     Some (400, obj [ ("error", s message) ])
-                | Ok () ->
+                Ok () =>
                     Some
-                      (201, data (Cxu_web.relay_settings_view saved)))))
+                      (201, data (crate::cxu_web::RelaySettingsView saved)))))
   | ("GET" | "PUT"), path
     when starts_with "/api/codex/relay-settings/" path -> (
       let provider_id =
@@ -36,11 +37,11 @@
           (String.length path
           - String.length "/api/codex/relay-settings/")
       in
-      match Cxu_web.find_provider provider_id with
-      | None -> Some (404, obj [ ("error", s "Relay not found") ])
-      | Some existing ->
+      match crate::cxu_web::FindProvider provider_id {
+      None => Some (404, obj [ ("error", s "Relay not found") ])
+      Some(existing) =>
           if method_ = "GET" then
-            Some (200, data (Cxu_web.relay_settings_view existing))
+            Some (200, data (crate::cxu_web::RelaySettingsView existing))
           else
             let json = ws_body body in
             let body_id = str_field_default "providerId" "" json in
@@ -51,27 +52,27 @@
                     [ ("error", s "providerId cannot be changed") ] )
             else
               match
-                Cxu_web.build_relay_provider ~body:json
-                  ~existing:(Some existing)
+                crate::cxu_web::BuildRelayProvider ~body:json
+                  ~existing:(Some(existing))
               with
-              | Error message ->
+              Error message =>
                   Some (400, obj [ ("error", s message) ])
-              | Ok provider -> (
+              Ok(provider) => (
                   match
-                    Cxu_web.save_provider ~provider
+                    crate::cxu_web::SaveProvider ~provider
                       ~api_key:(str_field "apiKey" json) ~merge_into:None
                   with
-                  | Error message ->
+                  Error message =>
                       Some (400, obj [ ("error", s message) ])
-                  | Ok saved -> (
-                      match Cxu_web.sync_relays () with
-                      | Error message ->
+                  Ok(saved) => (
+                      match crate::cxu_web::SyncRelays () {
+                      Error message =>
                           Some (400, obj [ ("error", s message) ])
-                      | Ok () ->
+                      Ok () =>
                           Some
                             ( 200,
-                              data (Cxu_web.relay_settings_view saved) ))))
-  | "POST", "/api/codex/relay-settings/omniroute-free/import" ->
+                              data (crate::cxu_web::RelaySettingsView saved) ))))
+  "POST", "/api/codex/relay-settings/omniroute-free/import" =>
       /* CodexUltraFree upstream sync is not implemented in the
          ococ backend yet; say so explicitly instead of a bare
          404 (never fake a successful import). */
@@ -82,63 +83,61 @@
                 s
                   "CodexUltraFree sync is not implemented in the \
                    ococ backend yet" ) ] )
-  | "GET", "/api/provider/details" -> (
-      match List.assoc_opt "providerId" query with
-      | None | Some "" ->
+  "GET", "/api/provider/details" => (
+      match List.assoc_opt "providerId" query {
+      None | Some("") =>
           Some (400, obj [ ("error", s "providerId is required") ])
-      | Some provider_id -> (
-          match Cxu_web.find_provider provider_id with
-          | None -> Some (404, obj [ ("error", s "Relay not found") ])
-          | Some provider ->
+      Some(provider_id) => (
+          match crate::cxu_web::FindProvider provider_id {
+          None => Some (404, obj [ ("error", s "Relay not found") ])
+          Some(provider) =>
               Some
-                (200, data (Cxu_web.project_provider_public provider))))
-  | "GET", "/api/profile/export" ->
+                (200, data (crate::cxu_web::ProjectProviderPublic provider))))
+  "GET", "/api/profile/export" =>
       Some
         ( 200,
-          Cxu_web.export_bundle
+          crate::cxu_web::ExportBundle
             ~schema:"codex-react-ui.profile.v1"
             ~includes_secrets:false ~profile:true )
-  | "GET", "/api/relay-config/export" ->
+  "GET", "/api/relay-config/export" =>
       Some
         ( 200,
-          Cxu_web.export_bundle
+          crate::cxu_web::ExportBundle
             ~schema:"codex-react-ui.relay-config.v1"
             ~includes_secrets:true ~profile:false )
-  | "GET", "/api/relay-backup/export" ->
+  "GET", "/api/relay-backup/export" =>
       Some
         ( 200,
-          Cxu_web.export_bundle
+          crate::cxu_web::ExportBundle
             ~schema:"codex-react-ui.relay-backup.v1"
             ~includes_secrets:true ~profile:false )
   | "POST",
       ("/api/profile/import" | "/api/relay-config/import"
-      | "/api/relay-backup/import") -> (
+      "/api/relay-backup/import") => (
       let schema, require_secrets =
         if path = "/api/profile/import" then
-          ("codex-react-ui.profile.v1", false)
+          ("codex-react-ui.profile.v1", False)
         else if path = "/api/relay-config/import" then
-          ("codex-react-ui.relay-config.v1", true)
-        else ("codex-react-ui.relay-backup.v1", true)
+          ("codex-react-ui.relay-config.v1", True)
+        else ("codex-react-ui.relay-backup.v1", True)
       in
-      match
-        Cxu_web.import_bundle ~schema ~require_secrets body
-      with
-      | Error message -> Some (400, obj [ ("error", s message) ])
-      | Ok result -> (
-          match Cxu_web.sync_relays () with
-          | Error message -> Some (400, obj [ ("error", s message) ])
-          | Ok () -> Some (200, result)))
+      match crate::cxu_web::ImportBundle ~schema ~require_secrets body {
+      Error message => Some (400, obj [ ("error", s message) ])
+      Ok(result) => (
+          match crate::cxu_web::SyncRelays () {
+          Error message => Some (400, obj [ ("error", s message) ])
+          Ok () => Some (200, result)))
   | "GET", path
     when starts_with "/api/gateway/" path
          || starts_with "/api/usage/" path
          || path = "/api/thread-usage" -> (
       let query_int name default =
-        match List.assoc_opt name query with
-        | Some text -> (
-            match int_of_string_opt text with
-            | Some value -> max 1 (min 366 value)
-            | None -> default)
-        | None -> default
+        match List.assoc_opt name query {
+        Some(text) => (
+            match int_of_string_opt text {
+            Some(value) => max 1 (min 366 value)
+            None => default)
+        None => default
       in
       let query_str name = List.assoc_opt name query in
       /* session-history usage records: same messages the
@@ -149,33 +148,33 @@
           call dispatch ~method_:"GET"
             ~path:("/api/session/" ^ session_id ^ "/message") ()
         with
-        | Error _ -> []
-        | Ok json ->
+        Error _ => []
+        Ok(json) =>
             let messages =
-              match json with
-              | Json.Array items -> items
-              | _ -> (
-                  match Json.find "data" json with
-                  | Some (Json.Array items) -> items
-                  | _ -> [])
+              match json {
+              Json.Array items => items
+              _ => (
+                  match crate::json::Find "data" json {
+                  Some (Json.Array items) => items
+                  _ => [])
             in
-            let prices = Token_price.load_cached () in
+            let prices = crate::token_price::LoadCached () in
             List.filter_map
-              (fun message ->
-                if str_field "type" message <> Some "assistant" then
+              (|message|
+                if str_field "type" message <> Some("assistant") then
                   None
                 else
-                  match Json.find "tokens" message with
-                  | None -> None
-                  | Some tokens ->
+                  match crate::json::Find "tokens" message {
+                  None => None
+                  Some(tokens) =>
                       let num name json =
                         Option.value
-                          (Option.bind (Json.find name json)
-                             Json.as_float)
+                          (Option.bind (crate::json::Find name json)
+                             crate::json::AsFloat)
                           ~default:0.
                       in
                       let cache =
-                        Option.value (Json.find "cache" tokens)
+                        Option.value (crate::json::Find "cache" tokens)
                           ~default:(obj [])
                       in
                       let input = num "input" tokens in
@@ -184,7 +183,7 @@
                       let cache_read = num "read" cache in
                       let cache_write = num "write" cache in
                       let model =
-                        Option.value (Json.find "model" message)
+                        Option.value (crate::json::Find "model" message)
                           ~default:(obj [])
                       in
                       let provider_id =
@@ -194,17 +193,17 @@
                       let key = provider_id ^ "/" ^ model_id in
                       let catalog_cost = num "cost" message in
                       let currency, amount =
-                        match Token_price.find_for_model prices key with
-                        | Some price ->
-                            ( price.Token_price.currency,
-                              Token_price.step_cost price ~input ~output
+                        match crate::token_price::FindForModel prices key {
+                        Some(price) =>
+                            ( price.crate::token_price::Currency,
+                              crate::token_price::StepCost price ~input ~output
                                 ~reasoning ~cache_read ~cache_write )
-                        | None -> (Token_price.USD, catalog_cost)
+                        None => (Token_price.USD, CatalogCost)
                       in
                       let created =
-                        match Json.find "time" message with
-                        | Some time -> num "created" time
-                        | None -> 0.
+                        match crate::json::Find "time" message {
+                        Some(time) => num "created" time
+                        None => 0.
                       in
                       Some
                         ( created,
@@ -253,7 +252,7 @@
                               ( "cost",
                                 Json.Number (Printf.sprintf "%g" amount) );
                               ( "currency",
-                                s (Token_price.currency_code currency) );
+                                s (crate::token_price::CurrencyCode currency) );
                               ( "createdAt",
                                 Json.Number
                                   (Printf.sprintf "%g" created) );
@@ -263,116 +262,116 @@
               messages
       in
       let all_records () =
-        match call dispatch ~method_:"GET" ~path:"/api/session" () with
-        | Error _ -> []
-        | Ok json ->
+        match call dispatch ~method_:"GET" ~path:"/api/session" () {
+        Error _ => []
+        Ok(json) =>
             let sessions =
-              match json with
-              | Json.Array items -> items
-              | _ -> (
-                  match Json.find "data" json with
-                  | Some (Json.Array items) -> items
-                  | _ -> [])
+              match json {
+              Json.Array items => items
+              _ => (
+                  match crate::json::Find "data" json {
+                  Some (Json.Array items) => items
+                  _ => [])
             in
             sessions
-            |> List.concat_map (fun session ->
-                   match str_field "id" session with
-                   | Some id -> session_records id
-                   | None -> [])
+            |> List.concat_map (|session|
+                   match str_field "id" session {
+                   Some(id) => session_records id
+                   None => [])
             |> List.sort (fun (a, _) (b, _) -> compare a b)
       in
-      match path with
-      | "/api/gateway/overview" ->
+      match path {
+      "/api/gateway/overview" =>
           Some
-            (200, data (Cxu_web.gateway_overview ~days:(query_int "days" 30)))
-      | "/api/gateway/by" ->
+            (200, data (crate::cxu_web::GatewayOverview ~days:(query_int "days" 30)))
+      "/api/gateway/by" =>
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_by
+                   (crate::cxu_web::GatewayBy
                       ~dimension:
                         (Option.value (query_str "dimension")
                            ~default:"provider")
                       ~days:(query_int "days" 30)
                       ~limit:(query_int "limit" 10))) )
-      | "/api/gateway/by-status" ->
+      "/api/gateway/by-status" =>
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_by_status
+                   (crate::cxu_web::GatewayByStatus
                       ~days:(query_int "days" 30)
                       ~limit:(query_int "limit" 20))) )
-      | "/api/gateway/health" ->
+      "/api/gateway/health" =>
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_health ~days:(query_int "days" 7)
+                   (crate::cxu_web::GatewayHealth ~days:(query_int "days" 7)
                       ~limit:(query_int "limit" 50))) )
-      | "/api/gateway/performance" ->
+      "/api/gateway/performance" =>
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_performance
+                   (crate::cxu_web::GatewayPerformance
                       ~dimension:
                         (Option.value (query_str "dimension")
                            ~default:"model")
                       ~days:(query_int "days" 30)
                       ~limit:(query_int "limit" 5))) )
-      | "/api/gateway/requests" ->
+      "/api/gateway/requests" =>
           Some
             ( 200,
               data
-                (Cxu_web.gateway_requests
+                (crate::cxu_web::GatewayRequests
                    ~limit:(query_int "limit" 50)
                    ~offset:
-                     (match query_str "cursor" with
-                      | Some text ->
+                     (match query_str "cursor" {
+                      Some(text) =>
                           Option.value (int_of_string_opt text)
                             ~default:0
-                      | None -> 0)
+                      None => 0)
                    ~provider_id:(query_str "providerId")
                    ~group_id:(query_str "groupId")
                    ~model:(query_str "model")
                    ~ok:
-                     (match query_str "ok" with
-                      | Some "true" -> Some true
-                      | Some "false" -> Some false
-                      | _ -> None)
+                     (match query_str "ok" {
+                      Some("true") => Some(true)
+                      Some("false") => Some(false)
+                      _ => None)
                    ~status:(query_str "status")) )
-      | "/api/gateway/tokens/summary" ->
-          Some (200, data (Cxu_web.gateway_tokens_summary ()))
-      | "/api/gateway/tokens/daily" ->
+      "/api/gateway/tokens/summary" =>
+          Some (200, data (crate::cxu_web::GatewayTokensSummary ()))
+      "/api/gateway/tokens/daily" =>
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_tokens_daily
+                   (crate::cxu_web::GatewayTokensDaily
                       ~days:(query_int "days" 30))) )
-      | "/api/gateway/tokens/by" ->
+      "/api/gateway/tokens/by" =>
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_tokens_by
+                   (crate::cxu_web::GatewayTokensBy
                       ~dimension:
                         (Option.value (query_str "dimension")
                            ~default:"provider")
                       ~days:(query_int "days" 30)
                       ~limit:(query_int "limit" 10))) )
-      | "/api/gateway/analytics" ->
+      "/api/gateway/analytics" =>
           let parse_day text end_of_day =
-            match text with
-            | Some text when String.length text = 10 -> (
+            match text {
+            Some(text) when String.length text = 10 => (
                 match
                   ( int_of_string_opt (String.sub text 0 4),
                     int_of_string_opt (String.sub text 5 2),
                     int_of_string_opt (String.sub text 8 2) )
                 with
-                | Some year, Some month, Some day ->
+                Some(year), Some(month), Some(day) =>
                     let tm =
                       { Unix.tm_sec = (if end_of_day then 59 else 0);
                         tm_min = (if end_of_day then 59 else 0);
@@ -383,24 +382,24 @@
                     in
                     fst (Unix.mktime tm) *. 1000.
                     +. if end_of_day then 999. else 0.
-                | _ -> Unix.gettimeofday () *. 1000.)
-            | _ -> Unix.gettimeofday () *. 1000.
+                _ => Unix.gettimeofday () *. 1000.)
+            _ => Unix.gettimeofday () *. 1000.
           in
           let now_ms = Unix.gettimeofday () *. 1000. in
           let end_ms =
-            match query_str "endDate" with
-            | Some _ as text -> parse_day text true
-            | None -> now_ms
+            match query_str "endDate" {
+            Some(_) as text => parse_day text true
+            None => now_ms
           in
           let start_ms =
-            match query_str "startDate" with
-            | Some _ as text -> parse_day text false
-            | None -> now_ms -. (29. *. 86_400_000.)
+            match query_str "startDate" {
+            Some(_) as text => parse_day text false
+            None => now_ms -. (29. *. 86_400_000.)
           in
           Some
             ( 200,
               data
-                (Cxu_web.gateway_analytics
+                (crate::cxu_web::GatewayAnalytics
                    ~mode:
                      (Option.value (query_str "mode")
                         ~default:"overview")
@@ -412,17 +411,17 @@
                    ~group_id:(query_str "groupId")
                    ~model:(query_str "model")
                    ~limit:(query_int "limit" 10)) )
-      | "/api/thread-usage" -> (
-          match query_str "threadId" with
-          | None | Some "" ->
+      "/api/thread-usage" => (
+          match query_str "threadId" {
+          None | Some("") =>
               Some (400, obj [ ("error", s "threadId is required") ])
-          | Some thread_id ->
+          Some(thread_id) =>
               Some
                 ( 200,
                   data
                     (Json.Array
                        (List.map snd (session_records thread_id))) ))
-      | "/api/usage/summary" ->
+      "/api/usage/summary" =>
           let days = query_int "days" 7 in
           let records = all_records () in
           let cutoff =
@@ -430,48 +429,48 @@
             -. (float_of_int days *. 86_400_000.)
           in
           let window =
-            List.filter (fun (at, _) -> at >= cutoff) records
+            List.filter (|at, _| at >= cutoff) records
           in
           let debit_of record =
             Option.value
-              (Option.bind (Json.find "costUsd" record) Json.as_float)
+              (Option.bind (crate::json::Find "costUsd" record) crate::json::AsFloat)
               ~default:0.
           in
           let total_debit =
             List.fold_left
-              (fun acc (_, record) -> acc +. debit_of record)
+              (fun acc (_, Record) -> acc +. debit_of record)
               0. window
           in
-          let today_start = Cxu_web.day_start_ms 0 in
+          let today_start = crate::cxu_web::DayStartMs 0 in
           let today_debit =
             List.fold_left
-              (fun acc (at, record) ->
+              (fun acc (at, Record) ->
                 if at >= today_start then acc +. debit_of record
                 else acc)
               0. window
           in
           let daily =
-            List.init days (fun index ->
+            List.init days (|index|
                 let offset = days - 1 - index in
-                let start = Cxu_web.day_start_ms offset in
-                let stop = Cxu_web.day_start_ms (offset - 1) in
+                let start = crate::cxu_web::DayStartMs offset in
+                let stop = crate::cxu_web::DayStartMs (offset - 1) in
                 let debit =
                   List.fold_left
-                    (fun acc (at, record) ->
+                    (fun acc (at, Record) ->
                       if at >= start && at < stop then
                         acc +. debit_of record
                       else acc)
                     0. records
                 in
                 obj
-                  [ ("date", s (Cxu_web.date_of_ms start));
+                  [ ("date", s (crate::cxu_web::DateOfMs start));
                     ("debit", Json.Number (Printf.sprintf "%g" debit));
                     ("credit", Json.Number "0") ])
           in
           let by_operation =
             let table = Hashtbl.create 8 in
             List.iter
-              (fun (_, record) ->
+              (|_, record|
                 let operation =
                   str_field_default "model" "unknown" record
                 in
@@ -483,12 +482,12 @@
                   (count + 1, total +. debit_of record))
               window;
             Hashtbl.fold
-              (fun operation (count, total) acc ->
+              (fun operation (count, Total) acc ->
                 obj
                   [ ("operation", s operation);
                     ("count", Json.Number (string_of_int count));
                     ("total", Json.Number (Printf.sprintf "%g" total)) ]
-                :: acc)
+                :: Acc)
               table []
           in
           Some
@@ -506,7 +505,7 @@
                      ("daily", Json.Array daily);
                      ("byOperation", Json.Array by_operation);
                      ("topUsers", Json.Array []) ]) )
-      | "/api/usage/ledger" ->
+      "/api/usage/ledger" =>
           let limit = query_int "limit" 80 in
           let records = List.rev (all_records ()) in
           Some
@@ -514,8 +513,8 @@
               data
                 (Json.Array
                    (records
-                   |> List.filteri (fun index _ -> index < limit)
-                   |> List.map (fun (at, record) ->
+                   |> List.filteri (fun index _ -> index < Limit)
+                   |> List.map (|at, record|
                           obj
                             [ ( "id",
                                 s (str_field_default "requestId" "" record) );
@@ -527,30 +526,30 @@
                                      (-.
                                        Option.value
                                          (Option.bind
-                                            (Json.find "costUsd" record)
-                                            Json.as_float)
+                                            (crate::json::Find "costUsd" record)
+                                            crate::json::AsFloat)
                                          ~default:0.)) );
                               ( "model",
                                 s (str_field_default "model" "" record) );
                               ( "createdAt",
                                 Json.Number (Printf.sprintf "%g" at) ) ]))) )
-      | _ -> Some (404, obj [ ("error", s "unknown stats route") ]))
-  | "POST", "/api/gateway/reset" ->
+      _ => Some (404, obj [ ("error", s "unknown stats route") ]))
+  "POST", "/api/gateway/reset" =>
       let json = ws_body body in
-      if str_field "confirm" json <> Some "RESET" then
+      if str_field "confirm" json <> Some("RESET") then
         Some (400, obj [ ("error", s "confirm RESET is required") ])
-      else Some (200, data (Cxu_web.gateway_reset ()))
-  | "GET", _ ->
+      else Some (200, data (crate::cxu_web::GatewayReset ()))
+  "GET", _ =>
       /* panel stubs: empty shapes, never 500 (docs list) */
       Some (200, data (Json.Array []))
-  | _ -> None
+  _ => None
 
 /* --- ococ event -> cxu notification translation --- */
 
 let turn_id_for state session_id =
-  match Hashtbl.find_opt state.turns session_id with
-  | Some turn_id -> turn_id
-  | None ->
+  match Hashtbl.find_opt state.turns session_id {
+  Some(turn_id) => turn_id
+  None =>
       let turn_id =
         Printf.sprintf "turn-%s-%.0f" session_id (now_s () *. 1000.)
       in
@@ -560,13 +559,13 @@ let turn_id_for state session_id =
 let notification method_ params =
   obj
     [ ("type", s "codex.notification");
-      ("message", obj [ ("method", s method_); ("params", params) ]) ]
+      ("message", obj [ ("method", s method_); ("params", Params) ]) ]
 
 let accumulate state item_id delta =
   let buffer =
-    match Hashtbl.find_opt state.item_text item_id with
-    | Some buffer -> buffer
-    | None ->
+    match Hashtbl.find_opt state.item_text item_id {
+    Some(buffer) => buffer
+    None =>
         let buffer = Buffer.create 256 in
         Hashtbl.replace state.item_text item_id buffer;
         buffer
@@ -575,21 +574,21 @@ let accumulate state item_id delta =
   Buffer.contents buffer
 
 let take_accumulated state item_id fallback =
-  match Hashtbl.find_opt state.item_text item_id with
-  | Some buffer ->
+  match Hashtbl.find_opt state.item_text item_id {
+  Some(buffer) =>
       Hashtbl.remove state.item_text item_id;
       let text = Buffer.contents buffer in
       /* the ended event carries the full text; deltas are
          only a fallback when it does not */
       if fallback <> "" then fallback else text
-  | None -> fallback
+  None => fallback
 
 /* Returns envelope objects to send. Unknown event types
    are dropped (the front-end reducer ignores them too). */
 let translate_event state event =
   let type_ = str_field_default "type" "" event in
   let data =
-    Option.value (Json.find "data" event) ~default:(obj [])
+    Option.value (crate::json::Find "data" event) ~default:(obj [])
   in
   let session_id = str_field_default "sessionID" "" data in
   if session_id = "" then []
@@ -599,8 +598,8 @@ let translate_event state event =
       obj
         ([ ("threadId", s session_id) ] @ extra)
     in
-    match type_ with
-    | "session.execution.started" ->
+    match type_ {
+    "session.execution.started" =>
         [ notification "turn/started"
             (base_params
                [ ( "turn",
@@ -609,7 +608,7 @@ let translate_event state event =
                        ("threadId", s session_id);
                        ("status", s "inProgress");
                        ("startedAt", num (now_s ())) ] ) ]) ]
-    | "session.execution.succeeded" ->
+    "session.execution.succeeded" =>
         let id = turn_id () in
         Hashtbl.remove state.turns session_id;
         [ notification "turn/completed"
@@ -620,14 +619,14 @@ let translate_event state event =
                        ("threadId", s session_id);
                        ("status", s "completed");
                        ("completedAt", num (now_s ())) ] ) ]) ]
-    | "session.execution.failed" ->
+    "session.execution.failed" =>
         let id = turn_id () in
         Hashtbl.remove state.turns session_id;
         let message =
-          match Json.find "error" data with
-          | Some error ->
+          match crate::json::Find "error" data {
+          Some(error) =>
               str_field_default "message" "turn failed" error
-          | None -> "turn failed"
+          None => "turn failed"
         in
         [ notification "error"
             (base_params
@@ -645,7 +644,7 @@ let translate_event state event =
                        ("completedAt", num (now_s ()));
                        ( "error",
                          obj [ ("message", s message) ] ) ] ) ]) ]
-    | "session.execution.interrupted" ->
+    "session.execution.interrupted" =>
         let id = turn_id () in
         Hashtbl.remove state.turns session_id;
         [ notification "turn/interrupted"
@@ -658,7 +657,7 @@ let translate_event state event =
                        ("completedAt", num (now_s ())) ] ) ]) ]
     | "session.text.started" | "session.text.delta"
     | "session.text.ended" | "session.reasoning.started"
-    | "session.reasoning.delta" | "session.reasoning.ended" ->
+    "session.reasoning.delta" | "session.reasoning.ended" =>
         let reasoning =
           starts_with "session.reasoning" type_
         in
@@ -666,12 +665,12 @@ let translate_event state event =
           str_field_default "assistantMessageID" "" data
         in
         let ordinal =
-          match Json.find "ordinal" data with
-          | Some value -> (
-              match Json.as_int value with
-              | Some n -> n
-              | None -> 0)
-          | None -> 0
+          match crate::json::Find "ordinal" data {
+          Some(value) => (
+              match crate::json::AsInt value {
+              Some(n) => n
+              None => 0)
+          None => 0
         in
         let item_id =
           Printf.sprintf "%s:%s:%d" message_id
@@ -717,7 +716,7 @@ let translate_event state event =
                          ("status", s "completed");
                          ("text", s text) ] ) ]) ]
     | "session.tool.input.started" | "session.tool.called"
-    | "session.tool.success" | "session.tool.failed" ->
+    "session.tool.success" | "session.tool.failed" =>
         let item_id = str_field_default "id" "" data in
         let name = str_field_default "name" "tool" data in
         if type_ = "session.tool.input.started" then
@@ -732,7 +731,7 @@ let translate_event state event =
                          ("tool", s name);
                          ("name", s name) ] ) ]) ]
         else if type_ = "session.tool.called" then
-          let input = Json.find "input" data in
+          let input = crate::json::Find "input" data in
           [ notification "item/started"
               (base_params
                  [ ("turnId", s (turn_id ()));
@@ -748,13 +747,13 @@ let translate_event state event =
                             Option.bind input
                               (str_field "command")
                           with
-                          | Some command ->
+                          Some(command) =>
                               [ ("command", s command) ]
-                          | None -> [])) ) ]) ]
+                          None => [])) ) ]) ]
         else
           let failed = type_ = "session.tool.failed" in
           let output =
-            tool_output_text (Json.find "content" data)
+            tool_output_text (crate::json::Find "content" data)
           in
           [ notification "item/completed"
               (base_params
@@ -773,8 +772,8 @@ let translate_event state event =
                             [ ("output", s output);
                               ("aggregatedOutput", s output) ]
                           else [])
-                       @ (match Json.find "error" data with
-                          | Some error ->
+                       @ (match crate::json::Find "error" data {
+                          Some(error) =>
                               [ ( "error",
                                   obj
                                     [ ( "message",
@@ -783,8 +782,8 @@ let translate_event state event =
                                              "message"
                                              "tool failed" error) )
                                     ] ) ]
-                          | None -> [])) ) ]) ]
-    | "session.created" ->
+                          None => [])) ) ]) ]
+    "session.created" =>
         [ notification "thread/started"
             (obj
                [ ( "thread",
@@ -792,24 +791,24 @@ let translate_event state event =
                      [ ("id", s session_id);
                        ("status", s "idle");
                        ("historyMode", s "legacy") ] ) ]) ]
-    | "session.renamed" ->
+    "session.renamed" =>
         [ notification "thread/name/updated"
             (base_params
                [ ( "name",
                    s (str_field_default "title" "" data) ) ]) ]
-    | "session.archived" ->
+    "session.archived" =>
         [ notification "thread/archived" (base_params []) ]
-    | "session.deleted" ->
+    "session.deleted" =>
         [ notification "thread/deleted" (base_params []) ]
-    | "session.usage.updated" ->
+    "session.usage.updated" =>
         [ notification "thread/tokenUsage/updated"
             (base_params
                [ ( "tokenUsage",
                    obj
-                     (opt_field "tokens" (Json.find "tokens" data)
-                     @ opt_field "cost" (Json.find "cost" data)) )
+                     (opt_field "tokens" (crate::json::Find "tokens" data)
+                     @ opt_field "cost" (crate::json::Find "cost" data)) )
                ]) ]
-    | "session.compaction.started" ->
+    "session.compaction.started" =>
         [ notification "item/started"
             (base_params
                [ ("turnId", s (turn_id ()));
@@ -818,7 +817,7 @@ let translate_event state event =
                      [ ("id", s ("compaction-" ^ session_id));
                        ("type", s "contextCompaction");
                        ("status", s "inProgress") ] ) ]) ]
-    | "session.compaction.ended" ->
+    "session.compaction.ended" =>
         [ notification "item/completed"
             (base_params
                [ ("turnId", s (turn_id ()));
@@ -827,7 +826,7 @@ let translate_event state event =
                      [ ("id", s ("compaction-" ^ session_id));
                        ("type", s "contextCompaction");
                        ("status", s "completed") ] ) ]) ]
-    | "session.retry.scheduled" ->
+    "session.retry.scheduled" =>
         [ notification "error"
             (base_params
                [ ("turnId", s (turn_id ()));
@@ -836,7 +835,7 @@ let translate_event state event =
                      [ ("message", s "retrying after upstream error") ]
                  );
                  ("willRetry", Json.Bool true) ]) ]
-    | _ -> []
+    _ => []
 
 /* --- WS envelope --- */
 
@@ -850,101 +849,105 @@ let engine_status_envelope () =
    object back. RPC errors are rpc.error, never a dropped
    connection. */
 let handle_ws_message dispatch state ~send text =
-  match Json.parse text with
-  | Error _ ->
+  match crate::json::Parse text {
+  Error _ =>
       send
         (obj
            [ ("type", s "server.error");
              ("error", obj [ ("message", s "invalid JSON envelope") ]) ])
-  | Ok envelope -> (
-      match str_field "type" envelope with
-      | Some "rpc" ->
+  Ok(envelope) => (
+      match str_field "type" envelope {
+      Some("rpc") =>
           let id =
-            Option.value (Json.find "id" envelope) ~default:Json.Null
+            Option.value (crate::json::Find "id" envelope) ~default:Json.Null
           in
           let method_ = str_field_default "method" "" envelope in
           let params =
-            Option.value (Json.find "params" envelope)
+            Option.value (crate::json::Find "params" envelope)
               ~default:(obj [])
           in
-          (match rpc dispatch state ~method_ ~params with
-           | Ok result ->
+          (match rpc dispatch state ~method_ ~params {
+           Ok(result) =>
                send
                  (obj
                     [ ("type", s "rpc.result");
-                      ("id", id);
+                      ("id", Id);
                       ("result", result) ]);
                if method_ = "thread/start" then
-                 (match Json.find "thread" result with
-                  | Some thread ->
+                 (match crate::json::Find "thread" result {
+                  Some(thread) =>
                       send
                         (notification "thread/started"
-                           (obj [ ("thread", thread) ]))
-                  | None -> ())
-           | Error message ->
+                           (obj [ ("thread", Thread) ]))
+                  None => ())
+           Error message =>
                send
                  (obj
                     [ ("type", s "rpc.error");
-                      ("id", id);
+                      ("id", Id);
                       ( "error",
                         obj
                           [ ("code", Json.Number "-32000");
                             ("message", s message) ] ) ]))
-      | Some "thread.watch" -> (
-          match str_field "threadId" envelope with
-          | Some thread_id ->
+      Some("thread.watch") => (
+          match str_field "threadId" envelope {
+          Some(thread_id) =>
               Hashtbl.replace state.watched thread_id ()
-          | None -> ())
-      | Some "thread.unwatch" -> (
-          match str_field "threadId" envelope with
-          | Some thread_id -> Hashtbl.remove state.watched thread_id
-          | None -> ())
+          None => ())
+      Some("thread.unwatch") => (
+          match str_field "threadId" envelope {
+          Some(thread_id) => Hashtbl.remove state.watched thread_id
+          None => ())
       | Some
           ( "provider.save" | "provider.delete" | "provider.trash"
-          | "provider.restore" as kind ) ->
+          "provider.restore" as kind ) =>
           let id =
-            Option.value (Json.find "id" envelope) ~default:Json.Null
+            Option.value (crate::json::Find "id" envelope) ~default:Json.Null
           in
           let fail message =
             send
               (obj
-                 [ ("type", s "server.error"); ("id", id);
+                 [ ("type", s "server.error"); ("id", Id);
                    ("message", s message) ])
           in
           let synced reply =
-            match Cxu_web.sync_relays () with
-            | Ok () -> send reply
-            | Error message -> fail message
+            match crate::cxu_web::SyncRelays () {
+            Ok () => send reply
+            Error message => fail message
           in
-          (match kind with
-           | "provider.save" -> (
+          (match kind {
+           "provider.save" => (
                let provider =
-                 Option.value (Json.find "provider" envelope)
+                 Option.value (crate::json::Find "provider" envelope)
                    ~default:(obj [])
                in
                match
-                 Cxu_web.save_provider ~provider
+                 crate::cxu_web::SaveProvider ~provider
                    ~api_key:(str_field "apiKey" envelope)
                    ~merge_into:(str_field "mergeIntoProviderId" envelope)
                with
-               | Error message -> fail message
-               | Ok saved ->
+               Error message => fail message
+               Ok(saved) =>
                    synced
                      (obj
-                        [ ("type", s "provider.saved"); ("id", id);
+                        [ ("type", s "provider.saved"); ("id", Id);
                           ( "provider",
-                            Cxu_web.project_provider_public saved ) ]))
-           | "provider.delete" -> (
+                            crate::cxu_web::ProjectProviderPublic saved ) ]))
+           "provider.delete" => (
                let provider_id =
                  str_field_default "providerId" "" envelope
                in
-               match Cxu_web.delete_provider provider_id with
-               | Error message -> fail message
-               | Ok () ->
+               match crate::cxu_web::DeleteProvider provider_id {
+               Error message => fail message
+               Ok () =>
                    synced
                      (obj
-                        [ ("type", s "provider.deleted"); ("id", id);
+                        [ ("type", s "provider.deleted"); ("id", Id);
                           ("providerId", s provider_id) ]))
-           | "provider.trash" -> (
+           "provider.trash" => (
                let provider_id =
                  str_field_default "providerId" "" envelope
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+*/

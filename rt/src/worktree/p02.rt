@@ -21,10 +21,10 @@ pub fn run_start_command_in(command: RtAny, cwd: RtAny, source_directory: RtAny,
           let buf = crate::bytes::create len ;
           really_input ic buf 0 len;
           close_in ic;
-          trim (crate::bytes::to_string buf)
+          trim ( crate_::bytes::to_string buf)
         with _ -> ""
       ;
-      /* Platform.Process.spawn: chdir failure is ignored (cwd_optional, as the
+      /* crate::platform::Process.spawn: chdir failure is ignored (cwd_optional, as the
          old child swallowed it), OPENCODE_WORKTREE_* ride in the
          spawn env instead of child putenv, stdout goes to devnull
          and stderr to [err_file] (open failure falls back to the
@@ -46,11 +46,11 @@ pub fn run_start_command_in(command: RtAny, cwd: RtAny, source_directory: RtAny,
             ])
       ;
       let devnull =
-        try Some (rt_unix_openfile crate::platform::process::devnull_path [ Unix.O_WRONLY ] 0o666)
+        try Some (rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_WRONLY ] 0o666)
         with _ -> None
       ;
       let errfd =
-        try Some (rt_unix_openfile err_file [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600)
+        try Some (rt_unix_openfile err_file [ crate::unix::O_WRONLY; crate::unix::O_TRUNC ] 0o600)
         with _ -> None
       ;
       let close_fds () =
@@ -68,19 +68,19 @@ pub fn run_start_command_in(command: RtAny, cwd: RtAny, source_directory: RtAny,
         with
         | pid ->
             close_fds ();
-            (try snd (rt_unix_waitpid [] pid) with _ -> Unix.WEXITED 127)
-        | exception Unix.Unix_error (error, _, _) ->
+            (try snd (rt_unix_waitpid [] pid) with _ -> crate::unix::WEXITED 127)
+        | exception crate::unix::Unix_error (error, _, _) ->
             close_fds ();
             spawn_error = Some (rt_unix_error_message error);
-            Unix.WEXITED 127
+            crate::unix::WEXITED 127
       ;
       let stderr =
         match *spawn_error with Some message -> message | None -> read_stderr ()
       ;
       cleanup ();
       match status with
-      | Unix.WEXITED 0 -> Ok ()
-      | Unix.WEXITED code ->
+      | crate::unix::WEXITED 0 -> Ok ()
+      | crate::unix::WEXITED code ->
           Error
             (Operation
                {
@@ -96,7 +96,7 @@ pub fn run_start_command_in(command: RtAny, cwd: RtAny, source_directory: RtAny,
                {
                  message =
                    "Command failed: bash -lc " + command
-                   + ": Unknown: ChildProcess.exitCode (bash -lc "
+                   + ": Unknown: crate::childprocess::Exitcode (bash -lc "
                    + command + ")";
                  force_required = None;
                })
@@ -124,11 +124,11 @@ pub fn create(service: RtAny, project: project, input: create_input) -> RtAny {
                        surfacing as a 500 defect, not a WorktreeError */
                     if directory = "" then
                       raise
-                        (Unix.Unix_error (Unix.ENOENT, "mkdir", directory));
+                        (crate::unix::Unix_error (crate::unix::ENOENT, "mkdir", directory));
                     mkdir_p directory;
                     if not (is_dir directory) then
                       raise
-                        (Unix.Unix_error (Unix.ENOTDIR, "mkdir", directory));
+                        (crate::unix::Unix_error (crate::unix::ENOTDIR, "mkdir", directory));
                     let name = rt_option_value input.name default: (slug_create ()) ;
                     let pick suffix =
                       let candidate =
@@ -363,7 +363,7 @@ pub fn normalize_path(value: RtAny) -> RtAny {
 pub fn is_windows_root(root: RtAny) -> RtAny {
       rt_string_length root >= 3
       && root[0] = '/'
-      && ((root[1] >= 'a' && root[1] <= 'z')
+      && ((root[1] >= RtAny' && root[1] <= RtAny')
           || (root[1] >= 'A' && root[1] <= 'Z'))
       && root[2] = ':'
 }
@@ -490,7 +490,7 @@ pub fn move_children(parent: RtAny, children: RtAny) -> RtAny {
 /* ---------- /worktrees dialog (dialog-workspaces.tsx) ---------- */
 
 pub enum Selection {
-    Directory({ directory : String; subdirectory : bool }),
+    Directory { directory: String, subdirectory: bool },
     New(String),
 }
 
@@ -548,7 +548,7 @@ pub fn dialog_height(terminal_height: RtAny) -> RtAny {
 }
 
 /* util/path.rs Flavor::relative, as read by the worktrees
-   dialog's contains (dialogs/worktrees.rs, Flavor::NATIVE) and
+   dialogRtAny contains (dialogs/worktrees.rs, Flavor::NATIVE) and
    ui/path.rs abbreviate_home (Flavor::of the home: Windows for
    a drive C:\, C:/ or UNC \\server root, on any host). Windows
    relative compares segments without case and splits on both
@@ -561,7 +561,7 @@ pub fn dialog_height(terminal_height: RtAny) -> RtAny {
    and a Posix backslash in a name read as a separator. */
 pub fn windows_flavor(path: RtAny) -> RtAny {
       (rt_string_length path >= 3
-       && ((path[0] >= 'a' && path[0] <= 'z')
+       && ((path[0] >= RtAny' && path[0] <= RtAny')
            || (path[0] >= 'A' && path[0] <= 'Z'))
        && path[1] = ':' && (path[2] = '\\' || path[2] = '/'))
       || (rt_string_length path >= 2 && path[0] = '\\' && path[1] = '\\')
@@ -570,7 +570,7 @@ pub fn windows_flavor(path: RtAny) -> RtAny {
 pub enum PathDevice {
     No_device,
     Drive(String),
-    Unc(String * String),
+    Unc(String, String),
 }
 
 pub struct ParsedPath {
@@ -597,7 +597,7 @@ pub fn split_segments(windows: RtAny, rest: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn windows_device(path: RtAny) -> RtAny {
       let length = rt_string_length path ;
-      let alpha c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ;
+      let alpha c = (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'Z') ;
       if length >= 2 && alpha path[0] && path[1] = ':' then
         ( Drive (rt_string_sub path 0 2),
           rt_string_sub path 2 (length - 2),
@@ -676,7 +676,7 @@ pub fn fold_segments(keep_up: RtAny, segments: RtAny) -> RtAny {
    ".." segments stands as written; anything else resolves
    alone (an empty relative result is ".", a drive-relative
    path roots on its drive, a rooted Windows path without a
-   device takes the working directory's on a Windows host) */
+   device takes the working directoryRtAny on a Windows host) */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn resolve_one(windows: RtAny, path: RtAny) -> RtAny {
       let parsed = parse_path ~windows path ;
@@ -809,7 +809,7 @@ pub fn dialog_options(roots: Vec<directory_entry>, current_directory: RtAny, ses
                    compare (rt_string_length b.directory) (rt_string_length a.directory))
             |> (function [] -> None | root :: _ -> Some root.directory)
       ;
-      let sorted_roots : directory_entry list =
+      let sorted_roots : Vec<directory_entry> =
         rt_list_stable_sort
           (fun (a : directory_entry) (b : directory_entry) ->
             if Some a.directory = current_root then -1
@@ -916,7 +916,7 @@ pub fn dialog_delete_disabled(roots: Vec<directory_entry>) -> RtAny {
    forceRequired opens the file-changes confirm, then force=true */
 pub enum RemoveStep {
     Arm_confirmation(String),
-    Remove_now({ directory : String; force : bool }),
+    Remove_now { directory: String, force: bool },
     Ignore,
 }
 

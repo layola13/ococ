@@ -391,16 +391,16 @@ pub fn lower_user_content(marker, parts) {
                ;
                let fields =
                  match marker {
-                   Some(cache_control) if !( ! marked) -> => {
-                     marked := true;
+                   Some(cache_control) if !(*marked) => {
+                     *marked = true;
                      fields + vec![("cache_control", cache_control)]
-                 | _ -> fields
-               in
+                 _ => { fields } };
+               
                obj(fields)
-           | crate::ai_core::content_part::Media crate::ai_core::Media { asset, filename, .. } ->
-               lower_media_part(asset, filename)),
-         parts))) } }; } } }
-}
+           crate::ai_core::content_part::Media(crate::ai_core::Media { asset, filename, .. }) => {
+               lower_media_part(asset, filename) } }),
+         parts))) } }; } } 
+
 
 // --- reasoning_details (openai-chat.ts) ---
 // Two dialects: OpenRouter reasoning.* entries replay unmodified
@@ -491,8 +491,8 @@ pub fn detail_identity(detail, name) {
 
 pub fn conflicting_detail_value(previous, current) {
   match (previous, current) {
-  Some(crate::message::Null), _ | _, Some(crate::message::Null) | None, _ | _, None => { false
-  } Some(a), Some(b) => { a != b } }
+  (Some(crate::message::Null), _) | (_, Some(crate::message::Null)) | (None, _) | (_, None) => { false
+  } (Some(a), Some(b)) => { a != b } }
 }
 
 pub fn conflicting_reasoning_details(previous, detail) {
@@ -510,15 +510,15 @@ pub fn conflicting_reasoning_details(previous, detail) {
     (string_field("signature", previous),
       string_field("signature", detail))
   {
-    Some(a), Some(b) => { a != "" && b != "" && a != b
+    (Some(a), Some(b)) => { a != "" && b != "" && a != b
   } _ => { false } }
 }
 
 pub fn merge_detail_value(previous, current) {
   match (previous, current) {
-  Some((crate::message::String(""))), (Some(_) @ value) => { value
-  } (Some(_) @ value), _ => { value
-  } None, value => { value } }
+  (Some(crate::message::String("")), value @ Some(_)) => { value
+  } (value @ Some(_), _) => { value
+  } (None, value) => { value } }
 }
 
 pub fn set_detail_field(name, value, detail) {
@@ -560,63 +560,63 @@ pub fn merge_reasoning_details(previous, detail) {
   if conflicting_reasoning_details(previous, detail) { None
   } else {
   match (string_field("type", previous), string_field("type", detail)) {
-    Some("reasoning.text"), Some("reasoning.text") => {
+    (Some("reasoning.text"), Some("reasoning.text")) => {
       let text =
         option::value((string_field("text", previous)), "")
         + option::value((string_field("text", detail)), "")
       ;
       let merged =
         match (previous, detail) {
-          crate::message::Object(a), crate::message::Object(b) => {
+          (crate::message::Object(a), crate::message::Object(b)) => {
             obj(
               (list::filter((|(key, _)| !( (list::mem_assoc(key, b)))), a)
-              + b) } })
-        ; } _ => { detail
-      in
+              + b)) }
+        _ => { detail } };
+      
       Some(
         (merge_detail_identity(previous, detail,
-           (set_detail_field("text", (str(text)), merged)))) } } })
-  | Some("reasoning.summary"), Some("reasoning.summary") ->
+           (set_detail_field("text", (str(text)), merged))) }
+  (Some("reasoning.summary"), Some("reasoning.summary")) => {
       let summary =
         option::value((string_field("summary", previous)), "")
         + option::value((string_field("summary", detail)), "")
       ;
       let merged =
         match (previous, detail) {
-          crate::message::Object(a), crate::message::Object(b) => {
+          (crate::message::Object(a), crate::message::Object(b)) => {
             obj(
               (list::filter((|(key, _)| !( (list::mem_assoc(key, b)))), a)
-              + b) } })
-        | _ -> detail
-      ;
+              + b)) }
+        _ => { detail } };
+      
       Some(
         (merge_detail_identity(previous, detail,
-           (set_detail_field("summary", (str(summary)), merged)))))
-  | Some("summary"), Some("summary") ->
+           (set_detail_field("summary", (str(summary)), merged))) }
+  (Some("summary"), Some("summary")) => {
       let summary =
         option::value((string_field("summary", previous)), "")
         + option::value((string_field("summary", detail)), "")
       ;
       let merged =
         match (previous, detail) {
-          crate::message::Object(a), crate::message::Object(b) => {
+          (crate::message::Object(a), crate::message::Object(b)) => {
             obj(
               (list::filter((|(key, _)| !( (list::mem_assoc(key, b)))), a)
-              + b) } })
-        | _ -> detail
-      ;
-      Some((set_detail_field("summary", (str(summary)), merged)))
-  | _ -> None
-}
+              + b)) }
+        _ => { detail } };
+      
+      Some(set_detail_field("summary", (str(summary)), merged)) }
+  _ => { None } } } }
+
 
 pub fn append_reasoning_details(result, details) {
   list::fold_left(
   (|result, detail|
     match list::rev(result) {
       [] => { vec![detail]
-    } previous::rest => { (
+    } [previous, rest @ ..] => { (
         match merge_reasoning_details(previous, detail) {
-          Some(merged) => { list::rev((merged::rest))
+          Some(merged) => { list::rev(vec![merged] + rest)
         } None => { result + vec![detail] } }) } }),
   result, details)
 }
@@ -710,9 +710,9 @@ pub fn reasoning_fields(replay, reasoning, reasoning_parts) {
           if replay.require_reasoning { Some("reasoning_content")
           } else { None
         } else if observed_field != None { observed_field
-        } else if (!( fully_structured) } } } }) || replay.require_reasoning
+        } else if !(fully_structured) || replay.require_reasoning {
           Some("reasoning_content")
-        else if
+        } else if
           match details {
             Some(details) => { list::exists(is_kimi, details)
           } None => { false
@@ -760,12 +760,11 @@ pub fn reasoning_fields(replay, reasoning, reasoning_parts) {
        } _ => { vec![] } })
     +
     match (scalar_field, reasoning_text) {
-      Some(field_name), Some(value) if field_name != "reasoning_details" => {
+      (Some(field_name), Some(value)) if field_name != "reasoning_details" => {
         vec![(field_name, str(value))]
     } _ => { vec![]
   } };
-  if !( replay.openrouter }) fields
-  else
+  if !(replay.openrouter) { fields } else {
     let details =
       match list::assoc_opt("reasoning_details", fields) {
         Some((crate::message::Array(items))) => { Some(items)
@@ -779,12 +778,13 @@ pub fn reasoning_fields(replay, reasoning, reasoning_parts) {
         fields)
     ;
     (match details {
-       Some((_::_)) if text != "" => {
+       Some([_, ..]) if text != "" => {
          fields + vec![("reasoning", str(text))]
      } _ => { fields } })
 }
 
 // shared.ts wrapSystemUpdate: XML-escaped wrapper.
+}}}}
 pub fn wrap_system_update(text) {
   let escape =
     string::concat("",

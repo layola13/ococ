@@ -705,3 +705,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         ref_new(None); { let mut write_window_title = | mut escape: String /* RT-TODO: param type */ | {
                                         { mutex_lock(draw_mutex);
                                         fun_protect(((| (): () | {
+// RT-TODO: stitch suffix: closers for the delimiter stack open
+// at this split point (see prefix note); remove on reassembly.
+}, ), ), ); }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }

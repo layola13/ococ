@@ -1,9 +1,9 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn wrap(width: _, text: _) {
+pub fn wrap<T0, T1>(width: T0, text: T1) {
 let text = normalize_line_endings text;
   let width = max 1 width;
-  let split_long word =
+  let split_long = |word|
     let /* RT-TODO: local rec fn */ go s acc =
       if crate::tui::text_width s <= width { list_rev (s  /* RT-TODO: cons */ +  acc)
       } else {
@@ -12,26 +12,26 @@ let text = normalize_line_endings text;
           (string_sub s (string_length head)
              (string_length s - string_length head))
           (head  /* RT-TODO: cons */ +  acc);
-    if word = "" { [ "" ] } else { go word Vec::new();
+    if word == "" { [ "" ] } else { go word Vec::new();
   string_split_on_char '\n' text
-  > concat_map_tail (|line|          if line = "" { [ "" ]
+  concat_map_tail (|line|          if line = "" { [ "" ]
          } else {
            let words = string_split_on_char ' ' line;
            /* incremental candidate width: re-measuring the whole
               candidate per word is O(n^2) on a long streaming
               paragraph */
            let /* RT-TODO: local rec fn */ build current current_w acc = match _arg { /* RT-TODO: function arms/close */
-             Vec::new() => list_rev (current  /* RT-TODO: cons */ +  acc)
+             Vec::new() => list_rev (current  /* RT-TODO: cons */ +  acc),
              word  /* RT-TODO: cons */ +  rest =>                  let word_w = crate::tui::text_width word;
                  let candidate_w =
-                   if current = "" { word_w
+                   if current == "" { word_w
                    } else { current_w + 1 + word_w;
                  if candidate_w <= width {
                    build
                      (if current = "" { word
-                      } else { current + " " + word)
+                      } else { current + " " + word }
                      candidate_w acc rest
-                 } } else { if word_w > width {
+                 } else { if word_w > width {
                    let chunks = split_long word;
                    let head = list_rev (list_tl (list_rev chunks));
                    let last = list_nth chunks (list_length chunks - 1);
@@ -40,19 +40,19 @@ let text = normalize_line_endings text;
                      rest
                  } else { build word word_w (current  /* RT-TODO: cons */ +  acc) rest;
            build "" 0 Vec::new() words
-           > list_filter (|l| l != "" || trim line = ""))
+           list_filter (|l| l != "" || trim line = ""))
 
 /* OpenTUI wrapMode "char": break at the column width regardless
    of word boundaries, explicit newlines kept. */
-}
-pub fn char_wrap(width: _, text: _) {
+}}}}}}}}
+pub fn char_wrap<T0, T1>(width: T0, text: T1) {
 let width = max 1 width;
   string_split_on_char '\n' (normalize_line_endings text)
-  > concat_map_tail (|line|          if line = "" { [ "" ]
+  concat_map_tail (|line|          if line = "" { [ "" ]
          } else {
-           let mut lines = Vec::new();
+           let mut = |lines| Vec::new();
            let cur = buffer_create 64;
-           let mut cur_w = 0;
+           let mut = |cur_w| 0;
            list_iter
              (|segment|                let w = crate::tui_util::string_width segment;
                if cur_w > 0 && cur_w + w > width { {
@@ -64,8 +64,8 @@ let width = max 1 width;
                cur_w = cur_w + w)
              (crate::tui_util::graphemes line);
            list_rev (buffer_contents cur  /* RT-TODO: cons */ +  lines))
-}
-pub fn pad_to(width: _, visible: _, rendered: _) {
+}}}
+pub fn pad_to<T0, T1, T2>(width: T0, visible: T1, rendered: T2) {
 rendered + string_make (max 0 (width - crate::tui::text_width visible)) ' '
 
 /* context/local.tsx agent.color(id): the visible agent's config
@@ -75,36 +75,36 @@ rendered + string_make (max 0 (width - crate::tui::text_width visible)) ' '
    yet) takes colors[0].  AssistantFooter colors by the message's
    own agent, UserMessage's border by the session's agent. */
 }
-pub fn agent_color_of(theme: _, new_designs: _, agent_colors: _, id: _) /* RT-TODO: labelled/optional params */ {
+pub fn agent_color_of<T0, T1, T2, T3>(theme: T0, new_designs: T1, agent_colors: T2, id: T3) /* RT-TODO: labelled/optional params */ {
 let step = if new_designs { 400 } else { 200;
   let colors =
     list_fold_left
       (|acc scale|         let color = crate::tui_theme::hue_get scale step;
-        if list_mem color acc { acc } else { acc + [ color ])
+        if list_mem color acc { acc } else { acc + [ color ] }
       Vec::new() theme.crate::tui_theme::categorical;
-  let fallback index =
+  let fallback = |index|
     match colors { /* RT-TODO: match arms/close */
-    Vec::new() => theme.crate::tui_theme::border_base
+    Vec::new() => theme.crate::tui_theme::border_base,
     _ => list_nth colors (index % list_length colors);
   let /* RT-TODO: local rec fn */ find index = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => fallback 0
-    (agent_id, override)  /* RT-TODO: cons */ +  _ when agent_id = id => (
+    Vec::new() => fallback 0,
+    (agent_id, override)  /* RT-TODO: cons */ +  _ if agent_id = id => (
         match override { /* RT-TODO: match arms/close */
-        Some hex => (
+        Some(hex) => (
             match crate::tui_theme::of_hex hex { /* RT-TODO: match arms/close */
-            color => color
-            exception Invalid_argument _ => fallback index)
-        None => fallback index)
+            color => color,
+            exception Invalid_argument _ => fallback index),
+        None => fallback index),
     _  /* RT-TODO: cons */ +  rest => find (index + 1) rest;
   find 0 agent_colors
 
 /* --- spinner / interrupt hint --- */
-}
-pub fn spinner_line(color: _, true: _, theme: _, ui_theme: _, default: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, fg: _, label: _) /* RT-TODO: labelled/optional params */ {
-let fg = option_value fg ~default:theme.crate::tui_theme::text_muted;
+}}}}}}
+pub fn spinner_line<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, animations: T5, not: T6, c_policy: T7, minimal_ui: T8, frame: T9, fg: T10, label: T11) /* RT-TODO: labelled/optional params */ {
+let fg = option_value fg theme.crate::tui_theme::text_muted;
   let glyph = if animations { spinner_frame frame } else { "⋯";
   let text = if label = "" { glyph } else { glyph + " " + label;
-  styled ~color fg text
+  styled color fg text
 
 /* component/prompt/index.tsx InterruptHint: "esc interrupt",
    armed (first esc, 5s window) "esc again to interrupt". */
@@ -112,7 +112,7 @@ let fg = option_value fg ~default:theme.crate::tui_theme::text_muted;
    holdStart 30, holdEnd 9, interval 40ms, trail 6, inactive
    \u{2b1d} / active \u{25a0}, agent color (prompt/index.tsx
    spinnerDef, marginLeft 1, gap 1 before esc interrupt) */
-}
+}}}
 pub fn knight_rider_width() {
 8
 }
@@ -127,40 +127,40 @@ pub fn knight_rider_total_frames() {
    0.6 * fadeFactor (hold: linear to minAlpha, movement: linear
    from minAlpha). Alpha composites over background.base. */
 }
-pub fn knight_rider_state(frame: _) {
+pub fn knight_rider_state<T0>(frame: T0) {
 let f =
     ((frame % knight_rider_total_frames) + knight_rider_total_frames)
     % knight_rider_total_frames;
   if f < 8 { (f, true, false, 0, 0, f, 8)
-  } } else { if f < 17 { (7, true, true, f - 8, 9, 0, 0)
-  } } else { if f < 24 { (6 - (f - 17), false, false, 0, 0, f - 17, 7)
-  } else { (0, false, true, f - 24, 30, 0, 0)
-}
-pub fn knight_rider_position(frame: _) {
+  } else { if f < 17 { (7, true, true, f - 8, 9, 0, 0)
+  } else { if f < 24 { (6 - (f - 17), false, false, 0, 0, f - 17, 7)
+  } else { (0, false, true, f - 24, 30, 0, 0 }
+}}}
+pub fn knight_rider_position<T0>(frame: T0) {
 let pos, forward, _, _, _, _, _ = knight_rider_state frame;
   (pos, forward)
 }
-pub fn knight_rider_line(color: _, true: _, theme: _, ui_theme: _, default: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, fg: _) /* RT-TODO: labelled/optional params */ {
-if not animations { styled ~color theme.crate::tui_theme::text_muted "[\u{22ef}]"
+pub fn knight_rider_line<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, animations: T5, not: T6, c_policy: T7, minimal_ui: T8, frame: T9, fg: T10) /* RT-TODO: labelled/optional params */ {
+if !animations { styled color theme.crate::tui_theme::text_muted "[\u{22ef}]"
   } else {
     let fg =
       option_value fg
-        ~default:
-          (agent_color_of theme ~new_designs:true ~agent_colors:Vec::new() "build");
+        
+          (agent_color_of theme true Vec::new() "build");
     let pos, forward, holding, hold_progress, hold_total, move_progress,
         move_total =
       knight_rider_state frame;
     let fade =
       if holding && hold_total > 0 {
         max 0.3 (1. - (float_of_int hold_progress / float_of_int hold_total * 0.7))
-      } } else { if (not holding) && move_total > 0 {
+      } else { if (!holding) && move_total > 0 {
         0.3
         + (float_of_int move_progress
             / float_of_int (max 1 (move_total - 1))
             * 0.7)
       } else { 1.;
-    let composite alpha brightness =
-      let bright channel =
+    let composite = |alpha, brightness|
+      let bright = |channel|
         min 255 (int_of_float (float_round (float_of_int channel * brightness)));
       crate::tui_theme::tint theme.crate::tui_theme::background_base
         (crate::tui_theme::rgb (bright fg.r) (bright fg.g) (bright fg.b))
@@ -169,28 +169,28 @@ if not animations { styled ~color theme.crate::tui_theme::text_muted "[\u{22ef}]
         let index = if holding { dist + hold_progress } else { dist;
         if index >= 0 && index < 6 {
           let alpha, brightness =
-            if index = 0 { (1., 1.)
-            } } else { if index = 1 { (0.9, 1.15)
+            if index == 0 { (1., 1.)
+            } else { if index = 1 { (0.9, 1.15)
             } else { (float_pow 0.65 (float_of_int (index - 1)), 1.);
-          styled ~color (composite alpha brightness) "\u{25a0}"
-        } else { styled ~color (composite (0.6 * fade) 1.) "\u{2b1d}")
-    > string_concat ""
-}
-pub fn interrupt_hint(color: _, true: _, theme: _, ui_theme: _, default: _, armed: _) /* RT-TODO: labelled/optional params */ {
+          styled color (composite alpha brightness) "\u{25a0}"
+        } else { styled color (composite (0.6 * fade) 1.) "\u{2b1d}" }
+    string_concat ""
+}}}}}}}}
+pub fn interrupt_hint<T0, T1, T2, T3, T4, T5>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, armed: T5) /* RT-TODO: labelled/optional params */ {
 let warning = theme.crate::tui_theme::text_feedback_warning.base;
   if armed {
-    styled ~color warning "esc"
-    + " " + styled ~color warning "again to interrupt"
+    styled color warning "esc"
+    + " " + styled color warning "again to interrupt"
   } else {
-    styled ~color theme.crate::tui_theme::text_base "esc"
-    + " " + styled ~color theme.crate::tui_theme::text_muted "interrupt"
+    styled color theme.crate::tui_theme::text_base "esc"
+    + " " + styled color theme.crate::tui_theme::text_muted "interrupt"
 
 /* The running footer's left status as plain text, for width
    accounting beside the styled form: marginLeft 1, the spinner
    (8 cells, or the 3-cell "[⋯]" fallback with animations off),
    gap 1, then the interrupt hint. */
-}
-pub fn interrupt_status_visible(animations: _, armed: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn interrupt_status_visible<T0, T1>(animations: T0, armed: T1) /* RT-TODO: labelled/optional params */ {
 string_make (1 + (if animations { knight_rider_width } else { 3) + 1) ' '
   + if armed { "esc again to interrupt" } else { "esc interrupt"
 
@@ -198,36 +198,36 @@ string_make (1 + (if animations { knight_rider_width } else { 3) + 1) ' '
 
 /* visible width of a styled string (ANSI SGR sequences are
    zero-width) */
-}
-pub fn visible_width(s: _) {
+}}}
+pub fn visible_width<T0>(s: T0) {
 let n = string_length s;
   let buf = buffer_create n;
   let /* RT-TODO: local rec fn */ go i =
     if i < n {
-      if s.[i] = '\027' && i + 1 < n && s.[i + 1] = '[' { {
+      if s[i] == '\027' && i + 1 < n && s[i + 1] = '[' { {
         let /* RT-TODO: local rec fn */ stop j =
           if j >= n { n
-          } } else { if s.[j] >= '@' && s.[j] <= '~' { j + 1
-          } else { stop (j + 1);
+          } else { if s[j] >= '@' && s[j] <= '~' { j + 1
+          } else { stop (j + 1),
         go (stop (i + 2))
-      }
-      } } else { if s.[i] = '\002' || s.[i] = '\005' { {
+}
+      else { if s[i] = '\002' || s[i] = '\005' { {
         /* session-link click marker \002<id>\003 .. \004 and
            file-link marker \005<path>\006 .. \004: zero
            visible width, like SGR */
         match
           string_index_from_opt s (i + 1)
-            (if s.[i] = '\002' { '\003' } else { '\006')
+            (if s[i] = '\002' { '\003' } else { '\006' }
         with
-        Some stop => go (stop + 1)
+        Some(stop) => go (stop + 1),
         None => go (i + 1)
-      }
-      } } else { if s.[i] = '\004' { go (i + 1)
+}
+      else { if s[i] = '\004' { go (i + 1)
       } else { {
-        buffer_add_char buf s.[i];
+        buffer_add_char buf s[i],
         go (i + 1)
-      };
-  go 0;
+      },
+  go 0,
   crate::tui::text_width (buffer_contents buf)
 
 /* ANSI-aware word wrap: [s] is already inline-rendered (styled
@@ -236,10 +236,11 @@ let n = string_length s;
    source. A split inside a styled span closes it with reset and
    reopens the same SGR on the next line. Over-long words are
    hard-split. */
-}
-pub fn wrap_styled(width: _, s: _) {
-let width = max 1 width;
-  let n = string_length s;
+}}}}}}}
+}}
+pub fn wrap_styled<T0, T1>(width: T0, s: T1) {
+let width = max 1 width,
+  let n = string_length s,
   /* Segment representation: a word is a contiguous slice of [s]
      partitioned into SGR sequences and plain text runs, each
      referenced by (offset, length) into [s] -- no per-character
@@ -253,184 +254,184 @@ let width = max 1 width;
   /* width of one codepoint as [Tui.text_width] of the single
      character: ZWJ/keycap/regional-indicator take the grapheme
      path and measure 2 even alone */
-  let char_width cp =
-    if cp = 0x200D || cp = 0x20E3 || (cp >= 0x1F1E6 && cp <= 0x1F1FF) { 2
-    } else { crate::tui_util::cp_width cp;
+  let char_width = |cp|
+    if cp == 0x200D || cp = 0x20E3 || (cp >= 0x1F1E6 && cp <= 0x1F1FF) { 2
+    } else { crate::tui_util::cp_width cp,
   /* ASCII fast path: [Tui_util.decode] allocates a tuple and
      two closures per call, which dominated allocation once the
      atoms were gone. Width matches [cp_width] below 0x80
      (CR/LF measure 1, other controls 0). */
-  let ascii_width b =
-    if b = 0 || (b < 0x20 && b != 0x0D && b != 0x0A) || b = 0x7F { 0
-    } else { 1;
-  let mut step_ref = 1;
-  let mut cw_ref = 1;
-  let decode_at i =
-    let b = char_code s.[i];
+  let ascii_width = |b|
+    if b == 0 || (b < 0x20 && b != 0x0D && b != 0x0A) || b = 0x7F { 0
+    } else { 1,
+  let mut = |step_ref| 1,
+  let mut = |cw_ref| 1,
+  let decode_at = |i|
+    let b = char_code s[i],
     if b < 0x80 { {
-      step_ref = 1;
+      step_ref = 1,
       cw_ref = ascii_width b
-    }
-    } else { {
-      let cp, step = crate::tui_util::decode s i;
-      step_ref = max 1 step;
+}
+    else { {
+      let cp, step = crate::tui_util::decode s i,
+      step_ref = max 1 step,
       cw_ref = char_width cp
-    };
-  let mut lines = Vec::new();
-  let cur_buf = buffer_create 128;
-  let mut cur_set = false;
-  let mut cur_w = 0;
+    },
+  let mut = |lines| Vec::new(),
+  let cur_buf = buffer_create 128,
+  let mut = |cur_set| false,
+  let mut = |cur_w| 0,
   let push_line () =
-    if cur_set { lines: buffer_contents cur_buf  /* RT-TODO: cons */ +  lines;
-    buffer_clear cur_buf;
-    cur_set = false;
-    cur_w = 0;
+    if cur_set { lines: buffer_contents cur_buf  /* RT-TODO: cons */ +  lines,
+    buffer_clear cur_buf,
+    cur_set = false,
+    cur_w = 0,
   /* hard-split one word's segments into chunks of <= width
      visible columns, carrying the active SGR across chunks.
      Segments are (is_sgr, offset, length, visible width) in
      reverse order. */
-  let split_word ~first segs_rev =
-    let mut chunks = Vec::new();
-    let buf = buffer_create 128;
-    let mut buf_set = false;
-    let mut chunk_w = 0;
-    let mut limit = first;
-    let mut active = None;
+  let split_word = |first, segs_rev|
+    let mut = |chunks| Vec::new(),
+    let buf = buffer_create 128,
+    let mut = |buf_set| false,
+    let mut = |chunk_w| 0,
+    let mut = |limit| first,
+    let mut = |active| None,
     let close_chunk () =
       (match active { /* RT-TODO: match arms/close */
-       Some _ => buffer_add_string buf "\027[0m"
-       None => ());
-      chunks = buffer_contents buf  /* RT-TODO: cons */ +  chunks;
-      buffer_clear buf;
-      buf_set = false;
-      chunk_w = 0;
+       Some(_) => buffer_add_string buf "\027[0m",
+       None => ()),
+      chunks = buffer_contents buf  /* RT-TODO: cons */ +  chunks,
+      buffer_clear buf,
+      buf_set = false,
+      chunk_w = 0,
       match active { /* RT-TODO: match arms/close */
-      Some (off, len) =>           buffer_add_substring buf s off len;
+      Some (off, len) =>           buffer_add_substring buf s off len,
           buf_set = true
-      None => ();
+      None => (),
     list_iter
       (|(is_sgr, off, len, w)|         if is_sgr { {
-          if len = 4 && string_sub s off len = "\027[0m" {
+          if len == 4 && string_sub s off len = "\027[0m" {
             active = None
-          } else { active: Some (off, len);
-          buffer_add_substring buf s off len;
+          } else { active: Some (off, len),
+          buffer_add_substring buf s off len,
           buf_set = true
-        }
-        } } else { if chunk_w + w <= limit { {
-          buffer_add_substring buf s off len;
-          buf_set = true;
+}
+        else { if chunk_w + w <= limit { {
+          buffer_add_substring buf s off len,
+          buf_set = true,
           chunk_w = chunk_w + w
-        }
-        } else { {
+}
+        else { {
           /* scan the run character by character, batching the
              bytes between chunk breaks into single substrings */
-          let stop = off + len;
-          let mut slice = off;
-          let mut i = off;
+          let stop = off + len,
+          let mut = |slice| off,
+          let mut = |i| off,
           while i < stop {
-            decode_at i;
-            let step = step_ref;
-            let cw = cw_ref;
+            decode_at i,
+            let step = step_ref,
+            let cw = cw_ref,
             if chunk_w + cw > limit && chunk_w > 0 { {
               if i > slice {
-                buffer_add_substring buf s slice (i - slice);
-              buf_set = true;
-              close_chunk ();
-              limit = width;
+                buffer_add_substring buf s slice (i - slice),
+              buf_set = true,
+              close_chunk (),
+              limit = width,
               slice = i
-            };
-            chunk_w = chunk_w + cw;
+            },
+            chunk_w = chunk_w + cw,
             i = i + step
-          };
+          },
           if stop > slice { {
-            buffer_add_substring buf s slice (stop - slice);
+            buffer_add_substring buf s slice (stop - slice),
             buf_set = true
-          }
+}
         })
-      (list_rev segs_rev);
-    if buf_set { chunks: buffer_contents buf  /* RT-TODO: cons */ +  chunks;
-    list_rev chunks;
-  let contains_url start len =
-    let stop = start + len - 3;
+      (list_rev segs_rev),
+    if buf_set { chunks: buffer_contents buf  /* RT-TODO: cons */ +  chunks,
+    list_rev chunks,
+  let contains_url = |start, len|
+    let stop = start + len - 3,
     let /* RT-TODO: local rec fn */ go i =
       i <= stop
-      && ((s.[i] = ':' && s.[i + 1] = '/' && s.[i + 2] = '/') || go (i + 1));
-    go start;
-  let mut saw_word = false;
-  let process_word start len w segs_rev =
-    saw_word = true;
+      && ((s[i] = ':' && s[i + 1] = '/' && s[i + 2] = '/') || go (i + 1)),
+    go start,
+  let mut = |saw_word| false,
+  let process_word = |start, len, w, segs_rev|
+    saw_word = true,
     if
       w > width
       || (cur_set && cur_w + 1 + w > width && contains_url start len)
-    then {
+    { { }
       /* a long word (or URL) fills the rest of the current
          line before breaking, as the original wrap does */
       let first =
-        if not cur_set { width } else { max 1 (width - cur_w - 1);
-      let chunks = split_word ~first segs_rev;
+        if !cur_set { width } else { max 1 (width - cur_w - 1),
+      let chunks = split_word first segs_rev,
       match chunks { /* RT-TODO: match arms/close */
-      Vec::new() => ()
-      head  /* RT-TODO: cons */ +  tail =>           if not cur_set { lines: head  /* RT-TODO: cons */ +  lines
+      Vec::new() => (),
+      head  /* RT-TODO: cons */ +  tail =>           if !cur_set { lines: head  /* RT-TODO: cons */ +  lines
           } else { {
-            buffer_add_char cur_buf ' ';
-            buffer_add_string cur_buf head;
-            lines = buffer_contents cur_buf  /* RT-TODO: cons */ +  lines;
-            buffer_clear cur_buf;
-            cur_set = false;
+            buffer_add_char cur_buf ' ',
+            buffer_add_string cur_buf head,
+            lines = buffer_contents cur_buf  /* RT-TODO: cons */ +  lines,
+            buffer_clear cur_buf,
+            cur_set = false,
             cur_w = 0
-          };
+          },
           (match list_rev tail { /* RT-TODO: match arms/close */
-           Vec::new() =>                cur_set = false;
+           Vec::new() =>                cur_set = false,
                cur_w = 0
-           last  /* RT-TODO: cons */ +  rest_rev =>                list_iter (|c| lines = c  /* RT-TODO: cons */ +  lines) (list_rev rest_rev);
-               buffer_clear cur_buf;
-               buffer_add_string cur_buf last;
-               cur_set = true;
+           last  /* RT-TODO: cons */ +  rest_rev =>                list_iter (|c| lines = c  /* RT-TODO: cons */ +  lines) (list_rev rest_rev),
+               buffer_clear cur_buf,
+               buffer_add_string cur_buf last,
+               cur_set = true,
                cur_w = visible_width last)
-    }
-    } } else { if not cur_set { {
-      buffer_add_substring cur_buf s start len;
-      cur_set = true;
+}
+    else { if !cur_set { {
+      buffer_add_substring cur_buf s start len,
+      cur_set = true,
       cur_w = w
-    }
-    } } else { if cur_w + 1 + w <= width { {
-      buffer_add_char cur_buf ' ';
-      buffer_add_substring cur_buf s start len;
+}
+    else { if cur_w + 1 + w <= width { {
+      buffer_add_char cur_buf ' ',
+      buffer_add_substring cur_buf s start len,
       cur_w = cur_w + 1 + w
-    }
-    } else { {
-      push_line ();
-      buffer_add_substring cur_buf s start len;
-      cur_set = true;
+}
+    else { {
+      push_line (),
+      buffer_add_substring cur_buf s start len,
+      cur_set = true,
       cur_w = w
-    };
+    },
   /* scan: split into words on visible spaces; a run of spaces
      is one separator, as in [wrap] */
-  let mut segs = Vec::new();
-  let mut word_start = 0;
-  let mut word_end = 0;
-  let mut word_w = 0;
-  let mut run_start = (-1);
-  let mut run_w = 0;
-  let flush_run upto =
+  let mut = |segs| Vec::new(),
+  let mut = |word_start| 0,
+  let mut = |word_end| 0,
+  let mut = |word_w| 0,
+  let mut = |run_start| (-1),
+  let mut = |run_w| 0,
+  let flush_run = |upto|
     if run_start >= 0 { {
       if upto > run_start {
-        segs = (false, run_start, upto - run_start, run_w)  /* RT-TODO: cons */ +  segs;
-      run_start = -1;
+        segs = (false, run_start, upto - run_start, run_w)  /* RT-TODO: cons */ +  segs,
+      run_start = -1,
       run_w = 0
-    };
+    },
   let flush_word () =
     if segs != Vec::new() { {
-      process_word word_start (word_end - word_start) word_w segs;
-      segs = Vec::new();
+      process_word word_start (word_end - word_start) word_w segs,
+      segs = Vec::new(),
       word_w = 0
-    };
+    },
   let /* RT-TODO: local rec fn */ scan i =
     if i < n {
       if
-        (s.[i] = '\002' && string_index_from_opt s (i + 1) '\003' != None)
-        || (s.[i] = '\005' && string_index_from_opt s (i + 1) '\006' != None)
-      then {
+        (s[i] = '\002' && string_index_from_opt s (i + 1) '\003' != None)
+        || (s[i] = '\005' && string_index_from_opt s (i + 1) '\006' != None)
+      { { }
         /* session/file-link click marker: zero-width segment kept
            atomic with its word (split_word reopens it on the
            next chunk like an SGR, so a wrapped link still
@@ -438,52 +439,52 @@ let width = max 1 width;
         let j =
           option_get
             (string_index_from_opt s (i + 1)
-               (if s.[i] = '\002' { '\003' } else { '\006'))
-          + 1;
-        flush_run i;
-        if segs = Vec::new() { word_start: i;
-        segs = (true, i, j - i, 0)  /* RT-TODO: cons */ +  segs;
-        word_end = j;
+               (if s[i] = '\002' { '\003' } else { '\006') }
+          + 1,
+        flush_run i,
+        if segs == Vec::new() { word_start: i,
+        segs = (true, i, j - i, 0)  /* RT-TODO: cons */ +  segs,
+        word_end = j,
         scan j
-      }
-      } } else { if s.[i] = '\027' && i + 1 < n && s.[i + 1] = '[' { {
+}
+      else { if s[i] = '\027' && i + 1 < n && s[i + 1] = '[' { {
         let /* RT-TODO: local rec fn */ stop j =
           if j >= n { n
-          } } else { if s.[j] >= '@' && s.[j] <= '~' { j + 1
-          } else { stop (j + 1);
-        let j = stop (i + 2);
-        flush_run i;
-        if segs = Vec::new() { word_start: i;
-        segs = (true, i, j - i, 0)  /* RT-TODO: cons */ +  segs;
-        word_end = j;
+          } else { if s[j] >= '@' && s[j] <= '~' { j + 1
+          } else { stop (j + 1),
+        let j = stop (i + 2),
+        flush_run i,
+        if segs == Vec::new() { word_start: i,
+        segs = (true, i, j - i, 0)  /* RT-TODO: cons */ +  segs,
+        word_end = j,
         scan j
-      }
-      } } else { if s.[i] = ' ' { {
-        flush_run i;
-        flush_word ();
+}
+      else { if s[i] = ' ' { {
+        flush_run i,
+        flush_word (),
         scan (i + 1)
-      }
-      } else { {
-        decode_at i;
-        let step = step_ref;
+}
+      else { {
+        decode_at i,
+        let step = step_ref,
         if run_start < 0 { {
-          run_start = i;
-          if segs = Vec::new() { word_start: i
-        };
-        let cw = cw_ref;
-        run_w = run_w + cw;
-        word_w = word_w + cw;
-        word_end = min n (i + step);
+          run_start = i,
+          if segs == Vec::new() { word_start: i
+        },
+        let cw = cw_ref,
+        run_w = run_w + cw,
+        word_w = word_w + cw,
+        word_end = min n (i + step),
         scan (i + step)
-      };
-  scan 0;
-  flush_run n;
-  flush_word ();
-  if not saw_word { [ "" ]
+      },
+  scan 0,
+  flush_run n,
+  flush_word (),
+  if !saw_word { [ "" ]
   } else { {
-    push_line ();
+    push_line (),
     list_rev lines
-  }
+}
 
 /* Inline spans, mirroring the tree-sitter markdown captures the
    original <markdown conceal> renders (theme syntax.ts rules):
@@ -503,18 +504,19 @@ let width = max 1 width;
    links: when a label holds an inline/full-reference link (or an
    autolink), the inner link wins and the outer brackets are
    literal text; an image in a label is not a link and stays. */
-}
-pub type InlineCtx = crate::tui_theme::color , bool , bool , bool , bool;
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}
+pub type InlineCtx = crate::tui_theme::color , bool , bool , bool , bool,
 pub enum InlineNode {
     INAtom(String , (inline_ctx -> String)),
-    INEm(String , Vec<inline_node>),
-    INStrong(String , Vec<inline_node>),
+    INEm(String , Vec<InlineNode>),
+    INStrong(String , Vec<InlineNode>),
     INDelim(u8 , i64 ref , bool , bool),
 }
 pub type InlineDll<A> = {
-  mutable dll_node : _;
-  mutable dll_prev : _ Option<inline_dll>;
-  mutable dll_next : _ Option<inline_dll>;
+  mutable dll_node : String,
+  mutable dll_prev : _ Option<InlineDll>,
+  mutable dll_next : _ Option<InlineDll>,
 }
 
 /* session-link.ts labelOf: [Some label] paints the mention as
@@ -522,15 +524,15 @@ pub type InlineDll<A> = {
    [None] (current/archived/missing session) stays a plain ID.
    Only the markdown mounts the original attaches
    useSessionLinks to (assistant text part, compaction body)
-   pass a resolver; every other caller renders IDs plain. */;
-pub type SessionLabel = String -> Option<String>
+   pass a resolver; every other caller renders IDs plain. */,
+pub type SessionLabel = Box<dyn Fn(String) -> Option<String>
 
 /* File-path click preview (user addition): [Some path] paints
    the candidate as a link to the resolved absolute [path];
    [None] (missing file, URL) stays plain text. Only mounts
-   that pass a resolver link paths. */;
-pub type FileLink = String -> Option<String>;
-pub fn dest_is_punct(c: _) {
+   that pass a resolver link paths. */>,
+pub type FileLink = Box<dyn Fn(String) -> Option<String>>,
+pub fn dest_is_punct<T0>(c: T0) {
 string_contains "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~" c
 
 /* CommonMark link destination: backslash escapes of
@@ -540,38 +542,38 @@ string_contains "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~" c
    non-punctuation stays literal.  Source mode keeps the raw
    inside text, so this only affects the rendered url. */
 }
-pub fn decode_link_dest(dest: _) {
-let len = string_length dest;
-  let buf = buffer_create len;
-  let entity i =
-    let alnum c =
+pub fn decode_link_dest<T0>(dest: T0) {
+let len = string_length dest,
+  let buf = buffer_create len,
+  let entity = |i|
+    let alnum = |c|
       (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-      || (c >= '0' && c <= '9');
-    if i + 2 < len && dest.[i + 1] = '#' {
+      || (c >= '0' && c <= '9'),
+    if i + 2 < len && dest[i + 1] == '#' {
       let hex =
-        i + 3 < len && (dest.[i + 2] = 'x' || dest.[i + 2] = 'X');
-      let start = if hex { i + 3 } else { i + 2;
-      let digit c =
+        i + 3 < len && (dest[i + 2] = 'x' || dest[i + 2] = 'X'),
+      let start = if hex { i + 3 } else { i + 2,
+      let digit = |c|
         if c >= '0' && c <= '9' { Some (char_code c - 48)
-        } } else { if hex && c >= 'a' && c <= 'f' {
+        } else { if hex && c >= 'a' && c <= 'f' {
           Some (char_code c - 87)
-        } } else { if hex && c >= 'A' && c <= 'F' {
+        } else { if hex && c >= 'A' && c <= 'F' {
           Some (char_code c - 55)
-        } else { None;
+        } else { None,
       let /* RT-TODO: local rec fn */ go j acc count =
         if j < len {
-          match digit dest.[j] { /* RT-TODO: match arms/close */
-          Some d when count < (if hex { 6 } else { 7) =>               go (j + 1) ((acc * if hex { 16 } else { 10) + d)
+          match digit dest[j] { /* RT-TODO: match arms/close */
+          Some(d) if count < (if hex { 6 } else { 7) =>               go (j + 1) ((acc * if hex { 16 } else { 10) + d }
                 (count + 1)
           _ => (j, acc, count)
-        } else { (j, acc, count);
-      let j, cp, count = go start 0 0;
-      if count > 0 && j < len && dest.[j] = ';' {
+        } else { (j, acc, count),
+      let j, cp, count = go start 0 0,
+      if count > 0 && j < len && dest[j] == ',' {
         let cp =
-          if cp = 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { 0xFFFD
-          } else { cp;
-        let b = buffer_create 4;
-        buffer_add_utf_8_uchar b (uchar::of_int cp);
+          if cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { 0xFFFD
+          } else { cp,
+        let b = buffer_create 4,
+        buffer_add_utf_8_uchar b (uchar::of_int cp),
         Some
           ( (if cp = 9 || cp = 10 || cp = 13 { " "
              } else { buffer_contents b),
@@ -579,32 +581,32 @@ let len = string_length dest;
       } else { None
     } else {
       let /* RT-TODO: local rec fn */ scan j =
-        if j < len && alnum dest.[j] { scan (j + 1) } else { j;
-      let j = scan (i + 1);
-      if j > i + 1 && j < len && dest.[j] = ';' {
+        if j < len && alnum dest[j] { scan (j + 1) } else { j,
+      let j = scan (i + 1),
+      if j > i + 1 && j < len && dest[j] == ',' {
         option_map
           (|rep|             ( string_map
                 (|c|                   if c = '\t' || c = '\n' || c = '\r' { ' '
-                  } else { c)
+                  } else { c }
                 rep,
               j + 1 ))
           (crate::html_entities::lookup (string_sub dest (i + 1) (j - i - 1)))
-      } else { None;
+      } else { None,
   let /* RT-TODO: local rec fn */ go i =
     if i < len {
-      if dest.[i] = '\\' && i + 1 < len && dest_is_punct dest.[i + 1] { (
-        buffer_add_char buf dest.[i + 1];
+      if dest[i] == '\\' && i + 1 < len && dest_is_punct dest[i + 1] { (
+        buffer_add_char buf dest[i + 1],
         go (i + 2))
-      } } else { if dest.[i] = '&' {
+      } else { if dest[i] = '&' {
         match entity i { /* RT-TODO: match arms/close */
-        Some (rep, after) =>             buffer_add_string buf rep;
+        Some (rep, after) =>             buffer_add_string buf rep,
             go after
-        None =>             buffer_add_char buf dest.[i];
+        None =>             buffer_add_char buf dest[i],
             go (i + 1)
       } else { (
-        buffer_add_char buf dest.[i];
-        go (i + 1));
-  go 0;
+        buffer_add_char buf dest[i],
+        go (i + 1)),
+  go 0,
   buffer_contents buf
 
 /* Link reference definitions collected for one markdown
@@ -613,19 +615,21 @@ let len = string_length dest;
    internal whitespace (soft/hard break sentinels included) to
    one space, trims, and ASCII case-folds, so [The  Report],
    [the report] and a label spanning lines all match. */
-}
-pub type LinkRefs = (String , String) list;
-pub fn normalize_ref_label(label: _) {
-let buf = buffer_create (string_length label);
-  let mut pending_space = false;
+}}}}}}}}}}}}}}}}}}
+pub type LinkRefs = Vec<(String , String)>,
+pub fn normalize_ref_label<T0>(label: T0) {
+let buf = buffer_create (string_length label),
+  let mut = |pending_space| false,
   string_iter
     (|c|       if c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\001' {
         pending_space = buffer_length buf > 0
       } else { {
-        if pending_space { buffer_add_char buf ' ';
-        pending_space = false;
+        if pending_space { buffer_add_char buf ' ',
+        pending_space = false,
         buffer_add_char buf c
       })
-    label;
+    label,
   string_lowercase_ascii (buffer_contents buf)
 }
+
+}}

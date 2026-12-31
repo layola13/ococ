@@ -9,7 +9,7 @@ pub fn stream_turn_cont2() -> RtAny {
                          message_id: ""
                          progress: (fun metadata ->
                            emit
-                             (Turn.Tool_progress
+                             (crate::turn::Tool_progress
                                 { id = "simulated"; metadata })))
                     extra_tools: 
                       (match frontend_context with
@@ -33,7 +33,7 @@ pub fn stream_turn_cont2() -> RtAny {
                     ()
                 in
                 active_tool_message_id = Some message_id;
-                let result =
+                let result_ =
                   crate::fun::protect
                     finally: (fun () -> active_tool_message_id = None)
                     (fun () ->
@@ -51,7 +51,7 @@ pub fn stream_turn_cont2() -> RtAny {
                 rt_list_iter
                   (fun (settled : crate::tool_loop::settled) ->
                     emit
-                      (Turn.Tool_result
+                      (crate::turn::Tool_result
                          {
                            id = settled.call.id;
                            name = settled.call.name;
@@ -60,19 +60,19 @@ pub fn stream_turn_cont2() -> RtAny {
                              (match
                                 crate::tool_loop::tool_result_json settled
                               with
-                              | Message.Object fields -> (
+                              | crate::message::Object fields -> (
                                   match rt_list_assoc_opt "result" fields with
                                   | Some result -> result
-                                  | None -> Message.Null)
-                              | _ -> Message.Null);
+                                  | None -> crate::message::Null)
+                              | _ -> crate::message::Null);
                            providerExecuted = None;
                            native = None;
                            metadata =
                              (let own =
                                 match settled.outcome with
-                                | Tool_loop.Completed { metadata; _ } ->
+                                | crate::tool_loop::Completed { metadata; _ } ->
                                     metadata
-                                | Tool_loop.Failed _ | Tool_loop.Declined ->
+                                | crate::tool_loop::Failed _ | crate::tool_loop::Declined ->
                                     None
                               in
                               match
@@ -94,7 +94,7 @@ pub fn stream_turn_cont2() -> RtAny {
                      STEP_INTERRUPTED; the footer renders
                      "· interrupted" and suppresses the Error row. */
                   Error
-                    (crate::session_runner::provider_error
+                    ( crate_::session_runner::provider_error
                        {
                          crate::message::type_ = "aborted";
                          message = "Step interrupted";
@@ -109,7 +109,7 @@ pub fn stream_turn_cont2() -> RtAny {
                   let settled_content =
                     rt_list_map
                       (function
-                        | Message.Tool tool as content -> (
+                        | crate::message::Tool tool as content -> (
                             let rec take acc = function
                               | [] -> None
                               | (s : crate::tool_loop::settled) :: rest
@@ -128,19 +128,19 @@ pub fn stream_turn_cont2() -> RtAny {
                     crate::message::assistant id: message_id agent: agent.id ~model
                       time_first_token: turn.time_first_token
                       time_streamed: turn.time_streamed
-                      time_completed: (crate::message::now_ms ())
+                      time_completed: ( crate_::message::now_ms ())
                       finish: 
-                        (crate::turn::finish_reason_to_string turn.finish.reason)
+                        ( crate_::turn::finish_reason_to_string turn.finish.reason)
                       tokens: turn.tokens settled_content
                   in
                   /* Intermediate step settles into the session (and
                      the store) now, as the original runner persists
                      each step message; the surface fold holds only
                      the final step, which the caller settles. */
-                  ignore (crate::session::add_message session assistant);
+                  ignore ( crate_::session::add_message session assistant);
                   persist_session ctx session;
                   step_loop boundary: true (step + 1)
-                else if turn.finish.reason = Turn.Length then
+                else if turn.finish.reason = crate::turn::Length then
                   /* runner/llm.ts OutputLimit: length without tool
                      continuation injects the synthetic continue prompt
                      and reruns the same step; three length finishes in
@@ -148,8 +148,8 @@ pub fn stream_turn_cont2() -> RtAny {
                   let recent =
                     crate::session::history session
                     |> rt_list_filter_map (function
-                         | Message.User _ -> Some Poly::User
-                         | Message.Assistant { finish; _ } ->
+                         | crate::message::User _ -> Some Poly::User
+                         | crate::message::Assistant { finish; _ } ->
                              Some (Poly::Assistant finish)
                          | _ -> None)
                     |> rt_list_rev
@@ -163,7 +163,7 @@ pub fn stream_turn_cont2() -> RtAny {
                   in
                   if streak >= 2 then
                     Error
-                      (crate::session_runner::provider_error
+                      ( crate_::session_runner::provider_error
                          {
                            crate::message::type_ = "output-limit";
                            message =
@@ -192,29 +192,29 @@ pub fn stream_turn_cont2() -> RtAny {
                     step_loop boundary: true step
                   }
                 else if
-                  turn.finish.reason = Turn.Stop
-                  && not (crate::session_runner::has_visible_output turn.content)
+                  turn.finish.reason = crate::turn::Stop
+                  && not ( crate_::session_runner::has_visible_output turn.content)
                 then
                   /* runner/llm.ts empty stop: no visible output
                      injects the synthetic continue prompt and reruns
                      the same step; the third empty stop in a row
                      (two already in history) fails empty-response. */
-                  if crate::session_runner::empty_stop_streak (crate::session::history session) >= 2
+                  if crate::session_runner::empty_stop_streak ( crate_::session::history session) >= 2
                   then
                     Error
-                      (crate::session_runner::provider_error
+                      ( crate_::session_runner::provider_error
                          crate::session_runner::empty_response_error)
                   else {
                     ignore
-                      (crate::session::add_message session
-                         (crate::message::assistant agent: agent.id ~model
+                      ( crate_::session::add_message session
+                         ( crate_::message::assistant agent: agent.id ~model
                             time_first_token: turn.time_first_token
                             time_streamed: turn.time_streamed
-                            time_completed: (crate::message::now_ms ()) finish: "stop"
+                            time_completed: ( crate_::message::now_ms ()) finish: "stop"
                             tokens: turn.tokens turn.content));
                     ignore
-                      (crate::session::add_message session
-                         (crate::message::synthetic crate::session_runner::empty_stop_text));
+                      ( crate_::session::add_message session
+                         ( crate_::message::synthetic crate::session_runner::empty_stop_text));
                     persist_session ctx session;
                     step_loop boundary: true step
                   }
@@ -266,7 +266,7 @@ pub fn stream_turn_cont2() -> RtAny {
           rt_option_iter
             (fun precompute ->
               precompute ctx session.crate::session::id
-                (Some (crate::message::now_ms (), None)))
+                (Some ( crate_::message::now_ms (), None)))
             *compaction_precompute_hook;
           /* Goal idle hook: judge the round; a synthetic continuation
              wakes the session for another turn, bounded by the goal
@@ -283,15 +283,15 @@ pub fn stream_turn_cont2() -> RtAny {
                    crate::background_jobs::list session.crate::session::id
                    |> rt_list_filter_map
                         (fun (job : crate::background_jobs::job) ->
-                          if job.status != Background_jobs.Running then None
+                          if job.status != crate::background_jobs::Running then None
                           else
                             Some
                               {
                                 crate::goal::kind =
                                   (match job.kind with
-                                   | Background_jobs.Shell -> Goal.Shell
-                                   | Image -> Goal.Image
-                                   | Video -> Goal.Video);
+                                   | crate::background_jobs::Shell -> crate::goal::Shell
+                                   | Image -> crate::goal::Image
+                                   | Video -> crate::goal::Video);
                                 session_id = session.crate::session::id;
                                 command =
                                   rt_option_value job.command default: "";
@@ -302,12 +302,12 @@ pub fn stream_turn_cont2() -> RtAny {
                    |> rt_list_filter_map (fun (child : crate::session::t) ->
                           if
                             child.parentID = Some session.crate::session::id
-                            && (crate::session_execution::is_active child.id
+                            && ( crate_::session_execution::is_active child.id
                                || crate::session_deep::is_active ctx.deep child.id)
                           then
                             Some
                               {
-                                crate::goal::kind = Goal.Subagent;
+                                crate::goal::kind = crate::goal::Subagent;
                                 session_id = session.crate::session::id;
                                 command = "";
                               }
@@ -323,7 +323,7 @@ pub fn stream_turn_cont2() -> RtAny {
                           then
                             Some
                               {
-                                crate::goal::kind = Goal.Codemode;
+                                crate::goal::kind = crate::goal::Codemode;
                                 session_id = session.crate::session::id;
                                 command = "";
                               }
@@ -340,7 +340,7 @@ pub fn stream_turn_cont2() -> RtAny {
                /* Only a goal continuation admitted by the idle hook
                   recurses here. Input that was already waiting
                   (queue delivery, steer after the last step) belongs
-                  to the execution drain's next turn, with its own
+                  to the execution drainRtAny next turn, with its own
                   assistant message -- promoting it here merged it
                   into this turn. */
                let continuation =
@@ -384,7 +384,7 @@ pub fn stream_turn_cont2() -> RtAny {
                          crate::priten_auto::record_turn state kind)
                    in
                    match decision with
-                   | Priten_auto.Due ->
+                   | crate::priten_auto::Due ->
                        let pause reason =
                          with_priten_auto ctx session.crate::session::id
                            (fun state -> crate::priten_auto::pause state reason);
@@ -419,12 +419,12 @@ pub fn stream_turn_cont2() -> RtAny {
                               let final_text =
                                 match
                                   crate::turn::complete
-                                    (crate::turn::fold (rt_list_rev *priten_events))
+                                    ( crate_::turn::fold (rt_list_rev, priten_events))
                                 with
                                 | Ok turn ->
                                     turn.crate::turn::content
                                     |> rt_list_filter_map (function
-                                         | Message.Text t -> Some t.text
+                                         | crate::message::Text t -> Some t.text
                                          | _ -> None)
                                     |> rt_string_concat ""
                                 | Error _ -> ""
@@ -454,38 +454,38 @@ pub fn stream_turn_cont2() -> RtAny {
                                            crate::priten_auto::accept state question))
                                   then Ok ()
                                   else {
-                                    /* settle this turn's final assistant
+                                    /* settle this turnRtAny final assistant
                                        before the auto question lands, ;
-                                       history order; the caller's fold
-                                       resets at the auto turn's first
+                                       history order; the callerRtAny fold
+                                       resets at the auto turnRtAny first
                                        Step_start and settles only the
                                        auto answer */
                                     (match
                                        crate::turn::complete
-                                         (crate::turn::fold
+                                         ( crate_::turn::fold
                                             (rt_list_rev *priten_events))
                                      with
                                      | Ok turn when turn.crate::turn::content != [] ->
                                          ignore
-                                           (crate::session::add_message session
-                                              (crate::message::assistant
+                                           ( crate_::session::add_message session
+                                              ( crate_::message::assistant
                                                  agent: agent_id ~model
                                                  time_first_token: 
                                                    turn.crate::turn::time_first_token
                                                  time_streamed: 
                                                    turn.crate::turn::time_streamed
                                                  time_completed: 
-                                                   (crate::message::now_ms ())
+                                                   ( crate_::message::now_ms ())
                                                  finish: 
-                                                   (crate::turn::finish_reason_to_string
+                                                   ( crate_::turn::finish_reason_to_string
                                                       turn.crate::turn::finish.reason)
                                                  tokens: turn.crate::turn::tokens
                                                  turn.crate::turn::content))
                                      | _ -> ());
                                     ignore
-                                      (crate::session::add_message session
-                                         (crate::message::user
-                                            (crate::priten_auto::wrap question)));
+                                      ( crate_::session::add_message session
+                                         ( crate_::message::user
+                                            ( crate_::priten_auto::wrap question)));
                                     persist_session ctx session;
                                     stream_turn_depth ?ask ?on_retry ctx
                                       depth: (depth + 1)
@@ -498,15 +498,15 @@ pub fn stream_turn_cont2() -> RtAny {
 
 /* Goal plugin real ops: kv storage, synthetic/prompt admission
    into the session store, judge generate through the same runner
-   (collecting text, overflow mapped to the goal layer's
+   (collecting text, overflow mapped to the goal layerRtAny
    ContextOverflow convention), compaction admission, rpc changed
    onto the server event bus when serving. */
-/* ---------- generic plugin host hooks (session.*/quota) ----------
+/* ---------- generic plugin host hooks (session.* /quota) ----------
 
    docs/SWARM-HOOKS.md: core gains only generic reverse-RPC
    handlers; swarm semantics stay in the plugin. session.spawn
    creates a real child session (parent = coordinator when
-   given), inherits the parent's session permission rules and
+   given), inherits the parentRtAny session permission rules and
    the live prompt|autoaccept mode (never broader), runs its
    turn on a thread through stream_turn (settle_final, like a
    subagent child), and on settle wakes the coordinator: a
@@ -518,7 +518,7 @@ pub fn stream_turn_cont2() -> RtAny {
    token/request/cost sums, and session-store token/cost sums
    by provider. No source = explicit unknown, never invented. */
 
-pub fn swarm_child_jobs(arg0: RtAny /* pattern: string, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
+pub fn swarm_child_jobs(arg0: RtAny /* pattern: String, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
      rt_hashtbl_create 16
 }
 
@@ -531,7 +531,7 @@ pub fn swarm_jobs_mutex() -> RtAny {
 // RT-TODO: compile-loop fix: exception handling
 pub fn with_swarm_jobs(f: RtAny) -> RtAny {
       rt_mutex_lock swarm_jobs_mutex;
-      let result =
+      let result_ =
         try f () with exn -> rt_mutex_unlock swarm_jobs_mutex; raise exn
       ;
       rt_mutex_unlock swarm_jobs_mutex;
@@ -541,13 +541,13 @@ pub fn with_swarm_jobs(f: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_string_field(name: RtAny, json: RtAny) -> RtAny {
       match crate::json::find name json with
-      | Some (Json.String value) when rt_string_trim value != "" -> Some value
+      | Some (crate::json::String value) when rt_string_trim value != "" -> Some value
       | _ -> None
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_bool_field(name: RtAny, json: RtAny) -> RtAny {
-      match crate::json::find name json with Some (Json.Bool value) -> value | _ -> false
+      match crate::json::find name json with Some (crate::json::Bool value) -> value | _ -> false
 }
 
 // RT-TODO: compile-loop fix: labelled arguments

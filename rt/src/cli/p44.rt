@@ -20,7 +20,7 @@ pub fn machine_update_command(args: RtAny) -> RtAny {
              name/--all validation (verified against the binary). */
           if has_bool parsed "--standalone" then
             machine_report_error
-              (crate::machine::plain_error
+              ( crate_::machine::plain_error
                  "--standalone starts a server for this command only; a machine needs one that keeps running.")
           else if name != None && has_bool parsed "--all" then {
             prerr_endline "Pass a machine name or --all, not both.";
@@ -70,7 +70,7 @@ pub fn machine_command(args: RtAny) -> RtAny {
 /* --completions is a global flag: it wins over the command (even an
    unknown one), but --help wins over it and --version wins over a
    valid value. A missing/invalid value reports the invoked
-   command's help + ERROR block, exit 1 (verified against the
+   commandRtAny help + ERROR block, exit 1 (verified against the
    original binary). */
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
 pub fn completions_help_for(args: RtAny) -> RtAny {
@@ -220,7 +220,7 @@ pub fn completions_command(args: RtAny) -> RtAny {
                      }
                  | None ->
                      Some
-                       (error_exit help (crate::completions::invalid_message value)))
+                       (error_exit help ( crate_::completions::invalid_message value)))
              | [] -> None)
 }
 
@@ -275,7 +275,7 @@ pub fn root_command(args: RtAny) -> RtAny {
                    else
                      match
                        crate::service::resolve_connection
-                         (crate::platform::paths::current ())
+                         ( crate_::platform::paths::current ())
                          server: 
                            (match crate::service::infer_server_url url with
                             | Ok inferred -> inferred
@@ -284,7 +284,7 @@ pub fn root_command(args: RtAny) -> RtAny {
                          ~version ()
                      with
                      | Ok connection ->
-                         Some (crate::service::connection_endpoint connection)
+                         Some ( crate_::service::connection_endpoint connection)
                      | Error message ->
                          raise
                            (server_connection_error handler_frames: false
@@ -304,7 +304,7 @@ pub fn root_command(args: RtAny) -> RtAny {
                        default: app_channel
                    ;
                    crate::tui_sidebar::set_server_storage_key
-                     (crate::service::storage_key (crate::platform::paths::current ()) ~channel
+                     ( crate_::service::storage_key ( crate_::platform::paths::current ()) ~channel
                         server: 
                           (match crate::service::infer_server_url url with
                            | Ok inferred -> inferred
@@ -352,7 +352,7 @@ pub fn known_commands() -> RtAny {
    missing value instead. Flags before a known command are
    hoisted into it (--log-level info run, --prompt x run). */
 /* --wizard: interactive command builder (wizard.rs semantics).
-   Spec is derived from the command's help text: FLAGS/ARGUMENTS are
+   Spec is derived from the commandRtAny help text: FLAGS/ARGUMENTS are
    prompted (optional ones behind a Set? confirm), SUBCOMMANDS via
    a select, then "Run this command?" and exec of the built line.
    EOF/Ctrl-C cancels with exit 0. */
@@ -364,7 +364,7 @@ pub fn wizard_read_char(_unit: ()) -> RtAny {
       match rt_unix_read rt_unix_stdin buf 0 1 with
       | 0 -> raise Wizard_quit
       | _ -> crate::bytes::get buf 0
-      | exception Unix.Unix_error (Unix.EINTR, _, _) -> raise Wizard_quit
+      | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> raise Wizard_quit
 }
 
 /* Arrow-key prompt rendering, following wizard/prompt.rs
@@ -586,7 +586,7 @@ pub fn wizard_read_key(_unit: ()) -> RtAny {
                   | 'F' -> WEnd
                   | _ -> WOther)
               | _ -> WOther)
-          | exception Unix.Unix_error _ -> raise Wizard_quit)
+          | exception crate::unix::Unix_error _ -> raise Wizard_quit)
       | c when rt_char_code c < 0x20 -> WOther
       | c ->
           let lead = rt_char_code c ;
@@ -611,7 +611,7 @@ pub fn wizard_with_raw(f: RtAny) -> RtAny {
         crate::fun::protect finally: (fun () -> wizard_write "\027[?25h") f
       else
         let term_mode =
-          crate::platform::terminal::create rt_unix_stdin windows: Platform.Terminal.Raw_no_isig
+          crate::platform::terminal::create rt_unix_stdin windows: crate::platform::Terminal.Raw_no_isig
             (fun saved ->
               {
                 saved with
@@ -627,16 +627,16 @@ pub fn wizard_with_raw(f: RtAny) -> RtAny {
         crate::platform::terminal::apply term_mode;
         crate::fun::protect
           finally: (fun () ->
-            (try crate::platform::terminal::restore term_mode with Unix.Unix_error _ -> ());
+            (try crate::platform::terminal::restore term_mode with crate::unix::Unix_error _ -> ());
             wizard_write "\027[?25h")
           f
 }
 
 // RT-TODO: type decl
-('state, 'output) wizard_action =
+(RtAny, RtAny) wizard_action =
   | WBeep
-  | WNext of 'state
-  | WSubmit of 'output
+  | WNext of RtAny
+  | WSubmit of RtAny
 
 /* runLoop: draw, read a key, clear + redraw, submit line. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
@@ -783,8 +783,8 @@ pub fn wizard_confirm_gen(message: RtAny, labels: RtAny, placeholders: RtAny) ->
                   rt_string_length value > 0
                   && value[rt_string_length value - 1] = c
                 ;
-                if starts 'y' || ends 't' then WSubmit true
-                else if starts 'n' || ends 'f' then WSubmit false
+                if starts RtAny' || ends RtAny' then WSubmit true
+                else if starts RtAny' || ends RtAny' then WSubmit false
                 else WBeep
             | _ -> WBeep)
 }

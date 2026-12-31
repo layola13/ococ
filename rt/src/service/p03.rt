@@ -82,7 +82,7 @@ pub fn validate_serve_options(options: RtAny) -> RtAny {
    function and cannot arrive as JSON). */
 pub struct ServerOptions {
     pub port: Option<i64>,
-    pub cors: Vec<String> option,
+    pub cors: Option<Vec<String>>,
     pub app_name: Option<String>,
     pub app_version: Option<String>,
     pub app_channel: Option<String>,
@@ -102,25 +102,25 @@ pub fn decode_server_options(json: RtAny) -> RtAny {
       let cors =
         match crate::json::find "cors" json with
         | None -> Ok None
-        | Some (Json.Array items) ->
+        | Some (crate::json::Array items) ->
             if
               rt_list_for_all
-                (function Json.String _ -> true | _ -> false)
+                (function crate::json::String _ -> true | _ -> false)
                 items
             then
               Ok
                 (Some
                    (rt_list_filter_map
-                      (function Json.String s -> Some s | _ -> None)
+                      (function crate::json::String s -> Some s | _ -> None)
                       items))
-            else Error "cors must be an array of strings"
-        | Some _ -> Error "cors must be an array of strings"
+            else Error "cors must be Vec<an> of strings"
+        | Some _ -> Error "cors must be Vec<an> of strings"
       ;
       let app_field name =
         match crate::json::find "app" json with
         | Some app -> (
             match crate::json::find name app with
-            | Some (Json.String value) -> Some value
+            | Some (crate::json::String value) -> Some value
             | _ -> None)
         | None -> None
       ;
@@ -137,7 +137,7 @@ pub fn decode_server_options(json: RtAny) -> RtAny {
                 (match crate::json::find "events" json with
                  | Some events -> (
                      match crate::json::find "persist" events with
-                     | Some (Json.Bool value) -> Some value
+                     | Some (crate::json::Bool value) -> Some value
                      | _ -> None)
                  | None -> None);
             }
@@ -236,7 +236,7 @@ pub fn listen_serve(resolved: RtAny) -> RtAny {
       | None ->
           let go port =
             try crate::http_server::listen host: resolved.hostname ~port ()
-            with Unix.Unix_error (Unix.EADDRINUSE, _, _) when port < 65_535 ->
+            with crate::unix::Unix_error (crate::unix::EADDRINUSE, _, _) when port < 65_535 ->
               go (port + 1)
           ;
           go 4096
@@ -287,8 +287,8 @@ pub fn run_serve(env: RtAny, channel: RtAny, arg2: RtAny /* pattern: version = "
               (match resolved.mode with
                | Stdio_mode ->
                    print_endline
-                     (crate::json::to_string
-                        (Json.Object [ ("url", Json.String url) ]));
+                     ( crate_::json::to_string
+                        (crate::json::Object [ ("url", crate::json::String url) ]));
                    flush stdout
                | Default | Service_mode ->
                    print_endline ("server listening on " + url);
@@ -312,7 +312,7 @@ pub fn run_serve(env: RtAny, channel: RtAny, arg2: RtAny /* pattern: version = "
                   let readable, _, _ = crate::platform::process::select [ fd ] [] [] 0.25 ;
                   if readable != [] then
                     ignore
-                      (crate::http_server::accept_one_async
+                      ( crate_::http_server::accept_one_async
                          password: resolved.password ~handler fd);
                   loop ()
                 }
@@ -325,7 +325,7 @@ pub fn run_serve(env: RtAny, channel: RtAny, arg2: RtAny /* pattern: version = "
                      (try rt_sys_remove file with Sys_error _ -> ())
                  | _ -> ());
               Ok ()
-            with Unix.Unix_error (error, _, _) ->
+            with crate::unix::Unix_error (error, _, _) ->
               Error (rt_unix_error_message error))
 }
 
@@ -435,7 +435,7 @@ pub fn start_standalone(arg0: RtAny /* pattern: command = [ "opencode"; "serve" 
             let stdout_read, stdout_write = rt_unix_pipe cloexec: true () ;
             let stderr_fd =
               if rt_sys_getenv_opt "OPENCODE_PRINT_LOGS" = Some "1" then rt_unix_stderr
-              else rt_unix_openfile crate::platform::process::devnull_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0
+              else rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY ] 0
             ;
             let environment =
               let inherited = rt_unix_environment () |> rt_array_to_list ;
@@ -459,7 +459,7 @@ pub fn start_standalone(arg0: RtAny /* pattern: command = [ "opencode"; "serve" 
             let buf = rt_buffer_create 256 ;
             let chunk = crate::bytes::create 1 ;
             crate::debug_log::logf "standalone spawned pid=%d stdout_kind=%d"
-              pid (crate::platform::process::fd_kind stdout_read);
+              pid ( crate_::platform::process::fd_kind stdout_read);
             let read_line () =
               let readable, _, _ = crate::platform::process::select [ stdout_read ] [] [] 30.0 ;
               crate::debug_log::logf "standalone select readable=%d"
@@ -480,7 +480,7 @@ pub fn start_standalone(arg0: RtAny /* pattern: command = [ "opencode"; "serve" 
             match crate::json::parse line with
             | Ok json -> (
                 match crate::json::find "url" json with
-                | Some (Json.String url) ->
+                | Some (crate::json::String url) ->
                     Ok
                       {
                         endpoint = { url; password = Some password };
@@ -497,7 +497,7 @@ pub fn start_standalone(arg0: RtAny /* pattern: command = [ "opencode"; "serve" 
           | Exit ->
               crate::debug_log::log "standalone readiness EOF/timeout";
               Error "Standalone server exited before reporting readiness"
-          | Unix.Unix_error (error, fn, _) ->
+          | crate::unix::Unix_error (error, fn, _) ->
               crate::debug_log::logf "standalone readiness unix_error %s in %s"
                 (rt_unix_error_message error) fn;
               Error ("Failed to start server: " + rt_unix_error_message error))
@@ -505,11 +505,11 @@ pub fn start_standalone(arg0: RtAny /* pattern: command = [ "opencode"; "serve" 
 
 // RT-TODO: compile-loop fix: exception handling, match arms/application
 pub fn stop_standalone(standalone: RtAny) -> RtAny {
-      (try rt_unix_close standalone.stdin with Unix.Unix_error _ -> ());
+      (try rt_unix_close standalone.stdin with crate::unix::Unix_error _ -> ());
       signal standalone.pid rt_sys_sigterm;
       let deadline = rt_unix_gettimeofday () + 3.0 ;
       let wait () =
-        match rt_unix_waitpid [ Unix.WNOHANG ] standalone.pid with
+        match rt_unix_waitpid [ crate::unix::WNOHANG ] standalone.pid with
         | 0, _ ->
             if rt_unix_gettimeofday () >= deadline then {
               signal standalone.pid rt_sys_sigkill;
@@ -520,7 +520,7 @@ pub fn stop_standalone(standalone: RtAny) -> RtAny {
               wait ()
             }
         | _ -> ()
-        | exception Unix.Unix_error (Unix.ECHILD, _, _) -> ()
+        | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) -> ()
       ;
       wait ()
 }
@@ -628,18 +628,18 @@ pub fn resolve_connection(arg0: RtAny /* pattern: env = Sys.getenv_opt */, serve
                          non-string version renders like JS template
                          interpolation (undefined, 123, null, ...). */
                       let rec js_render = function
-                        | Json.String version -> version
-                        | Json.Number number -> number
-                        | Json.Bool bool -> string_of_bool bool
-                        | Json.Null -> "null"
-                        | Json.Array items ->
+                        | crate::json::String version -> version
+                        | crate::json::Number number -> number
+                        | crate::json::Bool bool -> string_of_bool bool
+                        | crate::json::Null -> "null"
+                        | crate::json::Array items ->
                             rt_string_concat ","
                               (rt_list_map
                                  (function
-                                   | Json.Null -> ""
+                                   | crate::json::Null -> ""
                                    | item -> js_render item)
                                  items)
-                        | Json.Object _ -> "[object Object]"
+                        | crate::json::Object _ -> "[object Object]"
                       in
                       let server_version =
                         match crate::json::find "version" json with
@@ -664,10 +664,10 @@ pub fn resolve_connection(arg0: RtAny /* pattern: env = Sys.getenv_opt */, serve
                       match
                         (Json.find "_tag" json, Json.find "message" json)
                       with
-                      | Some (Json.String "UnauthorizedError"), message ->
+                      | Some (crate::json::String "UnauthorizedError"), message ->
                           let message =
                             match message with
-                            | Some (Json.String message) -> message
+                            | Some (crate::json::String message) -> message
                             | _ -> "Authentication required"
                           in
                           Error
@@ -680,7 +680,7 @@ pub fn resolve_connection(arg0: RtAny /* pattern: env = Sys.getenv_opt */, serve
                                 Printf.sprintf
                                   "Server at %s rejected the password" url)
                             ^ "\x00UnauthorizedError: " ^ message)
-                      | Some (Json.String tag), Some (Json.String message) ->
+                      | Some (crate::json::String tag), Some (crate::json::String message) ->
                           Error (headline message ^ "\x00" ^ tag ^ ": " ^ message)
                       | _ -> (
                           match
@@ -688,7 +688,7 @@ pub fn resolve_connection(arg0: RtAny /* pattern: env = Sys.getenv_opt */, serve
                               Option.bind (Json.find "data" json)
                                 (Json.find "message") )
                           with
-                          | Some (Json.String name), Some (Json.String message)
+                          | Some (crate::json::String name), Some (crate::json::String message)
                             ->
                               Error
                                 (headline message ^ "\x00" ^ name ^ ": "
@@ -700,18 +700,18 @@ pub fn resolve_connection(arg0: RtAny /* pattern: env = Sys.getenv_opt */, serve
                                  message. */
                               let message =
                                 match crate::json::find "message" json with
-                                | Some (Json.String message) -> message
+                                | Some (crate::json::String message) -> message
                                 | _ -> (
                                     match
-                                      rt_option_bind (crate::json::find "data" json)
-                                        (crate::json::find "message")
+                                      rt_option_bind ( crate_::json::find "data" json)
+                                        ( crate_::json::find "message")
                                     with
-                                    | Some (Json.String message) -> message
+                                    | Some (crate::json::String message) -> message
                                     | _ -> "")
                               in
                               let name =
                                 match crate::json::find "_tag" json with
-                                | Some (Json.String tag) -> tag
+                                | Some (crate::json::String tag) -> tag
                                 | _ -> "Error"
                               in
                               Error

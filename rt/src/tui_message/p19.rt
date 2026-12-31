@@ -1,18 +1,18 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn message_chunks_tagged(color: _, theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, messages: _) /* RT-TODO: labelled/optional params */ {
-message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-    ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
-  > map_tail (|(message, _, lines)| (message, lazy_force lines))
+pub fn message_chunks_tagged<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, width: T30, messages: T31) /* RT-TODO: labelled/optional params */ {
+message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
+    expanded_groups markdown animations frame agent_colors session_agent new_designs
+    model_name duration copy_icons copied_id diff_view diff_wrap
+    verbosity grouping compaction_fold find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages
+  map_tail (|(message, _, lines)| (message, lazy_force lines))
 }
-pub fn message_chunks(color: _, theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, messages: _) /* RT-TODO: labelled/optional params */ {
-message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-    ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
-  > map_tail (|(_, _, lines)| lazy_force lines)
+pub fn message_chunks<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, messages: T32) /* RT-TODO: labelled/optional params */ {
+message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
+    expanded_groups markdown animations frame agent_colors session_agent new_designs
+    model_name duration copy_icons copied_id diff_view diff_wrap
+    verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages
+  map_tail (|(_, _, lines)| lazy_force lines)
 
 /* (message id, copy-glyph row) for every assistant chunk and
    every finished compaction summary chunk, rows 0-based within
@@ -24,25 +24,25 @@ message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasonin
    layer maps a click on the copy glyph back to its message
    with this. */
 }
-pub fn assistant_footer_rows(color: _, theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, messages: _) /* RT-TODO: labelled/optional params */ {
+pub fn assistant_footer_rows<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copied_id: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, hovered_key: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, width: T30, messages: T31) /* RT-TODO: labelled/optional params */ {
 let chunks =
-    message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-      ?model_name ?duration ~copy_icons:true ?copied_id ?diff_view ?diff_wrap ?verbosity
-      ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages;
+    message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
+      expanded_groups markdown animations frame agent_colors session_agent new_designs
+      model_name duration true copied_id diff_view diff_wrap verbosity
+      grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
   /* chunk_height = lines + 1 separator, so the last line of a
      non-empty chunk is at start + height - 2; no lines needed */
   let _, rows =
     list_fold_left
       (|(start, acc) (message, height, _)|         let acc =
           match message { /* RT-TODO: match arms/close */
-          crate::message::Assistant _ when height > 0 =>               (crate::message::id message, start + height - 2)  /* RT-TODO: cons */ +  acc
+          crate::message::Assistant(_) if height > 0 =>               (crate::message::id message, start + height - 2)  /* RT-TODO: cons */ +  acc
           crate::message::Compaction
               {
                 status = crate::message::Compaction_completed { summary; _ };
                 _;
-              }
-            when height > 0 && js_trim summary != "" =>               (crate::message::id message, start + height - 2)  /* RT-TODO: cons */ +  acc
+}
+            if height > 0 && js_trim summary != "" =>               (crate::message::id message, start + height - 2)  /* RT-TODO: cons */ +  acc,
           _ => acc;
         (start + height, acc))
       (0, Vec::new()) chunks;
@@ -53,27 +53,27 @@ let chunks =
    disclosure toggles / verbosity changes / auto-folds with
    these (routes/session setGroupExpanded + the fold effect keep
    the header, or the reader's place, on its viewport row). */
-}
-pub fn message_row_starts(color: _, theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, messages: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn message_row_starts<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, messages: T32) /* RT-TODO: labelled/optional params */ {
 let chunks =
-    message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-      ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
-      ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages;
+    message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
+      expanded_groups markdown animations frame agent_colors session_agent new_designs
+      model_name duration copy_icons copied_id diff_view diff_wrap
+      verbosity grouping compaction_fold hovered_key find subagent_costs
+      model_names subagent_running pending_tools directory terminal_width session_label width messages;
   let _, rows =
     list_fold_left
       (|(start, acc) (message, height, _)|         (start + height, (crate::message::id message, start, height)  /* RT-TODO: cons */ +  acc))
       (0, Vec::new()) chunks;
   list_rev rows
 }
-pub fn render_messages(color: _, theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, messages: _) /* RT-TODO: labelled/optional params */ {
-message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-    ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
-  > concat_map_tail (match _arg { /* RT-TODO: function arms/close */
-       Vec::new() => Vec::new()
+pub fn render_messages<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, messages: T32) /* RT-TODO: labelled/optional params */ {
+message_chunks color theme thinking tps turn_tokens expanded_reasoning
+    expanded_groups markdown animations frame agent_colors session_agent new_designs
+    model_name duration copy_icons copied_id diff_view diff_wrap
+    verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages
+  concat_map_tail (match _arg { /* RT-TODO: function arms/close */
+       Vec::new() => Vec::new(),
        lines => append_tail lines [ "" ])
 
 
@@ -82,26 +82,26 @@ message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
    visible_lines). [offset] None sticks to the bottom. Only
    visible lines are concatenated; off-screen chunks cost one
    cache lookup + length each. */
-}
-pub fn render_messages_window(color: _, theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, height: _, offset: _, messages: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn render_messages_window<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, height: T32, offset: T33, messages: T34) /* RT-TODO: labelled/optional params */ {
 /* heights for all, lines only for the chunks the window shows */
   let chunks =
-    message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-      ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages;
+    message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
+      expanded_groups markdown animations frame agent_colors session_agent new_designs
+      model_name duration copy_icons copied_id diff_view diff_wrap
+      verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
   let total =
     list_fold_left (|acc (_, height, _)| acc + height) 0 chunks;
   let height = max 0 height;
   let max_offset = max 0 (total - height);
   let offset =
     match offset { /* RT-TODO: match arms/close */
-    None => max_offset
-    Some offset => max 0 (min offset max_offset);
+    None => max_offset,
+    Some(offset) => max 0 (min offset max_offset);
   let /* RT-TODO: local rec fn */ slice pos remaining acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     (_, chunk_len, lines)  /* RT-TODO: cons */ +  rest =>         if remaining <= 0 { list_rev acc
-        } } else { if pos + chunk_len <= offset {
+        } else { if pos + chunk_len <= offset {
           slice (pos + chunk_len) remaining acc rest
         } else { {
           let lines = lazy_force lines;
@@ -111,15 +111,15 @@ pub fn render_messages_window(color: _, theme: _, thinking: _, tps: _, turn_toke
             /* drop/take stop early: filtering a 34k-line chunk
                per frame to keep 40 rows is pure churn */
             let /* RT-TODO: local rec fn */ drop n = match _arg { /* RT-TODO: function arms/close */
-              Vec::new() => Vec::new()
-              _  /* RT-TODO: cons */ +  rest when n > 0 => drop (n - 1) rest
+              Vec::new() => Vec::new(),
+              _  /* RT-TODO: cons */ +  rest if n > 0 => drop (n - 1) rest,
               xs => xs;
             let from_lines =
               crate::tui_util::take_tail take (drop skip lines);
             if skip + take > list_length lines
                && list_length from_lines < take
-            then append_tail from_lines [ "" ]
-            } else { from_lines;
+            { append_tail from_lines [ "" ] }
+            else { from_lines;
           slice (pos + chunk_len) (remaining - take)
             (list_rev_append visible acc) rest
         };
@@ -130,26 +130,27 @@ pub fn render_messages_window(color: _, theme: _, thinking: _, tps: _, turn_toke
    open link across wraps so every row segment of a wrapped
    label resolves. Click-time only; the marked lines are
    scanned, never painted. */
+}}}}}}
 }
-pub fn link_at_marked_lines(row: _, col: _, lines: _) /* RT-TODO: labelled/optional params */ {
+pub fn link_at_marked_lines<T0, T1, T2>(row: T0, col: T1, lines: T2) /* RT-TODO: labelled/optional params */ {
 if row < 0 || col < 0 { None
   } else { {
     /* scan rows in order, carrying an open link across wraps */
-    let mut open_target = None;
-    let mut found = None;
+    let mut = |open_target| None;
+    let mut = |found| None;
     list_iteri
       (|r line|         if found = None && r <= row { {
           let n = string_length line;
-          let mut i = 0;
-          let mut cell = 0;
+          let mut = |i| 0;
+          let mut = |cell| 0;
           while i < n {
-            let c = line.[i];
-            if c = '\002' || c = '\005' { {
+            let c = line[i];
+            if c == '\002' || c = '\005' { {
               match
                 string_index_from_opt line (i + 1)
-                  (if c = '\002' { '\003' } else { '\006')
+                  (if c = '\002' { '\003' } else { '\006' }
               with
-              Some stop =>                   let target =
+              Some(stop) =>                   let target =
                     string_sub line (i + 1) (stop - i - 1);
                   open_target =
                     Some
@@ -157,55 +158,54 @@ if row < 0 || col < 0 { None
                        } else { `File target);
                   i = stop + 1
               None => i = n
-            }
-            } } else { if c = '\004' { {
+}
+            else { if c = '\004' { {
               open_target = None;
               i += 1
-            }
-            } } else { if c = '\027' && i + 1 < n && line.[i + 1] = '[' { {
-              let mut j = (i + 2);
-              while j < n && not (line.[j] >= '@' && line.[j] <= '~') {
-                j += 1
-              };
-              i = min n (j + 1)
-            }
-            } else { {
-              let _, step = decode_cp line i;
-              let step = max 1 step;
-              let w =
-                crate::tui::text_width (string_sub line i step);
-              if r = row && col >= cell && col < cell + max 1 w { found: open_target;
-              cell = cell + w;
-              i = i + step
-            }
-          }
-        })
-      lines;
-    found
-  }
 }
-pub fn chunk_lines_of(ctx: _, message_id: _, messages: _) /* RT-TODO: labelled/optional params */ {
+            else { if c = '\027' && i + 1 < n && line[i + 1] = '[' { {
+              let mut = |j| (i + 2),
+              while j < n && !(line[j] >= '@' && line[j] <= '~') {
+                j += 1
+              },
+              i = min n (j + 1)
+}
+            else { {
+              let _, step = decode_cp line i,
+              let step = max 1 step,
+              let w =
+                crate::tui::text_width (string_sub line i step),
+              if r == row && col >= cell && col < cell + max 1 w { found: open_target,
+              cell = cell + w,
+              i = i + step
+}}
+        })
+      lines,
+    found
+}}}}}}}}}
+}}}
+pub fn chunk_lines_of<T0, T1, T2>(ctx: T0, message_id: T1, messages: T2) /* RT-TODO: labelled/optional params */ {
 let entries =
-    entries_of_messages ~verbosity:ctx.rc_verbosity
-      ~turn_tokens:ctx.rc_turn_tokens messages;
-  let nodes = build_nodes ~pending_tools:ctx.rc_pending_tools entries;
-  let mut lines = Vec::new();
+    entries_of_messages ctx.rc_verbosity
+      ctx.rc_turn_tokens messages,
+  let nodes = build_nodes ctx.rc_pending_tools entries,
+  let mut = |lines| Vec::new(),
   list_iter
     (|node|       match node_entries node { /* RT-TODO: match arms/close */
-      Vec::new() => ()
+      Vec::new() => (),
       first  /* RT-TODO: cons */ +  _ =>           if crate::message::id first.te_message = message_id { {
-            let node_lines, _, _ = render_node ctx node;
+            let node_lines, _, _ = render_node ctx node,
             if node_lines != Vec::new() { {
               let node_lines =
                 if
                   (first.te_footer || first.te_turn_usage != None)
                   && lines != Vec::new()
-                then ""  /* RT-TODO: cons */ +  node_lines
-                } else { node_lines;
+                { ""  /* RT-TODO: cons */ +  node_lines }
+                else { node_lines,
               lines = append_tail lines node_lines
-            }
+}
           })
-    nodes;
+    nodes,
   lines
 
 /* session-link.ts targetAt: the session id whose link covers
@@ -217,24 +217,25 @@ let entries =
    rows until its end marker. Click-time only: the marked lines
    are scanned, never painted, and the marker flag rides the
    markdown cache key so they cannot leak into a frame. */
+}}}}
 }
-pub fn session_link_at(theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, width: _, message_id: _, row: _, col: _, messages: _) /* RT-TODO: labelled/optional params */ {
-if session_label = None || row < 0 || col < 0 { None
+pub fn session_link_at<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34>(theme: T0, thinking: T1, tps: T2, turn_tokens: T3, expanded_reasoning: T4, expanded_groups: T5, markdown: T6, animations: T7, frame: T8, agent_colors: T9, session_agent: T10, new_designs: T11, model_name: T12, duration: T13, copy_icons: T14, copied_id: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, hovered_key: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, width: T30, message_id: T31, row: T32, col: T33, messages: T34) /* RT-TODO: labelled/optional params */ {
+if session_label == None || row < 0 || col < 0 { None
   } else {
     let ctx =
-      make_render_ctx ~color:false ?theme ?thinking ?tps ?turn_tokens
-        ?expanded_reasoning ?expanded_groups ?markdown ?animations
-        ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-        ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap ?verbosity
-        ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
-        ?model_names ?subagent_running ?pending_tools ?directory
-        ?terminal_width ?session_label ~session_link_targets:true ~width
-        messages;
+      make_render_ctx false theme thinking tps turn_tokens
+        expanded_reasoning expanded_groups markdown animations
+        frame agent_colors session_agent new_designs model_name
+        duration copy_icons copied_id diff_view diff_wrap verbosity
+        grouping compaction_fold hovered_key find subagent_costs
+        model_names subagent_running pending_tools directory
+        terminal_width session_label true width
+        messages,
     match
-      link_at_marked_lines ~row ~col
-        (chunk_lines_of ctx ~message_id messages)
+      link_at_marked_lines row col
+        (chunk_lines_of ctx message_id messages)
     with
-    Some (`Session id) => Some id
+    Some (`Session id) => Some(id),
     _ => None
 
 /* session-link.ts targetAt for a bare markdown document (the
@@ -242,52 +243,54 @@ if session_label = None || row < 0 || col < 0 { None
    re-render concealed with link targets marked and resolve the
    target covering ([row], [col]) in the rendered rows. Same
    click-time-only marker discipline as [session_link_at]. */
-}
-pub fn markdown_session_link_at(theme: _, session_label: _, width: _, row: _, col: _, text: _) /* RT-TODO: labelled/optional params */ {
-if session_label = None || row < 0 || col < 0 { None
+}}
+pub fn markdown_session_link_at<T0, T1, T2, T3, T4, T5>(theme: T0, session_label: T1, width: T2, row: T3, col: T4, text: T5) /* RT-TODO: labelled/optional params */ {
+if session_label == None || row < 0 || col < 0 { None
   } else {
     match
-      markdown_lines ~color:false ?theme ~mode:Rendered ?session_label
-        ~session_link_targets:true ~width text
-      > link_at_marked_lines ~row ~col
+      markdown_lines false theme Rendered(session_label)
+        true width text
+      link_at_marked_lines row col
     with
-    Some (`Session id) => Some id
+    Some (`Session id) => Some(id),
     _ => None
 
 /* File-path targetAt, parallel to [session_link_at]: the
    resolved absolute path whose file link covers ([row], [col])
    inside the chunk of [message_id]. Re-renders only that chunk
    with file targets marked (\005<path>\006 shown \004). */
-}
-pub fn file_link_at(theme: _, thinking: _, tps: _, turn_tokens: _, expanded_reasoning: _, expanded_groups: _, markdown: _, animations: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, copy_icons: _, copied_id: _, diff_view: _, diff_wrap: _, verbosity: _, grouping: _, compaction_fold: _, hovered_key: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, pending_tools: _, directory: _, terminal_width: _, session_label: _, file_link: _, width: _, message_id: _, row: _, col: _, messages: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn file_link_at<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35>(theme: T0, thinking: T1, tps: T2, turn_tokens: T3, expanded_reasoning: T4, expanded_groups: T5, markdown: T6, animations: T7, frame: T8, agent_colors: T9, session_agent: T10, new_designs: T11, model_name: T12, duration: T13, copy_icons: T14, copied_id: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, hovered_key: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, file_link: T30, width: T31, message_id: T32, row: T33, col: T34, messages: T35) /* RT-TODO: labelled/optional params */ {
 if row < 0 || col < 0 { None
   } else {
     let ctx =
-      make_render_ctx ~color:false ?theme ?thinking ?tps ?turn_tokens
-        ?expanded_reasoning ?expanded_groups ?markdown ?animations
-        ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-        ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap ?verbosity
-        ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
-        ?model_names ?subagent_running ?pending_tools ?directory
-        ?terminal_width ?session_label ?file_link
-        ~file_link_targets:true ~width messages;
-    if ctx.rc_file_link = None { None
+      make_render_ctx false theme thinking tps turn_tokens
+        expanded_reasoning expanded_groups markdown animations
+        frame agent_colors session_agent new_designs model_name
+        duration copy_icons copied_id diff_view diff_wrap verbosity
+        grouping compaction_fold hovered_key find subagent_costs
+        model_names subagent_running pending_tools directory
+        terminal_width session_label file_link
+        true width messages,
+    if ctx.rc_file_link == None { None
     } else {
       match
-        link_at_marked_lines ~row ~col
-          (chunk_lines_of ctx ~message_id messages)
+        link_at_marked_lines row col
+          (chunk_lines_of ctx message_id messages)
       with
-      Some (`File path) => Some path
+      Some (`File path) => Some(path),
       _ => None
-}
-pub fn markdown_file_link_at(theme: _, file_link: _, width: _, row: _, col: _, text: _) /* RT-TODO: labelled/optional params */ {
-if file_link = None || row < 0 || col < 0 { None
+}}}
+pub fn markdown_file_link_at<T0, T1, T2, T3, T4, T5>(theme: T0, file_link: T1, width: T2, row: T3, col: T4, text: T5) /* RT-TODO: labelled/optional params */ {
+if file_link == None || row < 0 || col < 0 { None
   } else {
     match
-      markdown_lines ~color:false ?theme ~mode:Rendered ?file_link
-        ~file_link_targets:true ~width text
-      > link_at_marked_lines ~row ~col
+      markdown_lines false theme Rendered(file_link)
+        true width text
+      link_at_marked_lines row col
     with
-    Some (`File path) => Some path
+    Some (`File path) => Some(path),
     _ => None
+}
+
 }

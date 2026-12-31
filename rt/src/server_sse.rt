@@ -29,6 +29,7 @@
    - Response headers: content-type text/event-stream,
      Cache-Control no-cache, no-transform, X-Accel-Buffering no,
      X-Content-Type-Options nosniff.
+pub type RtAny = String; // RT-TODO: placeholder type
 
    Http_server.handler returns a whole response, so it cannot carry
    the long-lived stream; [serve]/[serve_fd] here own the accept
@@ -38,18 +39,22 @@
 
 pub fn subscriber_capacity() {
     4096
+
 }
 pub fn heartbeat_interval() {
     15.0
+
 }
 pub fn heartbeat_frame() {
     crate::http_server::heartbeat_frame
 
+
 }
 pub enum Error {
-    Subscriber_overflow({ capacity : i64 }),
-    Encoding_error({ event_id : String; event_type : String }),
+    Subscriber_overflow { capacity: i64 },
+    Encoding_error { event_id: String, event_type: String },
     
+
 }
 pub fn error_to_string() {
     function
@@ -61,57 +66,68 @@ pub fn error_to_string() {
 
 /* --- event construction --- */
 
+
 }
 pub fn create_event_id() {
     "evt_" + crate::message::identifier::ascending ()
 
+
 }
-pub fn make_event(id: Option<_>, metadata: Option<_>, location: Option<_>, durable: Option<_>, type_: _, data: _) {
+pub fn make_event(id: Option<RtAny>, metadata: Option<RtAny>, location: Option<RtAny>, durable: Option<RtAny>, type_: RtAny, data: RtAny) {
   /* Envelope key order (dual-serve v2.5.1, par108):
      id, created, metadata?, type, location?, data, durable?.
      PayloadBase: created (ms) is required on every event except
      the server.connected handshake frame (id, type, data). */
-  let opt = |name| { function Some value -> [ (name, value) ] | None -> [] in };
+  pub fn opt(name: RtAny) { function Some(value) -> [ (name, Value) ] | None -> [] }
   crate::json::Object
-    ([ ("id", crate::json::String (option::value id /*~*/default: (create_event_id ()))) ]
+    ([ ("id", crate::json::String (option_::value id /*~*/default: (create_event_id ()))) ]
     /*RT-TODO: list append @*/ + (if type_ = "server.connected" { []
        } else {
          [
            ( "created",
-             crate::json::Number (i64::to_string (crate::message::now_ms ())) );
+             crate::json::Number (i64::to_string (crate::message::now_ms ())) ),
          ])
     /*RT-TODO: list append @*/ + opt "metadata" metadata
-    /*RT-TODO: list append @*/ + [ ("type", crate::json::String type_) ]
+    /*RT-TODO: list append @*/ + [ ("type", crate::json::String(type_)) ]
     /*RT-TODO: list append @*/ + opt "location" location
-    /*RT-TODO: list append @*/ + [ ("data", data) ]
+    /*RT-TODO: list append @*/ + [ ("data", Data) ]
     /*RT-TODO: list append @*/ + opt "durable" durable)
 
-}
-pub fn event_type(event: _) {
+
+
+}}
+pub fn event_type(event: RtAny) {
   match crate::json::find "type" event {
-  Some (crate::json::String type_) => Some type_
+  Some (crate::json::String(type_)) => Some(type_)
   _ => None
 
-}
-pub fn event_id(event: _) {
+
+
+}}
+pub fn event_id(event: RtAny) {
   match crate::json::find "id" event {
-  Some (crate::json::String id) => id
+  Some (crate::json::String(id)) => id
   _ => ""
 
-}
-pub fn is_public_event(event: _) {
+
+
+}}
+pub fn is_public_event(event: RtAny) {
   match event_type event {
-  Some type_ => crate::protocol::is_event_type type_
+  Some(type_) => crate::protocol::is_event_type type_
   None => false
 
-}
-pub fn frame(event: _) {
+
+
+}}
+pub fn frame(event: RtAny) {
     crate::http_server::event_frame event
+
 
 }
 pub fn random_uuid() {
-  let mut hex = "0123456789abcdef";
-  let mut buf = buffer::create 36;
+  let hex = "0123456789abcdef";
+  let buf = buffer::create 36;
   for i = 0 to 35 {
     match i {
     8 | 13 | 18 | 23 => buffer::add_char buf b'-'
@@ -124,34 +140,36 @@ pub fn random_uuid() {
 
 /* --- event bus / feed --- */
 
-}
+
+
+}}
 pub struct Subscription {
     pub id: String,
-    pub types: Vec<String> option,
+    pub types: Option<Vec<String>>,
     /* Ambient Location scope (bus.ts local()): None is the global
      event.subscribe feed across all locations; Some restricts
      delivery to that location plus broadcasts. */
-    pub scope: crate::bus::routing::location option,
-    pub queue: String queue::t,
-    pub failure: error option,
+    pub scope: Option<crate::bus::routing::Location>,
+    pub queue: std::collections::VecDeque<String>,
+    pub failure: Option<Error>,
     pub closed: bool,
-}
 
+}
 pub struct Extension {
-    pub open_: String -> (crate::json::t -> ()) -> (),
-}
+    pub open_: RtAny,
 
+}
 pub struct Bus {
     pub capacity: i64,
-    pub encode: crate::json::t -> String,
-    pub extensions: extension list,
+    pub encode: RtAny,
+    pub extensions: Vec<Extension>,
     pub routing: crate::bus::routing::t,
-    pub subscribers: subscription list,
-}
+    pub subscribers: Vec<Subscription>,
 
-pub fn create_bus((capacity: Option<_>) {
-    subscriber_capacity) ?(encode = frame)
-    ?(extensions = []) () =
+}
+pub fn create_bus(capacity: Option<RtAny>) {
+    subscriber_capacity) encode: RtAny
+    extensions: RtAny () =
   {
     capacity;
     encode;
@@ -160,44 +178,52 @@ pub fn create_bus((capacity: Option<_>) {
     subscribers = [];
   }
 
+
 }
-pub fn seed_session(bus: _, session_id: _, location: _) {
+pub fn seed_session(bus: RtAny, session_id: RtAny, location: RtAny) {
   crate::bus::routing::seed bus.routing session_id location
 
-}
-pub fn subscriber_count(bus: _) {
-    list::length bus.subscribers
 
 }
-pub fn remove_subscriber(bus: _, sub: _) {
+pub fn subscriber_count(bus: RtAny) {
+    list::length bus.subscribers
+
+
+}
+pub fn remove_subscriber(bus: RtAny, sub: RtAny) {
   bus.subscribers <-
     list::filter (|other| other != sub) bus.subscribers
 
+
 }
-pub fn fail_all(bus: _, error: _) {
-  let mut current = bus.subscribers;
+pub fn fail_all(bus: RtAny, error: RtAny) {
+  let current = bus.subscribers;
   bus.subscribers <- [];
-  list::iter (|sub| if sub.failure = None { sub.failure <- Some error)
+  list::iter (|sub| if sub.failure = None { sub.failure <- Some(error))
     current
 
 /* Queue.offerUnsafe on a dropping queue: false when full, which
    removes the subscriber and fails its stream. */
-}
-pub fn offer(bus: _, sub: _, encoded: _) {
+
+
+}}
+pub fn offer(bus: RtAny, sub: RtAny, encoded: RtAny) {
   if sub.closed || sub.failure != None { ()
   } else { if queue::length sub.queue >= bus.capacity { {
     remove_subscriber bus sub;
     sub.failure <- Some (Subscriber_overflow { capacity = bus.capacity })
-}
+
   } else { queue::add encoded sub.queue
 
-pub fn publish(bus: _, event: _) {
+
+}}}}
+pub fn publish(bus: RtAny, event: RtAny) {
   /* Routing snapshot + ownership transition run for every bus
      event, public or not (bus.ts prepareRoutes); scoped
      subscribers filter on the snapshot, global ones see all. */
-  let mut scopes = 
+  let mut scopes =
     match event_type event {
-    Some type_ => 
+    Some(type_) => 
         let mut data = 
           option::value (crate::json::find "data" event) /*~*/default: crate::json::Null
         let mut location = 
@@ -215,16 +241,16 @@ pub fn publish(bus: _, event: _) {
           && crate::bus::routing::scope_matches scopes sub.scope
         {
           match sub.types {
-          Some types
-            when !(list::mem (option::get (event_type event)) types) ->
+          Some(types)
+            when !(list_::mem (option_::get (event_type event)) types) ->
               ()
           _ => (
               match *encoded {
-              Some text => offer bus sub text
+              Some(text) => offer bus sub text
               None => (
                   match bus.encode event {
                   text => 
-                      encoded = Some text;
+                      encoded = Some(text);
                       offer bus sub text
                   exception _ => 
                       failed = true;
@@ -233,16 +259,18 @@ pub fn publish(bus: _, event: _) {
                            {
                              event_id = event_id event;
                              event_type =
-                               option::value (event_type event) /*~*/default: "";
+                               option::value (event_type event) /*~*/default: "",
                            }))))
       bus.subscribers
-}
 
-pub fn subscribe(bus: _, types: Option<_>, scope: Option<_>) {
+
+
+}}}}}}}}
+pub fn subscribe(bus: RtAny, types: Option<RtAny>, scope: Option<RtAny>) {
   let mut types = 
     match types {
     None | Some [] => None
-    Some types => Some types
+    Some(types) => Some(types)
   let mut sub = 
     {
       id = random_uuid ();
@@ -257,51 +285,60 @@ pub fn subscribe(bus: _, types: Option<_>, scope: Option<_>) {
      extension's events for this stream, and send reaches the stream
      whatever its types until it closes. */
   let send = |event| {  };
-    if list::exists (|other| other == sub) bus.subscribers {
+    Vec<If>::exists (|other| other == sub) bus.subscribers {
       match bus.encode event {
       text => offer bus sub text
-      exception _ => ()
-  list::iter
+      exception _ => Vec<()>::iter
     (|extension| /*RT-TODO: try*/ extension.open_ sub.id send { // RT-TODO: with _ -> ())
     bus.extensions;
   sub
 
-}
-pub fn subscription_id(sub: _) {
+
+
+}}}}}
+pub fn subscription_id(sub: RtAny) {
     sub.id
 
+
 }
-pub fn close(bus: _, sub: _) {
+pub fn close(bus: RtAny, sub: RtAny) {
   sub.closed <- true;
   remove_subscriber bus sub
 
 /* Next queued frame, [None] when nothing is pending yet. A failed
    stream reports its error once its queued frames are drained, like
    Stream.fromQueue failing after the buffered items. */
+
 }
-pub fn poll(sub: _) {
+pub fn poll(sub: RtAny) {
   if !(queue::is_empty sub.queue) { Some (Ok (queue::pop sub.queue))
   } else {
     match sub.failure {
-    Some error => Some (Error error)
+    Some(error) => Some (Error error)
     None => None
 
-}
-pub fn pending(sub: _) {
+
+
+}}}
+pub fn pending(sub: RtAny) {
     queue::length sub.queue
+
 }
-pub fn failure(sub: _) {
+pub fn failure(sub: RtAny) {
     sub.failure
 
 /* --- types query --- */
 
-}
-pub fn types_of_request(request: Http_server.request) {
-  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query in };
-  match types with [] -> None | _ -> Some types
 
 }
-pub fn invalid_types(types: _) {
+pub fn types_of_request(request: crate::http_server::Request) {
+  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query }
+  match types { [] -> None | _ -> Some(types)
+
+
+
+}}
+pub fn invalid_types(types: RtAny) {
   list::filter
     (|type_| !(crate::protocol::is_subscribe_event_type type_))
     types
@@ -309,15 +346,17 @@ pub fn invalid_types(types: _) {
 /* Query decode failure for the whole types field: an invalid
    element value, or the object bracket form (types[foo]=v)
    even when its value names a real type. */
+
 }
-pub fn types_query_invalid(request: Http_server.request) {
-  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query in };
+pub fn types_query_invalid(request: crate::http_server::Request) {
+  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query }
   objects > 0 || invalid_types types != []
 
 /* Effect Schema query decode error for the types enum: the
    message is the truncated expected-union rendering. */
+
 }
-pub fn invalid_types_response(request: Http_server.request) {
+pub fn invalid_types_response(request: crate::http_server::Request) {
   let mut count = 
     crate::http_server::event_types_message_count
       (crate::http_server::event_types_query request.query)
@@ -352,8 +391,10 @@ pub fn invalid_types_response(request: Http_server.request) {
 
 /* --- stream serving --- */
 
-}
-pub fn connected_frame(sub: _) {
+
+
+}}}}
+pub fn connected_frame(sub: RtAny) {
   frame
     (make_event /*~*/type_: "server.connected"
        /*~*/data: (crate::json::Object [ ("stream", crate::json::String sub.id) ])
@@ -362,26 +403,29 @@ pub fn connected_frame(sub: _) {
 /* Node cannot chunk an HTTP/1.0 response: the stream is
    close-delimited with raw frames and Connection: close, even
    when the client asked for keep-alive (par168). */
+
 }
-pub fn chunked_of_request(request: _) {
-  crate::http_server::header request "x-http-version" != Some "HTTP/1.0"
+pub fn chunked_of_request(request: RtAny) {
+  crate::http_server::header request "x-http-version" != Some("HTTP/1.0")
 
 /* compressEventStream (2.6.6 process.ts): explicit gzip only,
    content-encoding gzip, Vary gains Accept-Encoding either way;
    cache-control no-transform is preserved. */
-}
-pub fn event_gzip(request: _) {
-    crate::http_server::accepts_explicit_gzip request
 
 }
-pub fn response_head_for(request: _) {
+pub fn event_gzip(request: RtAny) {
+    crate::http_server::accepts_explicit_gzip request
+
+
+}
+pub fn response_head_for(request: RtAny) {
   let mut chunked = chunked_of_request request;
   let mut keep_alive = crate::http_server::keep_alive_of_request request;
   let mut unread = crate::http_server::header request "x-expect-unread" != None;
   "HTTP/1.1 200 OK\r\n"
   + String::concat ""
-      (list::map
-         (fun (name, value) -> name + ": " + value + "\r\n")
+      (list_::map
+         (|name, value| name + ": " + value + "\r\n")
          (crate::http_server::sse_headers
          /*RT-TODO: list append @*/ + crate::http_server::cors_headers request
          /*RT-TODO: list append @*/ + [ ("vary", "Origin, Accept-Encoding") ]
@@ -401,48 +445,56 @@ pub fn response_head_for(request: _) {
   + (if chunked { "Transfer-Encoding: chunked\r\n\r\n" } else { "\r\n")
 
 /* Node streams chunked: each SSE frame is one chunk. */
-}
-pub fn chunk_frame(text: _) {
+
+
+}}}}}}
+pub fn chunk_frame(text: RtAny) {
   format! "%x\r\n%s\r\n" (String::length text) text
 
-}
-pub fn frame_for(chunked: _, text: _) {
-    if chunked { chunk_frame text } else { text
 
 }
+pub fn frame_for(chunked: RtAny, text: RtAny) {
+    if chunked { chunk_frame text } else { text
+
+
+
+}}
 pub fn response_head() {
   response_head_for
     {
-      crate::http_server::method_ = "GET";
+      crate::http_server::method_ = "GET",
       path = "/api/event";
       query = [];
       headers = [];
       body = "";
     }
 
+
 }
 pub struct Connection {
-    pub fd: unix::file_descr,
+    pub fd: unix::FileDescr,
     pub chunked: bool,
-    pub gzip: crate::http_server::gzip_stream option,
-    pub sub: subscription,
+    pub gzip: Option<crate::http_server::GzipStream>,
+    pub sub: Subscription,
     pub out: String,
     pub out_offset: i64,
     pub next_heartbeat: f64,
     pub done_: bool,
-}
 
-pub fn queue_out(conn: _, text: _) {
+}
+pub fn queue_out(conn: RtAny, text: RtAny) {
   if conn.out_offset > 0 { {
     conn.out <-
       String::sub conn.out conn.out_offset
         (String::length conn.out - conn.out_offset)
       + text;
     conn.out_offset <- 0
-}
+
   } else { conn.out <- conn.out + text
 
-pub fn flush(conn: _) {
+
+}}}
+pub fn flush(conn: RtAny) {
   let mut remaining = String::length conn.out - conn.out_offset;
   if remaining > 0 {
     match
@@ -453,32 +505,39 @@ pub fn flush(conn: _) {
     exception unix::Unix_error (unix::EWOULDBLOCK, _, _) => ()
     exception _ => conn.done_ <- true
 
-}
-pub fn out_drained(conn: _) {
+
+
+}}}
+pub fn out_drained(conn: RtAny) {
     conn.out_offset >= String::length conn.out
 
 /* Move queued frames into the socket buffer. A failed subscription
    ends the stream once what was already queued has been written. */
+
 }
-pub fn encode_frame(conn: _, text: _) {
+pub fn encode_frame(conn: RtAny, text: RtAny) {
   match conn.gzip {
-  Some stream => 
+  Some(stream) => 
       frame_for conn.chunked (crate::http_server::gzip_stream_frame stream text)
   None => frame_for conn.chunked text
 
-}
-pub fn pump(conn: _) {
+
+
+}}
+pub fn pump(conn: RtAny) {
   let go = || {  };
     match poll conn.sub {
-    Some (Ok text) => 
+    Some (Ok(text)) => 
         queue_out conn (encode_frame conn text);
         go ()
     Some (Error _) => conn.done_ <- true
     None => ()
   go ()
 
-}
-pub fn client_gone(conn: _) {
+
+
+}}
+pub fn client_gone(conn: RtAny) {
   let mut chunk = Vec<u8>::create 1;
   match unix::recv conn.fd chunk 0 1 [ unix::MSG_PEEK ] {
   0 => true
@@ -490,8 +549,10 @@ pub fn client_gone(conn: _) {
 /* Serve one event.subscribe request on an accepted socket until the
    client disconnects, the subscription fails (overflow/encoding),
    or [should_stop] says so. */
-}
-pub fn serve_connection((heartbeat: Option<_>) {
+
+
+}}
+pub fn serve_connection(heartbeat: Option<RtAny>) {
     heartbeat_interval) ?should_stop bus fd
     request =
   let mut types = types_of_request request;
@@ -504,7 +565,7 @@ pub fn serve_connection((heartbeat: Option<_>) {
            response)
   _ => 
       let mut sub = subscribe bus ?types ();
-      unix::set_nonblock fd;
+      unix::set_nonblock fd,
       let mut conn = 
         {
           fd;
@@ -523,7 +584,7 @@ pub fn serve_connection((heartbeat: Option<_>) {
       queue_out conn (encode_frame conn (connected_frame sub));
       queue_out conn (encode_frame conn heartbeat_frame);
       let stopped = || {  };
-        match should_stop with Some f -> f () | None -> false
+        match should_stop { Some(f) -> f () | None -> false
       let loop = || {  };
         pump conn;
         flush conn;
@@ -538,10 +599,10 @@ pub fn serve_connection((heartbeat: Option<_>) {
           };
           let mut timeout = 
             max 0.0 (min 0.05 (conn.next_heartbeat - unix::gettimeofday ()))
-          let readable = |__arg0, __arg1, _| { crate::platform::process::select [ fd ] [] [] timeout in };
+          let readable = |__arg0, __arg1, _| { crate::platform::process::select [ fd ] [] [] timeout }
           if readable != [] && client_gone conn { ()
           } else { loop ()
-}
+
       (/*RT-TODO: try*/ loop () { // RT-TODO: with _ -> ());
       close bus sub;
       unix::clear_nonblock fd
@@ -552,7 +613,10 @@ pub fn serve_connection((heartbeat: Option<_>) {
    else goes through Server_handlers with Http_server.handle's auth,
    routing and error semantics. Returns [true] when the request was
    the event stream (already served on [fd]). */
-pub fn dispatch(password: Option<_>, heartbeat: Option<_>, should_stop: Option<_>, bus: _, ctx: _, fd: _, request: _) {
+
+
+}}}}}}}}}}
+pub fn dispatch(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: Option<RtAny>, bus: RtAny, ctx: RtAny, fd: RtAny, request: RtAny) {
   match
     crate::protocol::match_route /*~*/method_: request.crate::http_server::method_
       /*~*/path: request.path
@@ -581,21 +645,23 @@ pub fn dispatch(password: Option<_>, heartbeat: Option<_>, should_stop: Option<_
    thread-safe: publish from the serving thread (or synchronize
    externally), like the rest of this codebase's stores. */
 
-}
-pub fn serve_fd(password: Option<_>, (heartbeat: Option<_>) {
+
+
+}}
+pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
     heartbeat_interval) ?should_stop bus
     ctx fd =
-  let stopped = || { match should_stop with Some f -> f () | None -> false in };
+  let stopped = || { match should_stop { Some(f) -> f () | None -> false }
   let mut connections = ref [];
   let drop = |conn| {  };
     close bus conn.sub;
     (/*RT-TODO: try*/ unix::close conn.fd { // RT-TODO: with _ -> ());
     connections = list::filter (|other| other != conn) *connections
   while !(stopped ()) {
-    let mut fds = fd /*RT-TODO: cons ::*/ , list::map (|conn| conn.fd) *connections;
-    let readable = |__arg0, __arg1, _| { crate::platform::process::select fds [] [] 0.02 in };
-    if list::mem fd readable { {
-      let client = |__arg0, _| { unix::accept /*~*/cloexec: true fd in };
+    let mut fds = fd /*RT-TODO: cons ::*/ , list_::map (|conn| conn.fd) *connections;
+    let readable = |__arg0, __arg1, _| { crate::platform::process::select fds [] [] 0.02 }
+    Vec<If>::mem fd readable { {
+      let client = |__arg0, _| { unix::accept /*~*/cloexec: true fd }
       /*RT-TODO: try*/
         let mut raw = 
           /*RT-TODO: try*/ crate::http_server::read_request ?password client
@@ -604,9 +670,9 @@ pub fn serve_fd(password: Option<_>, (heartbeat: Option<_>) {
               (crate::http_server::expectation_failed_response keep_alive head);
             raise End_of_file
         match crate::http_server::parse_request raw {
-        Ok request if request.method_ = "CONNECT" => 
+        Ok(request) if request.method_ = "CONNECT" => 
             unix::close client
-        Ok request => (
+        Ok(request) => (
             let mut is_event = 
               match
                 crate::protocol::match_route /*~*/method_: request.method_
@@ -625,7 +691,7 @@ pub fn serve_fd(password: Option<_>, (heartbeat: Option<_>) {
                   unix::close client
               types => 
                   let mut sub = subscribe bus ?types ();
-                  unix::set_nonblock client;
+                  unix::set_nonblock client,
                   let mut conn = 
                     {
                       fd = client;
@@ -668,15 +734,19 @@ pub fn serve_fd(password: Option<_>, (heartbeat: Option<_>) {
         flush conn;
         if
           (conn.done_ && out_drained conn)
-          || (list::mem conn.fd readable && client_gone conn)
+          || (list_::mem conn.fd readable && client_gone conn)
         { drop conn)
       *connections
   };
   list::iter drop *connections
 
-}
-pub fn serve(password: Option<_>, heartbeat: Option<_>, should_stop: Option<_>, bus: _, ctx: _, host: Option<_>, port: _) {
+
+
+
+}}}}}}}}}}}}}
+pub fn serve(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: Option<RtAny>, bus: RtAny, ctx: RtAny, host: Option<RtAny>, port: RtAny) {
   let mut fd = crate::http_server::listen ?host port ();
   serve_fd ?password ?heartbeat ?should_stop bus ctx fd
+
 
 }

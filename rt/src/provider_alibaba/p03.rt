@@ -346,7 +346,7 @@ pub struct ResponsesParser {
 
 pub fn create_responses_parser(
     include_raw: bool,
-    custom_tools: Vec<(String, crate::ai_freeform::Custom)>,
+    custom_tools: Vec<(String, crate_::ai_freeform::Custom)>,
 ) -> ResponsesParser {
     ResponsesParser {
         inner: provider_responses::create_parser(
@@ -396,7 +396,7 @@ pub fn responses_step(
 
 pub fn parse_responses_sse(
     include_raw: Option<bool>,
-    custom_tools: Option<Vec<(String, crate::ai_freeform::Custom)>>,
+    custom_tools: Option<Vec<(String, crate_::ai_freeform::Custom)>>,
     body: &str,
 ) -> Result<Vec<Event>, Error> {
     let mut parser = create_responses_parser(

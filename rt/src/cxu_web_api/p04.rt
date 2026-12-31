@@ -1,26 +1,27 @@
+/* RT-TODO: continuation of previous part (split mid-declaration)
                in
-               match Cxu_web.trash_provider provider_id with
-               | Error message -> fail message
-               | Ok _ ->
+               match crate::cxu_web::TrashProvider provider_id {
+               Error message => fail message
+               Ok(_) =>
                    synced
                      (obj
-                        [ ("type", s "provider.trashed"); ("id", id);
+                        [ ("type", s "provider.trashed"); ("id", Id);
                           ("providerId", s provider_id) ]))
-           | _ -> (
+           _ => (
                let provider_id =
                  str_field_default "providerId" "" envelope
                in
-               match Cxu_web.restore_provider provider_id with
-               | Error message -> fail message
-               | Ok restored ->
+               match crate::cxu_web::RestoreProvider provider_id {
+               Error message => fail message
+               Ok(restored) =>
                    synced
                      (obj
-                        [ ("type", s "provider.restored"); ("id", id);
+                        [ ("type", s "provider.restored"); ("id", Id);
                           ( "provider",
-                            Cxu_web.project_provider_public restored ) ])))
-      | Some "provider.activate" ->
+                            crate::cxu_web::ProjectProviderPublic restored ) ])))
+      Some("provider.activate") =>
           let id =
-            Option.value (Json.find "id" envelope) ~default:Json.Null
+            Option.value (crate::Json::Find "id" envelope) ~default:Json.Null
           in
           let provider_id =
             str_field_default "providerId" "" envelope
@@ -28,7 +29,7 @@
           send
             (obj
                [ ("type", s "provider.activated");
-                 ("id", id);
+                 ("id", Id);
                  ( "activation",
                    obj
                      ([ ("providerId", s provider_id);
@@ -38,28 +39,28 @@
                          (str_field "model" envelope)
                      @ opt_str "groupId"
                          (str_field "groupId" envelope)) ) ])
-      | Some "heartbeat.ping" ->
+      Some("heartbeat.ping") =>
           send
             (obj
                [ ("type", s "heartbeat.pong");
                  ( "id",
-                   Option.value (Json.find "id" envelope)
+                   Option.value (crate::Json::Find "id" envelope)
                      ~default:Json.Null );
                  ( "sentAt",
-                   Option.value (Json.find "sentAt" envelope)
+                   Option.value (crate::Json::Find "sentAt" envelope)
                      ~default:Json.Null );
                  ("receivedAt", num (now_s () *. 1000.)) ])
-      | Some "heartbeat.pong" -> ()
-      | Some "serverResponse" ->
+      Some("heartbeat.pong") => ()
+      Some("serverResponse") =>
           /* permission/form server requests are not issued
              by this stage; accept and drop */
           ()
-      | Some other ->
+      Some(other) =>
           send
             (obj
                [ ("type", s "server.error");
                  ( "id",
-                   Option.value (Json.find "id" envelope)
+                   Option.value (crate::Json::Find "id" envelope)
                      ~default:Json.Null );
                  ("message", s ("unsupported envelope type: " ^ other));
                  ( "error",
@@ -67,7 +68,7 @@
                      [ ( "message",
                          s ("unsupported envelope type: " ^ other) )
                      ] ) ])
-      | None ->
+      None =>
           send
             (obj
                [ ("type", s "server.error");
@@ -82,4 +83,7 @@ let heartbeat_envelope state =
       ("id", Json.Number (string_of_int state.heartbeat_seq));
       ("sentAt", num (now_s () *. 1000.)) ]
 
-}
+
+
+}}
+*/

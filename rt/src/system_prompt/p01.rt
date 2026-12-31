@@ -1,15 +1,15 @@
 // Ported from lib/system_prompt.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-/* System prompt assembly aligned with opencode:
-   - baseline: session/runner/prompt/system.txt via
-     session/system-prompt.ts (tool guidance substitution)
-   - provider prompts: plugin/optimize.ts rules over
-     plugin/system-prompt/*.txt (override / append /
-     after-first-line), skipped when the agent sets its own system
-   - initial instructions: instructions/builtins.ts (date +
-     environment), in session/context.ts source order.
-   Prompt texts are transcribed verbatim from the original tree.  */
+// /* System prompt assembly aligned with opencode:
+// - baseline: session/runner/prompt/system.txt via
+// session/system-prompt.ts (tool guidance substitution)
+// - provider prompts: plugin/optimize.ts rules over
+// plugin/system-prompt/*.txt (override / append /
+// after-first-line), skipped when the agent sets its own system
+// - initial instructions: instructions/builtins.ts (date +
+// environment), in session/context.ts source order.
+// Prompt texts are transcribed verbatim from the original tree.  */
 pub fn prompt_baseline() {
     r#"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.
 

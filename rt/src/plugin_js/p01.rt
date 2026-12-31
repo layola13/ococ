@@ -34,13 +34,13 @@ pub fn runtime_name() -> RtAny {
    list domains, credential activation). The handler receives the
    method name ("storage.get", "agent.list", ...) and JSON params;
    an Error reply rejects the plugin-side promise/effect. */
-pub type ReverseHandler = String -> Json -> (Json, String) result;
+pub type ReverseHandler = fn(String, Json) -> Result<Json, String>;
 
 pub struct Host {
     pub runtime: runtime,
     pub on_reverse: Option<reverse_handler>,
-    pub events: Json.Vec<t>,
-    pub stashed: (i64 * Json) list,
+    pub events: Vec<t>,
+    pub stashed: Vec<(i64, Json)>,
     pub pid: i64,
     pub stdin: UnixFile_descr,
     pub stdout: UnixFile_descr,
@@ -50,7 +50,7 @@ pub struct Host {
     pub next_id: i64,
     pub closed: bool,
     // RT-TODO field: /* One plugin process serves requests sequentially (its stdin
-     loop), and co
+    // RT-TODO field cont: loop), and co
     pub lock_owner: i64,
     pub lock_depth: i64,
 }
@@ -102,7 +102,7 @@ pub fn spawn_program(on_reverse: RtAny, program: RtAny, args: RtAny, _unit: ()) 
               lock_owner = -1;
               lock_depth = 0;
             }
-      | exception Unix.Unix_error (error, _, _) ->
+      | exception crate::unix::Unix_error (error, _, _) ->
           rt_list_iter
             (fun fd -> try rt_unix_close fd with _ -> ())
             [
@@ -126,17 +126,17 @@ pub fn spawn_ocaml(on_reverse: RtAny, program: RtAny, _unit: ()) -> RtAny {
 pub fn drain_stderr(host: RtAny) -> RtAny {
       let chunk = crate::bytes::create 4096 ;
       let loop () =
-        /* Windows pipes stay blocking ([Platform.Process.set_nonblock] is a
-           no-op there), so only read when [Platform.Process.select] reports
+        /* Windows pipes stay blocking ([crate::platform::Process.set_nonblock] is a
+           no-op there), so only read when [crate::platform::Process.select] reports
            data or EOF ready; on Unix this is the EAGAIN exit. */
         let ready =
           match crate::platform::process::select [ host.stderr ] [] [] 0.0 with
           | [], _, _ -> false
           | _ -> true
-          | exception Unix.Unix_error _ -> false
+          | exception crate::unix::Unix_error _ -> false
         ;
         if ready then
-          match rt_unix_read host.stderr chunk 0 (crate::bytes::length chunk) with
+          match rt_unix_read host.stderr chunk 0 ( crate_::bytes::length chunk) with
           | 0 -> ()
           | n ->
               let text = host.stderr_tail + crate::bytes::sub_string chunk 0 n ;
@@ -146,8 +146,8 @@ pub fn drain_stderr(host: RtAny) -> RtAny {
                    rt_string_sub text (len - stderr_tail_limit) stderr_tail_limit
                  else text);
               loop ()
-          | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> ()
-          | exception Unix.Unix_error _ -> ()
+          | exception crate::unix::Unix_error (crate::unix::EAGAIN, _, _) -> ()
+          | exception crate::unix::Unix_error _ -> ()
       ;
       loop ()
 }
@@ -156,7 +156,7 @@ pub fn write_all(fd: RtAny, text: RtAny) -> RtAny {
       let bytes = crate::bytes::of_string text ;
       let loop offset =
         if offset < crate::bytes::length bytes then
-          let written = rt_unix_write fd bytes offset (crate::bytes::length bytes - offset) ;
+          let written = rt_unix_write fd bytes offset ( crate_::bytes::length bytes - offset) ;
           loop (offset + written)
       ;
       loop 0
@@ -188,7 +188,7 @@ pub fn read_line(host: RtAny, timeout_ms: RtAny) -> RtAny {
                 | ready, _, _ ->
                     if rt_list_mem host.stderr ready then drain_stderr host;
                     if rt_list_mem host.stdout ready then (
-                      match rt_unix_read host.stdout chunk 0 (crate::bytes::length chunk) with
+                      match rt_unix_read host.stdout chunk 0 ( crate_::bytes::length chunk) with
                       | 0 ->
                           drain_stderr host;
                           Error
@@ -199,10 +199,10 @@ pub fn read_line(host: RtAny, timeout_ms: RtAny) -> RtAny {
                           host.buffer <-
                             host.buffer + crate::bytes::sub_string chunk 0 n;
                           loop ()
-                      | exception Unix.Unix_error (error, _, _) ->
+                      | exception crate::unix::Unix_error (error, _, _) ->
                           Error (rt_unix_error_message error))
                     else loop ()
-                | exception Unix.Unix_error (error, _, _) ->
+                | exception crate::unix::Unix_error (error, _, _) ->
                     Error (rt_unix_error_message error)
       ;
       loop ()
@@ -237,10 +237,10 @@ pub fn request_inner(arg0: RtAny /* pattern: timeout_ms = 30_000 */, host: RtAny
         let id = host.next_id ;
         host.next_id <- id + 1;
         let payload =
-          Json.Object
+          crate::json::Object
             [
-              ("id", Json.Number (string_of_int id));
-              ("method", Json.String method_name);
+              ("id", crate::json::Number (string_of_int id));
+              ("method", crate::json::String method_name);
               ("params", params);
             ]
         ;
@@ -251,9 +251,9 @@ pub fn request_inner(arg0: RtAny /* pattern: timeout_ms = 30_000 */, host: RtAny
         let _writer =
           rt_thread_create
             (fun () ->
-              match write_all host.stdin (crate::json::to_string payload + "\n") with
+              match write_all host.stdin ( crate_::json::to_string payload + "\n") with
               | () -> ()
-              | exception Unix.Unix_error (error, _, _) ->
+              | exception crate::unix::Unix_error (error, _, _) ->
                   write_error = Some (rt_unix_error_message error))
             ()
         ;
@@ -262,12 +262,12 @@ pub fn request_inner(arg0: RtAny /* pattern: timeout_ms = 30_000 */, host: RtAny
         | None -> (
             let reply_of message =
               match crate::json::find "error" message with
-              | Some (Json.String text) -> Error text
+              | Some (crate::json::String text) -> Error text
               | _ ->
                   Ok
                     (match crate::json::find "result" message with
                      | Some result -> result
-                     | None -> Json.Null)
+                     | None -> crate::json::Null)
             ;
             /* While awaiting our reply, service reverse RPC calls from
                plugin code and queue unsolicited rpc events; replies to
@@ -280,40 +280,40 @@ pub fn request_inner(arg0: RtAny /* pattern: timeout_ms = 30_000 */, host: RtAny
               let reverse_key, reverse_id =
                 match crate::json::find "reverse_id" message with
                 | Some _ as found -> ("reverse_id", found)
-                | None -> ("reverseId", crate::json::find "reverseId" message)
+                | None -> ("reverseId", crate_::json::find "reverseId" message)
               ;
-              match (reverse_id, crate::json::find "method" message) with
-              | Some reverse_id, Some (Json.String method_name) ->
+              match (reverse_id, crate_::json::find "method" message) with
+              | Some reverse_id, Some (crate::json::String method_name) ->
                   let params =
                     match crate::json::find "params" message with
                     | Some params -> params
-                    | None -> Json.Object []
+                    | None -> crate::json::Object []
                   ;
                   let outcome =
                     match host.on_reverse with
                     | Some handler -> (
                         match handler method_name params with
                         | Ok result ->
-                            Json.Object
+                            crate::json::Object
                               [ (reverse_key, reverse_id); ("result", result) ]
                         | Error text ->
-                            Json.Object
+                            crate::json::Object
                               [
                                 (reverse_key, reverse_id);
-                                ("error", Json.String text);
+                                ("error", crate::json::String text);
                               ])
                     | None ->
-                        Json.Object
+                        crate::json::Object
                           [
                             ("reverse_id", reverse_id);
                             ( "error",
-                              Json.String
+                              crate::json::String
                                 ("Reverse RPC is not available: " + method_name)
                             );
                           ]
                   ;
-                  (try write_all host.stdin (crate::json::to_string outcome + "\n")
-                   with Unix.Unix_error _ -> ());
+                  (try write_all host.stdin ( crate_::json::to_string outcome + "\n")
+                   with crate::unix::Unix_error _ -> ());
                   true
               | _ -> false
             ;
@@ -336,22 +336,22 @@ pub fn request_inner(arg0: RtAny /* pattern: timeout_ms = 30_000 */, host: RtAny
             ;
             let send_cancel () =
               let frame =
-                Json.Object
+                crate::json::Object
                   [
-                    ("method", Json.String "cancel");
+                    ("method", crate::json::String "cancel");
                     ( "params",
-                      Json.Object
+                      crate::json::Object
                         [
-                          ("requestID", Json.Number (string_of_int id));
-                          ("method", Json.String method_name);
+                          ("requestID", crate::json::Number (string_of_int id));
+                          ("method", crate::json::String method_name);
                         ] );
                   ]
               ;
               ignore
                 (rt_thread_create
                    (fun () ->
-                     try write_all host.stdin (crate::json::to_string frame + "\n")
-                     with Unix.Unix_error _ -> ())
+                     try write_all host.stdin ( crate_::json::to_string frame + "\n")
+                     with crate::unix::Unix_error _ -> ())
                    ())
             ;
             let await_reply () =
@@ -411,15 +411,15 @@ pub struct HookRegistration {
 pub struct ToolInfo {
     pub name: String,
     pub description: String,
-    pub input: Json.Option<t>,
+    pub input: Option<t>,
     // RT-TODO field: /* ToolDefinition.async / native declared by the plugin tool
-     (ai schema/too
+    // RT-TODO field cont: (ai schema/too
     // RT-TODO field: read through when present. */
-  async_ : bool option
-    pub native: Json.Option<t>,
-    pub freeform: Ai_freeform.Option<format>,
+    pub async_: Option<bool>,
+    pub native: Option<t>,
+    pub freeform: Option<format>,
     // RT-TODO field: /* Tool.Options (schema/tool.ts): codemode false registers a
-     direct tool, a
+    // RT-TODO field cont: direct tool, a
     // RT-TODO field: permission names the
      whole-tool permission action (default: the tool name).
     pub permission: Option<String>,
@@ -460,7 +460,7 @@ pub struct Loaded {
     pub commands: Vec<command_info>,
     pub transforms: Json,
     // RT-TODO field: /* Mutable: experimental.artifact reload pushes a fresh
-     provider snapshot b
+    // RT-TODO field cont: provider snapshot b
     pub artifact_default: Option<String>,
     pub vcs_providers: Vec<callback_provider_info>,
     pub vcs_default: Option<String>,
@@ -470,21 +470,21 @@ pub struct Loaded {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn string_field(name: RtAny, json: RtAny) -> RtAny {
-      match crate::json::find name json with Some (Json.String s) -> Some s | _ -> None
+      match crate::json::find name json with Some (crate::json::String s) -> Some s | _ -> None
 }
 
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
-pub fn artifact_providers_of_json(result: RtAny) -> RtAny {
+pub fn artifact_providers_of_json( result_: RtAny) -> RtAny {
       let strings name item =
         match crate::json::find name item with
-        | Some (Json.Array items) ->
+        | Some (crate::json::Array items) ->
             rt_list_filter_map
-              (function Json.String value -> Some value | _ -> None)
+              (function crate::json::String value -> Some value | _ -> None)
               items
         | _ -> []
       ;
       match crate::json::find "artifactProviders" result with
-      | Some (Json.Array items) ->
+      | Some (crate::json::Array items) ->
           rt_list_filter_map
             (fun item ->
               match string_field "id" item with
@@ -504,7 +504,7 @@ pub fn artifact_providers_of_json(result: RtAny) -> RtAny {
                         rt_option_value (string_field "prompt" item) default: "";
                       has_read =
                         (match crate::json::find "hasRead" item with
-                         | Some (Json.Bool value) -> value
+                         | Some (crate::json::Bool value) -> value
                          | _ -> false);
                     }
               | None -> None)
@@ -512,17 +512,17 @@ pub fn artifact_providers_of_json(result: RtAny) -> RtAny {
       | _ -> []
 }
 
-/* artifact.reload reverse RPC: replace a loaded plugin's provider
-   snapshot with the plugin's fresh snapshot. */
+/* artifact.reload reverse RPC: replace a loaded pluginRtAny provider
+   snapshot with the pluginRtAny fresh snapshot. */
 pub fn apply_artifact_reload(loaded: loaded, params: RtAny) -> RtAny {
       loaded.artifact_providers <- artifact_providers_of_json params;
       loaded.artifact_default <- string_field "artifactDefault" params
 }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
-pub fn callback_providers_of_json(kind: RtAny, result: RtAny) -> RtAny {
+pub fn callback_providers_of_json(kind: RtAny, result_: RtAny) -> RtAny {
       match crate::json::find (kind + "Providers") result with
-      | Some (Json.Array items) ->
+      | Some (crate::json::Array items) ->
           rt_list_filter_map
             (fun item ->
               match string_field "id" item with
@@ -533,11 +533,11 @@ pub fn callback_providers_of_json(kind: RtAny, result: RtAny) -> RtAny {
                       provider_name = string_field "name" item;
                       has_init =
                         (match crate::json::find "hasInit" item with
-                         | Some (Json.Bool value) -> value
+                         | Some (crate::json::Bool value) -> value
                          | _ -> false);
                       has_base =
                         (match crate::json::find "hasBase" item with
-                         | Some (Json.Bool value) -> value
+                         | Some (crate::json::Bool value) -> value
                          | _ -> false);
                     }
               | None -> None)
@@ -546,7 +546,7 @@ pub fn callback_providers_of_json(kind: RtAny, result: RtAny) -> RtAny {
 }
 
 /* vcs.reload / worktree.reload reverse RPC: replace the loaded
-   plugin's provider snapshot with the plugin's fresh snapshot. */
+   pluginRtAny provider snapshot with the pluginRtAny fresh snapshot. */
 pub fn apply_callback_reload(loaded: loaded, kind: RtAny, params: RtAny) -> RtAny {
       if crate::json::find (kind + "Providers") params = None then ()
       else if kind = "vcs" then {
@@ -561,9 +561,9 @@ pub fn apply_callback_reload(loaded: loaded, kind: RtAny, params: RtAny) -> RtAn
 }
 
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
-pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] */, arg2: RtAny /* pattern: location = Json.Object [] */, arg3: RtAny /* pattern: state = fun () -> Json.Object [] */, host: RtAny, path: RtAny) -> RtAny {
+pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = crate::json::Object [] */, arg2: RtAny /* pattern: location = crate::json::Object [] */, arg3: RtAny /* pattern: state = fun () -> crate::json::Object [] */, host: RtAny, path: RtAny) -> RtAny {
       if not (rt_sys_file_exists path) then
-        Error (crate::plugin::entrypoint_not_found path)
+        Error ( crate_::plugin::entrypoint_not_found path)
       else
         /* describe negotiation: a plugin that never reads the seeded
            registry state (whole-catalog JSON) opts out, and load
@@ -574,16 +574,16 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
            to discard it here was most of server-plugin load time
            with several needs_state=false plugins installed. */
         let state =
-          match request ?timeout_ms host "describe" (Json.Object []) with
+          match request ?timeout_ms host "describe" (crate::json::Object []) with
           | Ok result
-            when crate::json::find "needsState" result = Some (Json.Bool false) ->
-              Json.Object []
+            when crate::json::find "needsState" result = Some (crate::json::Bool false) ->
+              crate::json::Object []
           | _ -> state ()
         ;
         let params =
-          Json.Object
+          crate::json::Object
             [
-              ("path", Json.String path);
+              ("path", crate::json::String path);
               ("options", options);
               ("location", location);
               ("state", state);
@@ -597,7 +597,7 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
             | Some id ->
                 let hooks =
                   match crate::json::find "hooks" result with
-                  | Some (Json.Array items) ->
+                  | Some (crate::json::Array items) ->
                       rt_list_filter_map
                         (fun item ->
                           match (string_field "domain" item, string_field "name" item)
@@ -616,7 +616,7 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
                 ;
                 let tools =
                   match crate::json::find "tools" result with
-                  | Some (Json.Array items) ->
+                  | Some (crate::json::Array items) ->
                       rt_list_filter_map
                         (fun item ->
                           match string_field "name" item with
@@ -630,35 +630,35 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
                                       default: "";
                                   input =
                                     (match crate::json::find "input" item with
-                                     | Some Json.Null -> None
+                                     | Some crate::json::Null -> None
                                      | other -> other);
                                   async_ =
                                     (match crate::json::find "async" item with
-                                     | Some (Json.Bool value) -> Some value
+                                     | Some (crate::json::Bool value) -> Some value
                                      | _ -> None);
                                   native =
                                     (match crate::json::find "native" item with
-                                     | Some (Json.Object _ as value) -> Some value
+                                     | Some (crate::json::Object _ as value) -> Some value
                                      | _ -> None);
                                   freeform =
-                                    rt_option_bind (crate::json::find "freeform" item)
+                                    rt_option_bind ( crate_::json::find "freeform" item)
                                       crate::ai_freeform::format_of_json;
                                   codemode =
                                     (let options = crate::json::find "options" item ;
                                      let declared =
                                        match
-                                         rt_option_bind options (crate::json::find "codemode")
+                                         rt_option_bind options ( crate_::json::find "codemode")
                                        with
                                        | Some _ as value -> value
                                        | None -> crate::json::find "codemode" item
                                      ;
                                      match declared with
-                                     | Some (Json.Bool value) -> Some value
-                                     | Some (Json.Object _) -> Some true
+                                     | Some (crate::json::Bool value) -> Some value
+                                     | Some (crate::json::Object _) -> Some true
                                      | _ -> None);
                                   permission =
                                     (match
-                                       rt_option_bind (crate::json::find "options" item)
+                                       rt_option_bind ( crate_::json::find "options" item)
                                          (fun options ->
                                            string_field "permission" options)
                                      with
@@ -671,15 +671,15 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
                 ;
                 let rpcs =
                   match crate::json::find "rpcs" result with
-                  | Some (Json.Array items) ->
+                  | Some (crate::json::Array items) ->
                       rt_list_filter_map
-                        (function Json.String id -> Some id | _ -> None)
+                        (function crate::json::String id -> Some id | _ -> None)
                         items
                   | _ -> []
                 ;
                 let commands =
                   match crate::json::find "commands" result with
-                  | Some (Json.Array items) ->
+                  | Some (crate::json::Array items) ->
                       rt_list_filter_map
                         (fun item ->
                           match string_field "name" item with
@@ -696,7 +696,7 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
                 let transforms =
                   match crate::json::find "transforms" result with
                   | Some value -> value
-                  | None -> Json.Object []
+                  | None -> crate::json::Object []
                 ;
                 let artifact_providers = artifact_providers_of_json result ;
                 let artifact_default = string_field "artifactDefault" result ;
@@ -723,21 +723,21 @@ pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = Json.Object [] 
                   })
 }
 
-/* Trigger one plugin's callbacks for a hook point over the shared
+/* Trigger one pluginRtAny callbacks for a hook point over the shared
    mutable event; the mutated event comes back. Only tool
    execute.before surfaces an error; the wiring swallows the rest. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn trigger_hook(timeout_ms: RtAny, provider_id: RtAny, host: RtAny, plugin_id: RtAny, domain: RtAny, name: RtAny, event: RtAny) -> RtAny {
       let params =
-        Json.Object
+        crate::json::Object
           [
-            ("pluginID", Json.String plugin_id);
-            ("domain", Json.String domain);
-            ("name", Json.String name);
+            ("pluginID", crate::json::String plugin_id);
+            ("domain", crate::json::String domain);
+            ("name", crate::json::String name);
             ( "providerID",
               match provider_id with
-              | Some id -> Json.String id
-              | None -> Json.Null );
+              | Some id -> crate::json::String id
+              | None -> crate::json::Null );
             ("event", event);
           ]
       ;
@@ -745,12 +745,12 @@ pub fn trigger_hook(timeout_ms: RtAny, provider_id: RtAny, host: RtAny, plugin_i
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn call_tool(timeout_ms: RtAny, arg1: RtAny /* pattern: context = Json.Object [] */, host: RtAny, plugin_id: RtAny, name: RtAny, input: RtAny) -> RtAny {
+pub fn call_tool(timeout_ms: RtAny, arg1: RtAny /* pattern: context = crate::json::Object [] */, host: RtAny, plugin_id: RtAny, name: RtAny, input: RtAny) -> RtAny {
       let params =
-        Json.Object
+        crate::json::Object
           [
-            ("pluginID", Json.String plugin_id);
-            ("name", Json.String name);
+            ("pluginID", crate::json::String plugin_id);
+            ("name", crate::json::String name);
             ("input", input);
             ("context", context);
           ]
@@ -763,10 +763,10 @@ pub fn call_tool(timeout_ms: RtAny, arg1: RtAny /* pattern: context = Json.Objec
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn command_execute(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, name: RtAny, invocation: RtAny) -> RtAny {
       let params =
-        Json.Object
+        crate::json::Object
           [
-            ("pluginID", Json.String plugin_id);
-            ("name", Json.String name);
+            ("pluginID", crate::json::String plugin_id);
+            ("name", crate::json::String name);
             ("invocation", invocation);
           ]
       ;
@@ -781,11 +781,11 @@ pub fn command_execute(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, name: R
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn artifact_call(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, provider_id: RtAny, op: RtAny, input: RtAny) -> RtAny {
       let params =
-        Json.Object
+        crate::json::Object
           [
-            ("pluginID", Json.String plugin_id);
-            ("providerID", Json.String provider_id);
-            ("op", Json.String op);
+            ("pluginID", crate::json::String plugin_id);
+            ("providerID", crate::json::String provider_id);
+            ("op", crate::json::String op);
             ("input", input);
           ]
       ;
@@ -799,14 +799,14 @@ pub fn artifact_call(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, provider_
 pub fn callback_call(kind: RtAny, timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, provider_id: RtAny, op: RtAny, input: RtAny) -> RtAny {
       let timeout_ms = rt_option_value timeout_ms default: 30_000 ;
       let params =
-        Json.Object
+        crate::json::Object
           [
-            ("pluginID", Json.String plugin_id);
-            ("providerID", Json.String provider_id);
-            ("op", Json.String op);
+            ("pluginID", crate::json::String plugin_id);
+            ("providerID", crate::json::String provider_id);
+            ("op", crate::json::String op);
             ("input", input);
             ( "abortAfterMs",
-              Json.Number (string_of_int (max 1 (timeout_ms - 50))) );
+              crate::json::Number (string_of_int (max 1 (timeout_ms - 50))) );
           ]
       ;
       request ~timeout_ms host (kind + "_call") params
@@ -824,7 +824,7 @@ pub fn worktree_call() -> RtAny {
 pub fn dispose(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny) -> RtAny {
       match
         request ?timeout_ms host "dispose"
-          (Json.Object [ ("pluginID", Json.String plugin_id) ])
+          (crate::json::Object [ ("pluginID", crate::json::String plugin_id) ])
       with
       | Ok _ -> Ok ()
       | Error _ as error -> error
@@ -832,7 +832,7 @@ pub fn dispose(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn ping(timeout_ms: RtAny, host: RtAny) -> RtAny {
-      match request ?timeout_ms host "ping" (Json.Object []) with
+      match request ?timeout_ms host "ping" (crate::json::Object []) with
       | Ok _ -> Ok ()
       | Error _ as error -> error
 }
@@ -843,16 +843,16 @@ pub fn ping(timeout_ms: RtAny, host: RtAny) -> RtAny {
 pub struct RpcFailure {
     pub type_: String,
     pub message: String,
-    pub data: Json.Option<t>,
+    pub data: Option<t>,
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn rpc_call(timeout_ms: RtAny, host: RtAny, rpc_id: RtAny, method_name: RtAny, input: RtAny, arg5: RtAny /* pattern: Json.t, rpc_failure */, result: RtAny) -> RtAny {
+pub fn rpc_call(timeout_ms: RtAny, host: RtAny, rpc_id: RtAny, method_name: RtAny, input: RtAny, arg5: RtAny /* pattern: Json, rpc_failure */, result_: RtAny) -> RtAny {
       let params =
-        Json.Object
+        crate::json::Object
           [
-            ("rpcID", Json.String rpc_id);
-            ("method", Json.String method_name);
+            ("rpcID", crate::json::String rpc_id);
+            ("method", crate::json::String method_name);
             ("input", input);
           ]
       ;
@@ -861,16 +861,16 @@ pub fn rpc_call(timeout_ms: RtAny, host: RtAny, rpc_id: RtAny, method_name: RtAn
           Error { type_ = "rpc.internal"; message; data = None }
       | Ok result -> (
           match crate::json::find "ok" result with
-          | Some (Json.Bool true) ->
+          | Some (crate::json::Bool true) ->
               Ok
                 (match crate::json::find "result" result with
                  | Some value -> value
-                 | None -> Json.Null)
+                 | None -> crate::json::Null)
           | _ ->
               let failure =
                 match crate::json::find "failure" result with
                 | Some failure -> failure
-                | None -> Json.Object []
+                | None -> crate::json::Object []
               ;
               Error
                 {
@@ -895,7 +895,7 @@ pub fn drain_events(host: RtAny) -> RtAny {
 pub fn emit_event(timeout_ms: RtAny, host: RtAny, event: RtAny) -> RtAny {
       match
         request ?timeout_ms host "emit_event"
-          (Json.Object [ ("event", event) ])
+          (crate::json::Object [ ("event", event) ])
       with
       | Ok _ -> Ok ()
       | Error _ as error -> error
@@ -908,18 +908,18 @@ pub fn shutdown(host: RtAny) -> RtAny {
         (try rt_unix_close host.stdin with _ -> ());
         let deadline = rt_unix_gettimeofday () + 3. ;
         let wait () =
-          match rt_unix_waitpid [ Unix.WNOHANG ] host.pid with
+          match rt_unix_waitpid [ crate::unix::WNOHANG ] host.pid with
           | 0, _ ->
               if rt_unix_gettimeofday () < deadline then {
                 rt_unix_sleepf 0.05;
                 wait ()
               }
               else {
-                (try crate::platform::process::kill host.pid Platform.Process.Kill with _ -> ());
+                (try crate::platform::process::kill host.pid crate::platform::Process.Kill with _ -> ());
                 ignore (rt_unix_waitpid [] host.pid)
               }
           | _ -> ()
-          | exception Unix.Unix_error _ -> ()
+          | exception crate::unix::Unix_error _ -> ()
         ;
         wait ();
         (try rt_unix_close host.stdout with _ -> ());

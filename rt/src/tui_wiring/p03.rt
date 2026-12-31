@@ -566,7 +566,7 @@ pub fn refresh_sidebar_usage(mut state: String /* RT-TODO: param type */, mut da
 // plenty (or unlimited), "Limit reached" is reached, a "$X left"
 // label is low/out.
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn usage_warned() -> &' static std::sync::Mutex<Vec<String >> {
+pub fn usage_warned() -> &'static std::sync::Mutex<Vec<String >> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<Vec<String >>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }

@@ -40,8 +40,8 @@ pub fn wait_jobs_of(_ctx: RtAny, session: RtAny) -> RtAny {
                || (not job.claimed && not job.quiet_cancelled))
         |> rt_list_map (fun (job : crate::background_jobs::job) ->
                crate::tool_hooks::wait::job id: job.id session_id: session.crate::session::id
-                 kind: (crate::background_jobs::kind_to_string job.kind)
-                 status: (crate::background_jobs::status_to_string job.status)
+                 kind: ( crate_::background_jobs::kind_to_string job.kind)
+                 status: ( crate_::background_jobs::status_to_string job.status)
                  command: (rt_option_value job.command default: "")
                  path: (rt_option_value job.path default: "")
                  started_ms: (int_of_float (job.started_at * 1000.))
@@ -60,12 +60,12 @@ pub fn wait_inbox_of(ctx: RtAny, session: RtAny) -> RtAny {
       |> rt_list_map (fun (item : crate::session_deep::inbox_item) ->
              let text =
                match crate::json::find "text" item.payload with
-               | Some (Json.String text) -> text
+               | Some (crate::json::String text) -> text
                | _ -> ""
              ;
              let metadata =
                match crate::json::find "metadata" item.payload with
-               | Some (Json.Object fields) -> fields
+               | Some (crate::json::Object fields) -> fields
                | _ -> []
              ;
              {
@@ -98,7 +98,7 @@ pub fn wait_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
           ;
           let poll () =
             match steer_check () with
-            | Tool_hooks.Wait.Steer _ as reason -> reason
+            | crate::tool_hooks::Wait.Steer _ as reason -> reason
             | _ ->
                 let settled =
                   rt_list_exists
@@ -115,14 +115,14 @@ pub fn wait_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
                               | None -> false)))
                     running_ids
                 ;
-                if settled then Tool_hooks.Wait.Job_wake
+                if settled then crate::tool_hooks::Wait.Job_wake
                 else if cap_ms <= 0 || rt_unix_gettimeofday () >= deadline then
-                  Tool_hooks.Wait.Timeout
+                  crate::tool_hooks::Wait.Timeout
                 else (
                   rt_thread_delay 0.05;
                   poll ())
           ;
-          let woke_by = if cap_ms <= 0 then Tool_hooks.Wait.Timeout else poll () ;
+          let woke_by = if cap_ms <= 0 then crate::tool_hooks::Wait.Timeout else poll () ;
           let finished =
             (claimable
             |> rt_list_filter_map (fun id ->
@@ -167,7 +167,7 @@ pub fn wait_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
           ;
           rt_list_iter
             (fun (entry : crate::tool_hooks::wait::finished) ->
-              ignore (crate::codemode_exec::claim_job entry.id);
+              ignore ( crate_::codemode_exec::claim_job entry.id);
               match crate::background_jobs::find session.crate::session::id entry.id with
               | Some job -> crate::background_jobs::claim job
               | None -> ())
@@ -198,7 +198,7 @@ pub fn wait_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
           with _ -> None
         ;
         Ok
-          (crate::tool_hooks::wait::execute session_id: session.crate::session::id
+          ( crate_::tool_hooks::wait::execute session_id: session.crate::session::id
              cap_ms: crate::tool_hooks::wait::max_wait_ms
              now_ms: (fun () -> int_of_float (rt_unix_gettimeofday () * 1000.))
              ~jobs ~inbox ~cancel_inbox ~collect ~get ~save)
@@ -216,13 +216,13 @@ pub fn cancel_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
           match codemode with
           | Some _ ->
               if crate::codemode_exec::cancel_job quiet: true id then
-                Tool_hooks.Cancel.Cancelled
-              else Tool_hooks.Cancel.Finished
+                crate::tool_hooks::Cancel.Cancelled
+              else crate::tool_hooks::Cancel.Finished
           | None -> (
               match crate::background_jobs::cancel quiet: true session.crate::session::id id with
-              | Background_jobs.Cancelled_now -> Tool_hooks.Cancel.Cancelled
-              | Background_jobs.Already_finished -> Tool_hooks.Cancel.Finished
-              | Background_jobs.Missing -> (
+              | crate::background_jobs::Cancelled_now -> crate::tool_hooks::Cancel.Cancelled
+              | crate::background_jobs::Already_finished -> crate::tool_hooks::Cancel.Finished
+              | crate::background_jobs::Missing -> (
               /* Subagent child session of the caller. */
               match crate::session_store::get ctx.store id with
               | Some child when child.crate::session::parentID = Some session.crate::session::id ->
@@ -231,7 +231,7 @@ pub fn cancel_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
                     |> rt_list_exists (fun (item : crate::tool_hooks::wait::inbox_item) ->
                            item.kind = "synthetic"
                            && rt_list_assoc_opt "childID" item.metadata
-                              = Some (Json.String id))
+                              = Some (crate::json::String id))
                   ;
                   let busy =
                     with_subagent_jobs (fun () ->
@@ -242,11 +242,11 @@ pub fn cancel_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
                     || rt_list_exists
                          (fun (job : crate::background_jobs::job) ->
                            job.status = Running)
-                         (crate::background_jobs::list id)
+                         ( crate_::background_jobs::list id)
                   ;
                   if not busy then
-                    if reported then Tool_hooks.Cancel.Finished
-                    else Tool_hooks.Cancel.Missing
+                    if reported then crate::tool_hooks::Cancel.Finished
+                    else crate::tool_hooks::Cancel.Missing
                   else (
                     let cancelled_job =
                       with_subagent_jobs (fun () ->
@@ -264,27 +264,27 @@ pub fn cancel_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
                     ;
                     rt_option_iter (notify_subagent_updated id) cancelled_job;
                     crate::background_jobs::cancel_session id;
-                    ignore (crate::session_execution::interrupt id);
-                    if reported then Tool_hooks.Cancel.Finished
-                    else Tool_hooks.Cancel.Cancelled)
-              | _ -> Tool_hooks.Cancel.Missing))
+                    ignore ( crate_::session_execution::interrupt id);
+                    if reported then crate::tool_hooks::Cancel.Finished
+                    else crate::tool_hooks::Cancel.Cancelled)
+              | _ -> crate::tool_hooks::Cancel.Missing))
         ;
-        Ok (crate::tool_hooks::cancel::execute ~outcome ids)
+        Ok ( crate_::tool_hooks::cancel::execute ~outcome ids)
 }
 
 /* ---------- env-secret store ---------- */
 
 pub struct EnvSecretRow {
     pub name: String,
-    pub scope: Tool_hooks.Env_secretScope,
+    pub scope: crate::tool_hooks::Env_secretScope,
     pub value: String,
 }
 
-pub fn env_secret_memory(env_secret_row: RtAny, list: RtAny, ref: RtAny) -> RtAny {
+pub fn env_secret_memory(env_secret_row: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
-pub fn env_secret_retired(arg0: RtAny /* pattern: string * string */, list: RtAny, ref: RtAny) -> RtAny {
+pub fn env_secret_retired(arg0: RtAny /* pattern: String * string */, list_: RtAny, ref_: RtAny) -> RtAny {
      ref []
 }
 
@@ -309,7 +309,7 @@ pub fn permission_saved_load(ctx: RtAny, session: RtAny) -> RtAny {
             crate::sqlite_store::query db [ "action"; "resource" ]
               (format!
                  "FROM permission WHERE project_id = %s ORDER BY time_created ASC"
-                 (crate::sqlite_store::sql_text project_id))
+                 ( crate_::sqlite_store::sql_text project_id))
           with
           | Ok rows ->
               rt_list_filter_map
@@ -329,19 +329,19 @@ pub fn permission_saved_persist(ctx: RtAny, session: RtAny, action: RtAny, resou
           let project_id = project_id_of (session_directory session) ;
           let now = int_of_float (rt_unix_gettimeofday () * 1000.) ;
           ignore
-            (crate::sqlite_store::exec db
+            ( crate_::sqlite_store::exec db
                (format!
                   "INSERT OR IGNORE INTO permission (id, project_id, action, \
                    resource, time_created, time_updated) VALUES (%s, %s, %s, %s, \
                    %d, %d);"
                   (Sqlite_store.sql_text
                      ("psv_" + crate::message::identifier::ascending ()))
-                  (crate::sqlite_store::sql_text project_id)
-                  (crate::sqlite_store::sql_text action)
-                  (crate::sqlite_store::sql_text resource) now now))
+                  ( crate_::sqlite_store::sql_text project_id)
+                  ( crate_::sqlite_store::sql_text action)
+                  ( crate_::sqlite_store::sql_text resource) now now))
 }
 
-/* A failed read is not an empty secret list (original
+/* A failed read is not an empty Vec<secret> (original
    EnvSecret.list/resolve orDie on DB error): surface it instead
    of letting callers conclude no secret is stored. The message
    carries no secret value. */
@@ -355,7 +355,7 @@ pub fn env_secret_rows(session: RtAny, ctx: RtAny) -> RtAny {
           match
             crate::sqlite_store::query db [ "name"; "scope"; "value" ]
               (format!
-                 "FROM env_secret WHERE scope = 'global' OR project_id = %s \
+                 "FROM env_secret WHERE scope = RtAny' OR project_id = %s \
                   ORDER BY name ASC, scope ASC"
                  (Sqlite_store.sql_text project_id))
           with
@@ -366,7 +366,7 @@ pub fn env_secret_rows(session: RtAny, ctx: RtAny) -> RtAny {
                       Option.map
                         (fun scope ->
                           { name; scope; value })
-                        (Tool_hooks.Env_secret.scope_of_string scope)
+                        (crate::tool_hooks::Env_secret.scope_of_string scope)
                   | _ -> None)
                 rows
           | Error error ->
@@ -401,7 +401,7 @@ pub fn env_secret_resolved(session: RtAny, ctx: RtAny) -> RtAny {
                   rt_list_find_opt
                     (fun row ->
                       row.name = name
-                      && row.scope = Tool_hooks.Env_secret.Project)
+                      && row.scope = crate::tool_hooks::Env_secret.Project)
                     rows
                 with
                 | Some _ as row -> row
@@ -416,7 +416,7 @@ pub fn env_secret_resolved(session: RtAny, ctx: RtAny) -> RtAny {
    only out. Entry points: TUI /secret masked prompt, server
    PUT/DELETE /api/experimental/secret (server_gap). */
 pub fn env_secret_validate(name: RtAny, value: RtAny) -> RtAny {
-      if not (crate::tool_hooks::env_secret::valid_name name) then
+      if not ( crate_::tool_hooks::env_secret::valid_name name) then
         Error ("Invalid secret name: " + name)
       else if rt_list_mem name crate::tool_hooks::env_secret::reserved_names then
         Error ("Environment variable name is reserved: " + name)
@@ -431,7 +431,7 @@ pub fn env_secret_retire(name: RtAny, value: RtAny) -> RtAny {
         env_secret_retired = (name, value) :: *env_secret_retired
 }
 
-/* env-secret.ts set/remove: bus.publish(Event.Updated, {name,
+/* env-secret.ts set/remove: bus.publish(crate::event::Updated, {name,
    scope, projectID?}, {global: true}) after a successful write;
    remove publishes only when a row was actually deleted. The
    HTTP path (server_gap experimental.secret routes) records the same
@@ -442,14 +442,14 @@ pub fn env_secret_retire(name: RtAny, value: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn env_secret_publish_updated(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) -> RtAny {
       crate::server_gap::record_event crate::server_gap::default_state "env_secret.updated"
-        (Json.Object
-           ([ ("name", Json.String name);
+        (crate::json::Object
+           ([ ("name", crate::json::String name);
               ( "scope",
-                Json.String (crate::tool_hooks::env_secret::scope_to_string scope) ) ]
+                crate::json::String ( crate_::tool_hooks::env_secret::scope_to_string scope) ) ]
            @
            match scope with
-           | Tool_hooks.Env_secret.Project ->
-               [ ("projectID", Json.String (env_secret_project_id ?session ctx)) ]
+           | crate::tool_hooks::Env_secret.Project ->
+               [ ("projectID", crate::json::String (env_secret_project_id ?session ctx)) ]
            | Global -> []))
 }
 
@@ -479,7 +479,7 @@ pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, val
                let db = crate::store_wiring::db wired ;
                let project_id =
                  match scope with
-                 | Tool_hooks.Env_secret.Project ->
+                 | crate::tool_hooks::Env_secret.Project ->
                      Some (env_secret_project_id ?session ctx)
                  | Global -> None
                ;
@@ -510,10 +510,10 @@ pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, val
                   project_id, value, time_created, time_updated) VALUES ("
                  ^ String.concat ", "
                      [
-                       Sqlite_store.sql_text ("sec_" ^ Message.Identifier.ascending ());
+                       Sqlite_store.sql_text ("sec_" ^ crate::message::Identifier.ascending ());
                        Sqlite_store.sql_text name;
                        Sqlite_store.sql_text
-                         (Tool_hooks.Env_secret.scope_to_string scope);
+                         (crate::tool_hooks::Env_secret.scope_to_string scope);
                        Sqlite_store.sql_text scope_key;
                        (match project_id with
                         | Some id -> Sqlite_store.sql_text id
@@ -529,7 +529,7 @@ pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, val
                  | Ok _ ->
                      env_secret_publish_updated ?session ctx ~name ~scope;
                      Ok { crate::tool_hooks::env_secret::name; scope }
-                 | Error error -> Error (crate::sqlite_store::error_to_string error))))
+                 | Error error -> Error ( crate_::sqlite_store::error_to_string error))))
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
@@ -559,12 +559,12 @@ pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) 
       | Some wired ->
           let scope_key =
             match scope with
-            | Tool_hooks.Env_secret.Project ->
+            | crate::tool_hooks::Env_secret.Project ->
                 "project:" + env_secret_project_id ?session ctx
             | Global -> "global"
           ;
           (match
-             crate::sqlite_store::exec (crate::store_wiring::db wired)
+             crate::sqlite_store::exec ( crate_::store_wiring::db wired)
                ("DELETE FROM env_secret WHERE scope_key = "
                + crate::sqlite_store::sql_text scope_key + " AND name = "
                + crate::sqlite_store::sql_text name + ";")
@@ -572,7 +572,7 @@ pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) 
            | Ok _ ->
                publish_if_deleted ();
                Ok ()
-           | Error error -> Error (crate::sqlite_store::error_to_string error))
+           | Error error -> Error ( crate_::sqlite_store::error_to_string error))
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
@@ -595,8 +595,8 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
                 "string";
               crate::form_present::make_field key: "scope" title: "Scope"
                 default: 
-                  (Json.String
-                     (crate::tool_hooks::env_secret::scope_to_string
+                  (crate::json::String
+                     ( crate_::tool_hooks::env_secret::scope_to_string
                         request.default_scope))
                 options: 
                   [ ("project", "Project", None); ("global", "Global", None) ]
@@ -604,31 +604,31 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
             ]
           ;
           let metadata =
-            Json.Object
+            crate::json::Object
               ([
-                 ("kind", Json.String "env-secret");
-                 ("message", Json.String request.message);
-                 ("name", Json.String request.name);
+                 ("kind", crate::json::String "env-secret");
+                 ("message", crate::json::String request.message);
+                 ("name", crate::json::String request.name);
                ]
               @ (match request.reason with
-                 | Some reason -> [ ("reason", Json.String reason) ]
+                 | Some reason -> [ ("reason", crate::json::String reason) ]
                  | None -> [])
               @ [
                   ( "defaultScope",
-                    Json.String
-                      (crate::tool_hooks::env_secret::scope_to_string
+                    crate::json::String
+                      ( crate_::tool_hooks::env_secret::scope_to_string
                          request.default_scope) );
-                  ("projectID", Json.String (env_secret_project_id ~session ctx));
+                  ("projectID", crate::json::String (env_secret_project_id ~session ctx));
                 ]
               @
               match *crate::tool_hooks::env_secret::form_tool with
               | Some (message_id, id) ->
                   [
                     ( "tool",
-                      Json.Object
+                      crate::json::Object
                         [
-                          ("messageID", Json.String message_id);
-                          ("id", Json.String id);
+                          ("messageID", crate::json::String message_id);
+                          ("id", crate::json::String id);
                         ] );
                   ]
               | None -> [])
@@ -637,20 +637,20 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
             form_ask ctx session_id: session.crate::session::id title: request.title
               ~metadata ~fields ()
           with
-          | Form_cancelled message -> Tool_hooks.Env_secret.Cancelled message
+          | Form_cancelled message -> crate::tool_hooks::Env_secret.Cancelled message
           | Form_answered answer ->
               let status =
                 match rt_list_assoc_opt "status" answer with
-                | Some (Json.String status) -> status
+                | Some (crate::json::String status) -> status
                 | _ -> "skipped"
               ;
               let scope =
                 match rt_list_assoc_opt "scope" answer with
-                | Some (Json.String scope) ->
+                | Some (crate::json::String scope) ->
                     crate::tool_hooks::env_secret::scope_of_string scope
                 | _ -> None
               ;
-              Tool_hooks.Env_secret.Answered { status; scope }
+              crate::tool_hooks::Env_secret.Answered { status; scope }
         ;
         match
           crate::tool_hooks::env_secret::execute_with_metadata
@@ -664,11 +664,11 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
             Error message
 }
 
-/* ---------- namespace tools wiring (opencode.*/machine/
+/* ---------- namespace tools wiring (opencode.* /machine/
    automation) ----------
 
    Gates from the flag registry + config automations (plugin
-   registration conditions); services are the location's session
+   registration conditions); services are the locationRtAny session
    store/deep state, worktree wiring, catalog, server-gap
    artifact/automation/machine state and the MCP wiring. */
 
@@ -684,7 +684,7 @@ pub fn namespace_gates(session_id: RtAny, ctx: RtAny) -> RtAny {
           (match session_id with
            | Some session_id -> crate::browser_tools::is_attached session_id
            | None -> crate::browser_tools::any_attached ())
-        console_watch: (crate::console_watch::is_active ())
+        console_watch: ( crate_::console_watch::is_active ())
         ()
 }
 
@@ -729,23 +729,23 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
       ;
       crate::artifact_provider::add registry local;
       (match crate::credential::active_entry ctx.credentials "opencode" with
-      | Some { crate::credential::value = Credential.External _; _ } -> ()
+      | Some { crate::credential::value = crate::credential::External _; _ } -> ()
       | Some entry ->
           let credential () = Some entry.crate::credential::value ;
           let metadata =
             rt_option_value
               (match entry.crate::credential::value with
-              | Credential.Key { metadata; _ } -> metadata
-              | Credential.OAuth { metadata; _ } -> metadata
-              | Credential.External { metadata; _ } -> metadata)
+              | crate::credential::Key { metadata; _ } -> metadata
+              | crate::credential::OAuth { metadata; _ } -> metadata
+              | crate::credential::External { metadata; _ } -> metadata)
               default: []
           ;
           let server = crate::connect::console_server metadata ;
           let token =
             match entry.crate::credential::value with
-            | Credential.OAuth { access; _ } -> access
-            | Credential.Key { key; _ } -> key
-            | Credential.External _ -> ""
+            | crate::credential::OAuth { access; _ } -> access
+            | crate::credential::Key { key; _ } -> key
+            | crate::credential::External _ -> ""
           ;
           let transport ~method_ ~path ~body =
             http_method_transport ~method_ url: (server + path)
@@ -754,29 +754,29 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
                 :: ("Accept", "application/json")
                 ::
                 (match rt_list_assoc_opt "orgID" metadata with
-                | Some (Json.String org_id) -> [ ("x-org-id", org_id) ]
+                | Some (crate::json::String org_id) -> [ ("x-org-id", org_id) ]
                 | _ -> []))
               ~body
           ;
           let db = rt_option_map crate::store_wiring::db ctx.wired ;
           crate::artifact_provider::add registry
-            (crate::artifact_provider::console_provider ~transport ~credential
+            ( crate_::artifact_provider::console_provider ~transport ~credential
                storage_get: (fun key ->
                  match db with
                  | Some db -> (
                      match crate::kv::get db key with
-                     | Some (Json.String slug) -> Some slug
+                     | Some (crate::json::String slug) -> Some slug
                      | _ -> None)
                  | None -> None)
                storage_set: (fun key slug ->
                  match db with
-                 | Some db -> crate::kv::set db key (Json.String slug)
+                 | Some db -> crate::kv::set db key (crate::json::String slug)
                  | None -> ())
                storage_remove: (fun key ->
                  match db with
                  | Some db -> crate::kv::remove db key
                  | None -> ())
-               wakes: (crate::console_watch::is_active ()));
+               wakes: ( crate_::console_watch::is_active ()));
           crate::artifact_provider::set_default registry
             crate::artifact_provider::console_provider_id
       | None -> ());
@@ -784,10 +784,10 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
          built-ins; a plugin default.set wins over Console. */
       (match ctx.plugin_wiring with
        | Some wiring ->
-           rt_list_iter (crate::artifact_provider::add registry)
-             (crate::plugin_wiring::artifact_providers wiring);
-           rt_option_iter (crate::artifact_provider::set_default registry)
-             (crate::plugin_wiring::artifact_default wiring)
+           rt_list_iter ( crate_::artifact_provider::add registry)
+             ( crate_::plugin_wiring::artifact_providers wiring);
+           rt_option_iter ( crate_::artifact_provider::set_default registry)
+             ( crate_::plugin_wiring::artifact_default wiring)
        | None -> ());
       crate::tool_namespace_wire::artifact_providers = registry;
       crate::artifact_provider::active = registry;

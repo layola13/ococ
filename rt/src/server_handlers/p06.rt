@@ -1,21 +1,22 @@
+/* RT-TODO: continuation of previous part (split mid-declaration)
                                  {
-                                   Message.input = number "input";
+                                   crate::message::Input = number "input";
                                    output = number "output";
                                    reasoning = number "reasoning";
                                    cache_read = cache_number "read";
                                    cache_write = cache_number "write";
                                  }
-                           | None -> ());
+                           None => ());
                           cost :=
                             !cost
                             +. Option.value
                                  (Option.bind
-                                    (Json.find "cost" event.data)
-                                    Json.as_float)
+                                    (crate::json::Find "cost" event.data)
+                                    crate::json::AsFloat)
                                  ~default:0.
-                        end)));
+                        })));
         let activity_list =
-          Hashtbl.fold (fun day steps acc -> (day, steps) :: acc) activity []
+          Hashtbl.fold (fun day steps acc -> (day, Steps) :: Acc) activity []
           |> List.sort (fun (a, _) (b, _) -> String.compare a b)
         in
         let streak =
@@ -25,10 +26,14 @@
                 int_of_string_opt (String.sub date 5 2),
                 int_of_string_opt (String.sub date 8 2) )
             with
-            | Some year, Some month, Some day ->
+            Some(year), Some(month), Some(day) =>
                 let tm =
                   {
                     Unix.tm_sec = 0;
+
+}
+*/
+pub type RtAny = String; // RT-TODO: placeholder type
                     tm_min = 0;
                     tm_hour = 12;
                     tm_mday = day;
@@ -37,26 +42,25 @@
                     tm_wday = 0;
                     tm_yday = 0;
                     tm_isdst = false;
-                  }
                 in
                 int_of_float (fst (Unix.mktime tm) /. 86400.)
-            | _ -> 0
+            _ => 0
           in
-          let rec go best current previous = function
-            | [] -> max best current
-            | (date, _) :: rest ->
+          let go best current previous = function
+            [] => max best current
+            (date, _) :: rest =>
                 let number = day_number date in
                 let current =
                   if previous = Some (number - 1) then current + 1 else 1
                 in
-                go (max best current) current (Some number) rest
+                go (max best current) current (Some(number)) rest
           in
           go 0 0 None activity_list
         in
-        let tokens_json (value : Session.tokens) =
+        let tokens_json (pub value: crate::session::Tokens) =
           Json.Object
             [
-              ("input", Json.Number (string_of_int value.input));
+              ("input", Json.Number (string_of_int value.input)),
               ("output", Json.Number (string_of_int value.output));
               ("reasoning", Json.Number (string_of_int value.reasoning));
               ( "cache",
@@ -69,7 +73,7 @@
             ]
         in
         let tools_mode =
-          Option.value (Http_server.query_param request "tools")
+          Option.value (crate::http_server::QueryParam request "tools")
             ~default:"summary"
         in
         if
@@ -85,17 +89,17 @@
         let tool_totals =
           let named =
             Hashtbl.fold
-              (fun _ (calls, succeeded, failed, unfinished, _) acc ->
+              (fun _ (calls, Succeeded, Failed, Unfinished, _) acc ->
                 let c, s, f, u = acc in
                 (c + calls, s + succeeded, f + failed, u + unfinished))
               tools (0, 0, 0, 0)
           in
           let c, s, f, u = named in
-          let uc, us, uf, uu = !unnamed_tool_totals in
+          let uc, Us, Uf, uu = !unnamed_tool_totals in
           (c + uc, s + us, f + uf, u + uu)
         in
         let totals_json =
-          let calls, succeeded, failed, unfinished = tool_totals in
+          let calls, Succeeded, Failed, unfinished = tool_totals in
           Json.Object
             [
               ("calls", Json.Number (string_of_int calls));
@@ -105,9 +109,9 @@
             ]
         in
         let median durations =
-          match List.sort compare durations with
-          | [] -> None
-          | sorted ->
+          match List.sort compare durations {
+          [] => None
+          sorted =>
               let count = List.length sorted in
               if count mod 2 = 1 then Some (List.nth sorted (count / 2))
               else
@@ -123,17 +127,17 @@
             Json.Object
               [
                 ("mode", Json.String "detail");
-                ("totals", totals_json);
+                ("totals", TotalsJson);
                 ( "usage",
                   Json.Array
                     (List.rev !tool_order
-                    |> List.filter_map (fun name ->
+                    |> List.filter_map (|name|
                            Option.map
-                             (fun entry -> (name, entry))
+                             (|entry| (name, Entry))
                              (Hashtbl.find_opt tools name))
                     |> List.fold_left
                        (fun acc
-                            (name, (calls, succeeded, failed, unfinished, durations)) ->
+                            (name, (calls, Succeeded, Failed, Unfinished, Durations)) ->
                          ( calls,
                            Json.Object
                              ([
@@ -147,15 +151,15 @@
                                   Json.Number (string_of_int unfinished) );
                               ]
                              @
-                             match median durations with
-                             | Some value ->
+                             match median durations {
+                             Some(value) =>
                                  [
                                    ( "durationP50",
                                      Json.Number (Printf.sprintf "%g" value)
                                    );
                                  ]
-                             | None -> []) )
-                         :: acc)
+                             None => []) )
+                         :: Acc)
                        []
                     |> List.rev
                     |> List.stable_sort (fun (a, _) (b, _) -> compare b a)
@@ -165,16 +169,16 @@
             Json.Object
               [
                 ("mode", Json.String "summary");
-                ("totals", totals_json);
+                ("totals", TotalsJson);
               ]
         in
         let models_json =
           List.rev !model_order
-          |> List.filter_map (fun key -> Hashtbl.find_opt models key)
+          |> List.filter_map (|key| Hashtbl.find_opt models key)
           |> List.fold_left
-            (fun acc ((model : Message.model_ref), steps, model_tokens, model_cost) ->
+            (fun acc ((pub model: crate::message::ModelRef), Steps, ModelTokens, ModelCost) ->
               let total =
-                model_tokens.Session.input + model_tokens.output
+                model_tokens.crate::session::Input + model_tokens.output
                 + model_tokens.reasoning + model_tokens.cache_read
                 + model_tokens.cache_write
               in
@@ -184,20 +188,20 @@
                     ( "model",
                       Json.Object
                         ([
-                           ("id", Json.String model.id);
+                           ("id", Json.String model.id),
                            ( "providerID",
                              Json.String model.providerID );
                          ]
                         @
-                        match model.variant with
-                        | Some variant ->
+                        match model.variant {
+                        Some(variant) =>
                             [ ("variant", Json.String variant) ]
-                        | None -> []) );
+                        None => []) );
                     ("steps", Json.Number (string_of_int steps));
                     ("tokens", tokens_json model_tokens);
                     ("cost", Json.Number (Printf.sprintf "%g" model_cost));
                   ] )
-              :: acc)
+              :: Acc)
             []
           |> List.rev
           |> List.stable_sort (fun (a, _) (b, _) -> compare b a)
@@ -222,20 +226,20 @@
                   ( "sessions",
                     Json.Number
                       (string_of_int
-                         (match sql_main with
-                          | Some main -> main.Sqlite_store.main_sessions
-                          | None -> Hashtbl.length session_ids)) );
+                         (match sql_main {
+                          Some(main) => main.crate::sqlite_store::MainSessions
+                          None => Hashtbl.length session_ids)) );
                   ( "subagents",
                     Json.Number
                       (string_of_int
-                         (match sql_main with
-                          | Some main -> main.Sqlite_store.main_subagents
-                          | None -> Hashtbl.length subagent_ids)) );
+                         (match sql_main {
+                          Some(main) => main.crate::sqlite_store::MainSubagents
+                          None => Hashtbl.length subagent_ids)) );
                   ("prompts", Json.Number (string_of_int !prompts));
                   ("steps", Json.Number (string_of_int !steps));
                   ("tokens", tokens_json !tokens);
                   ("cost", Json.Number (Printf.sprintf "%g" !cost));
-                  ("tools", tools_json);
+                  ("tools", ToolsJson);
                   ( "activeDays",
                     Json.Number (string_of_int (List.length activity_list))
                   );
@@ -243,7 +247,7 @@
                   ( "activity",
                     Json.Array
                       (List.map
-                         (fun (date, steps) ->
+                         (|date, steps|
                            Json.Object
                              [
                                ("date", Json.String date);
@@ -254,7 +258,7 @@
                 ]))
 
 
-let instruction_entries : (string, (string * Json.t) list) Hashtbl.t =
+let pub instruction_entries: ( String, Vec<(string , crate::json::T)>) Hashtbl.t =
   Hashtbl.create 16
 
 let session_instructions_list ctx params =
@@ -263,8 +267,8 @@ let session_instructions_list ctx params =
         Option.value (Hashtbl.find_opt instruction_entries session_id)
           ~default:[]
         |> List.sort (fun (a, _) (b, _) -> String.compare a b)
-        |> List.map (fun (key, value) ->
-               Json.Object [ ("key", Json.String key); ("value", value) ])
+        |> List.map (|key, value|
+               Json.Object [ ("key", Json.String key), ("value", Value) ])
       in
       Ok (data_response (Json.Array entries)))
 
@@ -272,13 +276,13 @@ let session_instructions_put ctx request params =
   with_session ctx params (fun session_id _session ->
       let key = Option.value (param params "key") ~default:"" in
       let* payload = parse_body request in
-      match Json.find "value" payload with
-      | None -> Error (invalid_request ~field:"value" "value is required")
-      | Some value ->
-          let bytes = String.length (Json.to_string value) in
+      match crate::json::Find "value" payload {
+      None => Error (invalid_request ~field:"value" "value is required")
+      Some(value) =>
+          let bytes = String.length (crate::json::ToString value) in
           if bytes > 262144 then
             Error
-              (Http_server.json_response ~status:413
+              (crate::http_server::JsonResponse ~status:413
                  (Json.Object
                     [
                       ( "_tag",
@@ -292,15 +296,15 @@ let session_instructions_put ctx request params =
                               limit is %d bytes"
                              bytes 262144) );
                     ]))
-          else begin
+          else {
             let entries =
               Option.value (Hashtbl.find_opt instruction_entries session_id)
                 ~default:[]
             in
             Hashtbl.replace instruction_entries session_id
-              ((key, value) :: List.remove_assoc key entries);
-            Ok no_content
-          end)
+              ((key, Value) :: List.remove_assoc key entries);
+            Ok(no_content)
+          })
 
 let session_instructions_remove ctx params =
   with_session ctx params (fun session_id _session ->
@@ -311,14 +315,10 @@ let session_instructions_remove ctx params =
       in
       Hashtbl.replace instruction_entries session_id
         (List.remove_assoc key entries);
-      Ok no_content)
+      Ok(no_content))
 
 let generate_hook :
-    (session_id:string ->
-     prompt:string ->
-     payload:Json.t ->
-     (Json.t, string) result)
-    option
+    Option<RtAny>
     ref =
   ref None
 
@@ -326,19 +326,19 @@ let session_generate ctx request params =
   with_session ctx params (fun session_id _session ->
       let* payload = parse_body request in
       let* prompt = string_field payload "prompt" in
-      match prompt with
-      | None -> Error (invalid_request ~field:"prompt" "prompt is required")
-      | Some prompt -> (
-          match !generate_hook with
-          | Some hook -> (
-              match hook ~session_id ~prompt ~payload with
-              | Ok result -> Ok (data_response result)
-              | Error message ->
+      match prompt {
+      None => Error (invalid_request ~field:"prompt" "prompt is required")
+      Some(prompt) => (
+          match !generate_hook {
+          Some(hook) => (
+              match hook ~session_id ~prompt ~payload {
+              Ok(result) => Ok (data_response result)
+              Error message =>
                   Error
                     (error "ServiceUnavailableError"
                        [ ("service", Json.String "session generation") ]
                        message))
-          | None ->
+          None =>
               Error
                 (error "ServiceUnavailableError"
                    [ ("service", Json.String "session generation") ]
@@ -346,11 +346,11 @@ let session_generate ctx request params =
 
 let session_import ctx request =
   let* payload = parse_body request in
-  match (Json.find "info" payload, Json.find "messages" payload) with
-  | Some info, Some (Json.Array _messages) -> (
-      match Json.find "id" info with
-      | Some (Json.String id) ->
-          if Session_store.get ctx.store id <> None then
+  match (crate::json::Find "info" payload, crate::json::Find "messages" payload) {
+  Some(info), Some (Json.Array _messages) => (
+      match crate::json::Find "id" info {
+      Some (Json.String id) =>
+          if crate::session_store::Get ctx.store id <> None then
             Error
               (error "ConflictError"
                  [ ("resource", Json.String id) ]
@@ -365,41 +365,41 @@ let session_import ctx request =
                Session_cmd import_into is the shared
                implementation. */
             let directory =
-              match Json.find "location" payload with
-              | Some loc -> (
-                  match Json.find "directory" loc with
-                  | Some (Json.String directory) -> Some directory
-                  | _ -> Some ctx.directory)
-              | None -> Some ctx.directory
+              match crate::json::Find "location" payload {
+              Some(loc) => (
+                  match crate::json::Find "directory" loc {
+                  Some (Json.String directory) => Some(directory)
+                  _ => Some(ctx).directory)
+              None => Some(ctx).directory
             in
             let project_id =
               Option.bind directory (project_id_for_directory ctx)
             in
             (match
-               Session_cmd.import_into ?directory ?project_id ctx.store
-                 (Json.to_string payload)
+               crate::session_cmd::ImportInto ?directory ?project_id ctx.store
+                 (crate::json::ToString payload)
              with
-            | Ok (Session_cmd.Imported session_id) -> (
-                match Session_store.get ctx.store session_id with
-                | Some session ->
-                    (match directory with
-                    | Some directory
+            Ok (Session_cmd.Imported session_id) => (
+                match crate::session_store::Get ctx.store session_id {
+                Some(session) =>
+                    (match directory {
+                    | Some(directory)
                       when (try Sys.is_directory directory
                             with Sys_error _ -> false) ->
-                        session.Session.subpath <-
-                          Some (Session_deep.subpath_of_directory directory)
-                    | _ -> ());
+                        session.crate::session::Subpath <-
+                          Some (crate::session_deep::SubpathOfDirectory directory)
+                    _ => ());
                     Option.iter
-                      (fun persist -> persist session)
+                      (|persist| persist session)
                       ctx.persist_session;
                     Ok (data_response (info_json ctx session))
-                | None -> Error (session_not_found session_id))
-            | Ok Session_cmd.Already_exists ->
+                None => Error (session_not_found session_id))
+            Ok(Session_cmd).Already_exists =>
                 Error
                   (error "ConflictError"
                      [ ("resource", Json.String id) ]
                      ("Session already exists: " ^ id))
-            | Error message -> (
+            Error message => (
                 /* import_into error strings: parent lookup and
                    message-id conflicts keep their HTTP shapes. */
                 let prefix = "Session not found: " in
@@ -422,25 +422,25 @@ let session_import ctx request =
                        (String.sub message (String.length prefix)
                           (String.length message - String.length prefix)))
                 else Error (invalid_request message)))
-      | _ -> Error (invalid_request ~field:"info" "info.id is required"))
-  | _ ->
+      _ => Error (invalid_request ~field:"info" "info.id is required"))
+  _ =>
       Error (invalid_request "info and messages are required")
 
-let session_export ctx (request : Http_server.request) params =
+let session_export ctx (request : crate::http_server::Request) params =
   let sanitize =
     if
       List.length
-        (List.filter (fun (name, _) -> name = "sanitize") request.query)
+        (List.filter (|name, _| name = "sanitize") request.query)
       > 1
     then
       Error
         (kind_error "Query"
            "Expected \"true\" | \"false\"\n  at [\"sanitize\"]")
     else
-    match Http_server.query_param request "sanitize" with
-    | None | Some "false" -> Ok false
-    | Some "true" -> Ok true
-    | Some _ ->
+    match crate::http_server::QueryParam request "sanitize" {
+    None | Some("false") => Ok(false)
+    Some("true") => Ok(true)
+    Some(_) =>
         Error
           (kind_error "Query"
              "Expected \"true\" | \"false\"\n  at [\"sanitize\"]")
@@ -448,10 +448,10 @@ let session_export ctx (request : Http_server.request) params =
   let* sanitize = sanitize in
   with_session ctx params (fun _session_id session ->
       let messages =
-        Session.history session
-        |> List.filter Session_cmd.is_settled
-        |> List.map (fun m ->
-               if sanitize then Session_cmd.sanitize_message m else m)
+        crate::session::History session
+        |> List.filter crate::session_cmd::IsSettled
+        |> List.map (|m|
+               if sanitize then crate::session_cmd::SanitizeMessage m else m)
       in
       let info =
         let raw = info_json ctx session in
@@ -466,17 +466,17 @@ let session_export ctx (request : Http_server.request) params =
              a U+0085-only value redacts (not JS whitespace).
              Session_cmd.redact is the shared implementation. */
           let redact kind value =
-            Session_cmd.redact kind _session_id value
+            crate::session_cmd::Redact kind _session_id value
           in
-          match raw with
-          | Json.Object fields ->
+          match raw {
+          Json.Object fields =>
               Json.Object
                 (List.map
-                   (fun (key, value) ->
-                     match (key, value) with
-                     | "title", Json.String title ->
+                   (|key, value|
+                     match (key, Value) {
+                     "title", Json.String title =>
                          (key, Json.String (redact "session-title" title))
-                     | "metadata", Json.Object (_ :: _) ->
+                     "metadata", Json.Object (_ :: RtAny) =>
                          ( key,
                            Json.Object
                              [
@@ -484,37 +484,37 @@ let session_export ctx (request : Http_server.request) params =
                                  Json.String
                                    ("session-metadata:" ^ _session_id) );
                              ] )
-                     | "location", Json.Object loc ->
+                     "location", Json.Object loc =>
                          ( key,
                            Json.Object
                              (List.map
-                                (fun (k, v) ->
-                                  match (k, v) with
-                                  | "directory", Json.String directory ->
+                                (|k, v|
+                                  match (k, v) {
+                                  "directory", Json.String directory =>
                                       ( k,
                                         Json.String
                                           ("/"
                                           ^ redact "session-directory"
                                               directory) )
-                                  | _ -> (k, v))
+                                  _ => (k, v))
                                 loc) )
-                     | "revert", Json.Object revert ->
+                     "revert", Json.Object revert =>
                          ( key,
                            Json.Object
                              (List.map
-                                (fun (k, v) ->
-                                  match (k, v) with
-                                  | "files", Json.Array files ->
+                                (|k, v|
+                                  match (k, v) {
+                                  "files", Json.Array files =>
                                       ( k,
                                         Json.Array
                                           (List.mapi
                                              (fun index file ->
-                                               match file with
-                                               | Json.Object ff ->
+                                               match file {
+                                               Json.Object ff =>
                                                    Json.Object
                                                      (List.map
-                                                        (fun (fk, fv) ->
-                                                          match (fk, fv) with
+                                                        (|fk, fv|
+                                                          match (fk, Fv) {
                                                           | ( "file",
                                                               Json.String t )
                                                             ->
@@ -537,26 +537,26 @@ let session_export ctx (request : Http_server.request) params =
                                                                      (string_of_int
                                                                         index)
                                                                      t) )
-                                                          | _ -> (fk, fv))
+                                                          _ => (fk, Fv))
                                                         ff)
-                                               | other -> other)
+                                               other => other)
                                              files) )
-                                  | _ -> (k, v))
+                                  _ => (k, v))
                                 revert) )
-                     | _ -> (key, value))
+                     _ => (key, Value))
                    fields)
-          | other -> other
+          other => other
       in
       Ok
         (data_response
            (Json.Object
               [
-                ("info", info);
+                ("info", Info);
                 ( "messages",
                   Json.Array
                     (List.map
-                       (fun m ->
-                         Session_cmd.public_message_json m)
+                       (|m|
+                         crate::session_cmd::PublicMessageJson m)
                        messages) );
               ])))
 
@@ -564,30 +564,30 @@ let session_diff ctx request params =
   with_session ctx params (fun session_id session ->
       /* session/diff.ts SessionDiff.turn (lib/session_diff.ml) */
       match
-        Session_diff.turn ~history:(Session.history session)
-          ~active:(Session_deep.is_active ctx.deep session_id)
-          ~snapshot:(Session_deep.snapshot_of ctx.deep)
-          ?from:(Http_server.query_param request "from")
-          ?to_:(Http_server.query_param request "to")
+        crate::session_diff::Turn ~history:(crate::session::History session)
+          ~active:(crate::session_deep::IsActive ctx.deep session_id)
+          ~snapshot:(crate::session_deep::SnapshotOf ctx.deep)
+          ?from:(crate::http_server::QueryParam request "from")
+          ?to_:(crate::http_server::QueryParam request "to")
           ?context:
-            (Option.bind (Http_server.query_param request "context")
+            (Option.bind (crate::http_server::QueryParam request "context")
                int_of_string_opt)
           ()
       with
-      | Error (Session_diff.Message_not_found id) ->
+      Error (Session_diff.Message_not_found id) =>
           Error (message_not_found session_id id)
-      | Error (Session_diff.Turn_range { field; message }) ->
+      Error (Session_diff.Turn_range { field; message }) =>
           Error (invalid_request ~field message)
-      | Error Session_diff.Snapshot_failed -> Error (unknown_error ())
-      | Ok diffs ->
+      Error Session_diff.Snapshot_failed => Error (unknown_error ())
+      Ok(diffs) =>
           Ok
             (data_response
                (Json.Array
                   (List.map
-                     (fun (diff : Tool_edit.file_diff) ->
+                     (|pub diff: crate::tool_edit::FileDiff|
                        Json.Object
                          [
-                           ("file", Json.String diff.file);
+                           ("file", Json.String diff.file),
                            ("patch", Json.String diff.patch);
                            ( "additions",
                              Json.Number (string_of_int diff.additions) );
@@ -595,7 +595,7 @@ let session_diff ctx request params =
                              Json.Number (string_of_int diff.deletions) );
                            ( "status",
                              Json.String
-                               (Tool_edit.status_to_string diff.status) );
+                               (crate::tool_edit::StatusToString diff.status) );
                          ])
                      diffs))))
 
@@ -605,39 +605,39 @@ let session_diff ctx request params =
 /* Push watcher session lookup + automation prompt admission over
    this context's store, registered for the gap handlers. */
 let register_gap_hooks ctx =
-  Server_gap.set_push_session_lookup Server_gap.default_state
-    (fun session_id ->
-      match Session_store.get ctx.store session_id with
-      | None -> None
-      | Some session ->
-          let history = Session.history session in
+  crate::server_gap::SetPushSessionLookup crate::server_gap::DefaultState
+    (|session_id|
+      match crate::session_store::Get ctx.store session_id {
+      None => None
+      Some(session) =>
+          let history = crate::session::History session in
           let last_assistant =
             List.fold_left
               (fun acc message ->
-                match message with
-                | Message.Assistant _ -> Some message
-                | _ -> acc)
+                match message {
+                Message.Assistant _ => Some(message)
+                _ => acc)
               None history
           in
           Some
             {
-              Push_sender.id = session.Session.id;
-              parent_id = session.Session.parentID;
-              title = Option.value session.Session.title ~default:"";
-              directory = session.Session.location.directory;
+              crate::push_sender::Id = session.crate::session::Id;
+              parent_id = session.crate::session::Parentid;
+              title = Option.value session.crate::session::Title ~default:"";
+              directory = session.crate::session::Location.directory;
               last_text =
-                Option.map Message.text_of last_assistant;
-              last_message_id = Option.map Message.id last_assistant;
+                Option.map crate::message::TextOf last_assistant;
+              last_message_id = Option.map crate::message::Id last_assistant;
               background = [];
               subagent_running = false;
             });
-  Server_gap.set_automation_prompt Server_gap.default_state
+  crate::server_gap::SetAutomationPrompt crate::server_gap::DefaultState
     (fun automation run_number prompt target ->
       let automation_id =
         Option.value
-          (match Json.find "id" automation with
-           | Some (Json.String id) -> Some id
-           | _ -> None)
+          (match crate::json::Find "id" automation {
+           Some (Json.String id) => Some(id)
+           _ => None)
           ~default:""
       in
       let message_id =
@@ -655,85 +655,83 @@ let register_gap_hooks ctx =
                     ( "name",
                       Json.String
                         (Option.value
-                           (match Json.find "name" automation with
-                            | Some (Json.String name) -> Some name
-                            | _ -> None)
+                           (match crate::json::Find "name" automation {
+                            Some (Json.String name) => Some(name)
+                            _ => None)
                            ~default:"") );
                     ("run", Json.Number (string_of_int run_number));
                   ] );
             ]
         in
         publish_enqueued ctx
-          (Session_deep.admit ctx.deep
-             ~session_id:session.Session.id ~id:message_id
+          (crate::session_deep::Admit ctx.deep
+             ~session_id:session.crate::session::Id ~id:message_id
              ~kind:"synthetic"
              ~payload:
                (Json.Object
                   [
                     ("text", Json.String prompt);
-                    ("metadata", metadata);
+                    ("metadata", Metadata);
                   ])
              ~delivery:"steer"
-             ~admitted_after:(Session.count session));
-        Ok ("fired", None, Some message_id)
+             ~admitted_after:(crate::session::Count session));
+        Ok ("fired", None, Some(message_id))
       in
-      match target with
-      | Json.Object fields -> (
+      match target {
+      Json.Object fields => (
           match
             ( List.assoc_opt "session" fields,
               List.assoc_opt "subagent" fields )
           with
-          | Some (Json.String session_id), _ -> (
-              match Session_store.get ctx.store session_id with
-              | None ->
+          Some (Json.String session_id), _ => (
+              match crate::session_store::Get ctx.store session_id {
+              None =>
                   Error
                     ("Automation target session no longer exists: "
                     ^ session_id)
-              | Some session ->
+              Some(session) =>
                   /* automation.ts promptTarget: requireOpen(target);
                      archived targets stay admissible. */
-                  if not (Codemode_agents_wire.require_open session) then
+                  if not (crate::codemode_agents_wire::RequireOpen session) then
                     Error
                       ("Session is closed and read-only: " ^ session_id)
                   else admit session)
-          | _, Some (Json.String agent) -> (
+          _, Some (Json.String agent) => (
               let owner_id =
-                match Json.find "sessionID" automation with
-                | Some (Json.String id) -> Some id
-                | _ -> None
+                match crate::json::Find "sessionID" automation {
+                Some (Json.String id) => Some(id)
+                _ => None
               in
-              match
-                Option.bind owner_id (Session_store.get ctx.store)
-              with
-              | None ->
+              match Option.bind owner_id (crate::session_store::Get ctx.store) {
+              None =>
                   Error
                     "The session that created this automation no                      longer exists"
-              | Some owner ->
+              Some(owner) =>
                   let child_id =
                     "ses_" ^ automation_id ^ "_"
                     ^ string_of_int run_number
                   in
                   let model =
                     Option.bind
-                      (match List.assoc_opt "model" fields with
-                       | Some (Json.String model) -> Some model
-                       | _ -> None)
-                      (fun model ->
-                        try Some (Message.parse_model_ref model)
+                      (match List.assoc_opt "model" fields {
+                       Some (Json.String model) => Some(model)
+                       _ => None)
+                      (|model|
+                        try Some (crate::message::ParseModelRef model)
                         with _ -> None)
                   in
                   (match
-                     Session_store.create ctx.store ~id:child_id
-                       ~parentID:owner.Session.id
-                       ~projectID:owner.Session.projectID ~agent
-                       ?model ~location:owner.Session.location ()
+                     crate::session_store::Create ctx.store ~id:child_id
+                       ~parentID:owner.crate::session::Id
+                       ~projectID:owner.crate::session::Projectid ~agent
+                       ?model ~location:owner.crate::session::Location ()
                    with
-                   | Ok child -> admit child
-                   | Error _ ->
+                   Ok(child) => admit child
+                   Error _ =>
                        Error
                          "Automation subagent session could not be                           created"))
-          | _ -> Error "automation prompt target is required")
-      | _ -> Error "automation prompt target is required")
+          _ => Error "automation prompt target is required")
+      _ => Error "automation prompt target is required")
 
 
 /* --- payload schema validation (Effect HttpApi decode wording) ---
@@ -746,7 +744,7 @@ let register_gap_hooks ctx =
    optional() helper fields reject null and report plain "<type>".
    Verified against the v2.5.1 serve binary endpoint by endpoint. */
 
-let pv_segs segs = String.concat "" (List.map (fun s -> "[" ^ s ^ "]") segs)
+let pv_segs segs = String.concat "" (List.map (|s| "[" ^ s ^ "]") segs)
 let pv_k name = Printf.sprintf "%S" name
 
 let pv_expected expected segs =
@@ -757,100 +755,100 @@ let pv_expected expected segs =
 let pv_missing segs =
   Some (payload_error ("Missing key\n  at " ^ pv_segs segs))
 
-let pv_first checks = List.find_map (fun check -> check) checks
+let pv_first checks = List.find_map (|check| check) checks
 
 let pv_suffix null_ok expected =
   if null_ok then expected ^ " | null" else expected
 
-let pv_req_string ?(expected = "string") ?(prefix = []) payload name =
-  match Json.find name payload with
-  | None -> pv_missing (prefix @ [ pv_k name ])
-  | Some (Json.String _) -> None
-  | Some _ -> pv_expected expected (prefix @ [ pv_k name ])
+let pv_req_string expected: RtAny prefix: RtAny payload name =
+  match crate::json::Find name payload {
+  None => pv_missing (prefix @ [ pv_k name ])
+  Some (Json.String _) => None
+  Some(_) => pv_expected expected (prefix @ [ pv_k name ])
 
-let pv_opt_string ?(expected = "string") ?(null_ok = false) ?(prefix = [])
+let pv_opt_string expected: RtAny null_ok: RtAny prefix: RtAny
     ?starts_with payload name =
-  match Json.find name payload with
-  | None -> None
-  | Some Json.Null when null_ok -> None
-  | Some (Json.String value) -> (
-      match starts_with with
-      | Some start
+  match crate::json::Find name payload {
+  None => None
+  Some(Json).Null when null_ok => None
+  Some (Json.String value) => (
+      match starts_with {
+      | Some(start)
         when not
                (String.length value >= String.length start
                && String.sub value 0 (String.length start) = start) ->
           pv_expected
             (Printf.sprintf "a string starting with %S" start)
             (prefix @ [ pv_k name ])
-      | _ -> None)
-  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+      _ => None)
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
 
-let pv_req_bool ?(expected = "boolean") payload name =
-  match Json.find name payload with
-  | None -> pv_missing [ pv_k name ]
-  | Some (Json.Bool _) -> None
-  | Some _ -> pv_expected expected [ pv_k name ]
+let pv_req_bool expected: RtAny payload name =
+  match crate::json::Find name payload {
+  None => pv_missing [ pv_k name ]
+  Some (Json.Bool _) => None
+  Some(_) => pv_expected expected [ pv_k name ]
 
-let pv_opt_bool ?(expected = "boolean") ?(null_ok = false) ?(prefix = [])
+let pv_opt_bool expected: RtAny null_ok: RtAny prefix: RtAny
     payload name =
-  match Json.find name payload with
-  | None -> None
-  | Some Json.Null when null_ok -> None
-  | Some (Json.Bool _) -> None
-  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+  match crate::json::Find name payload {
+  None => None
+  Some(Json).Null when null_ok => None
+  Some (Json.Bool _) => None
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
 
 /* Schema.Number is finite: a JSON number that overflowed to
    Infinity (1e400) reports "a finite number", probed par180. */
 let pv_number_finite text =
-  match float_of_string_opt text with
-  | Some value -> Float.is_finite value
-  | None -> false
+  match float_of_string_opt text {
+  Some(value) => Float.is_finite value
+  None => false
 
-let pv_req_number ?(expected = "number") ?(prefix = []) payload name =
-  match Json.find name payload with
-  | None -> pv_missing (prefix @ [ pv_k name ])
-  | Some (Json.Number text) ->
+let pv_req_number expected: RtAny prefix: RtAny payload name =
+  match crate::json::Find name payload {
+  None => pv_missing (prefix @ [ pv_k name ])
+  Some (Json.Number text) =>
       if pv_number_finite text then None
       else pv_expected "a finite number" (prefix @ [ pv_k name ])
-  | Some _ -> pv_expected expected (prefix @ [ pv_k name ])
+  Some(_) => pv_expected expected (prefix @ [ pv_k name ])
 
-let pv_opt_number ?(expected = "number") ?(null_ok = false) payload name =
-  match Json.find name payload with
-  | None -> None
-  | Some Json.Null when null_ok -> None
-  | Some (Json.Number text) ->
+let pv_opt_number expected: RtAny null_ok: RtAny payload name =
+  match crate::json::Find name payload {
+  None => None
+  Some(Json).Null when null_ok => None
+  Some (Json.Number text) =>
       if pv_number_finite text then None
       else pv_expected "a finite number" [ pv_k name ]
-  | Some _ -> pv_expected (pv_suffix null_ok expected) [ pv_k name ]
+  Some(_) => pv_expected (pv_suffix null_ok expected) [ pv_k name ]
 
 let pv_req_enum ~expected values payload name =
-  match Json.find name payload with
-  | None -> pv_missing [ pv_k name ]
-  | Some (Json.String value) when List.mem value values -> None
-  | Some _ -> pv_expected expected [ pv_k name ]
+  match crate::json::Find name payload {
+  None => pv_missing [ pv_k name ]
+  Some (Json.String value) when List.mem value values => None
+  Some(_) => pv_expected expected [ pv_k name ]
 
-let pv_opt_enum ~expected ?(null_ok = false) ?(prefix = []) values payload
+let pv_opt_enum ~expected null_ok: RtAny prefix: RtAny values payload
     name =
-  match Json.find name payload with
-  | None -> None
-  | Some Json.Null when null_ok -> None
-  | Some (Json.String value) when List.mem value values -> None
-  | Some (Json.String _) -> pv_expected expected (prefix @ [ pv_k name ])
-  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+  match crate::json::Find name payload {
+  None => None
+  Some(Json).Null when null_ok => None
+  Some (Json.String value) when List.mem value values => None
+  Some (Json.String _) => pv_expected expected (prefix @ [ pv_k name ])
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
 
-let pv_req_object ?(expected = "object") payload name =
-  match Json.find name payload with
-  | None -> pv_missing [ pv_k name ]
-  | Some (Json.Object _) -> None
-  | Some _ -> pv_expected expected [ pv_k name ]
+let pv_req_object expected: RtAny payload name =
+  match crate::json::Find name payload {
+  None => pv_missing [ pv_k name ]
+  Some (Json.Object _) => None
+  Some(_) => pv_expected expected [ pv_k name ]
 
-let pv_opt_object ?(expected = "object") ?(null_ok = false) ?(prefix = [])
+let pv_opt_object expected: RtAny null_ok: RtAny prefix: RtAny
     payload name =
-  match Json.find name payload with
-  | None -> None
-  | Some Json.Null when null_ok -> None
-  | Some (Json.Object _) -> None
-  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+  match crate::json::Find name payload {
+  None => None
+  Some(Json).Null when null_ok => None
+  Some (Json.Object _) => None
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
 
 
 /* Metadata is Record<string, JSON>: every top-level value must be
@@ -858,26 +856,26 @@ let pv_opt_object ?(expected = "object") ?(null_ok = false) ?(prefix = [])
    "JSON value" at the top-level key however deep it sits
    (par180). */
 let pv_json_value_ok value =
-  let rec go = function
-    | Json.Number text -> pv_number_finite text
-    | Json.Array items -> List.for_all go items
-    | Json.Object fields -> List.for_all (fun (_, v) -> go v) fields
-    | _ -> true
+  let go = function
+    Json.Number text => pv_number_finite text
+    Json.Array items => List.for_all go items
+    Json.Object fields => List.for_all (|_, v| go v) fields
+    _ => true
   in
   go value
 
-let pv_metadata ?(expected = "object") ?(null_ok = false) ?(prefix = [])
+let pv_metadata expected: RtAny null_ok: RtAny prefix: RtAny
     payload name =
-  match Json.find name payload with
-  | None -> None
-  | Some Json.Null when null_ok -> None
-  | Some (Json.Object fields) ->
+  match crate::json::Find name payload {
+  None => None
+  Some(Json).Null when null_ok => None
+  Some (Json.Object fields) =>
       List.find_map
-        (fun (key, value) ->
+        (|key, value|
           if pv_json_value_ok value then None
           else pv_expected "JSON value" (prefix @ [ pv_k name; pv_k key ]))
         fields
-  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+  Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
 
 /* Deep union members (schema/prompt.ts, prompt-input.ts, form.ts):
    a valid tag/type selects the variant and nested field failures
@@ -885,66 +883,69 @@ let pv_metadata ?(expected = "object") ?(null_ok = false) ?(prefix = [])
    at the member. Wording probed against v2.5.1. */
 
 let pv_mention at item =
-  match Json.find "mention" item with
-  | None -> None
-  | Some (Json.Object _ as mention) ->
+  match crate::json::Find "mention" item {
+  None => None
+  Some (Json.Object _ as mention) =>
       pv_first
         [ pv_req_number ~prefix:(at @ [ pv_k "mention" ]) mention "start";
           pv_req_number ~prefix:(at @ [ pv_k "mention" ]) mention "end";
           pv_req_string ~prefix:(at @ [ pv_k "mention" ]) mention "text" ]
-  | Some _ -> pv_expected "Prompt.Mention" (at @ [ pv_k "mention" ])
+  Some(_) => pv_expected "Prompt.Mention" (at @ [ pv_k "mention" ])
 
 let pv_file_source at item =
-  match Json.find "source" item with
-  | None -> None
-  | Some (Json.Object _ as source) -> (
-      match Json.find "type" source with
-      | Some (Json.String "inline") -> None
-      | Some (Json.String "uri") ->
+  match crate::json::Find "source" item {
+  None => None
+  Some (Json.Object _ as source) => (
+      match crate::json::Find "type" source {
+      Some (Json.String "inline") => None
+      Some (Json.String "uri") =>
           pv_req_string ~prefix:(at @ [ pv_k "source" ]) source "uri"
-      | _ -> pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ]))
-  | Some _ -> pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ])
+      _ => pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ]))
+  Some(_) => pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ])
 
 let pv_nonneg_int at item name =
-  match Json.find name item with
-  | None -> None
-  | Some (Json.Number text) -> (
-      match float_of_string_opt text with
-      | Some value when value <> Float.floor value ->
+  match crate::json::Find name item {
+  None => None
+  Some (Json.Number text) => (
+      match float_of_string_opt text {
+      Some(value) when value <> Float.floor value =>
           pv_expected "an integer" (at @ [ pv_k name ])
-      | Some value when value < 0. ->
+      Some(value) when value < 0. =>
           pv_expected "a value greater than or equal to 0" (at @ [ pv_k name ])
-      | _ -> None)
-  | Some _ -> pv_expected "number" (at @ [ pv_k name ])
+      _ => None)
+  Some(_) => pv_expected "number" (at @ [ pv_k name ])
 
 let pv_form_options ~required at item =
-  match Json.find "options" item with
-  | None -> if required then pv_missing (at @ [ pv_k "options" ]) else None
-  | Some (Json.Array options) ->
+  match crate::json::Find "options" item {
+  None => if required then pv_missing (at @ [ pv_k "options" ]) else None
+  Some (Json.Array options) =>
       List.find_map
-        (fun (index, option) ->
+        (|index, option|
           let oat = at @ [ pv_k "options"; string_of_int index ] in
-          match option with
-          | Json.Object _ ->
+          Option<Match> with
+          Json.Object _ =>
               pv_first
-                [ pv_req_string ~prefix:oat option "value";
-                  pv_req_string ~prefix:oat option "label";
-                  pv_opt_string ~prefix:oat option "description" ]
-          | _ -> pv_expected "Form.Option" oat)
-        (List.mapi (fun index option -> (index, option)) options)
-  | Some _ -> pv_expected "array" (at @ [ pv_k "options" ])
+                [ pv_req_string ~prefix:Option<Oat> "value";
+                  pv_req_string ~prefix:Option<Oat> "label";
+                  pv_opt_string ~prefix:Option<Oat> "description" ]
+          _ => pv_expected "Form.Option" oat)
+        (List.mapi (fun Option<Index> -> (index, option)) options)
+  Some(_) => pv_expected "array" (at @ [ pv_k "options" ])
 
 let pv_form_when at item =
-  match Json.find "when" item with
-  | None -> None
-  | Some (Json.Array conditions) ->
+  match crate::json::Find "when" item {
+  None => None
+  Some (Json.Array conditions) =>
       List.find_map
-        (fun (index, condition) ->
+        (|index, condition|
           let wat = at @ [ pv_k "when"; string_of_int index ] in
-          match condition with
-          | Json.Object _ ->
+          match condition {
+          Json.Object _ =>
               pv_first
                 [ pv_req_string ~prefix:wat condition "key";
-                  (match Json.find "op" condition with
-                   | None -> pv_missing (wat @ [ pv_k "op" ])
-                   | Some (Json.String ("eq" | "neq")) -> None
+                  (match crate::json::Find "op" condition {
+                   None => pv_missing (wat @ [ pv_k "op" ])
+                   Some (Json.String ("eq" | "neq")) => None
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

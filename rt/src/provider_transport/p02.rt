@@ -285,7 +285,6 @@ pub fn pool_start(path: &str) -> Result<Arc<PoolHost>, String> {
         .create_new(true)
         .open(&err_path)
         .map_err(|e| e.to_string())?;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(

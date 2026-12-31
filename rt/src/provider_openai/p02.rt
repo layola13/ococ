@@ -56,7 +56,7 @@ pub fn lower_message_cached(custom /*RT-TODO optional param type*/, groq /*RT-TO
 // hoisted media it stays on the tool message text.
     let base = lower_message(custom, message);
     (match (marker, base) {
-       Some(_), crate::message::Object(fields) => {
+       (Some(_), crate::message::Object(fields)) => {
          obj(
            (list::map(
               (|(key, value)|
@@ -194,7 +194,7 @@ pub fn explicit_of_request(request) {
 // are conversation messages (later System = wrapped update).
 pub fn split_system(messages) {
   fn go(index, system, __arg) { match __arg {
-      System(text)::rest => { go((index + 1), (text::system), rest)
+      [System(text), rest @ ..] => { go((index + 1), (vec![text] + system), rest)
     } rest => { (list::rev(system), index, rest)
   } } }
   go(0, vec![], messages)
@@ -313,8 +313,7 @@ pub fn cache_markers(request) {
       Some(writer) => { writer
     } None => { explicit != crate::ai_core::Cache_policy::No_explicit
   } };
-  if !( writer })(vec![], list::map((|_arg1| None), request.tools))
-  else
+  if !(writer) { (vec![], list::map((|_arg1| None), request.tools)) } else {
     let placed = cache_placement(request);
     let breakpoints = crate::ai_core::Cache_policy::new_breakpoints(());
     let (system, offset, _) = split_system(request.messages);
@@ -339,7 +338,7 @@ pub fn cache_markers(request) {
                     fn first_text(index, __arg) { match __arg {
                         [] => { None
                       } crate::ai_core::content_part::Text(_)::_ => { Some(index)
-                      } _::rest => { first_text((index + 1), rest)
+                      } [_, rest @ ..] => { first_text((index + 1), rest)
                     } } }
                     first_text(0, parts)
               } };
@@ -367,6 +366,7 @@ pub fn cache_markers(request) {
 // last tool result lands (or the next non-tool message);
 // - otherwise a system update merges into the previous user turn
 // (string concat or array append), else stands as its own.
+}
 pub fn blank_assistant(__arg) {
   match __arg {
   Assistant Assistant { text, tool_calls: [], .. } => { string::trim(text) == ""
@@ -390,7 +390,7 @@ pub fn assemble_messages(request, lowered) {
   }
   fn merge_update(items) {
     match (items, *acc) {
-      [item], previous::rest => {
+      ([item], [previous, rest @ ..]) => {
       if string_field("role", previous) == Some("user")(
         let update_text =
           match field("content", item) {
@@ -434,20 +434,19 @@ pub fn assemble_messages(request, lowered) {
                     ("content", str((content + "\n" + text)))
                   ])
             };
-            *acc = merged::rest
+            *acc = vec![merged] + rest
         } Some(text), Some((crate::message::Array(parts))) => {
             let part =
               match field("content", item) {
                 Some((crate::message::Array([part]))) => { part
               } _ => { obj(vec![("type", str("text")), ("text", str(text))])
             } };
-            *acc =
-              obj(
+            *acc = vec![obj(
                 vec![
                   ("role", str("user")),
                   ("content", crate::message::Array((parts + vec![part])))
                 ])
-              ::rest
+              ] + rest
         } _ => { emit(items) } })
     } _ => { emit(items)
   } } }
@@ -480,7 +479,7 @@ pub fn assemble_messages(request, lowered) {
 pub fn body(request) {
   let custom = custom_tools(request.tools, request.freeform_formats);
   let replay =
-    if !( request.reasoning_replay })
+    if !(request.reasoning_replay) {
 // Route injects its own replay; keep the plain scalar.
       ReasoningReplay {
         metadata_key: request.metadata_key,
@@ -488,7 +487,7 @@ pub fn body(request) {
         require_reasoning: false,
         openrouter: false
       }
-    else
+    } else {
       let configured_field =
         match request.reasoning_field {
           Some(_) @ field => { field
@@ -550,9 +549,9 @@ pub fn body(request) {
     if request.tools == vec![] {
       if has_tool_history(request.messages) {
         fields + vec![("tools", crate::message::Array(vec![]))]
-      } else { fields
+      } else { fields }
     } else {
-      } fields
+      fields
       + vec![
           ("tools",
             crate::message::Array(
@@ -610,7 +609,7 @@ pub fn body(request) {
                                   ("parameters", tool.input_schema)
                                 ]
                                +
-                               if supports_strict_mode(request) && !( request.groq }) } }; {
+                               if supports_strict_mode(request) && !(request.groq) {
                                  vec![("strict", crate::message::Bool(false))]
                                } else { vec![]))]
                          )
@@ -622,141 +621,129 @@ pub fn body(request) {
                        Some((Some(marker))) => { vec![("cache_control", marker)]
                      } _ => { vec![] } }))),
                  request.tools)))]
-        ]
-  in
-// A forced name must be one of the request's tools
-// (empty-tool-choice.test.ts); auto/none/required without
-// active tools are omitted below.
-  (match request.tool_choice {
-     Some((Function(name))) => {
-     if !(
-            (list::exists((fun (tool: tool) -> tool.name == name), request.tools)))
-     ->
-       panic!("{}",
-         (printf::sprintf(
+        ] };
+  // A forced name must be one of the request's tools
+  // (empty-tool-choice.test.ts); auto/none/required without
+  // active tools are omitted below.
+  match request.tool_choice {
+    Some(Function(name)) => {
+      if !(list::exists((|tool: Tool| tool.name == name), request.tools)) {
+        panic!("{}", printf::sprintf(
             "Tool choice names %S, which is not one of the request's tools",
-            name)))
-   | _ -> ());
-  let fields ==
-    match (request.tools, request.tool_choice) with
-    | [], _ | _, None -> fields
-    | _, Some(choice) ->
-        let value ==
-          match choice with
-          | Auto -> str("auto")
-          | None_choice -> str("none")
-          | Required -> str("required")
-          | Function(name) ->
-// lowerToolChoice: custom when the tool goes out
-// custom.
-              if list::mem_assoc(name, custom) then
-                obj(
-                  vec![
+            name))
+      }
+    }
+    _ => { () }
+  };
+  let fields =
+    match (request.tools, request.tool_choice) {
+      ([], _) | (_, None) => { fields }
+      (_, Some(choice)) => {
+        let value =
+          match choice {
+            Auto => { str("auto") }
+            None_choice => { str("none") }
+            Required => { str("required") }
+            Function(name) => {
+              // lowerToolChoice: custom when the tool goes out
+              // custom.
+              if list::mem_assoc(name, custom) {
+                obj(vec![
                     ("type", str("custom")),
                     ("custom", obj(vec![("name", str(name))]))
                   ])
-              else
-                obj(
-                  vec![
+              } else {
+                obj(vec![
                     ("type", str("function")),
                     ("function", obj(vec![("name", str(name))]))
                   ])
-        in
+              }
+            }
+          };
         fields + vec![("tool_choice", value)]
-  in
-  let fields == fields + vec![("stream", crate::message::Bool(true))] in
-  let fields ==
-    if request.stream_usage then
+      }
+    };
+  let fields = fields + vec![("stream", crate::message::Bool(true))];
+  let fields =
+    if request.stream_usage {
       fields
       + vec![("stream_options", obj(vec![("include_usage", crate::message::Bool(true))]))]
-    else fields
-  in
-  let fields ==
-    opt_field((max_tokens_field(request)),
-      (option::map((fun i -> crate::message::Int(i)), request.max_tokens)),
-      fields)
-  in
-  let float_opt name value fields ==
-    opt_field(name, (option::map((fun f -> crate::message::Float(f)), value)), fields)
-  in
-  let fields == float_opt("temperature", request.temperature, fields) in
-  let fields == float_opt("top_p", request.top_p, fields) in
-  let fields == float_opt("frequency_penalty", request.frequency_penalty, fields) in
-  let fields == float_opt("presence_penalty", request.presence_penalty, fields) in
-  let fields ==
-    opt_field("seed", (option::map((fun i -> crate::message::Int(i)), request.seed)), fields)
-  in
-  let fields ==
+    } else { fields };
+  let fields =
+    opt_field(max_tokens_field(request),
+      option::map((|i| crate::message::Int(i)), request.max_tokens),
+      fields);
+  let float_opt = |name, value, fields|
+    opt_field(name, option::map((|f| crate::message::Float(f)), value), fields);
+  let fields = float_opt("temperature", request.temperature, fields);
+  let fields = float_opt("top_p", request.top_p, fields);
+  let fields = float_opt("frequency_penalty", request.frequency_penalty, fields);
+  let fields = float_opt("presence_penalty", request.presence_penalty, fields);
+  let fields =
+    opt_field("seed", option::map((|i| crate::message::Int(i)), request.seed), fields);
+  let fields =
     opt_field("stop",
-      (option::map(
-         (fun stops -> crate::message::Array((list::map(str, stops)))),
-         request.stop)),
-      fields)
-  in
-  let fields ==
-    opt_field("reasoning_effort", (option::map(str, request.reasoning_effort)), fields)
-  in
-// lowerOptions: store explicit false only where supported;
-// prompt_cache_key only when caller proved affinity support;
-// parallel_tool_calls only with active tools.
-  let fields ==
-    if supports_store(request) then
-      fields + vec![("store", crate::message::Bool((option::value(request.store, false))))]
-    else fields
-  in
-  let fields ==
-    opt_field("prompt_cache_key", (option::map(str, request.prompt_cache_key)), fields)
-  in
-  let fields ==
+      option::map(
+         (|stops| crate::message::Array(list::map(str, stops))),
+         request.stop),
+      fields);
+  let fields =
+    opt_field("reasoning_effort", option::map(str, request.reasoning_effort), fields);
+  // lowerOptions: store explicit false only where supported;
+  // prompt_cache_key only when caller proved affinity support;
+  // parallel_tool_calls only with active tools.
+  let fields =
+    if supports_store(request) {
+      fields + vec![("store", crate::message::Bool(option::value(request.store, false)))]
+    } else { fields };
+  let fields =
+    opt_field("prompt_cache_key", option::map(str, request.prompt_cache_key), fields);
+  let fields =
     fields
-    + crate::ai_core::Cache_policy::openai_ttl_fields((explicit_of_request(request)), request.cache)
-  in
-  let fields ==
-    opt_field("verbosity", (option::map(str, request.verbosity)), fields)
-  in
-  let fields ==
-    opt_field("service_tier", (option::map(str, request.service_tier)), fields)
-  in
-  let fields ==
-    if request.tools == vec![] then fields
-    else
+    + crate::ai_core::Cache_policy::openai_ttl_fields(explicit_of_request(request), request.cache);
+  let fields =
+    opt_field("verbosity", option::map(str, request.verbosity), fields);
+  let fields =
+    opt_field("service_tier", option::map(str, request.service_tier), fields);
+  let fields =
+    if request.tools == vec![] { fields }
+    else {
       opt_field("parallel_tool_calls",
-        (option::map((fun b -> crate::message::Bool(b)), request.parallel_tool_calls)),
+        option::map((|b| crate::message::Bool(b)), request.parallel_tool_calls),
         fields)
-  in
-  let fields ==
-    if !( request.groq) then fields
-    else
-      let gpt_oss == contains_sub((string::lowercase_ascii(request.model)), "gpt-oss") in
-      let format ==
-        match request.reasoning_format with
-        | Some(_) + value -> value
-        | None ->
-            if request.include_reasoning != None || gpt_oss then None
-            else Some("parsed")
-      in
-      fields
-      |> opt_field("reasoning_format", (option::map(str, format)))
-      |> opt_field("include_reasoning",
-           (option::map((fun b -> crate::message::Bool(b)), request.include_reasoning)))
-      |> opt_field("user", (option::map(str, request.user)))
-  in
-  let fields ==
+    };
+  let fields =
+    if !(request.groq) { fields }
+    else {
+      let gpt_oss = contains_sub(string::lowercase_ascii(request.model), "gpt-oss");
+      let format =
+        match request.reasoning_format {
+          Some(value) => { Some(value) }
+          None => {
+            if request.include_reasoning != None || gpt_oss { None }
+            else { Some("parsed") }
+          }
+        };
+      opt_field("user", option::map(str, request.user),
+        opt_field("include_reasoning",
+           option::map((|b| crate::message::Bool(b)), request.include_reasoning),
+           opt_field("reasoning_format", option::map(str, format), fields)))
+    };
+  let fields =
     opt_field("metadata",
-      (option::map(
-         (fun pairs -> obj((list::map((fun (k, v) -> (k, str(v))), pairs)))),
-         request.metadata)),
-      fields)
-  in
-  let fields ==
-    opt_field("safety_identifier", (option::map(str, request.safety_identifier)),
-      fields)
-  in
-  obj(fields) } }
+      option::map(
+         (|pairs| obj(list::map((|(k, v)| (k, str(v))), pairs))),
+         request.metadata),
+      fields);
+  let fields =
+    opt_field("safety_identifier", option::map(str, request.safety_identifier),
+      fields);
+  obj(fields)
 }
 
 // --- error classification (provider-error.ts, full port in
 // Provider_error; this keeps the flat error shape) ---
+}}}
 pub struct Error {
   pub message: String,
   pub problem: String,

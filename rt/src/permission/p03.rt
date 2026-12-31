@@ -2,13 +2,13 @@
 // part 03 of permission
 
 // RT-TODO: continuation of oversized declaration above
-      (if reply = Always && not waiter.request.required then
+      (if reply = Always && !waiter.request.required then
          match waiter.request.save with
-         | Some (_ :: _ as save) ->
+         | Some(_ :: _ as save) ->
              Hashtbl.iter
                (fun _ other ->
                  if
-                   other.answer = None && not other.request.required
+                   other.answer = None && !other.request.required
                    && cascade_reaches waiter.request other.request
                    && other.request.action = waiter.request.action
                    && List.for_all
@@ -16,15 +16,15 @@
                           List.exists
                             (fun pattern ->
                               wildcard_match
-                                ~ignore_case:
+                                
                                   (ignores_case other.request.action
-                                     (Some resource))
+                                     (Some(resource)))
                                 resource pattern)
                             save)
                         other.request.resources
                  then begin
-                  other.answer <- Some (Always, message);
-                  answered := other :: !answered
+                  other.answer <- Some(Always, message);
+                  answered = other :: not answered
                 end)
                waiters
          | _ -> ());
@@ -35,13 +35,13 @@
                other.request.session_id = waiter.request.session_id
                &&
                match (other.request.source, waiter.request.source) with
-               | Some a, Some b -> a.message_id = b.message_id
+               | Some(a), Some b -> a.message_id = b.message_id
                | None, None -> true
                | _ -> false
              then
                if other.answer = None then begin
-                 other.answer <- Some (Reject, message);
-                 answered := other :: !answered
+                 other.answer <- Some(Reject, message);
+                 answered = other :: not answered
                end)
            waiters);
       Condition.broadcast waiters_cond;
@@ -50,7 +50,7 @@
       List.iter
         (fun waiter ->
           match waiter.answer with
-          | Some (reply, _) ->
+          | Some((reply, _)) ->
               emit_event
                 (Replied
                    {
@@ -62,7 +62,7 @@
         answered;
       true
 
-(* Block until the ask is answered through [resolve_pending]. *)
+/* Block until the ask is answered through [resolve_pending]. */
 let wait_reply request =
   Mutex.lock waiters_mutex;
   let waiter, fresh =

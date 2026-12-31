@@ -19,7 +19,7 @@ pub struct Draft {
     pub call_id: Option<String>,
     pub hash: Option<String>,
     pub bytes: Option<i64>,
-    pub candidates: Vec<String> option,
+    pub candidates: Option<Vec<String>>,
     pub text: Option<String>,
 }
 
@@ -133,7 +133,7 @@ pub fn network_path(file: RtAny) -> RtAny {
 pub fn is_windows_directory(directory: RtAny) -> RtAny {
       network_path directory
       || (rt_string_length directory >= 3
-          && ((directory[0] >= 'a' && directory[0] <= 'z')
+          && ((directory[0] >= RtAny' && directory[0] <= RtAny')
               || (directory[0] >= 'A' && directory[0] <= 'Z'))
           && directory[1] = ':'
           && (directory[2] = '\\' || directory[2] = '/'))
@@ -144,7 +144,7 @@ pub fn is_absolute(windows: RtAny, path: RtAny) -> RtAny {
       if windows then
         network_path path
         || (rt_string_length path >= 3
-            && ((path[0] >= 'a' && path[0] <= 'z')
+            && ((path[0] >= RtAny' && path[0] <= RtAny')
                 || (path[0] >= 'A' && path[0] <= 'Z'))
             && path[1] = ':'
             && (path[2] = '\\' || path[2] = '/'))
@@ -152,7 +152,7 @@ pub fn is_absolute(windows: RtAny, path: RtAny) -> RtAny {
       else rt_string_length path >= 1 && path[0] = '/'
 }
 
-/* Resolve [path] against [directory] in the directory's flavor,
+/* Resolve [path] against [directory] in the directoryRtAny flavor,
    normalizing . and .. segments like node path.resolve. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
 pub fn resolve(windows: RtAny, directory: RtAny, path: RtAny) -> RtAny {
@@ -229,7 +229,7 @@ pub fn percent_decode(s: RtAny) -> RtAny {
       let hex c =
         match c with
         | '0' .. '9' -> rt_char_code c - rt_char_code '0'
-        | 'a' .. 'f' -> rt_char_code c - rt_char_code 'a' + 10
+        | RtAny' .. RtAny' -> rt_char_code c - rt_char_code RtAny' + 10
         | 'A' .. 'F' -> rt_char_code c - rt_char_code 'A' + 10
         | _ -> -1
       ;
@@ -285,7 +285,7 @@ pub fn file_url_path(uri: RtAny) -> RtAny {
                 if
                   rt_string_length decoded >= 3
                   && decoded[0] = '/'
-                  && ((decoded[1] >= 'a' && decoded[1] <= 'z')
+                  && ((decoded[1] >= RtAny' && decoded[1] <= RtAny')
                       || (decoded[1] >= 'A' && decoded[1] <= 'Z'))
                   && decoded[2] = ':'
                 then
@@ -341,7 +341,7 @@ pub fn sha256_hex() -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_string(fields: RtAny, key: RtAny) -> RtAny {
       match rt_list_assoc_opt key fields with
-      | Some (Message.String s) -> Some s
+      | Some (crate::message::String s) -> Some s
       | _ -> None
 }
 
@@ -474,7 +474,7 @@ pub fn generated(text: RtAny, metadata: RtAny) -> RtAny {
             |> rt_list_filter (fun file ->
                    (rt_string_length file >= 1 && file[0] = '/')
                    || (rt_string_length file >= 3
-                       && ((file[0] >= 'a' && file[0] <= 'z')
+                       && ((file[0] >= RtAny' && file[0] <= RtAny')
                            || (file[0] >= 'A' && file[0] <= 'Z'))
                        && file[1] = ':'
                        && (file[2] = '\\' || file[2] = '/')))
@@ -507,7 +507,7 @@ pub fn attachments(windows: RtAny, metadata: RtAny, directory: RtAny) -> RtAny {
         match metadata with
         | Some fields -> (
             match rt_list_assoc_opt "attachments" fields with
-            | Some (Message.Array items) -> items
+            | Some (crate::message::Array items) -> items
             | _ -> [])
         | None -> []
       ;
@@ -515,7 +515,7 @@ pub fn attachments(windows: RtAny, metadata: RtAny, directory: RtAny) -> RtAny {
         (rt_list_mapi
            (fun index entry ->
              match entry with
-             | Message.Object fields -> (
+             | crate::message::Object fields -> (
                  match
                    ( json_string fields "name", json_string fields "mime",
                      json_string fields "path" )
@@ -582,7 +582,7 @@ pub fn mentioned_assets(windows: RtAny, texts: RtAny, directory: RtAny, home: Rt
               if network_path file then None
               else if
                 rt_string_length file >= 3
-                && ((file[0] >= 'a' && file[0] <= 'z')
+                && ((file[0] >= RtAny' && file[0] <= RtAny')
                     || (file[0] >= 'A' && file[0] <= 'Z'))
                 && file[1] = ':'
                 && (file[2] = '\\' || file[2] = '/')
@@ -595,7 +595,7 @@ pub fn mentioned_assets(windows: RtAny, texts: RtAny, directory: RtAny, home: Rt
                     && (let scheme = rt_string_sub file 0 i ;
                         rt_string_for_all
                           (fun c ->
-                            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                            (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'Z')
                             || (c >= '0' && c <= '9') || c = '+' || c = '-'
                             || c = '.')
                           scheme)

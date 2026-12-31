@@ -16,10 +16,10 @@ pub type RtAny = String;
 pub enum Message {
     User(String),
     Assistant(String),
-    Assistant_tool_call({ id : String; name : String }),
-    Tool_result({ id : String; name : String; result : MessageJson }),
+    Assistant_tool_call { id: String, name: String },
+    Tool_result { id: String, name: String, result: MessageJson },
     System(String),
-    Effort({ effort : Option<String>; previous : Option<String> }),
+    Effort { effort: Option<String>, previous: Option<String> },
 }
 
 pub enum Protocol {
@@ -39,17 +39,17 @@ pub struct Request {
     pub updates_override: Option<bool>,
     pub thinking: Option<String>,
     // RT-TODO field: /* native.thinking.type */
-  native_effort : string option
+    pub native_effort: Option<String>,
     // RT-TODO field: /* anthropic: native.effort / output_config.effort
-    pub responses: native.reasoningEffort */
-  format : Message.Option<json>,
+    pub responses: Option<String>,
+    pub format: Option<json>,
     // RT-TODO field: /* anthropic output_config.format */
-  context_management : Message.json option
+    pub context_management: Option<json>,
     pub reasoning_mode: Option<String>,
     // RT-TODO field: /* native.reasoningMode */
-  body_reasoning_mode : string option
+    pub body_reasoning_mode: Option<String>,
     // RT-TODO field: /* http.body.reasoning.mode */
-  persistent_reasoning : bool
+    pub persistent_reasoning: bool,
     pub cache_auto: bool,
     pub messages: Vec<message>,
 }
@@ -98,7 +98,7 @@ pub fn claude_version(id: RtAny) -> RtAny {
       let id = rt_string_lowercase_ascii id ;
       let n = rt_string_length id ;
       let is_digit c = c >= '0' && c <= '9' ;
-      let is_alpha c = c >= 'a' && c <= 'z' ;
+      let is_alpha c = c >= RtAny' && c <= RtAny' ;
       let starts_at i prefix =
         let m = rt_string_length prefix ;
         i + m <= n && rt_string_sub id i m = prefix
@@ -295,14 +295,14 @@ pub fn normalize_tool_history(messages: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, function pattern match
 pub fn json_to_string() -> RtAny {
      function
-      | Message.Null -> "null"
-      | Message.Bool b -> if b then "true" else "false"
-      | Message.Int i -> string_of_int i
-      | Message.Float f -> format! "%g" f
-      | Message.String s -> format! "%S" s
-      | Message.Array items ->
+      | crate::message::Null -> "null"
+      | crate::message::Bool b -> if b then "true" else "false"
+      | crate::message::Int i -> string_of_int i
+      | crate::message::Float f -> format! "%g" f
+      | crate::message::String s -> format! "%S" s
+      | crate::message::Array items ->
           "[" + rt_string_concat "," (rt_list_map json_to_string items) + "]"
-      | Message.Object fields ->
+      | crate::message::Object fields ->
           "{"
           + rt_string_concat ","
               (rt_list_map
@@ -312,11 +312,11 @@ pub fn json_to_string() -> RtAny {
 }
 
 pub fn obj(fields: RtAny) -> RtAny {
-     Message.Object fields
+     crate::message::Object fields
 }
 
 pub fn str(s: RtAny) -> RtAny {
-     Message.String s
+     crate::message::String s
 }
 
 /* ---- Anthropic Messages lowering (marker-relevant slice) ---- */
@@ -333,7 +333,7 @@ pub fn supports_native_system_updates(request: RtAny) -> RtAny {
           if family = "opus" && major = 4 then minor >= 8 else major >= 5
 }
 
-/* Returns (messages json, output_config json option). Cache policy:
+/* Returns (messages json, output_config Option<json>). Cache policy:
    the tail breakpoint walks back past a trailing effort marker and
    marks the latest user text block ephemeral. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
@@ -360,12 +360,12 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
           rt_list_find_opt
             (fun m ->
               match m with
-              | Message.Object fields ->
+              | crate::message::Object fields ->
                   rt_list_assoc_opt "role" fields != Some (str "system")
               | _ -> false)
             (rt_list_rev *out)
         with
-        | Some (Message.Object fields) ->
+        | Some (crate::message::Object fields) ->
             rt_list_assoc_opt "role" fields = Some (str "user")
         | _ -> false
       ;
@@ -381,13 +381,13 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                       [
                         ("role", str "system");
                         ( "content",
-                          Message.Array
+                          crate::message::Array
                             [
                               obj
                                 [
                                   ("type", str "text");
                                   ("text", str text);
-                                  ("cache_control", Message.Null);
+                                  ("cache_control", crate::message::Null);
                                 ];
                             ] );
                       ];
@@ -396,11 +396,11 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
               /* appendToUserTurn with the wrapped system update */
               let block = text_block text ;
               match rt_list_rev *out with
-              | Message.Object fields :: rest
+              | crate::message::Object fields :: rest
                 when rt_list_assoc_opt "role" fields = Some (str "user") ->
                   let content =
                     match rt_list_assoc_opt "content" fields with
-                    | Some (Message.Array blocks) -> blocks @ [ block ]
+                    | Some (crate::message::Array blocks) -> blocks @ [ block ]
                     | _ -> [ block ]
                   ;
                   out =
@@ -409,7 +409,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                         obj
                           [
                             ("role", str "user");
-                            ("content", Message.Array content);
+                            ("content", crate::message::Array content);
                           ];
                       ]
               | _ ->
@@ -419,7 +419,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                         obj
                           [
                             ("role", str "user");
-                            ("content", Message.Array [ block ]);
+                            ("content", crate::message::Array [ block ]);
                           ];
                       ])
           *held;
@@ -448,7 +448,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                     obj
                       [
                         ("role", str "system");
-                        ("content", Message.Array []);
+                        ("content", crate::message::Array []);
                         ( "output_config",
                           obj
                             [
@@ -476,7 +476,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                     obj
                       [
                         ("role", str "user");
-                        ("content", Message.Array [ text_block ?cache text ]);
+                        ("content", crate::message::Array [ text_block ?cache text ]);
                       ];
                   ]
           | Assistant text ->
@@ -487,7 +487,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                     obj
                       [
                         ("role", str "assistant");
-                        ("content", Message.Array [ text_block text ]);
+                        ("content", crate::message::Array [ text_block text ]);
                       ];
                   ]
           | Assistant_tool_call { id; name } ->
@@ -499,7 +499,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                       [
                         ("role", str "assistant");
                         ( "content",
-                          Message.Array
+                          crate::message::Array
                             [
                               obj
                                 [
@@ -514,7 +514,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
           | Tool_result { id; result; _ } ->
               let content =
                 match result with
-                | Message.String s -> s
+                | crate::message::String s -> s
                 | other -> json_to_string other
               ;
               let block =
@@ -526,13 +526,13 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                   ]
               ;
               (match rt_list_rev *out with
-              | Message.Object fields :: rest
+              | crate::message::Object fields :: rest
                 when rt_list_assoc_opt "role" fields = Some (str "user")
                      && (match rt_list_assoc_opt "content" fields with
-                        | Some (Message.Array blocks) ->
+                        | Some (crate::message::Array blocks) ->
                             rt_list_for_all
                               (function
-                                | Message.Object b ->
+                                | crate::message::Object b ->
                                     rt_list_assoc_opt "type" b
                                     = Some (str "tool_result")
                                 | _ -> false)
@@ -540,7 +540,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                         | _ -> false) ->
                   let blocks =
                     match rt_list_assoc_opt "content" fields with
-                    | Some (Message.Array blocks) -> blocks @ [ block ]
+                    | Some (crate::message::Array blocks) -> blocks @ [ block ]
                     | _ -> [ block ]
                   ;
                   out =
@@ -549,7 +549,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                         obj
                           [
                             ("role", str "user");
-                            ("content", Message.Array blocks);
+                            ("content", crate::message::Array blocks);
                           ];
                       ]
               | _ ->
@@ -559,7 +559,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                         obj
                           [
                             ("role", str "user");
-                            ("content", Message.Array [ block ]);
+                            ("content", crate::message::Array [ block ]);
                           ];
                       ]))
         resolved.messages;
@@ -578,7 +578,7 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
                  | Some format -> [ ("format", format) ]
                  | None -> []))
       ;
-      (Message.Array *out, output_config)
+      (crate::message::Array *out, output_config)
 }
 
 /* requiredBetaHeaders: always interleaved thinking; the
@@ -587,11 +587,11 @@ pub fn compile_anthropic(request: RtAny) -> RtAny {
 pub fn anthropic_betas(messages_json: RtAny, existing: RtAny) -> RtAny {
       let betas = ref [ "interleaved-thinking-2025-05-14" ] ;
       (match messages_json with
-      | Message.Array messages ->
+      | crate::message::Array messages ->
           if
             rt_list_exists
               (function
-                | Message.Object fields ->
+                | crate::message::Object fields ->
                     rt_list_assoc_opt "role" fields = Some (str "system")
                     && rt_list_mem_assoc "output_config" fields
                 | _ -> false)
@@ -622,7 +622,7 @@ pub fn responses_default_effort() -> RtAny {
      "medium"
 }
 
-/* Returns (input json, reasoning json option). Consecutive updates
+/* Returns (input json, reasoning Option<json>). Consecutive updates
    coalesce so the newest wins. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
 pub fn compile_responses(request: RtAny) -> RtAny {
@@ -638,7 +638,7 @@ pub fn compile_responses(request: RtAny) -> RtAny {
           match message with
           | Effort { effort; _ } ->
               (match rt_list_rev *input with
-              | Message.Object fields :: rest
+              | crate::message::Object fields :: rest
                 when rt_list_assoc_opt "type" fields
                      = Some (str "configuration_update") ->
                   input = rt_list_rev rest
@@ -668,7 +668,7 @@ pub fn compile_responses(request: RtAny) -> RtAny {
                         ("type", str "message");
                         ("role", str "user");
                         ( "content",
-                          Message.Array
+                          crate::message::Array
                             [
                               obj
                                 [
@@ -687,7 +687,7 @@ pub fn compile_responses(request: RtAny) -> RtAny {
                         ("type", str "message");
                         ("role", str "assistant");
                         ( "content",
-                          Message.Array
+                          crate::message::Array
                             [
                               obj
                                 [
@@ -731,7 +731,7 @@ pub fn compile_responses(request: RtAny) -> RtAny {
                         ( "output",
                           str
                             (match result with
-                            | Message.String s -> s
+                            | crate::message::String s -> s
                             | other -> json_to_string other) );
                       ];
                   ])
@@ -750,7 +750,7 @@ pub fn compile_responses(request: RtAny) -> RtAny {
                  | Some mode -> [ ("mode", str mode) ]
                  | None -> []))
       ;
-      (Message.Array *input, reasoning)
+      (crate::message::Array *input, reasoning)
 }
 
 /* Compaction bodies: the trigger checkpoint keeps configuration
@@ -760,8 +760,8 @@ pub fn compile_responses(request: RtAny) -> RtAny {
 pub fn compact_trigger_input(request: RtAny) -> RtAny {
       let input, reasoning = compile_responses request ;
       match input with
-      | Message.Array items ->
-          ( Message.Array (items @ [ obj [ ("type", str "compaction_trigger") ] ]),
+      | crate::message::Array items ->
+          ( crate::message::Array (items @ [ obj [ ("type", str "compaction_trigger") ] ]),
             reasoning )
       | _ -> (input, reasoning)
 }

@@ -21,8 +21,8 @@ pub fn version() -> RtAny {
 }
 
 /* The real OAuth refresh transport for MCP registries: one form
-   POST through Mcp_remote.http_request, carrying the request's
-   extra headers (the server's configured headers when the
+   POST through Mcp_remote.http_request, carrying the requestRtAny
+   extra headers (the serverRtAny configured headers when the
    token endpoint shares its origin, computed by the wiring). */
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
 pub fn mcp_refresh_send(request: Oauth_refreshToken_request) -> RtAny {
@@ -35,7 +35,7 @@ pub fn mcp_refresh_send(request: Oauth_refreshToken_request) -> RtAny {
           body: request.body timeout_ms: 30_000 ()
       with
       | Ok response -> Ok (response.status, response.body)
-      | Error error -> Error (crate::mcp_remote::error_to_string error)
+      | Error error -> Error ( crate_::mcp_remote::error_to_string error)
 }
 
 pub fn global_flags() -> RtAny {
@@ -192,7 +192,7 @@ pub fn auth_help() -> RtAny {
           server_global_flags;
           "";
           "SUBCOMMANDS";
-          "  list      list integrations and credentials";
+          "  Vec<list> integrations and credentials";
           "  login     connect an integration";
           "  logout    log out of a saved account";
           "  export    print stored credentials, including secrets, as JSON";
@@ -209,7 +209,7 @@ pub fn auth_list_help() -> RtAny {
           "  list integrations and credentials";
           "";
           "USAGE";
-          "  opencode auth list [flags]";
+          "  opencode Vec<auth> [flags]";
           "";
           "FLAGS";
           "  --format choice    Output format (choices: default, json)";
@@ -260,7 +260,7 @@ pub fn session_list_help() -> RtAny {
           "  List top-level sessions in the current project, newest first";
           "";
           "USAGE";
-          "  opencode session list [flags]";
+          "  opencode Vec<session> [flags]";
           "";
           "FLAGS";
           "  --max-count, -n integer    Limit to N most recent sessions (default: 100)";
@@ -429,7 +429,7 @@ pub fn debug_heap_dump_help() -> RtAny {
           "  opencode debug heap-dump [flags]";
           "";
           "FLAGS";
-          "  --directory string    Directory to write the snapshot into instead of the server's log directory";
+          "  --directory string    Directory to write the snapshot into instead of the serverRtAny log directory";
           "";
           global_flags;
           "  --server string                                                     Connect to a server URL instead of the background service";
@@ -577,7 +577,7 @@ pub fn mcp_list_help() -> RtAny {
           "  List configured MCP servers and their status";
           "";
           "USAGE";
-          "  opencode mcp list [flags]";
+          "  opencode Vec<mcp> [flags]";
           "";
           server_global_flags;
           "";
@@ -636,7 +636,7 @@ pub fn plugin_list_help() -> RtAny {
           "  List plugins";
           "";
           "USAGE";
-          "  opencode plugin list [flags]";
+          "  opencode Vec<plugin> [flags]";
           "";
           "FLAGS";
           "  --builtin    Include built-in server plugins";
@@ -735,7 +735,7 @@ pub fn machine_help() -> RtAny {
           "  add       Add a machine and print a one-time join string";
           "  list      List machines";
           "  remove    Remove a machine";
-          "  update    Update a machine's worker";
+          "  update    Update a machineRtAny worker";
           "";
         ]
 }

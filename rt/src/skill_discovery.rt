@@ -39,8 +39,7 @@ pub fn log_error(message: &str) {
             .create(true)
             .open(path)?;
         // OCaml open_out_gen [Open_append; Open_creat] 0o644
-        #[cfg(unix)]
-        {
+                {
             use std::os::unix::fs::PermissionsExt;
             let _ = channel.set_permissions(std::fs::Permissions::from_mode(0o644));
         }

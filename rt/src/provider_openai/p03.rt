@@ -169,17 +169,18 @@ pub fn reasoning_detail_text(details, hide_summary) {
         match string_field("type", item) {
           Some("reasoning.text") => { string_field("text", item)
         } Some("reasoning.summary") => { string_field("summary", item)
-        } Some("summary") if !( hide_summary) -> => {
+        } Some("summary") if !(hide_summary) => {
             string_field("summary", item)
-        | _ -> None),
+        _ => { None } }),
       details)
-    |> list::filter((fun text -> text != ""))
-  in
-  if texts == vec![] then None else Some((string::concat("", texts))) } };
+  ;
+  let texts = list::filter((|text| text != ""), texts);
+  if texts == vec![] { None } else { Some(string::concat("", texts)) }
 }
 
 // reasoningMetadata: native continuation under the route
 // metadata key; [full] carries details/opaque at reasoning end.
+}
 pub fn reasoning_native(parser, full) {
   let fields =
     (match parser.reasoning_field {
@@ -207,8 +208,7 @@ pub fn finish_tool_events(parser, tool) {
 // @options header lands in native metadata. A line that isn't
 // a JSON object stays raw and fails as malformed input.
   let (close_events, raw, native) =
-    if !( tool.custom })(vec![], buffer::contents(tool.input), None)
-    else
+    if !(tool.custom) { (vec![], buffer::contents(tool.input), None) } else {
       let custom = list::assoc_opt(name, parser.custom_tools);
       let field =
         match custom {
@@ -308,11 +308,9 @@ pub fn finish_tool_events(parser, tool) {
               crate::turn::Tool_input_delta crate::turn::Tool_input_delta { id: id, name: name, namespace: None, text: text } } }),
         events) } }
 }
-
+}
 pub fn sorted_tools(parser) {
-  hashtbl::fold((|index, tool, acc| (index, tool)::acc), parser.tools, vec![])
-  |> list::sort((|(a, _), (b, _)| compare(a, b)))
-  |> list::map(snd)
+  list::map(snd, list::sort((|(a, _), (b, _)| compare(a, b)), hashtbl::fold((|index, tool, acc| vec![(index, tool)] + acc), parser.tools, vec![])))
 }
 
 pub fn finish_events(parser) {
@@ -344,7 +342,7 @@ pub fn finish_events(parser) {
     })
   } else { {
   let events = Box::new(vec![]);
-  fn push(e) { *events = e::*events }
+  fn push(e) { *events = vec![e] + *events }
   let incomplete_tools =
     match parser.finish {
       Some crate::turn::FinishDetails { reason: crate::turn::Length | crate::turn::Content_filter, .. } => { true
@@ -356,7 +354,7 @@ pub fn finish_events(parser) {
 // text still open and close a reasoning block carrying the
 // continuation metadata.
   if
-    (!( parser.reasoning_open) } } })
+    (!(parser.reasoning_open))
     && (parser.reasoning_details_observed
         || parser.reasoning_opaque != None)
        {
@@ -409,7 +407,7 @@ pub fn finish_events(parser) {
   Ok((list::rev(*events)))
   } } }
 }
-
+}
 pub fn step_inner(parser, payload) {
   if payload == "[DONE]" { finish_events(parser)
   } else {
@@ -483,10 +481,9 @@ pub fn step_inner(parser, payload) {
             Error(e) => { Error(e)
           } Ok(()) => {
               let events = Box::new(vec![]);
-              fn push(e) { *events = e::*events }
+              fn push(e) { *events = vec![e] + *events }
               let delta =
-                option::bind(choice, (|c| field("delta", c)))
-                |> option::value((crate::message::Object(vec![])))
+                option::value(option::bind(choice, (|c| field("delta", c))), crate::message::Object(vec![]))
               ;
               let tool_deltas_early =
                 match field("tool_calls", delta) {
@@ -521,7 +518,7 @@ pub fn step_inner(parser, payload) {
                 } _ => { () } });
                let text =
                  match detail_delta {
-                   Some((_::_ @ details)) => { (
+                   Some(details @ [_, ..]) => { (
                      match
                        reasoning_detail_text(details,
                                        observed)
@@ -532,7 +529,7 @@ pub fn step_inner(parser, payload) {
                } };
                match text {
                  Some(text) => {
-                   if !( parser.reasoning_open } } }) } } } } } } { {
+                   if !(parser.reasoning_open) {
                      push(
                        (crate::turn::Reasoning_start(
                           crate::turn::Text_start {
@@ -549,14 +546,14 @@ pub fn step_inner(parser, payload) {
                           text: text,
                           native: reasoning_native(parser, false)
                         })))
-               | None ->
+               None => {
 // Details/opaque with no text: open the block
 // before content/tool output so the
 // continuation metadata has a home.
                    if
                      (parser.reasoning_details_observed
                       || parser.reasoning_opaque != None)
-                     && (!( parser.reasoning_open) })
+                     && !(parser.reasoning_open)
                      && (string_field("content", delta) != None
                          && string_field("content", delta) != Some("")
                          || string_field("refusal", delta) != None
@@ -574,7 +571,7 @@ pub fn step_inner(parser, payload) {
                    });
               (match string_field("content", delta) {
                  Some(text) if text != "" => {
-                   if !( parser.text_open } } }) { {
+                   if !(parser.text_open) {
                      push(
                        (crate::turn::Text_start crate::turn::Text_start { id: "text-0", native: None }));
                      parser.text_open = true
@@ -582,10 +579,10 @@ pub fn step_inner(parser, payload) {
                    push(
                      (crate::turn::Text_delta
                         crate::turn::Text_delta { id: "text-0", text: text, native: None }))
-               | _ -> () });
+               _ => { () } });
               (match string_field("refusal", delta) {
                  Some(text) if text != "" => {
-                   if !( parser.text_open } } }) {
+                   if !(parser.text_open) {
                      push(
                        (crate::turn::Text_start crate::turn::Text_start { id: "text-0", native: None }));
                      parser.text_open = true
@@ -594,7 +591,7 @@ pub fn step_inner(parser, payload) {
                      (crate::turn::Text_delta
                         crate::turn::Text_delta { id: "text-0", text: text, native: None }));
                    parser.refused = true
-               | _ -> ());
+               _ => { () }));
               let tool_deltas =
                 match field("tool_calls", delta) {
                   Some((crate::message::Array(items))) => { items
@@ -749,7 +746,7 @@ pub fn step_inner(parser, payload) {
                   } };
                   (match (tool.id, tool.name) {
                      Some(id), Some(name) => {
-                       if !( tool.started } } }) } { {
+                       if !(tool.started) {
                          tool.started = true;
                          push(
                            (crate::turn::Tool_input_start
@@ -772,11 +769,11 @@ pub fn step_inner(parser, payload) {
                                 text: fragment
                               }))
                        }
-                   | _ -> buffer::add_string(tool.input, fragment) })),
+                   _ => { buffer::add_string(tool.input, fragment) } })),
                 tool_deltas });
               Ok((list::rev(*events)))
               })
-      | Some(_) ->
+      Some(_) => {
           Error(
             Error {
               message: "Invalid openai-chat stream event",
@@ -787,6 +784,8 @@ pub fn step_inner(parser, payload) {
 }
 
 // Parse a whole SSE body (framing.sseWithDone) into neutral events.
+}}}}}}}}}}}}}}}
+}}
 pub fn step(parser, payload) {
   crate::turn::with_raw(parser.include_raw, payload, (step_inner(parser, payload)))
 }
@@ -805,7 +804,7 @@ pub fn parse_sse(metadata_key /*RT-TODO optional param type*/, require_finish_re
           (match finish_events(parser) {
              Ok(events) => { Ok((list::rev(acc) + events))
            } Error(e) => { Error(e) } })
-    } } payload::rest => { (
+    } } [payload, rest @ ..] => { (
         match step(parser, payload) {
           Ok(events) => { go((list::rev_append(events, acc)), rest)
         } Error(e) => { Error(e) } })

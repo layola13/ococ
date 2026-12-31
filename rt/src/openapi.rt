@@ -61,7 +61,7 @@ pub fn unix_waitpid<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: Unix.wa
 // packages/protocol/script/openapi-parameters.ts and
 // openapi-stabilize.ts. Pure JSON transforms.
 pub fn remove_field(mut name: String, mut fields: String /* RT-TODO: param type */) {
-    list_filter(((|(k, _): String /* RT-TODO: param type */| { (k != name) })), fields)
+    list_filter(|(k, _): String /* RT-TODO: param type */| { (k != name) }, fields)
 }
 
 pub fn is_description(__arg: String /* RT-TODO: param type */) {
@@ -97,18 +97,18 @@ pub fn lift_parameter(mut parameter: String /* RT-TODO: param type */) {
                         None => { parameter },
                         Some(description) => {
                             let mut rest = remove_field("allOf", remove_field("description", schema));
-                            let mut kept = list_filter(((|mut m: String /* RT-TODO: param type */| {
+                            let mut kept = list_filter(|mut m: String /* RT-TODO: param type */| {
                                 (!(is_description(m)))
-                            })), all_of);
+                            }, all_of);
                             let mut schema' = match kept {
                                 [] => { Json::Object(rest) },
                                 [single] if (rest == Vec::new()) => { single },
                                 _ => { Json::Object((list_append(rest, vec![("allOf", Json::Array(kept))]))) }
                             };
-                            Json::Object((list_append(list_map(((|(k, v): String /* RT-TODO: param type */| {
+                            Json::Object((list_append(list_map(|(k, v): String /* RT-TODO: param type */| {
                                 if (k == "schema") { (k, schema') }
                                 else { (k, v) }
-                            })), fields), vec![("description", Json::String(description))])))
+                            }, fields), vec![("description", Json::String(description))])))
                         }
                     })
                 },
@@ -124,35 +124,35 @@ pub fn lift_parameter_descriptions(mut document: String /* RT-TODO: param type *
         Json::Object(fields) => {
             (match crate::json::find("paths", document) {
                 Some(Json::Object(paths)) => {
-                    let mut paths = list_map(((|(path, item): String /* RT-TODO: param type */| {
+                    let mut paths = list_map(|(path, item): String /* RT-TODO: param type */| {
                         match item {
                             Json::Object(operations) => {
-                                (path, Json::Object((list_map(((|(method_, operation): String /* RT-TODO: param type */| {
+                                (path, Json::Object((list_map(|(method_, operation): String /* RT-TODO: param type */| {
                                     match operation {
                                         Json::Object(op_fields) => {
                                             (match crate::json::find("parameters", operation) {
                                                 Some(Json::Array(params)) => {
-                                                    (method_, Json::Object((list_map(((|(k, v): String /* RT-TODO: param type */| {
+                                                    (method_, Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| {
                                                         if (k == "parameters") {
                                                             (k, Json::Array((list_map(lift_parameter, params))))
                                                         }
                                                         else { (k, v) }
-                                                    })), op_fields))))
+                                                    }, op_fields))))
                                                 },
                                                 _ => { (method_, operation) }
                                             })
                                         },
                                         _ => { (method_, operation) }
                                     }
-                                })), operations))))
+                                }, operations))))
                             },
                             _ => { (path, item) }
                         }
-                    })), paths);
-                    Json::Object((list_map(((|(k, v): String /* RT-TODO: param type */| {
+                    }, paths);
+                    Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| {
                         if (k == "paths") { (k, Json::Object(paths)) }
                         else { (k, v) }
-                    })), fields)))
+                    }, fields)))
                 },
                 _ => { document }
             })
@@ -181,14 +181,14 @@ pub fn rename_refs(mut rename: String /* RT-TODO: param type */, mut node: Strin
     match node {
         Json::Array(items) => { Json::Array((list_map((rename_refs(rename)), items))) },
         Json::Object(fields) => {
-            Json::Object((list_map(((|(key, value): String /* RT-TODO: param type */| {
+            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
                 match if (key == "$ref") { ref_name(value) }
                 else { None }
                 {
                     Some(name) => { (key, Json::String((string_cat(prefix, rename(name))))) },
                     None => { (key, rename_refs(rename, value)) }
                 }
-            })), fields)))
+            }, fields)))
         },
         other => { other }
     }
@@ -199,7 +199,7 @@ pub fn canonical(mut inline: String /* RT-TODO: param type */, mut seen: String 
     match node {
         Json::Array(items) => { Json::Array((list_map((canonical(inline, seen)), items))) },
         Json::Object(fields) => {
-            Json::Object((list_map(((|(key, value): String /* RT-TODO: param type */| {
+            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
                 match if (key == "$ref") { ref_name(value) }
                 else { None }
                 {
@@ -211,9 +211,9 @@ pub fn canonical(mut inline: String /* RT-TODO: param type */, mut seen: String 
                     },
                     _ => { (key, canonical(inline, seen, value)) }
                 }
-            })), list_sort(((|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
+            }, list_sort(|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
                 string_compare(a, b)
-            })), fields))))
+            }, fields))))
         },
         other => { other }
     }
@@ -267,20 +267,20 @@ pub fn schemas_of(mut document: String /* RT-TODO: param type */) {
 pub fn with_schemas(mut document: String /* RT-TODO: param type */, mut schemas: String /* RT-TODO: param type */) {
     match document {
         Json::Object(fields) => {
-            Json::Object((list_map(((|(k, v): String /* RT-TODO: param type */| {
+            Json::Object((list_map(|(k, v): String /* RT-TODO: param type */| {
                 if (k == "components") {
                     match v {
                         Json::Object(comp) => {
-                            (k, Json::Object((list_map(((|(k2, v2): String /* RT-TODO: param type */| {
+                            (k, Json::Object((list_map(|(k2, v2): String /* RT-TODO: param type */| {
                                 if (k2 == "schemas") { (k2, Json::Object(schemas)) }
                                 else { (k2, v2) }
-                            })), comp))))
+                            }, comp))))
                         },
                         _ => { (k, v) }
                     }
                 }
                 else { (k, v) }
-            })), fields)))
+            }, fields)))
         },
         _ => { document }
     }
@@ -291,20 +291,20 @@ pub fn with_schemas(mut document: String /* RT-TODO: param type */, mut schemas:
 // those copies still fold.
 pub fn collapse_copies(mut document: String /* RT-TODO: param type */) {
     let mut schemas = schemas_of(document);
-    let mut copies = list_filter_map(((|(name, _): String /* RT-TODO: param type */| {
+    let mut copies = list_filter_map(|(name, _): String /* RT-TODO: param type */| {
         let mut original = strip_underscore_digits(name);
         if ((original != name) && list_mem_assoc(original, schemas)) { Some((name, original)) }
         else { None }
-    })), schemas);
+    }, schemas);
     fn resolve(mut copies: String /* RT-TODO: param type */, mut name: String) {
         match list_assoc_opt(name, copies) { Some(original) => { resolve(copies, original) }, None => { name } }
     }
     /* RT-TODO: local rec captures */;
     fn prune(mut copies: String /* RT-TODO: param type */) {
         let mut folded = |mut name: String| { shape((rename_refs((resolve(copies)), (list_assoc(name, schemas))))) };
-        let mut kept = list_filter(((|(copy, original): String /* RT-TODO: param type */| {
+        let mut kept = list_filter(|(copy, original): String /* RT-TODO: param type */| {
             (folded(copy) == folded(original))
-        })), copies);
+        }, copies);
         if (list_length(kept) == list_length(copies)) { copies }
         else { prune(kept) }
     }
@@ -313,26 +313,26 @@ pub fn collapse_copies(mut document: String /* RT-TODO: param type */) {
     if (copies == Vec::new()) { document }
     else {
         let mut result = rename_refs((resolve(copies)), document);
-        with_schemas(result, (list_filter(((|(name, _): String /* RT-TODO: param type */| {
+        with_schemas(result, (list_filter(|(name, _): String /* RT-TODO: param type */| {
             (!(list_mem_assoc(name, copies)))
-        })), (schemas_of(result)))))
+        }, (schemas_of(result)))))
     }
 }
 
 pub fn stabilize(mut document: String /* RT-TODO: param type */) {
     let mut schemas = schemas_of(document);
-    let mut families = list_filter(((|mut name: String| { list_mem_assoc(name, schemas) })), vec!["Union_", "Objects_", "Arrays_"]);
-    let mut encoded = list_filter_map(((|(name, _): String /* RT-TODO: param type */| { encoded_base(name) })), schemas);
-    let mut anonymous = list_filter(((|(name, _): String /* RT-TODO: param type */| {
+    let mut families = list_filter(|mut name: String| { list_mem_assoc(name, schemas) }, vec!["Union_", "Objects_", "Arrays_"]);
+    let mut encoded = list_filter_map(|(name, _): String /* RT-TODO: param type */| { encoded_base(name) }, schemas);
+    let mut anonymous = list_filter(|(name, _): String /* RT-TODO: param type */| {
         (list_mem((strip_suffix_digits(name)), families) || list_mem((strip_underscore_digits(name)), encoded))
-    })), schemas);
-    let mut renames = list_map(((|(name, schema): String /* RT-TODO: param type */| {
+    }, schemas);
+    let mut renames = list_map(|(name, schema): String /* RT-TODO: param type */| {
         let mut hash = string_sub((crate::provider_bedrock::sha256_hex((shape(anonymous, schema)))), 0, 12);
         (name, string_cat(strip_underscore_digits(name), string_cat("_", hash)))
-    })), anonymous);
+    }, anonymous);
     let mut rename = |mut name: String| { option_value((list_assoc_opt(name, renames)), name) };
     let mut result = rename_refs(rename, document);
-    let mut stable = list_fold_left(((|mut acc: String /* RT-TODO: param type */, (name, schema): String /* RT-TODO: param type */| {
+    let mut stable = list_fold_left(|mut acc: String /* RT-TODO: param type */, (name, schema): String /* RT-TODO: param type */| {
         let mut target = rename(name);
         (match list_assoc_opt(target, acc) {
             Some(previous) if (shape(previous) != shape(schema)) => {
@@ -342,10 +342,10 @@ pub fn stabilize(mut document: String /* RT-TODO: param type */) {
         });
         if list_mem_assoc(target, acc) { acc }
         else { list_append(acc, vec![(target, schema)]) }
-    })), Vec::new(), (schemas_of(result)));
-    let mut stable = list_sort(((|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
+    }, Vec::new(), (schemas_of(result)));
+    let mut stable = list_sort(|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
         string_compare(a, b)
-    })), stable);
+    }, stable);
     collapse_copies((with_schemas(result, stable)))
 }
 

@@ -8,7 +8,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
       let device = ref None ;
       let executor = oauth_executor ctx ;
       let json_string json key =
-        rt_option_bind (crate::json::find key json) crate::json::as_string
+        rt_option_bind ( crate_::json::find key json) crate::json::as_string
       ;
       {
         crate::auth_login::load_integrations = (fun () -> Ok (auth_integrations ctx));
@@ -29,7 +29,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
               | _ -> None
             ;
             auth_credential_create ctx ~integration_id
-              (Credential.Key { key; metadata }));
+              (crate::credential::Key { key; metadata }));
         connect_external =
           (fun ~integration_id ~method_id ~answer ->
             let metadata =
@@ -38,7 +38,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
               | _ -> None
             ;
             auth_credential_create ctx ~integration_id
-              (Credential.External { method_id; metadata }));
+              (crate::credential::External { method_id; metadata }));
         oauth_connect =
           (fun ~integration_id ~method_id ~answer ~label ->
             if
@@ -49,7 +49,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                 match answer with
                 | Some fields -> (
                     match rt_list_assoc_opt "server" fields with
-                    | Some (Json.String value) -> value
+                    | Some (crate::json::String value) -> value
                     | _ -> crate::connect::console_default_server)
                 | None -> crate::connect::console_default_server
               ;
@@ -68,7 +68,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                       | Some device_code, Some user_code, Some verification ->
                           let interval_ms =
                             rt_option_value
-                              (rt_option_bind (crate::json::find "interval" json)
+                              (rt_option_bind ( crate_::json::find "interval" json)
                                  crate::json::as_int)
                               default: 5
                             * 1000
@@ -76,7 +76,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                           let expires_ms =
                             int_of_float (rt_unix_gettimeofday () * 1000.)
                             + (rt_option_value
-                                 (rt_option_bind (crate::json::find "expires_in" json)
+                                 (rt_option_bind ( crate_::json::find "expires_in" json)
                                     crate::json::as_int)
                                  default: 900
                               * 1000)
@@ -124,28 +124,28 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                    link/button clicks and ESC appeared dead. Gate by
                    time instead and report Pending until due. */
                 let now_ms = int_of_float (rt_unix_gettimeofday () * 1000.) ;
-                if now_ms < *next_poll_ms then Ok Auth_login.Pending
+                if now_ms < *next_poll_ms then Ok crate::auth_login::Pending
                 else (
                   next_poll_ms = now_ms + *interval;
                 let url, body =
                   crate::connect::console_device_token_request ~server ~device_code
                 ;
                 match auth_http_json ~url ~body headers: [] with
-                | Error message -> Ok (Auth_login.Failed message)
+                | Error message -> Ok (crate::auth_login::Failed message)
                 | Ok json -> (
                     match json_string json "error" with
                     | Some error -> (
                         match crate::connect::device_poll_step (Poly::Error error) with
-                        | Connect.Device_pending -> Ok Auth_login.Pending
-                        | Connect.Device_slow_down ->
+                        | crate::connect::Device_pending -> Ok crate::auth_login::Pending
+                        | crate::connect::Device_slow_down ->
                             interval =
                               crate::connect::device_next_interval_ms
-                                interval_ms: *interval Connect.Device_slow_down;
+                                interval_ms: *interval crate::connect::Device_slow_down;
                             next_poll_ms = now_ms + *interval;
-                            Ok Auth_login.Pending
-                        | Connect.Device_failed message ->
-                            Ok (Auth_login.Failed message)
-                        | Connect.Device_token -> Ok Auth_login.Pending)
+                            Ok crate::auth_login::Pending
+                        | crate::connect::Device_failed message ->
+                            Ok (crate::auth_login::Failed message)
+                        | crate::connect::Device_token -> Ok crate::auth_login::Pending)
                     | None -> (
                         match
                           ( json_string json "access_token",
@@ -155,7 +155,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                             let expires =
                               int_of_float (rt_unix_gettimeofday () * 1000.)
                               + (rt_option_value
-                                   (rt_option_bind (crate::json::find "expires_in" json)
+                                   (rt_option_bind ( crate_::json::find "expires_in" json)
                                       crate::json::as_int)
                                    default: 0
                                 * 1000)
@@ -174,13 +174,13 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                                   user_slot =
                                     Some
                                       (auth_http_get_json
-                                         url: (crate::connect::console_user_url ~server)
+                                         url: ( crate_::connect::console_user_url ~server)
                                          ~headers))
                                 ()
                             ;
                             let orgs_json =
                               auth_http_get_json
-                                url: (crate::connect::console_orgs_url ~server)
+                                url: ( crate_::connect::console_orgs_url ~server)
                                 ~headers
                             ;
                             rt_thread_join user_thread;
@@ -190,7 +190,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                             ;
                             let orgs =
                               match orgs_json with
-                              | Ok (Json.Array items) ->
+                              | Ok (crate::json::Array items) ->
                                   rt_list_filter_map
                                     (fun item ->
                                       match
@@ -220,13 +220,13 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                                   crate::connect::console_credential_metadata ~server
                                     ~account_id ~email ~org
                               | Error _ ->
-                                  [ ("server", Json.String server) ]
+                                  [ ("server", crate::json::String server) ]
                             ;
                             (match
                                auth_credential_create ctx
-                                 label: (crate::connect::console_label metadata)
+                                 label: ( crate_::connect::console_label metadata)
                                  integration_id: crate::connect::console_integration_id
-                                 (Credential.OAuth
+                                 (crate::credential::OAuth
                                     {
                                       method_id = crate::connect::console_method_id;
                                       refresh;
@@ -235,9 +235,9 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
                                       metadata = Some metadata;
                                     })
                              with
-                             | Ok () -> Ok Auth_login.Complete
-                             | Error message -> Ok (Auth_login.Failed message))
-                        | _ -> Ok Auth_login.Pending))))));
+                             | Ok () -> Ok crate::auth_login::Complete
+                             | Error message -> Ok (crate::auth_login::Failed message))
+                        | _ -> Ok crate::auth_login::Pending))))));
         oauth_complete =
           (fun ~integration_id ~attempt_id ~code ->
             match *identity_attempt with
@@ -277,7 +277,7 @@ pub fn auth_client(ctx: RtAny, uth_login: RtAny, client: RtAny) -> RtAny {
             match auth_prompt_text title with
             | Error _ as error -> error
             | Ok "" -> Ok None
-            | Ok value -> Ok (Some (Json.String value)));
+            | Ok value -> Ok (Some (crate::json::String value)));
         sleep_ms = (fun ms -> rt_unix_sleepf (float_of_int ms / 1000.));
         emit = auth_emit;
       }
@@ -327,7 +327,7 @@ pub fn build_connect_executor(ctx: RtAny) -> RtAny {
 }
 
 // RT-TODO: pattern binding
-let () = connect_executor_hook = Some build_connect_executor
+// RT-TODO init: let () = connect_executor_hook = Some build_connect_executor
 
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
@@ -369,7 +369,7 @@ pub fn auth_login_command(arg0: RtAny /* pattern: help = auth_login_help */, arg
                     if name = "--answer" then Some value else None)
                   parsed.values
               in
-              let result =
+              let result_ =
                 Auth_login.login (auth_client ctx)
                   {
                     Auth_login.target =
@@ -492,7 +492,7 @@ pub fn auth_account_command(kind: RtAny, args: RtAny) -> RtAny {
                                               else label ))
                                           credentials)))))
               ;
-              let result =
+              let result_ =
                 match pick () with
                 | Error message -> Error message
                 | Ok (target, credential) ->
@@ -510,7 +510,7 @@ pub fn auth_account_command(kind: RtAny, args: RtAny) -> RtAny {
                              /* handlers/auth/logout.ts: credentials are
                                 global, so removal runs in the global
                                 config Location; waitForPlugins(client,
-                                Global.Path.config) before
+                                crate::global::Path.config) before
                                 credential.remove so a sign-in method
                                 can revoke remotely first. Here plugin
                                 load is in-process and its config
@@ -554,7 +554,7 @@ pub fn auth_export_command(args: RtAny) -> RtAny {
               let wired =
                 match
                   crate::store_wiring::open_default
-                    location: (crate::store_wiring::default_location ~version start)
+                    location: ( crate_::store_wiring::default_location ~version start)
                     ()
                 with
                 | Ok wired -> Some wired
@@ -562,7 +562,7 @@ pub fn auth_export_command(args: RtAny) -> RtAny {
                     raise
                       (handler_die
                          (format! "cannot open database %s: %s" paths.db
-                            (crate::store_wiring::error_to_string error))
+                            ( crate_::store_wiring::error_to_string error))
                          [])
               ;
               let credentials =
@@ -572,9 +572,9 @@ pub fn auth_export_command(args: RtAny) -> RtAny {
               ;
               let catalog =
                 let base = crate::models_catalog::prepare (load_catalog_cached paths) ;
-                fst (crate::models_catalog::apply_config base config)
+                fst ( crate_::models_catalog::apply_config base config)
               ;
-              let result =
+              let result_ =
                 crate::auth_login::export_output tty: (rt_unix_isatty rt_unix_stdout)
                   integrations: 
                     (auth_integrations_of activated: *integrations_activated ~config ~entries ~catalog
@@ -583,7 +583,7 @@ pub fn auth_export_command(args: RtAny) -> RtAny {
                     (match parsed.positionals with
                      | [ target ] -> Some target
                      | _ -> None)
-                  (crate::credential::all credentials)
+                  ( crate_::credential::all credentials)
               ;
               (match wired with
                | Some wired -> crate::store_wiring::close wired
@@ -650,17 +650,17 @@ pub fn auth_import_command(args: RtAny) -> RtAny {
                      let before =
                        rt_list_map
                          (fun (entry : crate::credential::entry) -> entry.id)
-                         (crate::credential::all ctx.credentials)
+                         ( crate_::credential::all ctx.credentials)
                      ;
-                     let result = crate::auth_login::import_text ctx.credentials text ;
-                     let result =
+                     let result_ = crate::auth_login::import_text ctx.credentials text ;
+                     let result_ =
                        match (result, ctx.wired) with
                        | Ok summary, Some wired ->
                            let fresh =
                              rt_list_filter
                                (fun (entry : crate::credential::entry) ->
                                  not (rt_list_mem entry.id before))
-                               (crate::credential::all ctx.credentials)
+                               ( crate_::credential::all ctx.credentials)
                            ;
                            let write = function
                              | [] -> Ok summary
@@ -674,7 +674,7 @@ pub fn auth_import_command(args: RtAny) -> RtAny {
                                  with
                                  | Ok _ -> write rest
                                  | Error error ->
-                                     Error (crate::store_wiring::error_to_string error))
+                                     Error ( crate_::store_wiring::error_to_string error))
                            ;
                            write fresh
                        | result, _ -> result
@@ -701,7 +701,7 @@ pub fn auth_list_command(args: RtAny) -> RtAny {
       else if has_version args then print_version ()
       else
         match
-          parse_spec command: "opencode auth list"
+          parse_spec command: "opencode Vec<auth>"
             value_flags: [ ("--format", "--format") ] bool_flags: [] args
         with
         | Error message ->
@@ -717,15 +717,15 @@ pub fn auth_list_command(args: RtAny) -> RtAny {
                 require_positionals help: auth_list_help max: 0 parsed;
                 let format =
                   match value_of parsed "--format" with
-                  | Some "json" -> Auth_models.Json
-                  | _ -> Auth_models.Default
+                  | Some "json" -> crate::auth_models::Json
+                  | _ -> crate::auth_models::Default
                 ;
                 (match explicit_server_endpoint parsed with
                 | Error message -> prerr_endline message; 1
                 | Ok (Some endpoint) -> (
                     match remote_data endpoint method_: "GET" "/api/integration" None with
                     | Error message -> prerr_endline message; 1
-                    | Ok (Json.Array rows) ->
+                    | Ok (crate::json::Array rows) ->
                         let integrations =
                           rt_list_filter_map
                             (fun row ->
@@ -733,7 +733,7 @@ pub fn auth_list_command(args: RtAny) -> RtAny {
                               | Some id, Some name ->
                                   let connections =
                                     match crate::json::find "connections" row with
-                                    | Some (Json.Array conns) ->
+                                    | Some (crate::json::Array conns) ->
                                         rt_list_filter_map
                                           (fun conn ->
                                             match remote_string conn "type" with
@@ -745,7 +745,7 @@ pub fn auth_list_command(args: RtAny) -> RtAny {
                                                 with
                                                 | Some cid, Some label, Some meth ->
                                                     Some
-                                                      (Auth_models.Credential_connection
+                                                      (crate::auth_models::Credential_connection
                                                          {
                                                            id = cid;
                                                            label;
@@ -758,7 +758,7 @@ pub fn auth_list_command(args: RtAny) -> RtAny {
                                                 match remote_string conn "name" with
                                                 | Some name ->
                                                     Some
-                                                      (Auth_models.Env_connection
+                                                      (crate::auth_models::Env_connection
                                                          { name; status = None })
                                                 | None -> None)
                                             | _ -> None)
@@ -769,13 +769,13 @@ pub fn auth_list_command(args: RtAny) -> RtAny {
                               | _ -> None)
                             rows
                         ;
-                        print_string (crate::auth_models::auth_list_output ~format integrations);
+                        print_string ( crate_::auth_models::auth_list_output ~format integrations);
                         0
                     | Ok _ -> prerr_endline "Invalid response from server"; 1)
                 | Ok None ->
                 let ctx = load_context () ;
                 print_string
-                  (crate::auth_models::auth_list_output ~format (integrations ctx));
+                  ( crate_::auth_models::auth_list_output ~format (integrations ctx));
                 close_context ctx;
                 0)
             | Some other ->
@@ -827,10 +827,10 @@ pub fn models_command(args: RtAny) -> RtAny {
               | Ok (Some endpoint) -> (
                   match remote_data endpoint method_: "GET" "/api/model" None with
                   | Error message -> prerr_endline message; 1
-                  | Ok (Json.Array rows) ->
+                  | Ok (crate::json::Array rows) ->
                       /* commands/models.rs text(): a malformed row
                          still prints, as undefined/JSON fields */
-                      print_string (crate::auth_models::models_output_of_json rows);
+                      print_string ( crate_::auth_models::models_output_of_json rows);
                       0
                   | Ok _ -> prerr_endline "Invalid response from server"; 1)
               | Ok None -> {
@@ -854,7 +854,7 @@ pub fn models_command(args: RtAny) -> RtAny {
                       (b.crate::auth_models::provider_id, b.id))
                   (available @ configured_models ctx)
               ;
-              print_string (crate::auth_models::models_output models);
+              print_string ( crate_::auth_models::models_output models);
               close_context ctx;
               0
             }

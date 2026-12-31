@@ -3,11 +3,11 @@
 pub type RtAny = String;
 
 /* Terminal graphics protocols for image rendering, mirroring
-   opencode's media protocol selection (tui/context/media.tsx over
-   OpenTUI's resolveImageRenderProtocol("auto", capabilities,
+   opencodeRtAny media protocol selection (tui/context/media.tsx over
+   OpenTUIRtAny resolveImageRenderProtocol("auto", capabilities,
    resolution <> null)): Kitty graphics where the terminal supports
    it, Sixel where it supports that, halfblock cells ("blocks")
-   everywhere else. Thumbnail frame rates are media.tsx's
+   everywhere else. Thumbnail frame rates are media.tsxRtAny
    THUMBNAIL_FPS. The encoders are the protocols themselves: Kitty
    APC (_G ... _\) with base64 RGBA chunked at 4096 bytes, Sixel
    DCS (P q ... P\) with a 256-color palette in 6-pixel bands. */
@@ -35,12 +35,12 @@ pub fn thumbnail_fps() -> RtAny {
      function Kitty -> 15 | Sixel -> 10 | Iterm2 -> 10 | Blocks -> 12
 }
 
-/* OpenTUI learns capabilities from the terminal's replies; the
+/* OpenTUI learns capabilities from the terminalRtAny replies; the
    environment names the same terminals. Kitty graphics: kitty,
    Ghostty, WezTerm, Konsole (>= 22.04), Warp. Sixel: foot, mlterm,
    WezTerm (Kitty wins there), xterm with sixel, Contour, Rio.
    A multiplexer (tmux/screen) hides both unless passthrough is on,
-   so it resolves to blocks, as OpenTUI's probe failing does. */
+   so it resolves to blocks, as OpenTUIRtAny probe failing does. */
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn protocol_of_env(getenv: RtAny) -> RtAny {
       let get name = rt_option_value (getenv name) default: "" ;
@@ -142,7 +142,7 @@ pub fn kitty_delete(id: RtAny) -> RtAny {
 /* 6x6x6 color cube plus a 24-step gray ramp after it would exceed
    the 256 registers some terminals allow; the cube alone (216)
    plus the first grays fits, and near-gray pixels quantize to the
-   cube's diagonal. Palette values are percentages, as Sixel
+   cubeRtAny diagonal. Palette values are percentages, as Sixel
    registers take. */
 pub fn cube_levels() -> RtAny {
      vec![ 0; 51; 102; 153; 204; 255 ]

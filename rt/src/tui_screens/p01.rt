@@ -18,9 +18,9 @@
 
 
 pub fn basename<T0>(path: T0) {
-  crate::tui_dialog::basename_of_path /*RT-TODO label*/ windows: crate::platform::is_windows path
+  crate::tui_dialog::basename_of_path , crate::platform::is_windows(path)
 
-// util/locale.ts truncate: JS string length/slice count UTF-16
+// util/locale.ts truncate: JS string_ length/slice count UTF-16
 // code units (an astral character counts 2), the ellipsis counts
 // inside the budget; a slice splitting a surrogate pair drops
 // the split character. A non-positive budget slices from the
@@ -29,47 +29,50 @@ pub fn basename<T0>(path: T0) {
 
 
 pub fn truncate_locale<T0, T1>(max_length: T0, text: T1) {
-  let codepoints = crate::fuzzy::codepoints text ;
-  let units cp = if cp >= 0x10000 { /*RT-TODO if-then*/ 2 } else { /*RT-TODO else*/ 1 ;
-  let len = crate::list::fold_left (|acc, cp| acc + units cp) 0 codepoints ;
-  if len <= max_length { /*RT-TODO if-then*/ text
-  } else { /*RT-TODO else*/
-    let budget = if max_length > 0 { /*RT-TODO if-then*/ max_length - 1 } else { /*RT-TODO else*/ len + max_length - 1 ;
-    let buffer = crate::buffer::create (crate::string::length text) ;
-    let /*RT-TODO rec*/ take used = match /*RT-TODO function*/
-      Vec::new() => ()
-      cp /*RT-TODO cons*/ :: rest =>
-          if used + units cp <= budget { /*RT-TODO if-then*/ {
-            crate::fuzzy::encode_cp buffer cp;
+  let codepoints = crate::fuzzy::codepoints(text) ;
+  let units = |cp| if cp >= 0x10000 { 2 } else { 1 ;
+  let len = crate::list::fold_left((|acc, cp| acc + units cp), 0, codepoints) ;
+  if len <= max_length { text
+  } else {
+    let budget = if max_length > 0 { max_length - 1 } else { len + max_length - 1 ;
+    let buffer = crate::buffer::create((crate::string::length(text))) ;
+    let /*RT-TODO rec*/ take used = match arg0 {
+      Vec::new() => (),
+      [cp, rest @ ..] =>
+          if used + units cp <= budget { {
+            crate::fuzzy::encode_cp(buffer, cp);
             take (used + units cp) rest
-          }
+          },
+    }
     ;
     take 0 codepoints;
-    crate::buffer::contents buffer  /*RT-TODO concat*/ +  "…"
+    crate::buffer::contents(buffer)  /*RT-TODO concat*/ +  "…"
 
 // Rust str::trim: Unicode whitespace on both ends
 }
 
 
+}}}}
 pub fn trim_unicode<T0>(text: T0) {
   let whitespace cp =
-    crate::list::mem cp
+    crate::list::mem(cp)
       [
-        0x09; 0x0a; 0x0b; 0x0c; 0x0d; 0x20; 0x85; 0xa0; 0x1680; 0x2000;
-        0x2001; 0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007; 0x2008;
-        0x2009; 0x200a; 0x2028; 0x2029; 0x202f; 0x205f; 0x3000;
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000,
+        0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008,
+        0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
       ]
   ;
-  let /*RT-TODO rec*/ drop = match /*RT-TODO function*/
-    cp /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ whitespace cp => drop rest
-    codepoints: > codepoints
+  let /*RT-TODO rec*/ drop = match arg0 {
+    cp /*RT-TODO cons*/ :: rest if whitespace cp => drop rest
+    codepoints: > codepoints,
+  }
   ;
   let codepoints =
-    crate::fuzzy::codepoints text |> drop |> crate::list::rev |> drop |> crate::list::rev
+    crate::fuzzy::codepoints(text) |> drop |> crate::list::rev |> drop |> crate::list::rev
   ;
-  let buffer = crate::buffer::create (crate::string::length text) ;
-  crate::list::iter (crate::fuzzy::encode_cp buffer) codepoints;
-  crate::buffer::contents buffer
+  let buffer = crate::buffer::create((crate::string::length(text))) ;
+  crate::list::iter((crate::fuzzy::encode_cp(buffer)), codepoints);
+  crate::buffer::contents(buffer)
 
 // ui/file-path.tsx truncateFilePath (segment-aware compaction,
 // Tui_util.truncate_file_path)
@@ -77,45 +80,46 @@ pub fn trim_unicode<T0>(text: T0) {
 
 
 pub fn truncate_file_path<T0, T1>(max_length: T0, text: T1) {
-  crate::tui_util::truncate_file_path text max_length
+  crate::tui_util::truncate_file_path(text, max_length)
 }
 
 
 pub fn wrap_words<T0, T1>(width: T0, text: T1) {
-  if width <= 0 { /*RT-TODO if-then*/ [ text ]
-  } else { /*RT-TODO else*/
-    text |> crate::string::split_on_char '\n'
-    |> crate::list::concat_map (|paragraph|
+  if width <= 0 { [ text ]
+  } else {
+    text |> crate::string::split_on_char('\n')
+    |> crate::list::concat_map((|paragraph|)
            let words =
-             crate::string::split_on_char ' ' paragraph |> crate::list::filter (( != ) "")
+             crate::string::split_on_char(' ', paragraph) |> crate::list::filter((( != ) ""))
            ;
-           match words /*RT-TODO with*/
-           Vec::new() => [ "" ]
-           _: >
+           match words {
+           Vec::new() => [ "" ],
+           _ =>
                let lines, current =
                  crate::list::fold_left
-                   (|lines,, current, word|
+                   (|(lines, current, word)|
                      let word =
-                       if crate::tui::text_width word > width { /*RT-TODO if-then*/
-                         crate::tui::truncate width word
-                       } else { /*RT-TODO else*/ word
+                       if crate::tui::text_width(word) > width {
+                         crate::tui::truncate(width, word)
+                       } else { word
                      ;
-                     if current = "" { /*RT-TODO if-then*/ (lines, word)
-                     } else { /*RT-TODO else*/ if crate::tui::text_width current + 1 + crate::tui::text_width word <= width
-                     { /*RT-TODO if-then*/ (lines, current  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  word)
-                     } else { /*RT-TODO else*/ (lines /*RT-TODO append*/ + [ current ], word))
+                     if current = "" { (lines, word)
+                     } else { if crate::tui::text_width(current) + 1 + crate::tui::text_width(word) <= width
+                     { (lines, current  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  word)
+                     } else { (lines /*RT-TODO append*/ + [ current ], word))
                    (Vec::new(), "") words
                ;
-               lines /*RT-TODO append*/ + [ current ])
-}
+               lines /*RT-TODO append*/ + [ current ]),
+}}
 
 
+}}}}
 pub fn scroll_window<T0, T1, T2>(max_height: T0, offset: T1, lines: T2) {
-  let total = crate::list::length lines ;
+  let total = crate::list::length(lines) ;
   let max_offset = max 0 (total - max_height) ;
   let offset = max 0 (min offset max_offset) ;
   ( offset,
-    lines |> crate::list::filteri (|i, _| i >= offset && i < offset + max_height) )
+    lines |> crate::list::filteri((|i, _| i >= offset && i < offset + max_height)) )
 
 // scroll keys shared by highlights/shell-output/error-details:
 // up/k down/j pageup/pagedown home/end (error-details: no j/k,
@@ -128,17 +132,18 @@ pub fn scroll_step<T0, T1, T2, T3, T4, T5>(page: T0, vim_keys: T1, offset: T2, t
 // the pipe bound only to the last branch, so End landed on
 // [total] and Down/j grew past the bottom unbounded (the
 // render clamped visually, k then had to walk it all back)
-  (match key /*RT-TODO with*/
-   crate::tui_dialog::up => Some (offset - 1)
-   crate::tui_dialog::down => Some (offset + 1)
-   crate::tui_dialog::char "k" if /*RT-TODO guard*/ vim_keys => Some (offset - 1)
-   crate::tui_dialog::char "j" if /*RT-TODO guard*/ vim_keys => Some (offset + 1)
-   crate::tui_dialog::page_up => Some (offset - page)
-   crate::tui_dialog::page_down => Some (offset + page)
-   crate::tui_dialog::home => Some 0
-   crate::tui_dialog::} => Some total
-   _: > None)
-  |> crate::option::map (|next| max 0 (min next (max 0 (total - max_height))))
+  (match key {
+   crate::tui_dialog::up => Some(offset - 1),
+   crate::tui_dialog::down => Some(offset + 1),
+   crate::tui_dialog::char("k", if, vim_keys) => Some(offset - 1),
+   crate::tui_dialog::char("j", if, vim_keys) => Some(offset + 1),
+   crate::tui_dialog::page_up => Some(offset - page),
+   crate::tui_dialog::page_down => Some(offset + page),
+   crate::tui_dialog::home => Some 0,
+   crate::tui_dialog::} => Some(total),
+   _ => None),
+  }
+  |> crate::option::map((|next| max 0 (min next (max 0 (total - max_height)))))
 
 // ---------- DialogOpen ----------
 }
@@ -169,7 +174,7 @@ pub struct OpenProject {
 
 pub enum OpenTarget {
     Open_session(String),
-    Open_project({ directory : String;Option<project_id : String> }),
+    Open_project { directory: String, project_id: Option<String> },
 }
 
 
@@ -243,16 +248,17 @@ pub fn open_creating_worktree_failed_title() {
 
 pub fn open_refresh_failed<T0, T1>(sessions_failed: T0, projects_failed: T1) {
   "Could not refresh "
-   /*RT-TODO concat*/ +  (if sessions_failed { /*RT-TODO if-then*/
-       if projects_failed { /*RT-TODO if-then*/ "sessions and projects" } else { /*RT-TODO else*/ "sessions"
-     } else { /*RT-TODO else*/ "projects")
+   /*RT-TODO concat*/ +  (if sessions_failed {
+       if projects_failed { "sessions and projects" } else { "sessions"
+     } else { "projects")
    /*RT-TODO concat*/ +  "."
 }
 
 
+}}
 pub fn open_no_matches<T0>(session_list_shortcut: T0) {
-  match session_list_shortcut /*RT-TODO with*/
-  Some shortcut => "No matches · search all sessions with "  /*RT-TODO concat*/ +  shortcut
+  match session_list_shortcut {
+  Some(shortcut) => "No matches · search all sessions with "  /*RT-TODO concat*/ +  shortcut,
   None => "No matches"
 
 // dialogs/open.rs time_ago: minutes is
@@ -260,77 +266,80 @@ pub fn open_no_matches<T0>(session_list_shortcut: T0) {
 // reading 0 and a span past the i64 range saturating, where
 // int_of_float truncated and wrapped a far-past update back to
 // "now"
-}
+}}
 
 
 pub fn open_time_ago<T0, T1>(now_ms: T0, timestamp_ms: T1) {
-  let minutes_f = crate::float::floor ((now_ms - timestamp_ms) / 60_000.0) ;
+  let minutes_f = crate::float::floor(((now_ms - timestamp_ms) / 60_000.0)) ;
   let minutes =
-    if crate::float::is_nan minutes_f { /*RT-TODO if-then*/ 0L
-    } else { /*RT-TODO else*/ if minutes_f >= 9223372036854775808.0 { /*RT-TODO if-then*/ crate::int64::max_int
-    } else { /*RT-TODO else*/ if minutes_f <= -9223372036854775809.0 { /*RT-TODO if-then*/ crate::int64::min_int
-    } else { /*RT-TODO else*/ crate::int64::of_float minutes_f
+    if crate::float::is_nan(minutes_f) { 0L
+    } else { if minutes_f >= 9223372036854775808.0 { crate::int64::max_int
+    } else { if minutes_f <= -9223372036854775809.0 { crate::int64::min_int
+    } else { crate::int64::of_float(minutes_f)
   ;
-  if minutes < 1L { /*RT-TODO if-then*/ "now"
-  } else { /*RT-TODO else*/ if minutes < 60L { /*RT-TODO if-then*/ crate::int64::to_string minutes  /*RT-TODO concat*/ +  "m"
-  } else { /*RT-TODO else*/
-    let hours = crate::int64::div minutes 60L ;
-    if hours < 24L { /*RT-TODO if-then*/ crate::int64::to_string hours  /*RT-TODO concat*/ +  "h"
-    } else { /*RT-TODO else*/
-      let days = crate::int64::div hours 24L ;
-      if days < 30L { /*RT-TODO if-then*/ crate::int64::to_string days  /*RT-TODO concat*/ +  "d"
-      } else { /*RT-TODO else*/
-        let months = crate::int64::div days 30L ;
-        if months < 12L { /*RT-TODO if-then*/ crate::int64::to_string months  /*RT-TODO concat*/ +  "mo"
-        } else { /*RT-TODO else*/ crate::int64::to_string (crate::int64::div days 365L)  /*RT-TODO concat*/ +  "y"
+  if minutes < 1L { "now"
+  } else { if minutes < 60L { crate::int64::to_string(minutes)  /*RT-TODO concat*/ +  "m"
+  } else {
+    let hours = crate::int64::div(minutes, 60)L ;
+    if hours < 24L { crate::int64::to_string(hours)  /*RT-TODO concat*/ +  "h"
+    } else {
+      let days = crate::int64::div(hours, 24)L ;
+      if days < 30L { crate::int64::to_string(days)  /*RT-TODO concat*/ +  "d"
+      } else {
+        let months = crate::int64::div(days, 30)L ;
+        if months < 12L { crate::int64::to_string(months)  /*RT-TODO concat*/ +  "mo"
+        } else { crate::int64::to_string((crate::int64::div(days, 365)L))  /*RT-TODO concat*/ +  "y"
 }
 
 
-pub fn open_encode_target() {
- match /*RT-TODO function*/
-  Open_session id => "session:"  /*RT-TODO concat*/ +  id
-  Open_project { directory; project_id } =>
-      "project:"  /*RT-TODO concat*/ +  crate::option::value project_id /*RT-TODO label*/ default: ""  /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  directory
+}}}}}}}}
+pub fn open_encode_target<T0>(arg0: T0) { match arg0 {
+  Open_session id => "session:"  /*RT-TODO concat*/ +  id,
+  Open_project { directory, project_id } =>
+      "project:"  /*RT-TODO concat*/ +  crate::option::value(project_id) , ""  /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  directory,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn open_decode_target<T0>(value: T0) {
   let starts prefix =
-    crate::string::length value >= crate::string::length prefix
-    && crate::string::sub value 0 (crate::string::length prefix) = prefix
+    crate::string::length(value) >= crate::string::length(prefix)
+    && crate::string::sub(value, 0, (crate::string::length(prefix))) = prefix
   ;
-  if starts "session:" { /*RT-TODO if-then*/
-    Some (Open_session (crate::string::sub value 8 (crate::string::length value - 8)))
-  } else { /*RT-TODO else*/ if starts "project:" { /*RT-TODO if-then*/
-    let rest = crate::string::sub value 8 (crate::string::length value - 8) ;
-    match crate::string::index_opt rest '\n' /*RT-TODO with*/
-    Some index =>
-        let project_id = crate::string::sub rest 0 index ;
+  if starts "session:" {
+    Some(Open_session (crate::string::sub(value, 8, (crate::string::length(value) - 8))))
+  } else { if starts "project:" {
+    let rest = crate::string::sub(value, 8, (crate::string::length(value) - 8)) ;
+    match crate::string::index_opt(rest, '\n') {
+    Some(index) =>
+        let project_id = crate::string::sub(rest, 0, index) ;
         Some
           (Open_project
              {
                directory: 
-                 crate::string::sub rest (index + 1) (crate::string::length rest - index - 1);
-               project_id:  (if project_id = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some project_id);
-             })
-    None => None
-  } else { /*RT-TODO else*/ None
+                 crate::string::sub(rest, (index + 1), (crate::string::length(rest) - index - 1));
+               project_id:  (if project_id = "" { None } else { Some(project_id));
+             }),
+    None => None,
+    }
+  } else { None
 
 // util/session-mention.ts parseSessionID: a raw ses_ id longer
 // than 20 chars with no whitespace, or an exact
 // @session:ses_<26 alnum> mention. Anything else is a search
-// string, not a session lookup. JS trim / \s / UTF-16 length,
+// string_, not a session lookup. JS trim / \s / UTF-16 length,
 // shared with the command palette.
 }
 
 
+}}}
 pub fn open_parse_session_id<T0>(text: T0) {
- crate::tui_dialog::parse_session_id text
+ crate::tui_dialog::parse_session_id(text)
 
 // dialog-open.tsx matched resource / dialogs/open.rs matched:
 // an exact session id in the filter is looked up and appended
 // to the pool, exempt from the child/archived drop below, even
-// when it is outside the recent-50 root list the pool is built
+// when it is outside the recent-50 root list_ the pool is built
 // from. ococ only exempted a matched id already in the pool
 // (open_matched_id was never fed), so typing the id of a child,
 // archived, or older session showed no row for it. The lookup
@@ -341,41 +350,41 @@ pub fn open_parse_session_id<T0>(text: T0) {
 }
 
 
-pub fn open_pool_with_matched<T0, T1, T3>(filter: T0, sessions: T1, entries: crate::tui_dialog::Vec<session_entry>, projects: T3) {
-  match open_parse_session_id filter /*RT-TODO with*/
-  None => (sessions, None)
-  Some id =>
+pub fn open_pool_with_matched<T0, T1, T3>(filter: T0, sessions: T1, entries: crate::tui_dialog::Vec<SessionEntry>, projects: T3) {
+  match open_parse_session_id filter {
+  None => (sessions, None),
+  Some(id) =>
       if
         crate::list::exists
           (|session, :, open_session| session.session_id = id)
           sessions
-      { /*RT-TODO if-then*/ (sessions, Some id)
-      } else { /*RT-TODO else*/
+      { (sessions, Some(id))
+      } else {
         match
           crate::list::find_opt
             (|entry, :, crate::tui_dialog::session_entry| entry.id = id)
             entries
         /*RT-TODO with*/
         None => (sessions, None)
-        Some entry =>
+        Some(entry) =>
             let project =
               crate::list::find_opt
                 (|project, :, open_project|
-                  project.project_id = Some entry.project_id)
+                  project.project_id = Some(entry.project_id))
                 projects
             ;
             let matched : open_session =
               {
-                session_id:  entry.id;
-                title:  entry.title;
-                directory:  entry.directory;
+                session_id:  entry.id,
+                title:  entry.title,
+                directory:  entry.directory,
                 project_name: 
-                  crate::option::bind project (|project| project.name);
+                  crate::option::bind(project, (|project| project.name));
                 project_canonical: 
                   crate::option::map
                     (|project, :, open_project| project.canonical)
                     project;
-                updated_ms:  crate::int64::to_float entry.updated_ms;
+                updated_ms:  crate::int64::to_float(entry.updated_ms);
                 attention:  false;
                 running:  false;
                 in_tab:  false;
@@ -383,58 +392,60 @@ pub fn open_pool_with_matched<T0, T1, T3>(filter: T0, sessions: T1, entries: cra
                 archived:  entry.archived;
               }
             ;
-            (sessions /*RT-TODO append*/ + [ matched ], Some id)
+            (sessions /*RT-TODO append*/ + [ matched ], Some(id))
 
 // sessions(): dedupe, drop child/archived (matched id exempt),
 // attention first then updated desc. Empty filter: recents exclude
 // open tabs unless attention (the current session's own tab never
 // re-enters recents), capped max(8, attentionCount); typing
 // widens to every session.
+}}
+
+
 }
-
-
 pub fn open_visible_sessions<T0, T1, T2, T3>(current_id: T0, filter: T1, matched_id: T2, sessions: T3) {
   let seen = Vec::new() ;
-  let list =
+  let list_ =
     sessions
-    |> crate::list::filter (|session|
-           if crate::list::mem session.session_id seen { /*RT-TODO if-then*/ false
-           } else { /*RT-TODO else*/ if
-             // dialog-open.tsx !session.parentID: an empty parent
+    |> crate::list::filter((|session|)
+           if crate::list::mem(session.session_id, seen) { false
+           } else { if
+             // dialog-open.tsx not session.parentID: an empty parent
 // id is falsy, so the session counts as a root row,
-// as in the session list (session_is_root)
-             (match session.parent_id /*RT-TODO with*/
-              None | Some "" => false
-              Some _ => true)
+// as in the session list_ (session_is_root)
+             (match session.parent_id {
+              None | Some "" => false,
+              Some(_) => true),
+             }
              && Some session.session_id != matched_id
-           { /*RT-TODO if-then*/ false
-           } else { /*RT-TODO else*/ if session.archived && Some session.session_id != matched_id
-           { /*RT-TODO if-then*/ false
-           } else { /*RT-TODO else*/ {
-             seen:  session.session_id /*RT-TODO cons*/ :: seen;
+           { false
+           } else { if session.archived && Some session.session_id != matched_id
+           { false
+           } else { {
+             seen:  session.session_id /*RT-TODO cons*/ :: seen,
              true
            })
-    |> crate::list::stable_sort (|a, b|
-           if a.attention != b.attention { /*RT-TODO if-then*/ if a.attention { /*RT-TODO if-then*/ -1 } else { /*RT-TODO else*/ 1
-           } else { /*RT-TODO else*/ compare b.updated_ms a.updated_ms)
+    |> crate::list::stable_sort((|a, b|)
+           if a.attention != b.attention { if a.attention { -1 } else { 1
+           } else { compare b.updated_ms a.updated_ms)
   ;
   // dialogs/open.rs: state.filter.trim() is Rust whitespace, so
 // a lone NEL filter is empty (recents) and a lone U+FEFF
 // filter is a search, the reverse of JS trim
-  if crate::fuzzy::trim_rust filter != "" { /*RT-TODO if-then*/ list
-  } else { /*RT-TODO else*/
+  if crate::fuzzy::trim_rust(filter) != "" { list_
+  } else {
     let candidates =
       crate::list::filter
         (|session|
           (!session.in_tab)
           || (session.attention && Some session.session_id != current_id))
-        list
+        list_
     ;
     let attention_count =
-      crate::list::length (crate::list::filter (|session| session.attention) candidates)
+      crate::list::length((crate::list::filter((|session| session.attention), candidates)))
     ;
     let limit = max open_recent_limit attention_count ;
-    crate::list::filteri (|i, _| i < limit) candidates
+    crate::list::filteri((|i, _| i < limit), candidates)
 
 // dialogs/session_list.rs session_label: the name/basename
 // comparison lowercases Unicode (to_lowercase), so "CAFÉ" over a
@@ -443,28 +454,29 @@ pub fn open_visible_sessions<T0, T1, T2, T3>(current_id: T0, filter: T1, matched
 }
 
 
+}}}}}}
 pub fn open_session_label<T0>(session: T0) {
   let base = basename session.directory ;
-  match session.project_name /*RT-TODO with*/
-  | Some name
+  match session.project_name {
+  | Some(name)
     if /*RT-TODO guard*/ name != ""
          && Some session.directory != session.project_canonical
-         && crate::fuzzy::lowercase_string name != crate::fuzzy::lowercase_string base ->
+         && crate::fuzzy::lowercase_string(name) != crate::fuzzy::lowercase_string(base) ->
       name  /*RT-TODO concat*/ +  " · "  /*RT-TODO concat*/ +  base
   // session_list.rs session_label: an empty project name labels
 // the row with the directory basename alone, never " · base"
-  Some name if /*RT-TODO guard*/ name != "" => name
-  _: > base
+  Some(name) if name != "" => name,
+  _ => base
 
 // dialog-open.tsx / dialogs/open.rs: the project and worktree
 // footers are truncateFilePath'd to the row's spare content width
 // (dialogSelectContentWidth of the large dialog capped at
 // terminal - 2), not left for the row clip to cut the tail off
-}
+}}
 
 
 pub fn open_content_width<T0>(terminal_width: T0) {
-  min (crate::tui_dialog::dialog_width crate::tui_dialog::large)
+  min (crate::tui_dialog::dialog_width(crate)::tui_dialog::large)
     (max 0 (terminal_width - 2))
   - 12
 }
@@ -474,74 +486,76 @@ pub fn open_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(t
   let session_items =
     open_visible_sessions /*RT-TODO opt-label*/ current_id: current_session_id filter matched_id
       sessions
-    |> crate::list::map (|session|
+    |> crate::list::map((|session|)
            let label = open_session_label session ;
            // dialogs/open.rs: select::truncate(&label, 30)
 // counts characters, not UTF-16 units
            let footer =
-             (if label = "" { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ crate::tui_dialog::truncate_chars 30 label  /*RT-TODO concat*/ +  " · ")
+             (if label = "" { "" } else { crate::tui_dialog::truncate_chars(30, label)  /*RT-TODO concat*/ +  " · ")
               /*RT-TODO concat*/ +  open_time_ago now_ms session.updated_ms
            ;
-           // dialog-session-list.tsx sessionStatusGutter:
+           // dialog-session-list_.tsx sessionStatusGutter:
 // attention (! permission / ? question, the caller
 // refines the glyph through [gutters]) over the
 // running spinner over the open-tab ▪
            let gutter =
-             match crate::list::assoc_opt session.session_id gutters /*RT-TODO with*/
-             Some _ as glyph => glyph
+             match crate::list::assoc_opt(session.session_id, gutters) {
+             Some _ as glyph => glyph,
              None =>
-                 if session.attention { /*RT-TODO if-then*/ Some "!"
-                 } else { /*RT-TODO else*/ if session.running { /*RT-TODO if-then*/ Some "◐"
-                 } else { /*RT-TODO else*/ if session.in_tab { /*RT-TODO if-then*/ Some "▪"
-                 } else { /*RT-TODO else*/ None
+                 if session.attention { Some "!"
+                 } else { if session.running { Some "◐"
+                 } else { if session.in_tab { Some "▪"
+                 } else { None,
+             }
            ;
            crate::tui_dialog::make_item
-             /*RT-TODO label*/ value: (open_encode_target (Open_session session.session_id))
-             /*RT-TODO label*/ title: session.title /*RT-TODO label*/ category: (crate::i18n::tr "Sessions") footer
-             /*RT-TODO label*/ search_text: (session.session_id  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  session.directory)
-             /*RT-TODO label*/ current: (Some session.session_id = current_session_id)
+             , (open_encode_target (Open_session session.session_id))
+             , session.title , (crate::i18n::tr("Sessions")) footer
+             , (session.session_id  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  session.directory)
+             , (Some session.session_id = current_session_id)
              ?gutter ())
   ;
   let seen = Vec::new() ;
   let project_items =
     projects
-    |> crate::list::filter (|project|
+    |> crate::list::filter((|project|)
            project.canonical != "/"
-           && !(crate::list::mem project.canonical seen)
+           && !(crate::list::mem(project.canonical, seen))
            &&
            (seen = project.canonical /*RT-TODO cons*/ :: seen;
             true))
-    |> crate::list::map (|project|
+    |> crate::list::map((|project|)
            // util/project.ts projectName: name || basename, an
 // empty stored name falls back too
            let title =
-             match project.name /*RT-TODO with*/
-             Some name if /*RT-TODO guard*/ name != "" => name
-             _: > basename project.canonical
+             match project.name {
+             Some(name) if name != "" => name,
+             _ => basename project.canonical,
+             }
            ;
            let footer =
-             crate::worktree::abbreviate_home home project.canonical
+             crate::worktree::abbreviate_home(home, project.canonical)
            ;
            // the git arrow takes its two cells out of the path
 // budget; search still reads the whole footer
            let budget =
-             open_content_width terminal_width - crate::tui::text_width title
-             - if project.vcs_git { /*RT-TODO if-then*/ 2 } else { /*RT-TODO else*/ 0
+             open_content_width terminal_width - crate::tui::text_width(title)
+             - if project.vcs_git { 2 } else { 0
            ;
            crate::tui_dialog::make_item
-             /*RT-TODO label*/ value: 
+             , 
                (open_encode_target
                   (Open_project
                      {
-                       directory:  project.canonical;
+                       directory:  project.canonical,
                        project_id: 
-                         (if project.vcs_git { /*RT-TODO if-then*/ project.project_id } else { /*RT-TODO else*/ None);
+                         (if project.vcs_git { project.project_id } else { None);
                      }))
-             title /*RT-TODO label*/ category: "Projects"
-             /*RT-TODO label*/ footer: 
+             title , "Projects"
+             , 
                (truncate_file_path budget footer
-                /*RT-TODO concat*/ +  if project.vcs_git { /*RT-TODO if-then*/ " →" } else { /*RT-TODO else*/ "")
-             /*RT-TODO label*/ search_text: (footer  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  title)
+                /*RT-TODO concat*/ +  if project.vcs_git { " →" } else { "")
+             , (footer  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  title)
              // dialog-open.tsx: the current project row carries a
 // ● gutter (directory or project canonical match),
 // not the DialogSelect current ▪ marker
@@ -549,24 +563,24 @@ pub fn open_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(t
                (if
                   project.canonical = current_directory
                   || Some project.canonical = current_project_canonical
-                { /*RT-TODO if-then*/ Some "●"
-                } else { /*RT-TODO else*/ None)
+                { Some "●"
+                } else { None)
              ())
   ;
   // dialog-open.tsx: sectionNavigation (alt+up/down),
 // focusCurrent=false until a worktree restore, current is the
 // open session target; empty/no-match views are its own, not
 // the DialogSelect defaults
-  crate::tui_dialog::create ?theme ?color_enabled /*RT-TODO label*/ kind: crate::tui_dialog::commands
-    /*RT-TODO label*/ size: crate::tui_dialog::large /*RT-TODO label*/ title: open_title /*RT-TODO label*/ section_navigation: true
-    /*RT-TODO label*/ focus_current: false
+  crate::tui_dialog::create ?theme ?color_enabled , crate::tui_dialog::commands
+    , crate::tui_dialog::large , open_title , true
+    , false
     /*RT-TODO opt-label*/ current: 
       (crate::option::map
          (|id| open_encode_target (Open_session id))
          current_session_id)
-    /*RT-TODO label*/ empty_view: open_empty
-    /*RT-TODO label*/ no_match_view: (open_no_matches session_list_shortcut)
-    /*RT-TODO label*/ title_placeholder: open_placeholder (session_items /*RT-TODO append*/ + project_items)
+    , open_empty
+    , (open_no_matches session_list_shortcut)
+    , open_placeholder (session_items /*RT-TODO append*/ + project_items)
 
 // worktreeOptions(): canonical first, then current, deduped.
 // The canonical row's title is projectName: a stored name, else
@@ -578,68 +592,72 @@ pub fn open_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(t
 }
 
 
+}}}}}}}}
 pub fn open_worktrees_dialog<T0, T1, T2, T3, T4, T5, T6, T7>(theme: T0, color_enabled: T1, arg2: T2 /*RT-TODO pattern ?(terminal_width = 90)*/, home: T3, project_name: T4, canonical: T5, current_directory: T6, directories: T7) {
   let directories =
     canonical /*RT-TODO cons*/ :: directories
     |> crate::list::fold_left
          (|acc, directory|
-           if crate::list::mem directory acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ directory ])
+           if crate::list::mem(directory, acc) { acc } else { acc /*RT-TODO append*/ + [ directory ])
          Vec::new()
-    |> crate::list::stable_sort (|a, b|
-           if a = canonical { /*RT-TODO if-then*/ -1
-           } else { /*RT-TODO else*/ if b = canonical { /*RT-TODO if-then*/ 1
-           } else { /*RT-TODO else*/ if a = current_directory { /*RT-TODO if-then*/ -1
-           } else { /*RT-TODO else*/ if b = current_directory { /*RT-TODO if-then*/ 1
-           } else { /*RT-TODO else*/ 0)
+    |> crate::list::stable_sort((|a, b|)
+           if a == canonical { -1
+           } else { if b = canonical { 1
+           } else { if a = current_directory { -1
+           } else { if b = current_directory { 1
+           } else { 0)
   ;
   let title_of directory =
-    if directory = canonical { /*RT-TODO if-then*/
-      match project_name /*RT-TODO with*/
-      Some name if /*RT-TODO guard*/ name != "" && canonical != "/" => name
-      _: > basename directory
-    } else { /*RT-TODO else*/ basename directory
+    if directory == canonical {
+      match project_name {
+      Some(name) if name != "" && canonical != "/" => name,
+      _ => basename directory,
+      }
+    } else { basename directory
   ;
   let widest =
     crate::list::fold_left
-      (|acc, directory| max acc (crate::tui::text_width (title_of directory)))
+      (|acc, directory| max acc (crate::tui::text_width((title_of directory))))
       0 directories
   ;
   let budget = max 0 (open_content_width terminal_width - widest) ;
   let items =
     directories
-    |> crate::list::map (|directory|
+    |> crate::list::map((|directory|)
            let footer =
              truncate_file_path budget
-               (crate::worktree::abbreviate_home home directory)
+               (crate::worktree::abbreviate_home(home, directory))
            ;
-           let pad = max 0 (budget - crate::tui::text_width footer) ;
+           let pad = max 0 (budget - crate::tui::text_width(footer)) ;
            crate::tui_dialog::make_item
-             /*RT-TODO label*/ value: 
+             , 
                (open_encode_target
-                  (Open_project { directory; project_id:  None }))
-             /*RT-TODO label*/ title: (title_of directory)
-             /*RT-TODO label*/ footer: (footer  /*RT-TODO concat*/ +  crate::string::make pad ' ')
+                  (Open_project { directory, project_id:  None }))
+             , (title_of directory)
+             , (footer  /*RT-TODO concat*/ +  crate::string::make(pad, ' '))
              // worktreeOptions gutter: ● on the current directory
              /*RT-TODO opt-label*/ gutter: 
-               (if directory = current_directory { /*RT-TODO if-then*/ Some "●" } else { /*RT-TODO else*/ None)
+               (if directory = current_directory { Some "●" } else { None)
              ())
   ;
   let header_name =
-    match project_name /*RT-TODO with*/
-    Some name if /*RT-TODO guard*/ name != "" && canonical != "/" => name
-    _: > if canonical = "/" { /*RT-TODO if-then*/ "Project" } else { /*RT-TODO else*/ basename canonical
+    match project_name {
+    Some(name) if name != "" && canonical != "/" => name,
+    _ => if canonical = "/" { "Project" } else { basename canonical,
+    }
   ;
-  crate::tui_dialog::create ?theme ?color_enabled /*RT-TODO label*/ kind: crate::tui_dialog::commands
-    /*RT-TODO label*/ size: crate::tui_dialog::large
-    /*RT-TODO label*/ title: (header_name  /*RT-TODO concat*/ +  " / Worktrees")
-    /*RT-TODO label*/ title_placeholder: open_worktrees_placeholder /*RT-TODO label*/ section_navigation: true
-    /*RT-TODO label*/ footer_actions: [ ("new worktree", "ctrl+n") ] /*RT-TODO label*/ footer_secondary: 1
-    /*RT-TODO label*/ empty_view: open_empty /*RT-TODO label*/ no_match_view: open_no_matching_worktrees items
+  crate::tui_dialog::create ?theme ?color_enabled , crate::tui_dialog::commands
+    , crate::tui_dialog::large
+    , (header_name  /*RT-TODO concat*/ +  " / Worktrees")
+    , open_worktrees_placeholder , true
+    , [ ("new worktree", "ctrl+n") ] , 1
+    , open_empty , open_no_matching_worktrees items
 }
 
 
+}}}}}}}}
 pub fn open_new_worktree_title<T0>(project_name: T0) {
-  crate::option::value project_name /*RT-TODO label*/ default: "Project"  /*RT-TODO concat*/ +  " / New worktree"
+  crate::option::value(project_name) , "Project"  /*RT-TODO concat*/ +  " / New worktree"
 
 // dialogs/open.rs create_worktree: the name is value.trim()
 // (Rust whitespace) and a blank name sends no name at all, so
@@ -648,7 +666,7 @@ pub fn open_new_worktree_title<T0>(project_name: T0) {
 
 
 pub fn open_new_worktree_name<T0>(value: T0) {
-  match crate::fuzzy::trim_rust value /*RT-TODO with*/ "" -> None | name -> Some name
+  match crate::fuzzy::trim_rust(value) /*RT-TODO with*/ "" -> None | name -> Some(name)
 
 // ---------- DialogWorkspaces rendering ----------
 }
@@ -661,16 +679,16 @@ pub enum WorkspaceLoad {
 }
 
 
-pub fn workspaces_empty_lines() {
- match /*RT-TODO function*/
+pub fn workspaces_empty_lines<T0>(arg0: T0) { match arg0 {
   Workspaces_failed message =>
       [
-        crate::worktree::dialog_error_title;
-        message;
-        crate::worktree::dialog_error_hint;
-      ]
-  Workspaces_loading => [ crate::worktree::dialog_empty_loading ]
-  Workspaces_loaded => [ crate::worktree::dialog_empty_none ]
+        crate::worktree::dialog_error_title,
+        message,
+        crate::worktree::dialog_error_hint,
+      ],
+  Workspaces_loading => [ crate::worktree::dialog_empty_loading ],
+  Workspaces_loaded => [ crate::worktree::dialog_empty_none ],
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -685,84 +703,90 @@ pub fn workspaces_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(
   // dialog-workspaces.tsx actions resolve through the
 // dialog.move_session.* keybind registry, not fixed keys
   let shortcut name default =
-    match crate::tui_keybind::keys_for keybinds name /*RT-TODO with*/
-    key /*RT-TODO cons*/ :: _ => key
-    Vec::new() => default
+    match crate::tui_keybind::keys_for(keybinds, name) {
+    [key, _ @ ..] => key,
+    Vec::new() => default,
+    }
   ;
   let options =
-    crate::worktree::dialog_options roots current_directory sessions project_id
+    crate::worktree::dialog_options(roots, current_directory, sessions, project_id)
       home to_delete removing
-      /*RT-TODO label*/ delete_shortcut: (shortcut "dialog.move_session.delete" "ctrl+d")
+      , (shortcut "dialog.move_session.delete" "ctrl+d")
   ;
   let items =
     options
-    |> crate::list::map (|option, :, crate::worktree::dialog_option|
+    |> crate::list::map((|option_, :, crate::worktree::dialog_option|)
            let directory, subdirectory =
-             match option.value /*RT-TODO with*/
-             crate::worktree::directory { directory; subdirectory } =>
-                 (directory, subdirectory)
-             crate::worktree::new _ => (option.title, false)
+             match option_.value {
+             crate::worktree::directory { directory, subdirectory } =>
+                 (directory, subdirectory),
+             crate::worktree::new(_) => (option_.title, false),
+             }
            ;
            // dialogs/worktrees.rs: removing/deleting rows and
 // subdirectory rows carry title spans, which option_row
 // draws uncut in their own colors; the deleting row
 // also takes the destructive background
-           let theme = crate::option::value theme /*RT-TODO label*/ default: crate::tui_theme::default ;
+           let theme = crate::option::value(theme) , crate::tui_theme::default ;
            let title_spans, row_bg =
-             match option.title_view /*RT-TODO with*/
-             Some view if /*RT-TODO guard*/ option.removing =>
+             match option_.title_view {
+             Some(view) if option_.removing =>
                  ( Some [ (view, Some theme.crate::tui_theme::text_feedback_error::base) ],
-                   None )
-             Some view =>
+                   None ),
+             Some(view) =>
                  ( Some
                      [
                        ( view,
-                         Some theme.crate::tui_theme::text_action_destructive::base );
+                         Some theme.crate::tui_theme::text_action_destructive::base ),
                      ],
-                   Some theme.crate::tui_theme::background_action_destructive::base )
+                   Some theme.crate::tui_theme::background_action_destructive::base ),
              None => (
-                 match option.title_suffix /*RT-TODO with*/
-                 Some suffix =>
+                 match option_.title_suffix {
+                 Some(suffix) =>
                      let visible =
-                       crate::tui_dialog::truncate_left_chars title_width option.title
+                       crate::tui_dialog::truncate_left_chars(title_width, option_.title)
                      ;
-                     let visible_chars = crate::fuzzy::codepoints visible ;
+                     let visible_chars = crate::fuzzy::codepoints(visible) ;
                      let split =
                        max 0
-                         (crate::list::length visible_chars
-                         - crate::list::length (crate::fuzzy::codepoints suffix))
+                         (crate::list::length(visible_chars)
+                         - crate::list::length((crate::fuzzy::codepoints(suffix))))
                      ;
-                     let /*RT-TODO rec*/ take count = match /*RT-TODO function*/
-                       Vec::new() => Vec::new()
-                       _ if /*RT-TODO guard*/ count <= 0 => Vec::new()
-                       cp /*RT-TODO cons*/ :: rest => cp /*RT-TODO cons*/ :: take (count - 1) rest
+                     let /*RT-TODO rec*/ take count = match arg0 {
+                       Vec::new() => Vec::new(),
+                       _ if count <= 0 => Vec::new(),
+                       [cp, rest @ ..] => cp /*RT-TODO cons*/ :: take (count - 1) rest,
+                     }
                      ;
-                     let /*RT-TODO rec*/ drop count = match /*RT-TODO function*/
-                       Vec::new() => Vec::new()
-                       rest if /*RT-TODO guard*/ count <= 0 => rest
-                       _ /*RT-TODO cons*/ :: rest => drop (count - 1) rest
+                     let /*RT-TODO rec*/ drop count = match arg0 {
+                       Vec::new() => Vec::new(),
+                       rest if count <= 0 => rest,
+                       [_, rest @ ..] => drop (count - 1) rest,
+                     }
                      ;
                      let encode codepoints =
-                       let buffer = crate::buffer::create 32 ;
-                       crate::list::iter (crate::fuzzy::encode_cp buffer) codepoints;
-                       crate::buffer::contents buffer
+                       let buffer = crate::buffer::create(32) ;
+                       crate::list::iter((crate::fuzzy::encode_cp(buffer)), codepoints);
+                       crate::buffer::contents(buffer)
                      ;
                      ( Some
                          [
-                           (encode (take split visible_chars), None);
+                           (encode (take split visible_chars), None),
                            ( encode (drop split visible_chars),
-                             Some theme.crate::tui_theme::text_muted );
+                             Some theme.crate::tui_theme::text_muted ),
                          ],
-                       None )
-                 None => (None, None))
+                       None ),
+                 None => (None, None)),
+                 },
+             }
            ;
            crate::tui_dialog::make_item
-             /*RT-TODO label*/ value: 
-               (directory  /*RT-TODO concat*/ +  if subdirectory { /*RT-TODO if-then*/ "\nsub" } else { /*RT-TODO else*/ "\nroot")
-             /*RT-TODO label*/ title: (crate::option::value option.title_view /*RT-TODO label*/ default: option.title)
-             /*RT-TODO label*/ category: option.category
-             /*RT-TODO label*/ current: (Some directory = current_directory)
-             title_width /*RT-TODO label*/ truncate_left: true ?title_spans ?row_bg ())
+             , 
+               (directory  /*RT-TODO concat*/ +  if subdirectory { "\nsub" } else { "\nroot")
+             , (crate::option::value(option_.title_view) , option_.title)
+             , option_.category
+             , (Some directory = current_directory)
+             title_width , true ?title_spans ?row_bg ())
   ;
   // dialog-workspaces.tsx: default placeholder; actions
 // move(session route)/new/delete/refresh grouped
@@ -770,54 +794,55 @@ pub fn workspaces_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(
 // empty/noMatch views by load state
   let secondary =
     [
-      ("new", shortcut "dialog.move_session.new" "ctrl+a");
-      ("refresh", shortcut "dialog.move_session.refresh" "ctrl+r");
+      ("new", shortcut "dialog.move_session.new" "ctrl+a"),
+      ("refresh", shortcut "dialog.move_session.refresh" "ctrl+r"),
     ]
   ;
   let primary =
-    (if session_route { /*RT-TODO if-then*/
+    (if session_route {
        [ ("move", shortcut "dialog.move_session.move" "ctrl+m") ]
-     } else { /*RT-TODO else*/ Vec::new())
+     } else { Vec::new())
     /*RT-TODO append*/ + [ ("delete", shortcut "dialog.move_session.delete" "ctrl+d") ]
   ;
   // dialogs/worktrees.rs show_error/locked: the locked error
 // view (no filter, no actions) shows only when a failed read
-// left nothing to display; a failed refresh keeps the list,
+// left nothing to display; a failed refresh keeps the list_,
 // its filter and its actions. Loading and removing lock the
 // select (no move/submit/filter/action) but keep the filter
 // row and the footer actions.
   let show_error =
-    match load /*RT-TODO with*/ Workspaces_failed _ -> roots = Vec::new() | _ -> false
+    match load { Workspaces_failed _ => roots = Vec::new(), _ => false }
   ;
   let locked =
     show_error
-    | (match load /*RT-TODO with*/ Workspaces_loading => true | _ -> false)
+    | (match load { Workspaces_loading => true, _ => false })
     || removing != None
   ;
-  crate::tui_dialog::create ?theme ?color_enabled /*RT-TODO label*/ kind: crate::tui_dialog::commands
-    /*RT-TODO label*/ size: crate::tui_dialog::xlarge /*RT-TODO label*/ flat: true /*RT-TODO label*/ title: crate::worktree::dialog_title
-    /*RT-TODO label*/ title_placeholder: (crate::i18n::tr "Search") locked
-    /*RT-TODO label*/ footer_actions: (if show_error { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ secondary /*RT-TODO append*/ + primary)
-    /*RT-TODO label*/ footer_secondary: (if show_error { /*RT-TODO if-then*/ 0 } else { /*RT-TODO else*/ crate::list::length secondary)
-    /*RT-TODO label*/ empty_view: (crate::string::concat "\n" (workspaces_empty_lines load))
-    /*RT-TODO label*/ no_match_view: "No worktrees found" /*RT-TODO label*/ render_filter: (!show_error)
+  crate::tui_dialog::create ?theme ?color_enabled , crate::tui_dialog::commands
+    , crate::tui_dialog::xlarge , true , crate::worktree::dialog_title
+    , (crate::i18n::tr("Search")) locked
+    , (if show_error { Vec::new() } else { secondary /*RT-TODO append*/ + primary)
+    , (if show_error { 0 } else { crate::list::length(secondary))
+    , (crate::string::concat("\n", (workspaces_empty_lines load)))
+    , "No worktrees found" , (!show_error)
     items
 }
 
 
+}}}}
 pub fn workspace_decode<T0>(value: T0) {
-  match crate::string::rindex_opt value '\n' /*RT-TODO with*/
-  Some index =>
-      let directory = crate::string::sub value 0 index ;
+  match crate::string::rindex_opt(value, '\n') {
+  Some(index) =>
+      let directory = crate::string::sub(value, 0, index) ;
       let kind =
-        crate::string::sub value (index + 1) (crate::string::length value - index - 1)
+        crate::string::sub(value, (index + 1), (crate::string::length(value) - index - 1))
       ;
       Some
-        (crate::worktree::directory { directory; subdirectory:  kind = "sub" })
+        (crate::worktree::directory { directory; subdirectory:  kind = "sub" }),
   None => None
 
 // ---------- DialogHighlights ----------
-}
+}}
 
 
 pub struct Highlight {
@@ -840,7 +865,7 @@ pub fn highlights_max_height<T0>(terminal_height: T0) {
 
 pub fn highlight_body_lines<T0, T1>(width: T0, body: T1) {
   let stripped =
-    body |> crate::string::split_on_char '`' |> crate::string::concat ""
+    body |> crate::string::split_on_char('`') |> crate::string::concat("")
   ;
   wrap_words width stripped
 }
@@ -848,19 +873,19 @@ pub fn highlight_body_lines<T0, T1>(width: T0, body: T1) {
 
 pub fn highlights_lines<T0, T1>(width: T0, items: T1) {
   items
-  |> crate::list::concat_map (|item|
+  |> crate::list::concat_map((|item|)
          item.highlight_title /*RT-TODO cons*/ :: highlight_body_lines width item.body /*RT-TODO append*/ + [ "" ])
   |> (|lines|
-       match crate::list::rev lines /*RT-TODO with*/ "" /*RT-TODO cons*/ :: rest -> crate::list::rev rest | _ -> lines)
+       match crate::list::rev(lines) /*RT-TODO with*/ "" /*RT-TODO cons*/ :: rest -> crate::list::rev(rest) | _ -> lines)
 }
 
 
 pub fn highlights_panel<T0, T1, T2, T3, T4, T5, T6>(theme: T0, color_enabled: T1, version: T2, width: T3, max_height: T4, offset: T5, items: T6) {
-  let lines = highlights_lines /*RT-TODO label*/ width: (max 1 (width - 8)) items ;
+  let lines = highlights_lines , (max 1 (width - 8)) items ;
   let _, shown = scroll_window max_height offset lines ;
   crate::tui_dialogs::make_panel ?theme ?color_enabled
-    /*RT-TODO label*/ title: (highlights_title version)
-    /*RT-TODO label*/ footer_actions: [ ("ok", "enter") ] shown
+    , (highlights_title version)
+    , [ ("ok", "enter") ] shown
 
 // ---------- DialogPair ----------
 }
@@ -912,24 +937,24 @@ pub fn pair_loopback_hint() {
 
 pub fn url_authority<T0>(url: T0) {
   let /*RT-TODO rec*/ find_scheme i =
-    if i + 2 < crate::string::length url && crate::string::sub url i 3 = "://" { /*RT-TODO if-then*/
-      Some (i + 3)
-    } else { /*RT-TODO else*/ if i + 2 < crate::string::length url { /*RT-TODO if-then*/ find_scheme (i + 1)
-    } else { /*RT-TODO else*/ None
+    if i + 2 < crate::string::length(url) && crate::string::sub(url, i, 3) = "://" {
+      Some(i + 3)
+    } else { if i + 2 < crate::string::length(url) { find_scheme (i + 1)
+    } else { None
   ;
-  match find_scheme 0 /*RT-TODO with*/
-  None => (0, url)
-  Some start =>
-      let rest = crate::string::sub url start (crate::string::length url - start) ;
+  match find_scheme 0 {
+  None => (0, url),
+  Some(start) =>
+      let rest = crate::string::sub(url, start, (crate::string::length(url) - start)) ;
       let stop =
         let /*RT-TODO rec*/ scan i =
-          if i >= crate::string::length rest { /*RT-TODO if-then*/ i
-          } else { /*RT-TODO else*/ if crate::list::mem rest.[i] [ '/'; '?'; '#' ] { /*RT-TODO if-then*/ i
-          } else { /*RT-TODO else*/ scan (i + 1)
+          if i >= crate::string::length(rest) { i
+          } else { if crate::list::mem(rest).[i] [ '/', '?', '#' ] { i
+          } else { scan (i + 1)
         ;
         scan 0
       ;
-      (start, crate::string::sub rest 0 stop)
+      (start, crate::string::sub(rest, 0, stop))
 
 // new URL(...).href / .hostname normalization for the pair
 // links: scheme and host lowercase, a percent-encoded ASCII
@@ -938,5 +963,6 @@ pub fn url_authority<T0>(url: T0) {
 // other ports lose leading zeros. Without it a LOCALHOST or
 // 127.1 server read as not loopback and its link kept the
 // un-normalized authority.
-}
+}}
 
+}}}}

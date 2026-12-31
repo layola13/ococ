@@ -12,30 +12,30 @@ pub type RtAny = String;
    entry point a config.updated publication drives. */
 
 pub struct Cli {
-    pub shell: Platform.Shell,
+    pub shell: crate::platform::Shell,
     pub websearch: Config_observersWebsearch,
     pub tool_output: Tool_output,
     pub snapshot: Snapshot,
     pub image_limits: Config_observersImage_limits,
     pub compaction: Config_observersCompaction_settings,
-    pub watcher_ignore: Vec<String> ref,
-    pub worktree_directory: Option<String> ref,
+    pub watcher_ignore: RtRef<Vec<String>>,
+    pub worktree_directory: RtRef<Option<String>>,
     pub loaded: Config_observersLoaded,
-    pub subscribers: (() -> ()) list ref,
+    pub subscribers: RtRef<Vec<fn() -> ()>>,
     pub home: String,
     pub directory: String,
-    pub entries: Config_load.Vec<entry>,
-    pub current: Config_load.Vec<entry> ref,
+    pub entries: Vec<entry>,
+    pub current: RtRef<Vec<entry>>,
 }
 
 // RT-TODO: compile-loop fix: function pattern match
 pub fn observer_entries(entries: RtAny) -> RtAny {
       rt_list_map
         (function
-          | Config_load.Document { info; _ } -> Config_observers.Document info
-          | Config_load.Integration { info; _ } -> Config_observers.Document info
-          | Config_load.Wellknown { info; _ } -> Config_observers.Document info
-          | Config_load.Directory path -> Config_observers.Directory path)
+          | crate::config_load::Document { info; _ } -> crate::config_observers::Document info
+          | crate::config_load::Integration { info; _ } -> crate::config_observers::Document info
+          | crate::config_load::Wellknown { info; _ } -> crate::config_observers::Document info
+          | crate::config_load::Directory path -> crate::config_observers::Directory path)
         entries
 }
 
@@ -47,7 +47,7 @@ pub fn create(paths: RtAny, directory: RtAny, project_id: RtAny, entries: RtAny)
       let snapshot =
         crate::snapshot::create ~directory project_directory: directory
           data: paths.crate::platform::paths::data ~project_id
-          vcs_git: (crate::system_prompt::is_git_directory directory)
+          vcs_git: ( crate_::system_prompt::is_git_directory directory)
           ()
       ;
       let image_limits : crate::config_observers::image_limits =
@@ -90,7 +90,7 @@ pub fn create(paths: RtAny, directory: RtAny, project_id: RtAny, entries: RtAny)
       apply loaded;
       /* tool-output.ts cleanupLayer: 7-day retention sweep when the
          service is constructed. */
-      ignore (crate::tool_output::cleanup tool_output);
+      ignore ( crate_::tool_output::cleanup tool_output);
       {
         shell;
         websearch;

@@ -642,7 +642,7 @@ pub fn move_progress_dots<T1, R>(now: f64, since: T1) -> R {
         None => 0,
         Some(start) => std::cmp::max(0, ((((now - start))) as i64)),
     };
-    str_make((vec![3, 1, 2])[(elapsed(mod, 3)) as usize], b'.')
+    str_make((vec![3, 1, 2])[((elapsed % 3)) as usize], b'.')
 }
 
 // config diffs.view (routes/session Edit + permission): the

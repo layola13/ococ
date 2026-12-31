@@ -6,215 +6,215 @@ pub fn tool_schemas() {
     ( "read",
       schema
         [
-          ("path", string_schema "File or directory to read");
+          ("path", string_schema "File or directory to read"),
           ("offset",
             integer_schema
-              "The line or directory entry to start reading from (1-based)");
+              "The line or directory entry to start reading from (1-based)"),
           ( "limit",
             // NonNegativeInt
             crate::message::object
               [
-                ("type", crate::message::string "integer");
-                ("minimum", crate::message::int 0);
+                ("type_", crate::message::string("integer")),
+                ("minimum", crate::message::int(0)),
                 ( "description",
                   crate::message::string
                     "The maximum number of lines or directory entries to \
-                     read (defaults to and capped at 2000)" );
-              ] );
+                     read (defaults to and capped at 2000)" ),
+              ] ),
         ]
-        [ "path" ] );
+        [ "path" ] ),
     ( "glob",
       schema
         [
-          ("pattern", string_schema "Glob pattern to match files against");
+          ("pattern", string_schema "Glob pattern to match files against"),
           ("path",
             string_schema
-              "Directory to search. Defaults to the current working directory.");
+              "Directory to search. Defaults to the current working directory."),
           ("hidden",
             boolean_schema
-              "Include hidden files and directories (default: false).");
+              "Include hidden files and directories (default: false)."),
           ( "limit",
             integer_schema
-              "Maximum number of matching files to return (default: 100)" );
+              "Maximum number of matching files to return (default: 100)" ),
         ]
-        [ "pattern" ] );
+        [ "pattern" ] ),
     ( "grep",
       schema
         [
           ("pattern",
             string_schema
-              "Regular expression or literal text to match in file contents.");
+              "Regular expression or literal text to match in file contents."),
           ("path",
             string_schema
               "File or directory to search. Defaults to the current working \
-               directory.");
+               directory."),
           ("include",
             string_schema
               "Glob pattern to filter files (for example, \"*.js\" or \
-               \"*.{ts,tsx}\")");
+               \"*.{ts,tsx}\")"),
           ( "literal",
             boolean_schema
               "Treat `pattern` as exact text instead of a regular expression \
                (default: false). When true, alternation (`|`) and other regex \
-               operators are matched literally; omit `literal` for regex \
-               searches." );
+               operators are matched literally, omit `literal` for regex \
+               searches." ),
           ("caseSensitive",
-            boolean_schema "Use case-sensitive matching (default: true).");
+            boolean_schema "Use case-sensitive matching (default: true)."),
           ("limit",
             integer_schema
-              "Maximum number of matching lines to return (default: 100)");
+              "Maximum number of matching lines to return (default: 100)"),
         ]
-        [ "pattern" ] );
+        [ "pattern" ] ),
     ( "edit",
       schema
         [
-          ("path", string_schema "File to edit");
-          ("oldString", string_schema "Exact text to find and replace");
+          ("path", string_schema "File to edit"),
+          ("oldString", string_schema "Exact text to find and replace"),
           ("newString",
             string_schema
-              "Text to replace oldString with (must differ from oldString)");
+              "Text to replace oldString with (must differ from oldString)"),
           ("replaceAll",
             boolean_schema
               "Whether to replace every occurrence of oldString. When false, \
-               oldString must match exactly once. Defaults to false.");
+               oldString must match exactly once. Defaults to false."),
         ]
-        [ "path"; "oldString"; "newString" ] );
+        [ "path", "oldString", "newString" ] ),
     ( "write",
       schema
         [
-          ("path", string_schema "Path to the file to write to");
-          ("content", string_schema "Content to write to the file");
+          ("path", string_schema "Path to the file to write to"),
+          ("content", string_schema "Content to write to the file"),
         ]
-        [ "path"; "content" ] );
+        [ "path", "content" ] ),
     ( "patch",
       schema
         [
           ( "patchText",
             string_schema
-              "The full patch text describing add, update, and delete operations" );
+              "The full patch text describing add, update, and delete operations" ),
         ]
-        [ "patchText" ] );
-    ("shell", shell_input_schema ());
+        [ "patchText" ] ),
+    ("shell", shell_input_schema ()),
     ( "question",
       schema
         [
           ( "questions",
             crate::message::object
               [
-                ("type", crate::message::string "array");
-                ("description", crate::message::string "Questions to ask");
-                ("minItems", crate::message::int 1);
+                ("type_", crate::message::string("array")),
+                ("description", crate::message::string("Questions to ask")),
+                ("minItems", crate::message::int(1)),
                 ( "items",
                   schema
                     [
-                      ("question", string_schema "Complete question");
+                      ("question", string_schema "Complete question"),
                       ( "header",
-                        string_schema "Very short label (max 30 chars)" );
+                        string_schema "Very short label (max 30 chars)" ),
                       ( "options",
                         crate::message::object
                           [
-                            ("type", crate::message::string "array");
+                            ("type_", crate::message::string("array")),
                             ( "description",
-                              crate::message::string "Available choices" );
+                              crate::message::string("Available choices") ),
                             ( "items",
                               schema
                                 [
                                   ( "label",
                                     string_schema
-                                      "Display text (1-5 words, concise)" );
+                                      "Display text (1-5 words, concise)" ),
                                   ( "description",
-                                    string_schema "Explanation of choice" );
+                                    string_schema "Explanation" ),
                                 ]
-                                [ "label"; "description" ] );
-                          ] );
+                                [ "label", "description" ] ),
+                          ] ),
                       ( "multiple",
-                        boolean_schema "Allow selecting multiple choices" );
+                        boolean_schema "Allow selecting multiple choices" ),
                     ]
-                    [ "question"; "header"; "options" ] );
-              ] );
+                    [ "question", "header", "options" ] ),
+              ] ),
         ]
-        [ "questions" ] );
+        [ "questions" ] ),
     ( "subagent",
       schema
         (crate::list::map
-           (|name,, description|
+           (|(name, description)|
              ( name,
-               if name = "sessionID" { /*RT-TODO if-then*/
+               if name = "sessionID" {
                  crate::message::object
                    [
-                     ("type", crate::message::string "string");
-                     ("pattern", crate::message::string "^ses");
-                     ("description", crate::message::string description);
+                     ("type_", crate::message::string("string_")),
+                     ("pattern", crate::message::string("^ses")),
+                     ("description", crate::message::string(description)),
                    ]
-               } else { /*RT-TODO else*/ string_schema description ))
+               } else { string_schema description ))
            crate::tool_task::subagent::field_descriptions)
-        [ "agent"; "description"; "prompt" ] );
+        [ "agent", "description", "prompt" ] ),
     ( "todowrite",
       schema
         [
           ( "todos",
             crate::message::object
               [
-                ("type", crate::message::string "array");
-                ("description", crate::message::string "The updated todo list");
+                ("type_", crate::message::string("array")),
+                ("description", crate::message::string("The updated todo list_")),
                 ( "items",
                   schema
                     [
                       ( "content",
-                        string_schema "Brief description of the task" );
+                        string_schema "Brief description of the task" ),
                       ( "status",
                         crate::message::object
                           [
-                            ("type", crate::message::string "string");
+                            ("type_", crate::message::string("string_")),
                             ( "description",
                               crate::message::string
                                 "Current status of the task: pending, \
-                                 in_progress, completed, cancelled" );
+                                 in_progress, completed, cancelled" ),
                             ( "enum",
                               crate::message::array
                                 (crate::list::map
-                                   (|v| crate::message::string v)
+                                   (|v| crate::message::string(v))
                                    [
-                                     "pending";
-                                     "in_progress";
-                                     "completed";
-                                     "cancelled";
-                                   ]) );
-                          ] );
+                                     "pending",
+                                     "in_progress",
+                                     "completed",
+                                     "cancelled",
+                                   ]) ),
+                          ] ),
                     ]
-                    [ "content"; "status" ] );
-              ] );
+                    [ "content", "status" ] ),
+              ] ),
         ]
-        [ "todos" ] );
+        [ "todos" ] ),
     ( "webfetch",
       schema
         [
-          ("url", string_schema crate::tool_web::webfetch::url_parameter);
+          ("url", string_schema crate::tool_web::webfetch::url_parameter),
           ( "format",
             crate::message::object
               [
-                ("type", crate::message::string "string");
+                ("type_", crate::message::string("string_")),
                 ( "description",
-                  crate::message::string crate::tool_web::webfetch::format_parameter );
+                  crate::message::string(crate)::tool_web::webfetch::format_parameter ),
                 ( "enum",
                   crate::message::array
                     (crate::list::map
-                       (|v| crate::message::string v)
-                       [ "text"; "markdown"; "html" ]) );
-              ] );
+                       (|v| crate::message::string(v))
+                       [ "text", "markdown", "html" ]) ),
+              ] ),
           ( "timeout",
             crate::message::object
               [
-                ("type", crate::message::string "number");
+                ("type_", crate::message::string("number")),
                 ( "description",
-                  crate::message::string crate::tool_web::webfetch::timeout_parameter );
-              ] );
+                  crate::message::string(crate)::tool_web::webfetch::timeout_parameter ),
+              ] ),
         ]
-        [ "url" ] );
+        [ "url" ] ),
     ( "websearch",
       schema
         [ ("query", string_schema crate::tool_web::websearch::query_parameter) ]
-        [ "query" ] );
+        [ "query" ] ),
     // Namespace tools (tool/plugin/{opencode,cross-session,
 // session-search,session-interrupt,artifact,mcp-resource,
 // mcp-events,machine,automation}.ts), keyed by effective name.
@@ -222,263 +222,263 @@ pub fn tool_schemas() {
       schema
         [
           ( "sessionID",
-            patterned_string "Omit to rename the current session." "^ses" );
-          ("title", non_empty_string "New session title.");
+            patterned_string "Omit to rename the current session." "^ses" ),
+          ("title", non_empty_string "New session title."),
         ]
-        [ "title" ] );
+        [ "title" ] ),
     ( "opencode_session_move",
       schema
         [
           ( "sessionID",
             crate::message::object
               [
-                ("type", crate::message::string "string");
+                ("type_", crate::message::string("string_")),
                 ( "description",
-                  crate::message::string "Omit to move the current session." );
-                ("pattern", crate::message::string "^ses");
-              ] );
+                  crate::message::string("Omit to move the current session.") ),
+                ("pattern", crate::message::string("^ses")),
+              ] ),
           ( "directory",
             crate::message::object
               [
-                ("type", crate::message::string "string");
+                ("type_", crate::message::string("string_")),
                 ( "description",
                   crate::message::string
                     "Destination directory, relative to the target \
-                     session's directory or absolute. Supports ~." );
-                ("minLength", crate::message::int 1);
-              ] );
+                     session's directory or absolute. Supports ~." ),
+                ("minLength", crate::message::int(1)),
+              ] ),
         ]
-        [ "directory" ] );
+        [ "directory" ] ),
     ( "opencode_worktree_create",
-      schema [ ("name", non_empty_string "Worktree name.") ] [ "name" ] );
-    ("opencode_worktree_list", schema Vec::new() Vec::new());
+      schema [ ("name", non_empty_string "Worktree name.") ] [ "name" ] ),
+    ("opencode_worktree_list", schema Vec::new() Vec::new()),
     ( "opencode_worktree_remove",
       schema
         [
           ( "directory",
             crate::message::object
               [
-                ("type", crate::message::string "string");
+                ("type_", crate::message::string("string_")),
                 ( "description",
-                  crate::message::string "Absolute path of the worktree to remove." );
-                ("minLength", crate::message::int 1);
-              ] );
+                  crate::message::string("Absolute path of the worktree to remove.") ),
+                ("minLength", crate::message::int(1)),
+              ] ),
           ( "force",
             boolean_schema
               "Discard modified and untracked files. Only set this when the \
-               user has confirmed forced removal." );
+               user has confirmed forced removal." ),
         ]
-        [ "directory" ] );
+        [ "directory" ] ),
     ( "opencode_models",
       schema
         [
           ( "query",
-            string_schema "Text to search for in model names and IDs." );
+            string_schema "Text to search for in model names and IDs." ),
           ( "provider",
             string_schema
-              "Provider ID or name to filter by. Try your own provider first." );
-          ( "type",
+              "Provider ID or name to filter by. Try your own provider first." ),
+          ( "type_",
             enum_schema
-              "Which kind of model to list. Defaults to \"chat\".\n\"chat\": a \
+              "Which kind of model to list_. Defaults to \"chat\".\n\"chat\": a \
                language model (LLM). Powers sessions, agents and subagents, \
                and can call tools.\n\"image\": generates or edits images from \
                a prompt. It can't chat or call tools.\n\"video\": generates \
                videos from a prompt. It can't chat or call tools.\n\"decision\": \
                a classifier that answers questions with probabilities, for \
                the classify tool. It can't chat or call tools."
-              [ "chat"; "image"; "video"; "decision" ] );
+              [ "chat", "image", "video", "decision" ] ),
           ( "all",
             boolean_schema
               "Include older versions of each model family. By default only \
-               the newest version is listed." );
+               the newest version is listed." ),
           ( "limit",
             bounded_integer "Maximum number of models to return. Defaults to 20."
-              (Some 1) (Some 100) );
+              (Some 1) (Some 100) ),
           ( "offset",
-            bounded_integer "Number of models to skip, for paging through results."
-              (Some 0) None );
+            bounded_integer "Number to skip, for paging through results."
+              (Some 0) None ),
         ]
-        Vec::new() );
+        Vec::new() ),
     ( "opencode_session_create",
       schema
         [
-          ("title", non_empty_string "");
+          ("title", non_empty_string ""),
           ( "directory",
             non_empty_string
               "Existing directory for the new session, relative to this \
-               session's directory or absolute. Supports ~." );
-          ("agent", non_empty_string "");
+               session's directory or absolute. Supports ~." ),
+          ("agent", non_empty_string ""),
           ( "model",
             non_empty_string
               "Model reference: \"providerID/modelID\" or \
-               \"providerID/modelID#variant\". Defaults to this session's." );
-          ("prompt", non_empty_string "");
+               \"providerID/modelID#variant\". Defaults to this session's." ),
+          ("prompt", non_empty_string ""),
         ]
-        Vec::new() );
+        Vec::new() ),
     ( "opencode_session_prompt",
       schema
         [
-          ("sessionID", patterned_string "" "^ses");
-          ("text", non_empty_string "");
+          ("sessionID", patterned_string "" "^ses"),
+          ("text", non_empty_string ""),
           ( "queue",
-            boolean_schema "Wait until the session's current work is done." );
+            boolean_schema "Wait until the session's current work is done." ),
         ]
-        [ "sessionID"; "text" ] );
+        [ "sessionID", "text" ] ),
     ( "opencode_session_search",
       schema
         [
           ( "query",
             string_schema
-              "Distinctive keywords, names, numbers or phrases. Omit to list \
-               sessions." );
+              "Distinctive keywords, names, numbers or phrases. Omit to list_ \
+               sessions." ),
           ( "scope",
             enum_schema
               "Which sessions to cover: \"project\" (default) for this \
                project, \"all\" for every project."
-              [ "project"; "all" ] );
+              [ "project", "all" ] ),
           ( "sessionID",
             patterned_string "Search only inside this session, in any project."
-              "^ses" );
+              "^ses" ),
           ( "directory",
-            string_schema "Only sessions in this directory or below it." );
+            string_schema "Only sessions in this directory or below it." ),
           ( "subagents",
             boolean_schema
               "When listing, include subagent sessions (default false). \
-               Searches include them by default." );
+               Searches include them by default." ),
           ( "limit",
             integer_schema
               "Max sessions. Default 5 when searching (max 20), 20 when \
-               listing (max 100)." );
+               listing (max 100)." ),
           ( "offset",
             bounded_integer "When listing, skip this many sessions." (Some 0)
-              None );
+              None ),
         ]
-        Vec::new() );
+        Vec::new() ),
     ( "opencode_session_read",
       schema
         [
-          ("sessionID", patterned_string "Session to read." "^ses");
+          ("sessionID", patterned_string "Session to read." "^ses"),
           ( "messageID",
             patterned_string
               "Anchor message, from session.search or a cursor. Omit to start \
                from the newest or oldest message."
-              "^msg_" );
+              "^msg_" ),
           ( "direction",
             enum_schema
               "Which messages to read relative to the anchor (default \
                \"around\"). Without messageID, \"around\" and \"before\" read \
                the newest messages and \"after\" the oldest."
-              [ "around"; "before"; "after" ] );
+              [ "around", "before", "after" ] ),
           ( "limit",
-            integer_schema "Number of messages. Default 7, at most 50." );
+            integer_schema "Number. Default 7, at most 50." ),
           ( "full",
             boolean_schema
               "Show each tool call's full input, output and error, and include \
-               system messages. Default false." );
+               system messages. Default false." ),
         ]
-        [ "sessionID" ] );
+        [ "sessionID" ] ),
     ( "opencode_session_interrupt",
       schema
         [ ("sessionID", patterned_string "The session to interrupt." "^ses") ]
-        [ "sessionID" ] );
+        [ "sessionID" ] ),
     ( "opencode_artifact_create",
       schema
         [
-          ("title", string_schema "Human-readable artifact title.");
+          ("title", string_schema "Human-readable artifact title."),
           ( "files",
             record_string_schema
               "UTF-8 file map keyed by relative path (for example index.html \
-               and assets/app.js). Pass this or directory, not both." );
+               and assets/app.js). Pass this or directory, not both." ),
           ( "directory",
             string_schema
               "Folder to publish, such as a build's output. Dotfiles and \
-               node_modules are skipped. Pass this or files, not both." );
+               node_modules are skipped. Pass this or files, not both." ),
           ( "entry",
             string_schema
               "Entry file path relative to the artifact root, or to the assets \
                folder with artifact.json. Defaults to index.html, index.md, or \
-               the sole file." );
+               the sole file." ),
           ( "provider",
             non_empty_string
               "Artifact provider ID to override the default provider for this \
-               request." );
+               request." ),
           ( "visibility",
             enum_schema
               "Who can open it: one of the provider's audiences. Defaults to \
                the provider's default audience."
-              [ "local"; "private"; "public" ] );
+              [ "local", "private", "public" ] ),
         ]
-        [ "title" ] );
+        [ "title" ] ),
     ( "opencode_artifact_read",
-      schema [ ("id", patterned_string "Artifact ID (art_...) to read." "^art_") ] [ "id" ] );
+      schema [ ("id", patterned_string "Artifact ID (art_...) to read." "^art_") ] [ "id" ] ),
     ( "opencode_artifact_update",
       schema
         [
-          ("id", patterned_string "Artifact ID (art_...) to update." "^art_");
+          ("id", patterned_string "Artifact ID (art_...) to update." "^art_"),
           ( "title",
-            string_schema "Updated title, or omit to keep the current title." );
+            string_schema "Updated title, or omit to keep the current title." ),
           ( "files",
             record_string_schema
               "Replacement UTF-8 file map keyed by relative path. Pass this or \
-               directory, not both." );
+               directory, not both." ),
           ( "directory",
             string_schema
               "Folder to publish, such as a build's output. Dotfiles and \
-               node_modules are skipped. Pass this or files, not both." );
-          ("entry", string_schema "Updated entry file path.");
+               node_modules are skipped. Pass this or files, not both." ),
+          ("entry", string_schema "Updated entry file path."),
         ]
-        [ "id" ] );
+        [ "id" ] ),
     ( "opencode_artifact_delete",
-      schema [ ("id", patterned_string "Artifact ID (art_...) to delete." "^art_") ] [ "id" ] );
+      schema [ ("id", patterned_string "Artifact ID (art_...) to delete." "^art_") ] [ "id" ] ),
     ( "opencode_list_mcp_resources",
       schema
         [
           ( "server",
-            string_schema "MCP server name as configured. Omit to list every server." );
+            string_schema "MCP server name as configured. Omit to list_ every server." ),
         ]
-        Vec::new() );
+        Vec::new() ),
     ( "opencode_read_mcp_resource",
       schema
         [
-          ("server", string_schema "The server field of the discovered resource.");
+          ("server", string_schema "The server field of the discovered resource."),
           ( "uri",
             string_schema
               "Exact resource URI from discovery, an expanded uriTemplate, or \
-               the user." );
+               the user." ),
         ]
-        [ "server"; "uri" ] );
+        [ "server", "uri" ] ),
     ( "opencode_list_mcp_events",
       schema [ ("server", string_schema "MCP server name as configured") ]
-        [ "server" ] );
-    ("machine_list", schema Vec::new() Vec::new());
+        [ "server" ] ),
+    ("machine_list", schema Vec::new() Vec::new()),
     ( "machine_copy",
       schema
         [
           ( "from",
             string_schema
               "The file to read: a machine path such as `gpu:~/data.bin`, or \
-               on this server such as `/tmp/data.bin`." );
+               on this server such as `/tmp/data.bin`." ),
           ( "to",
             string_schema
               "Where it goes: on a machine such as `pro:/srv/data.bin`, or on \
                this server such as `/tmp/data.bin` (or `local:~/data.bin`). Its \
-               directory must exist; a file there is replaced." );
+               directory must exist, a file there is replaced." ),
         ]
-        [ "from"; "to" ] );
+        [ "from", "to" ] ),
     ( "machine_move",
       schema
         [
           ( "from",
             string_schema
               "The file to read: a machine path such as `gpu:~/data.bin`, or \
-               on this server such as `/tmp/data.bin`." );
+               on this server such as `/tmp/data.bin`." ),
           ( "to",
             string_schema
               "Where it goes: on a machine such as `pro:/srv/data.bin`, or on \
                this server such as `/tmp/data.bin` (or `local:~/data.bin`). Its \
-               directory must exist; a file there is replaced." );
+               directory must exist, a file there is replaced." ),
         ]
-        [ "from"; "to" ] );
+        [ "from", "to" ] ),
     ( "machine_forward",
       schema
         [
@@ -486,156 +486,156 @@ pub fn tool_schemas() {
             object_schema "The machine and loopback port to listen on"
               [
                 ( "machine",
-                  patterned_string "" "^[a-z][a-z0-9-]{1,62}$" );
-                ("port", bounded_integer "" (Some 1) (Some 65535));
+                  patterned_string "" "^[a-z][a-z0-9-]{1,62}$" ),
+                ("port", bounded_integer "" (Some 1) (Some 65535)),
               ]
-              [ "machine"; "port" ] );
+              [ "machine", "port" ] ),
           ( "to",
             object_schema "The machine and loopback port each connection reaches"
               [
                 ( "machine",
-                  patterned_string "" "^[a-z][a-z0-9-]{1,62}$" );
-                ("port", bounded_integer "" (Some 1) (Some 65535));
+                  patterned_string "" "^[a-z][a-z0-9-]{1,62}$" ),
+                ("port", bounded_integer "" (Some 1) (Some 65535)),
               ]
-              [ "machine"; "port" ] );
+              [ "machine", "port" ] ),
         ]
-        [ "from"; "to" ] );
+        [ "from", "to" ] ),
     ( "machine_unforward",
       schema [ ("id", string_schema "The id `machine.forward` returned") ]
-        [ "id" ] );
+        [ "id" ] ),
     ( "automation_create",
       schema
         [
-          ("name", non_empty_string "A short label shown in lists.");
+          ("name", non_empty_string "A short label shown in lists."),
           ( "trigger",
             automation_trigger_schema
               "When it runs: { type: \"at\", at: \"in 20 minutes\" | \
                \"2026-10-27T09:00\" }, { type: \"every\", every: \"1 hour\" } or \
                { type: \"cron\", cron: \"0 9 * * 1-5\" }, each with an optional \
                tz. Or { type: \"event\", server, event, args? } for a \
-               connected MCP server advertising push delivery." );
+               connected MCP server advertising push delivery." ),
           ( "action",
             automation_action_schema
-              "What it does: { type: \"prompt\", prompt, to? } sends a prompt; \
-               { type: \"code\", code, args? } runs Code Mode; { type: \
-               \"shell\", command } runs a fixed shell command." );
+              "What it does: { type: \"prompt\", prompt, to? } sends a prompt, \
+               { type: \"code\", code, args? } runs Code Mode, { type: \
+               \"shell\", command } runs a fixed shell command." ),
           ( "expires",
             string_schema
               "When it stops for good: an instant, a wall-clock time in tz, or \
-               \"in 8 hours\"." );
+               \"in 8 hours\"." ),
           ( "timeout",
             string_schema
               "Max run duration for code and shell only, like \"10 minutes\" \
-               (no limit if unset)." );
+               (no limit if unset)." ),
           ( "state",
             any_schema
               "Initial JSON state (`input.state` for code actions). Defaults \
-               to `null`." );
+               to `null`." ),
         ]
-        [ "name"; "trigger"; "action" ] );
+        [ "name", "trigger", "action" ] ),
     ( "automation_update",
       schema
         [
-          ("id", patterned_string "Automation id from automation.list." "^aut_");
-          ("name", non_empty_string "A short label shown in lists.");
+          ("id", patterned_string "Automation id from automation.list." "^aut_"),
+          ("name", non_empty_string "A short label shown in lists."),
           ( "trigger",
             automation_trigger_schema
               "When it runs: { type: \"at\", at: \"in 20 minutes\" | \
                \"2026-10-27T09:00\" }, { type: \"every\", every: \"1 hour\" } or \
                { type: \"cron\", cron: \"0 9 * * 1-5\" }, each with an optional \
                tz. Or { type: \"event\", server, event, args? } for a \
-               connected MCP server advertising push delivery." );
+               connected MCP server advertising push delivery." ),
           ( "action",
             automation_action_schema
-              "What it does: { type: \"prompt\", prompt, to? } sends a prompt; \
-               { type: \"code\", code, args? } runs Code Mode; { type: \
-               \"shell\", command } runs a fixed shell command." );
+              "What it does: { type: \"prompt\", prompt, to? } sends a prompt, \
+               { type: \"code\", code, args? } runs Code Mode, { type: \
+               \"shell\", command } runs a fixed shell command." ),
           ( "expires",
             string_or_false_schema
               "When it stops for good: an instant, a wall-clock time in tz, \
-               \"in 8 hours\", or false to remove." );
+               \"in 8 hours\", or false to remove." ),
           ( "timeout",
             string_or_false_schema
               "Max run duration for code and shell only, like \"10 minutes\", \
-               or false to remove." );
+               or false to remove." ),
           ( "state",
             any_schema
               "Replace saved JSON state (`input.state` for code actions). Pass \
-               `null` to reset." );
+               `null` to reset." ),
         ]
-        [ "id" ] );
-    ("automation_list", schema Vec::new() Vec::new());
+        [ "id" ] ),
+    ("automation_list", schema Vec::new() Vec::new()),
     ( "automation_pause",
       schema [ ("id", string_schema "Automation id from automation.list.") ]
-        [ "id" ] );
+        [ "id" ] ),
     ( "automation_resume",
       schema [ ("id", string_schema "Automation id from automation.list.") ]
-        [ "id" ] );
+        [ "id" ] ),
     ( "automation_delete",
       schema [ ("id", string_schema "Automation id from automation.list.") ]
-        [ "id" ] );
+        [ "id" ] ),
     ( "skill",
       schema
         [ ("id", string_schema crate::tool_hooks::skill::input_description) ]
-        [ "id" ] );
-    ("wait", schema Vec::new() Vec::new());
+        [ "id" ] ),
+    ("wait", schema Vec::new() Vec::new()),
     ( "cancel",
       schema
         [
           ( "ids",
             crate::message::object
               [
-                ("type", crate::message::string "array");
+                ("type_", crate::message::string("array")),
                 ( "description",
-                  crate::message::string crate::tool_hooks::cancel::input_description );
-                ("minItems", crate::message::int 1);
+                  crate::message::string(crate)::tool_hooks::cancel::input_description ),
+                ("minItems", crate::message::int(1)),
                 ( "items",
-                  crate::message::object [ ("type", crate::message::string "string") ] );
-              ] );
+                  crate::message::object [ ("type_", crate::message::string("string_")) ] ),
+              ] ),
         ]
-        [ "ids" ] );
+        [ "ids" ] ),
     ( "request_secret",
       schema
         [
           ( "name",
             crate::message::object
               [
-                ("type", crate::message::string "string");
+                ("type_", crate::message::string("string_")),
                 ( "description",
-                  crate::message::string crate::tool_hooks::env_secret::name_description );
-                ("pattern", crate::message::string "^[A-Z_][A-Z0-9_]*$");
-                ("minLength", crate::message::int 1);
-                ("maxLength", crate::message::int 128);
-              ] );
-          ("reason", string_schema crate::tool_hooks::env_secret::reason_description);
+                  crate::message::string(crate)::tool_hooks::env_secret::name_description ),
+                ("pattern", crate::message::string("^[A-Z_][A-Z0-9_]*$")),
+                ("minLength", crate::message::int(1)),
+                ("maxLength", crate::message::int(128)),
+              ] ),
+          ("reason", string_schema crate::tool_hooks::env_secret::reason_description),
           ( "scope",
             crate::message::object
               [
-                ("type", crate::message::string "string");
+                ("type_", crate::message::string("string_")),
                 ( "description",
-                  crate::message::string crate::tool_hooks::env_secret::scope_description );
+                  crate::message::string(crate)::tool_hooks::env_secret::scope_description ),
                 ( "enum",
                   crate::message::array
-                    [ crate::message::string "global"; crate::message::string "project" ] );
-              ] );
+                    [ crate::message::string("global"), crate::message::string("project") ] ),
+              ] ),
         ]
-        [ "name" ] );
-    ("generate_image", media_schema crate::tool_media::image::field_descriptions);
-    ("generate_video", media_schema crate::tool_media::video::field_descriptions);
+        [ "name" ] ),
+    ("generate_image", media_schema crate::tool_media::image::field_descriptions),
+    ("generate_video", media_schema crate::tool_media::video::field_descriptions),
     ( "cd",
       schema
         [
           ( "path",
             crate::message::object
               [
-                ( "type",
+                ( "type_",
                   crate::message::array
-                    [ crate::message::string "string"; crate::message::string "null" ] );
+                    [ crate::message::string("string_"), crate::message::string("null") ] ),
                 ( "description",
-                  crate::message::string crate::tool_cd_classify::cd::path_description );
-              ] );
+                  crate::message::string(crate)::tool_cd_classify::cd::path_description ),
+              ] ),
         ]
-        [ "path" ] );
+        [ "path" ] ),
     ( "classify",
       schema
         [
@@ -643,15 +643,15 @@ pub fn tool_schemas() {
             crate::message::object
               [
                 ( "description",
-                  crate::message::string crate::tool_cd_classify::classify::input_description );
+                  crate::message::string(crate)::tool_cd_classify::classify::input_description ),
                 ( "anyOf",
                   crate::message::array
                     [
-                      crate::message::object [ ("type", crate::message::string "string") ];
+                      crate::message::object [ ("type_", crate::message::string("string_")) ],
                       crate::message::object
                         [
-                          ("type", crate::message::string "array");
-                          ("minItems", crate::message::int 1);
+                          ("type_", crate::message::string("array")),
+                          ("minItems", crate::message::int(1)),
                           ( "items",
                             crate::message::object
                               [
@@ -660,40 +660,40 @@ pub fn tool_schemas() {
                                     [
                                       schema
                                         [
-                                          ( "type",
+                                          ( "type_",
                                             crate::message::object
                                               [
                                                 ( "const",
-                                                  crate::message::string "text" );
-                                              ] );
-                                          ("text", string_schema "");
+                                                  crate::message::string("text") ),
+                                              ] ),
+                                          ("text", string_schema ""),
                                         ]
-                                        [ "type"; "text" ];
+                                        [ "type_", "text" ],
                                       schema
                                         [
-                                          ( "type",
+                                          ( "type_",
                                             crate::message::object
                                               [
                                                 ( "const",
-                                                  crate::message::string "json" );
-                                              ] );
-                                          ("value", any_schema "");
+                                                  crate::message::string("json") ),
+                                              ] ),
+                                          ("value", any_schema ""),
                                         ]
-                                        [ "type"; "value" ];
-                                    ] );
-                              ] );
-                        ];
-                      crate::message::object [ ("type", crate::message::string "object") ];
-                    ] );
-              ] );
+                                        [ "type_", "value" ],
+                                    ] ),
+                              ] ),
+                        ],
+                      crate::message::object [ ("type_", crate::message::string("object")) ],
+                    ] ),
+              ] ),
           ( "questions",
             crate::message::object
               [
-                ("type", crate::message::string "array");
-                ("minItems", crate::message::int 1);
+                ("type_", crate::message::string("array")),
+                ("minItems", crate::message::int(1)),
                 ( "description",
                   crate::message::string
-                    crate::tool_cd_classify::classify::questions_description );
+                    crate::tool_cd_classify::classify::questions_description ),
                 ( "items",
                   crate::message::object
                     [
@@ -702,33 +702,33 @@ pub fn tool_schemas() {
                           [
                             schema
                               [
-                                ( "type",
+                                ( "type_",
                                   crate::message::object
-                                    [ ("const", crate::message::string "predicate") ]
-                                );
-                                ("name", string_schema "");
-                                ("instructions", string_schema "");
+                                    [ ("const", crate::message::string("predicate")) ]
+                                ),
+                                ("name", string_schema ""),
+                                ("instructions", string_schema ""),
                                 ( "criteria",
                                   object_schema ""
                                     [
-                                      ("true", string_schema "");
-                                      ("false", string_schema "");
+                                      ("true", string_schema ""),
+                                      ("false", string_schema ""),
                                     ]
-                                    Vec::new() );
+                                    Vec::new() ),
                               ]
-                              [ "type"; "name"; "instructions" ];
+                              [ "type_", "name", "instructions" ],
                             schema
                               [
-                                ( "type",
+                                ( "type_",
                                   crate::message::object
-                                    [ ("const", crate::message::string "choice") ] );
-                                ("name", string_schema "");
-                                ("instructions", string_schema "");
+                                    [ ("const", crate::message::string("choice")) ] ),
+                                ("name", string_schema ""),
+                                ("instructions", string_schema ""),
                                 ( "choices",
                                   crate::message::object
                                     [
-                                      ("type", crate::message::string "array");
-                                      ("minItems", crate::message::int 1);
+                                      ("type_", crate::message::string("array")),
+                                      ("minItems", crate::message::int(1)),
                                       ( "items",
                                         schema
                                           [
@@ -740,59 +740,59 @@ pub fn tool_schemas() {
                                                       [
                                                         crate::message::object
                                                           [
-                                                            ( "type",
+                                                            ( "type_",
                                                               crate::message::string
-                                                                "string" );
-                                                          ];
+                                                                "string_" ),
+                                                          ],
                                                         crate::message::object
                                                           [
-                                                            ( "type",
+                                                            ( "type_",
                                                               crate::message::string
-                                                                "boolean" );
-                                                          ];
+                                                                "boolean" ),
+                                                          ],
                                                         crate::message::object
                                                           [
-                                                            ( "type",
+                                                            ( "type_",
                                                               crate::message::string
-                                                                "number" );
-                                                          ];
-                                                      ] );
-                                                ] );
-                                            ("description", string_schema "");
+                                                                "number" ),
+                                                          ],
+                                                      ] ),
+                                                ] ),
+                                            ("description", string_schema ""),
                                           ]
-                                          [ "value" ] );
-                                    ] );
+                                          [ "value" ] ),
+                                    ] ),
                               ]
-                              [ "type"; "name"; "instructions"; "choices" ];
+                              [ "type_", "name", "instructions", "choices" ],
                             schema
                               [
-                                ( "type",
+                                ( "type_",
                                   crate::message::object
-                                    [ ("const", crate::message::string "score") ] );
-                                ("name", string_schema "");
-                                ("instructions", string_schema "");
+                                    [ ("const", crate::message::string("score")) ] ),
+                                ("name", string_schema ""),
+                                ("instructions", string_schema ""),
                                 ( "levels",
                                   crate::message::object
                                     [
-                                      ("type", crate::message::string "array");
-                                      ("minItems", crate::message::int 1);
+                                      ("type_", crate::message::string("array")),
+                                      ("minItems", crate::message::int(1)),
                                       ( "items",
                                         schema
                                           [
-                                            ("label", string_schema "");
-                                            ("description", string_schema "");
+                                            ("label", string_schema ""),
+                                            ("description", string_schema ""),
                                           ]
-                                          [ "label" ] );
-                                    ] );
+                                          [ "label" ] ),
+                                    ] ),
                               ]
-                              [ "type"; "name"; "instructions"; "levels" ];
-                          ] );
-                    ] );
-              ] );
+                              [ "type_", "name", "instructions", "levels" ],
+                          ] ),
+                    ] ),
+              ] ),
           ( "model",
-            string_schema crate::tool_cd_classify::classify::model_description );
+            string_schema crate::tool_cd_classify::classify::model_description ),
         ]
-        [ "input"; "questions" ] );
+        [ "input", "questions" ] ),
     // plugin/provider/opencode-watches.ts inputs
     ( "console_watch_watch",
       schema
@@ -801,44 +801,44 @@ pub fn tool_schemas() {
             string_schema
               "A Slack message or thread link, a GitHub pull \
                request, issue, commit or Actions run link, \
-               owner/repo#123, or owner/repo@<full commit SHA>" );
+               owner/repo#123, or owner/repo@<full commit SHA>" ),
           ( "server",
             string_schema
-              "Instead of target: the server of an event type \
-               `events` lists" );
-          ("event", string_schema "The event type's name, with server");
+              "Instead: the server of an event type_ \
+               `events` lists" ),
+          ("event", string_schema "The event type_'s name, with server"),
           ( "arguments",
             crate::message::object
               [
-                ("type", crate::message::string "object");
+                ("type_", crate::message::string("object")),
                 ( "description",
                   crate::message::string
-                    "The event type's arguments, as its input \
-                     schema describes" );
-                ("additionalProperties", crate::message::object Vec::new());
-              ] );
+                    "The event type_'s arguments, as its input \
+                     schema describes" ),
+                ("additionalProperties", crate::message::object Vec::new()),
+              ] ),
           ( "minutes",
             bounded_integer
-              "How long to watch from now, in minutes; the event \
-               type's own default otherwise"
-              (Some 1) (Some crate::console_watch::max_minutes) );
+              "How long to watch from now, in minutes, the event \
+               type_'s own default otherwise"
+              (Some 1) (Some crate::console_watch::max_minutes) ),
           ( "unattended",
             boolean_schema
               "For a session whose job is to keep handling a \
                stream unattended, such as a router: its updates \
                keep waking the session past 20 since the user's \
                last prompt, though never more than 5 in 10 \
-               minutes" );
+               minutes" ),
         ]
-        Vec::new() );
-    ("console_watch_unwatch", schema [ ("id", string_schema "") ] [ "id" ]);
-    ("console_watch_watches", schema Vec::new() Vec::new());
-    ("console_watch_events", schema Vec::new() Vec::new());
+        Vec::new() ),
+    ("console_watch_unwatch", schema [ ("id", string_schema "") ] [ "id" ]),
+    ("console_watch_watches", schema Vec::new() Vec::new()),
+    ("console_watch_events", schema Vec::new() Vec::new()),
   ]
   /*RT-TODO append*/ + crate::list::map
       (|operation, :, crate::browser_rpc::operation|
         ( "browser_"
-           /*RT-TODO concat*/ +  crate::string::map (|c| if c = '.' { /*RT-TODO if-then*/ '_' } else { /*RT-TODO else*/ c) operation.name,
+           /*RT-TODO concat*/ +  crate::string::map((|c| if c = '.' { '_' } else { c), operation.name),
           operation.tool_input_schema ))
       crate::browser_rpc::operations
 
@@ -847,3 +847,4 @@ pub fn tool_schemas() {
 // original (withoutDescriptions) stay absent here.
 } // RT-TODO: value binding, call-site shape
 
+}}}

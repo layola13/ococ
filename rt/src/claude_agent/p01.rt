@@ -228,7 +228,7 @@ pub fn record_remove(storage: Storage, session_id: String) {
 }
 
 /* io.ts sessionExists for a named folder: a non-empty transcript
-   under <configDir>/projects/* /<sessionID>.jsonl. The default
+   under <configDir>/projects/ * /<sessionID>.jsonl. The default
    folder goes through the SDK helper in the original; here the
    same folder scan over ~/.claude stands in for it. */
 pub fn session_exists<T0>(getenv: T0, session_id: String, config_dir: String) {
@@ -255,7 +255,7 @@ pub fn remove_transcript<T0>(getenv: T0, session_id: String, config_dir: String)
 }
 
 /* The transcript file for a Claude session in a config folder:
-   <configDir>/projects/* /<sessionID>.jsonl, the layout the SDK
+   <configDir>/projects/ * /<sessionID>.jsonl, the layout the SDK
    session helpers search. */
 pub fn transcript_path<T0>(getenv: T0, session_id: String, config_dir: String) {
 

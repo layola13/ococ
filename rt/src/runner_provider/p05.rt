@@ -4,8 +4,8 @@
 pub fn select_model<T0>(config: T0, request: crate::session_runner::Request) {
   let available = available_catalog config ;
   let explicit =
-    if request.model.providerID = "" || request.model.id = "" { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/
+    if request.model.providerID = "" || request.model.id = "" { None
+    } else {
       Some
         {
           crate::model_ref::provider_id = request.model.providerID;
@@ -13,14 +13,14 @@ pub fn select_model<T0>(config: T0, request: crate::session_runner::Request) {
           variant:  request.model.variant;
         }
   ;
-  match explicit /*RT-TODO with*/
+  match explicit {
   Some => (
-      match find_available available ref.provider_id ref.model_id /*RT-TODO with*/
-      Some (snapshot, model) => Ok (snapshot, model, ref.variant)
+      match find_available available ref_.provider_id ref_.model_id {
+      Some((snapshot, model)) => Ok((snapshot, model, ref_.variant)),
       None => (
           // Compaction-kind explicit model (cxu save mode custom
 // entry, user 2026-12-29): any model name is allowed
-// for a provider that resolves -- the catalog list is
+// for a provider that resolves -- the catalog list_ is
 // not a whitelist, and a hand-typed cheap model must
 // reach the upstream (which answers verbatim if the
 // channel does not exist). Synthesize the model entry
@@ -29,199 +29,204 @@ pub fn select_model<T0>(config: T0, request: crate::session_runner::Request) {
 // Chat/primary routing keeps the original
 // model-unavailable refusal.
           match
-            if config.request_kind = "compaction" { /*RT-TODO if-then*/
-              find_snapshot available ref.provider_id
-            } else { /*RT-TODO else*/ None
+            if config.request_kind = "compaction" {
+              find_snapshot available ref_.provider_id
+            } else { None
           /*RT-TODO with*/
-          Some snapshot => (
+          Some(snapshot) => (
               match
                 crate::list::find_opt
                   (|model, :, crate::models_catalog::model_info|
                     model.enabled
-                    && crate::models_catalog::is_chat_model model)
+                    && crate::models_catalog::is_chat_model(model))
                   snapshot.models
               /*RT-TODO with*/
-              Some template =>
+              Some(template) =>
                   Ok
                     ( snapshot,
                       {
                         template /*RT-TODO with*/
-                        crate::models_catalog::id = ref.model_id;
-                        model_id:  ref.model_id;
-                        name:  ref.model_id;
+                        crate::models_catalog::id = ref_.model_id;
+                        model_id:  ref_.model_id;
+                        name:  ref_.model_id;
                         variants:  Vec::new();
                         speed:  None;
                         promotion:  None;
                         cost:  Vec::new();
                       },
-                      ref.variant )
+                      ref_.variant )
               None =>
                   Err
-                    (model_unavailable ref.provider_id ref.model_id))
+                    (model_unavailable ref_.provider_id ref_.model_id))
           None =>
-              Err (model_unavailable ref.provider_id ref.model_id)))
+              Err(model_unavailable ref_.provider_id ref_.model_id))),
+      },
   None =>
       let preferred =
         [
-          request.agent.model;
-          last_history_model request.history;
-          config.configured_model;
-          config.recent_model;
+          request.agent.model,
+          last_history_model request.history,
+          config.configured_model,
+          config.recent_model,
         ]
       ;
       let chosen =
         crate::list::find_map
           (||
-            crate::option::bind (|:, crate::model_ref::t|
-                find_available available ref.provider_id ref.model_id
-                |> crate::option::map (|snapshot,, model|
-                       (snapshot, model, ref.variant))))
+            crate::option::bind((|:, crate::model_ref::t|)
+                find_available available ref_.provider_id ref_.model_id
+                |> crate::option::map((|(snapshot, model)|)
+                       (snapshot, model, ref_.variant))))
           preferred
       ;
-      (match chosen /*RT-TODO with*/
-       Some _ as chosen => Ok (crate::option::get chosen)
+      (match chosen {
+       Some _ as chosen => Ok(crate::option::get(chosen)),
        None => (
            match
-             crate::models_catalog::default_model available /*RT-TODO label*/ configured: None
-               /*RT-TODO label*/ recent: None
+             crate::models_catalog::default_model(available) , None
+               , None
            /*RT-TODO with*/
-           Some model => (
-               match find_available available model.provider_id model.id /*RT-TODO with*/
-               Some (snapshot, model) => Ok (snapshot, model, None)
+           Some(model) => (
+               match find_available available model.provider_id model.id {
+               Some((snapshot, model)) => Ok((snapshot, model, None)),
                None =>
                    Err
                      (no_route
                         ("No model is available for session "
-                         /*RT-TODO concat*/ +  request.session_id)))
+                         /*RT-TODO concat*/ +  request.session_id))),
+               }
            None =>
                Err
                  (no_route
                     ("No model is available for session "
-                     /*RT-TODO concat*/ +  request.session_id))))
-}
+                     /*RT-TODO concat*/ +  request.session_id)))),
+      },
+}}
 
 
+}}
 pub fn resolve_variant<T1>(model: crate::models_catalog::ModelInfo, variant_id: T1) {
-  match variant_id /*RT-TODO with*/
-  None | Some "default" => Ok None
-  Some id => (
+  match variant_id {
+  None | Some "default" => Ok None,
+  Some(id) => (
       match
         crate::list::find_opt
           (|variant, :, crate::models_catalog::variant| variant.id = id)
           model.variants
       /*RT-TODO with*/
-      Some variant => Ok (Some variant)
+      Some(variant) => Ok(Some(variant))
       None =>
           Err
             (no_route
-               (crate::printf::sprintf "Variant unavailable for {}/{}: {}"
+               (crate::printf::sprintf("Variant unavailable for {}/{}: {}")
                   model.provider_id model.id id)))
 
 // ---------- package routing ----------
-}
+}}
 
 
 pub fn starts_with<T0, T1>(prefix: T0, value: T1) {
-  crate::string::length value >= crate::string::length prefix
-  && crate::string::sub value 0 (crate::string::length prefix) = prefix
+  crate::string::length(value) >= crate::string::length(prefix)
+  && crate::string::sub(value, 0, (crate::string::length(prefix))) = prefix
 }
 
 
 pub fn ends_with<T0, T1>(suffix: T0, value: T1) {
-  crate::string::length value >= crate::string::length suffix
-  && crate::string::sub value
-       (crate::string::length value - crate::string::length suffix)
-       (crate::string::length suffix)
+  crate::string::length(value) >= crate::string::length(suffix)
+  && crate::string::sub(value)
+       (crate::string::length(value) - crate::string::length(suffix))
+       (crate::string::length(suffix))
      = suffix
 }
 
 
 pub fn contains<T0, T1>(needle: T0, value: T1) {
- crate::provider_openai::contains_ci value needle
+ crate::provider_openai::contains_ci(value, needle)
 }
 
 
 pub fn normalize_package<T0>(package: T0) {
-  let package = crate::string::trim package ;
-  if starts_with "@opencode-ai/ai/" package { /*RT-TODO if-then*/
+  let package = crate::string::trim(package) ;
+  if starts_with "@opencode-ai/ai/" package {
     "@opencode/ai/"
-     /*RT-TODO concat*/ +  crate::string::sub package
-        (crate::string::length "@opencode-ai/ai/")
-        (crate::string::length package - crate::string::length "@opencode-ai/ai/")
-  } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/openai-compatible-responses" { /*RT-TODO if-then*/
+     /*RT-TODO concat*/ +  crate::string::sub(package)
+        (crate::string::length("@opencode-ai/ai/"))
+        (crate::string::length(package) - crate::string::length("@opencode-ai/ai/"))
+  } else { if package = "@opencode/ai/providers/openai-compatible-responses" {
     "@opencode/ai/providers/openai-compatible/responses"
-  } else { /*RT-TODO else*/ package
+  } else { package
 }
 
 
+}}
 pub fn route_of_package<T0>(package: T0) {
   let package = normalize_package package ;
   let anthropic_packages =
     [
-      "@opencode/ai/providers/anthropic";
-      "@opencode/ai/providers/anthropic-compatible";
-      "aisdk:@ai-sdk/anthropic";
-      "@ai-sdk/anthropic";
+      "@opencode/ai/providers/anthropic",
+      "@opencode/ai/providers/anthropic-compatible",
+      "aisdk:@ai-sdk/anthropic",
+      "@ai-sdk/anthropic",
     ]
   ;
   let openai_chat_packages =
     [
-      "@opencode/ai/providers/openai/chat";
-      "@opencode/ai/providers/openai-compatible";
-      "@opencode/ai/providers/opencode";
-      "@opencode/ai/providers/baseten";
-      "@opencode/ai/providers/cerebras";
-      "@opencode/ai/providers/deepinfra";
-      "@opencode/ai/providers/deepseek";
-      "@opencode/ai/providers/fireworks";
-      "@opencode/ai/providers/groq";
-      "@opencode/ai/providers/openrouter";
-      "@opencode/ai/providers/togetherai";
-      "@opencode/ai/providers/xai";
-      "@opencode/ai/providers/azure/chat";
-      "@opencode/ai/providers/cohere/chat";
+      "@opencode/ai/providers/openai/chat",
+      "@opencode/ai/providers/openai-compatible",
+      "@opencode/ai/providers/opencode",
+      "@opencode/ai/providers/baseten",
+      "@opencode/ai/providers/cerebras",
+      "@opencode/ai/providers/deepinfra",
+      "@opencode/ai/providers/deepseek",
+      "@opencode/ai/providers/fireworks",
+      "@opencode/ai/providers/groq",
+      "@opencode/ai/providers/openrouter",
+      "@opencode/ai/providers/togetherai",
+      "@opencode/ai/providers/xai",
+      "@opencode/ai/providers/azure/chat",
+      "@opencode/ai/providers/cohere/chat",
       // providers/digitalocean.ts and providers/moonshot.ts: the
 // bare package's first language API is OpenAIChat, same as
 // the /chat shape.
-      "@opencode/ai/providers/digitalocean";
-      "@opencode/ai/providers/digitalocean/chat";
-      "@opencode/ai/providers/meta/chat";
-      "@opencode/ai/providers/minimax/chat";
-      "@opencode/ai/providers/moonshot";
-      "@opencode/ai/providers/moonshot/chat";
+      "@opencode/ai/providers/digitalocean",
+      "@opencode/ai/providers/digitalocean/chat",
+      "@opencode/ai/providers/meta/chat",
+      "@opencode/ai/providers/minimax/chat",
+      "@opencode/ai/providers/moonshot",
+      "@opencode/ai/providers/moonshot/chat",
       // providers/zai.ts and providers/zai-coding-plan.ts: the bare
 // package's first language API is ZAIChat, same as the /chat
 // shape. providers/vercel-ai-gateway.ts: chat is the /chat
 // shape (bare defaults to Messages, below).
-      "@opencode/ai/providers/zai";
-      "@opencode/ai/providers/zai/chat";
-      "@opencode/ai/providers/zai-coding-plan";
-      "@opencode/ai/providers/zai-coding-plan/chat";
-      "@opencode/ai/providers/vercel-ai-gateway/chat";
-      "aisdk:@ai-sdk/openai-compatible";
-      "@ai-sdk/openai-compatible";
+      "@opencode/ai/providers/zai",
+      "@opencode/ai/providers/zai/chat",
+      "@opencode/ai/providers/zai-coding-plan",
+      "@opencode/ai/providers/zai-coding-plan/chat",
+      "@opencode/ai/providers/vercel-ai-gateway/chat",
+      "aisdk:@ai-sdk/openai-compatible",
+      "@ai-sdk/openai-compatible",
     ]
   ;
   if
     package:  crate::claude_agent::package
     || package = "aisdk:"  /*RT-TODO concat*/ +  crate::claude_agent::package
-  { /*RT-TODO if-then*/ Some Claude_agent
-  } else { /*RT-TODO else*/ if
+  { Some Claude_agent
+  } else { if
     package:  "@opencode/ai/providers/mistral"
     || package = "aisdk:@ai-sdk/mistral" || package = "@ai-sdk/mistral"
-  { /*RT-TODO if-then*/ Some Mistral_chat
-  } else { /*RT-TODO else*/ if
+  { Some Mistral_chat
+  } else { if
     package:  "@opencode/ai/providers/cohere"
     || package = "aisdk:@ai-sdk/cohere" || package = "@ai-sdk/cohere"
-  { /*RT-TODO if-then*/ Some Cohere_chat
-  } else { /*RT-TODO else*/ if
+  { Some Cohere_chat
+  } else { if
     package:  "@opencode/ai/providers/alibaba"
     || package = "@opencode/ai/providers/alibaba/chat"
-  { /*RT-TODO if-then*/ Some Alibaba_chat
-  } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/alibaba/messages" { /*RT-TODO if-then*/
+  { Some Alibaba_chat
+  } else { if package = "@opencode/ai/providers/alibaba/messages" {
     Some Alibaba_messages
-  } else { /*RT-TODO else*/ if
-    crate::list::mem package anthropic_packages
+  } else { if
+    crate::list::mem(package, anthropic_packages)
     // providers/minimax.ts: the bare package's first language API
 // is AnthropicMessages, same as minimax/messages (chat second).
     || package = "@opencode/ai/providers/minimax"
@@ -233,64 +238,70 @@ pub fn route_of_package<T0>(package: T0) {
        && starts_with "@opencode/ai/providers/" package
        && !(contains "google-vertex" package)
        && !(contains "amazon-bedrock" package)
-  { /*RT-TODO if-then*/ Some Anthropic_messages
-  } else { /*RT-TODO else*/ if crate::list::mem package openai_chat_packages { /*RT-TODO if-then*/ Some Openai_chat
-  } else { /*RT-TODO else*/ None
+  { Some Anthropic_messages
+  } else { if crate::list::mem(package, openai_chat_packages) { Some Openai_chat
+  } else { None
 }
 
 
+}}}}}}}
 pub fn package_of<T0>(snapshot: T0, model: crate::models_catalog::ModelInfo) {
-  match model.package /*RT-TODO with*/
-  Some package if /*RT-TODO guard*/ crate::string::trim package != "" => Some (normalize_package package)
-  _: >
-      let package = crate::string::trim snapshot.crate::models_catalog::provider::package ;
-      if package = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some (normalize_package package)
+  match model.package {
+  Some(package) if crate::string::trim(package) != "" => Some(normalize_package package),
+  _ =>
+      let package = crate::string::trim(snapshot.crate)::models_catalog::provider::package ;
+      if package = "" { None } else { Some(normalize_package package)
 
 // ---------- settings, endpoint, auth ----------
+}}
+
+
 }
-
-
 pub fn substitute_variables<T0, T1, T2, T3, T4>(config: T0, provider_id: T1, model_id: T2, settings: T3, base_url: T4) {
   let missing = Vec::new() ;
-  let buf = crate::buffer::create (crate::string::length base_url) ;
+  let buf = crate::buffer::create((crate::string::length(base_url))) ;
   let /*RT-TODO rec*/ go index =
-    if index < crate::string::length base_url { /*RT-TODO if-then*/
+    if index < crate::string::length(base_url) {
       if
-        index + 1 < crate::string::length base_url
+        index + 1 < crate::string::length(base_url)
         && base_url.[index] = '$'
         && base_url.[index + 1] = '{'
-      { /*RT-TODO if-then*/
-        match crate::string::index_from_opt base_url (index + 2) '}' /*RT-TODO with*/
-        Some close =>
+      {
+        match crate::string::index_from_opt(base_url, (index + 2), '}') {
+        Some(close) =>
             let name =
-              crate::string::sub base_url (index + 2) (close - index - 2)
+              crate::string::sub(base_url, (index + 2), (close - index - 2))
             ;
             let value =
-              if name = "AWS_REGION" { /*RT-TODO if-then*/
-                match json_string_field "region" settings /*RT-TODO with*/
-                Some _ as value => value
-                None => config.getenv name
-              } else { /*RT-TODO else*/ config.getenv name
+              if name = "AWS_REGION" {
+                match json_string_field "region" settings {
+                Some _ as value => value,
+                None => config.getenv name,
+                }
+              } else { config.getenv name
             ;
-            (match value /*RT-TODO with*/
-             Some value => crate::buffer::add_string buf value
+            (match value {
+             Some(value) => crate::buffer::add_string(buf, value),
              None =>
-                 if !(crate::list::mem name missing) { /*RT-TODO if-then*/
-                   missing:  missing /*RT-TODO append*/ + [ name ];
-                 crate::buffer::add_string buf
-                   (crate::string::sub base_url index (close - index + 1)));
-            go (close + 1)
+                 if !(crate::list::mem(name, missing)) {
+                   missing:  missing /*RT-TODO append*/ + [ name ],
+                 crate::buffer::add_string(buf)
+                   (crate::string::sub(base_url, index, (close - index + 1))));
+            }
+            go (close + 1),
         None =>
-            crate::buffer::add_char buf base_url.[index];
-            go (index + 1)
-      } else { /*RT-TODO else*/ {
-        crate::buffer::add_char buf base_url.[index];
+            crate::buffer::add_char(buf, base_url).[index];
+            go (index + 1),
+        }
+      } else { {
+        crate::buffer::add_char(buf, base_url).[index];
         go (index + 1)
       }
   ;
   go 0;
-  match missing /*RT-TODO with*/
-  Vec::new() => Ok (crate::buffer::contents buf)
+  match missing {
+  Vec::new() => Ok(crate::buffer::contents(buf)),
+  }
   variables: >
       Err
         (no_route
@@ -298,48 +309,51 @@ pub fn substitute_variables<T0, T1, T2, T3, T4>(config: T0, provider_id: T1, mod
               "Cannot initialize {}/{}: {} {} required to resolve the \
                provider endpoint"
               provider_id model_id
-              (crate::string::concat ", " variables)
-              (if crate::list::length variables = 1 { /*RT-TODO if-then*/ "is" } else { /*RT-TODO else*/ "are")))
+              (crate::string::concat(", ", variables))
+              (if crate::list::length(variables) = 1 { "is" } else { "are")))
 }
 
 
+}}}}
 pub fn trim_trailing_slashes<T0>(value: T0) {
   let /*RT-TODO rec*/ go length =
-    if length > 0 && value.[length - 1] = '/' { /*RT-TODO if-then*/ go (length - 1)
-    } else { /*RT-TODO else*/ length
+    if length > 0 && value.[length - 1] = '/' { go (length - 1)
+    } else { length
   ;
-  crate::string::sub value 0 (go (crate::string::length value))
+  crate::string::sub(value, 0, (go (crate::string::length(value))))
 }
 
 
+}
 pub fn join_url<T0, T1, T2>(provider_id: T0, route: T1, base_url: T2) {
-  let base = trim_trailing_slashes (crate::string::trim base_url) ;
+  let base = trim_trailing_slashes (crate::string::trim(base_url)) ;
   let append path =
-    if ends_with path base { /*RT-TODO if-then*/ base } else { /*RT-TODO else*/ base  /*RT-TODO concat*/ +  path
+    if ends_with path base { base } else { base  /*RT-TODO concat*/ +  path
   ;
-  match route /*RT-TODO with*/
-  Claude_agent => base
-  Openai_chat | Alibaba_chat => append crate::provider_openai::path
-  Mistral_chat => append crate::provider_mistral::path
-  Cohere_chat => append crate::provider_cohere::path
+  match route {
+  Claude_agent => base,
+  Openai_chat | Alibaba_chat => append crate::provider_openai::path,
+  Mistral_chat => append crate::provider_mistral::path,
+  Cohere_chat => append crate::provider_cohere::path,
   Anthropic_messages =>
       // anthropic-messages.ts endpoint: provider "anthropic" gets
 // /messages?beta=true, every other provider plain /messages.
       let path =
-        if provider_id = Some "anthropic" { /*RT-TODO if-then*/
+        if provider_id = Some "anthropic" {
           crate::provider_anthropic::path  /*RT-TODO concat*/ +  "?beta=true"
-        } else { /*RT-TODO else*/ crate::provider_anthropic::path
+        } else { crate::provider_anthropic::path
       ;
-      if ends_with crate::provider_anthropic::path base { /*RT-TODO if-then*/ base  /*RT-TODO concat*/ +  (if provider_id = Some "anthropic" { /*RT-TODO if-then*/ "?beta=true" } else { /*RT-TODO else*/ "")
-      } else { /*RT-TODO else*/ if base = "https://api.anthropic.com" { /*RT-TODO if-then*/ base  /*RT-TODO concat*/ +  "/v1"  /*RT-TODO concat*/ +  path
-      } else { /*RT-TODO else*/ base  /*RT-TODO concat*/ +  path
-  Alibaba_messages => append crate::provider_anthropic::path
-}
+      if ends_with crate::provider_anthropic::path(base) { base  /*RT-TODO concat*/ +  (if provider_id = Some "anthropic" { "?beta=true" } else { "")
+      } else { if base = "https://api.anthropic.com" { base  /*RT-TODO concat*/ +  "/v1"  /*RT-TODO concat*/ +  path
+      } else { base  /*RT-TODO concat*/ +  path,
+  Alibaba_messages => append crate::provider_anthropic::path,
+}}
 
 
+}}}}}
 pub fn default_base_url<T0, T1, T2>(route: T0, package: T1, provider_id: T2) {
-  match route /*RT-TODO with*/
-  Claude_agent => Some ""
+  match route {
+  Claude_agent => Some "",
   Anthropic_messages =>
       // providers/vercel-ai-gateway.ts / zai-coding-plan.ts declare
 // their own Messages base; other /messages packages keep the
@@ -347,78 +361,79 @@ pub fn default_base_url<T0, T1, T2>(route: T0, package: T1, provider_id: T2) {
       if
         package:  "@opencode/ai/providers/vercel-ai-gateway"
         || package = "@opencode/ai/providers/vercel-ai-gateway/messages"
-      { /*RT-TODO if-then*/ Some "https://ai-gateway.vercel.sh/v1"
-      } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/zai-coding-plan/messages"
-      { /*RT-TODO if-then*/ Some "https://api.z.ai/api/anthropic/v1"
-      } else { /*RT-TODO else*/ if
+      { Some "https://ai-gateway.vercel.sh/v1"
+      } else { if package = "@opencode/ai/providers/zai-coding-plan/messages"
+      { Some "https://api.z.ai/api/anthropic/v1"
+      } else { if
         package:  "@opencode/ai/providers/minimax"
         || package = "@opencode/ai/providers/minimax/messages"
-      { /*RT-TODO if-then*/ Some "https://api.minimax.io/anthropic/v1"
-      } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/moonshot/messages" { /*RT-TODO if-then*/
+      { Some "https://api.minimax.io/anthropic/v1"
+      } else { if package = "@opencode/ai/providers/moonshot/messages" {
         Some "https://api.moonshot.ai/anthropic/v1"
-      } else { /*RT-TODO else*/ Some crate::provider_anthropic::default_base_url
-  Mistral_chat => Some crate::provider_mistral::default_base_url
-  Cohere_chat => Some crate::provider_cohere::default_base_url
-  Alibaba_chat | Alibaba_messages => None
+      } else { Some crate::provider_anthropic::default_base_url,
+  Mistral_chat => Some crate::provider_mistral::default_base_url,
+  Cohere_chat => Some crate::provider_cohere::default_base_url,
+  Alibaba_chat | Alibaba_messages => None,
   Openai_chat =>
-      if package = "@opencode/ai/providers/cohere/chat" { /*RT-TODO if-then*/
+      if package = "@opencode/ai/providers/cohere/chat" {
         Some crate::provider_cohere::compatibility_base_url
-      } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/meta/chat" { /*RT-TODO if-then*/
+      } else { if package = "@opencode/ai/providers/meta/chat" {
         Some crate::provider_meta::default_base_url
-      } else { /*RT-TODO else*/ if
+      } else { if
         package:  "@opencode/ai/providers/openai/chat"
         || provider_id = "openai"
-      { /*RT-TODO if-then*/ Some crate::provider_openai::default_base_url
-      } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/groq" || provider_id = "groq"
-      { /*RT-TODO if-then*/ Some "https://api.groq.com/openai/v1"
-      } else { /*RT-TODO else*/ if
+      { Some crate::provider_openai::default_base_url
+      } else { if package = "@opencode/ai/providers/groq" || provider_id = "groq"
+      { Some "https://api.groq.com/openai/v1"
+      } else { if
         package:  "@opencode/ai/providers/zai"
         || package = "@opencode/ai/providers/zai/chat"
-      { /*RT-TODO if-then*/ Some "https://api.z.ai/api/paas/v4"
-      } else { /*RT-TODO else*/ if
+      { Some "https://api.z.ai/api/paas/v4"
+      } else { if
         package:  "@opencode/ai/providers/zai-coding-plan"
         || package = "@opencode/ai/providers/zai-coding-plan/chat"
-      { /*RT-TODO if-then*/ Some "https://api.z.ai/api/coding/paas/v4"
-      } else { /*RT-TODO else*/ if package = "@opencode/ai/providers/vercel-ai-gateway/chat"
-      { /*RT-TODO if-then*/ Some "https://ai-gateway.vercel.sh/v1"
-      } else { /*RT-TODO else*/ if
+      { Some "https://api.z.ai/api/coding/paas/v4"
+      } else { if package = "@opencode/ai/providers/vercel-ai-gateway/chat"
+      { Some "https://ai-gateway.vercel.sh/v1"
+      } else { if
         // Declared provider bases (providers/*.ts baseURL) for the
 // remaining routed Chat packages, used when neither the
 // catalog nor settings carry a baseURL. DeepInfra serves
 // the OpenAI API under /v1/openai (deepinfra.ts).
-        crate::list::mem package
+        crate::list::mem(package)
           [
-            "@opencode/ai/providers/baseten";
-            "@opencode/ai/providers/cerebras";
-            "@opencode/ai/providers/deepinfra";
-            "@opencode/ai/providers/deepseek";
-            "@opencode/ai/providers/fireworks";
-            "@opencode/ai/providers/openrouter";
-            "@opencode/ai/providers/togetherai";
-            "@opencode/ai/providers/digitalocean";
-            "@opencode/ai/providers/digitalocean/chat";
-            "@opencode/ai/providers/moonshot";
-            "@opencode/ai/providers/moonshot/chat";
-            "@opencode/ai/providers/minimax/chat";
-            "@opencode/ai/providers/xai";
+            "@opencode/ai/providers/baseten",
+            "@opencode/ai/providers/cerebras",
+            "@opencode/ai/providers/deepinfra",
+            "@opencode/ai/providers/deepseek",
+            "@opencode/ai/providers/fireworks",
+            "@opencode/ai/providers/openrouter",
+            "@opencode/ai/providers/togetherai",
+            "@opencode/ai/providers/digitalocean",
+            "@opencode/ai/providers/digitalocean/chat",
+            "@opencode/ai/providers/moonshot",
+            "@opencode/ai/providers/moonshot/chat",
+            "@opencode/ai/providers/minimax/chat",
+            "@opencode/ai/providers/xai",
           ]
-      { /*RT-TODO if-then*/
+      {
         Some
-          (match package /*RT-TODO with*/
+          (match package {
           "@opencode/ai/providers/baseten" =>
-              "https://inference.baseten.co/v1"
+              "https://inference.baseten.co/v1",
           "@opencode/ai/providers/cerebras" =>
-              "https://api.cerebras.ai/v1"
+              "https://api.cerebras.ai/v1",
           "@opencode/ai/providers/deepinfra" =>
-              "https://api.deepinfra.com/v1/openai"
+              "https://api.deepinfra.com/v1/openai",
           "@opencode/ai/providers/deepseek" =>
-              "https://api.deepseek.com/v1"
+              "https://api.deepseek.com/v1",
           "@opencode/ai/providers/fireworks" =>
-              "https://api.fireworks.ai/inference/v1"
+              "https://api.fireworks.ai/inference/v1",
           "@opencode/ai/providers/openrouter" =>
-              "https://openrouter.ai/api/v1"
+              "https://openrouter.ai/api/v1",
           "@opencode/ai/providers/togetherai" =>
-              "https://api.together.xyz/v1"
+              "https://api.together.xyz/v1",
+          }
           | "@opencode/ai/providers/digitalocean"
           "@opencode/ai/providers/digitalocean/chat" =>
               "https://inference.do-ai.run/v1"
@@ -427,73 +442,78 @@ pub fn default_base_url<T0, T1, T2>(route: T0, package: T1, provider_id: T2) {
               "https://api.moonshot.ai/v1"
           "@opencode/ai/providers/minimax/chat" =>
               "https://api.minimax.io/v1"
-          _: > "https://api.x.ai/v1")
-      } else { /*RT-TODO else*/ if provider_id = "opencode" { /*RT-TODO if-then*/ Some "https://opencode.ai/zen/v1"
-      } else { /*RT-TODO else*/ None
-}
+          _ => "https://api.x.ai/v1")
+      } else { if provider_id = "opencode" { Some "https://opencode.ai/zen/v1"
+      } else { None,
+}}
 
 
+}}}}}}}}}}}}}
 pub fn timeout_setting<T0, T1>(settings: T0, name: T1) {
-  match json_field name settings /*RT-TODO with*/
-  Some (crate::json::bool false) => Some None
-  Some value => (
+  match json_field name settings {
+  Some(crate::json::bool(false)) => Some None,
+  Some(value) => (
       // HttpTimeout: a positive finite number of ms (fractions
 // allowed) or false; 0/negative/invalid drops to default.
-      match crate::json::as_float value /*RT-TODO with*/
-      Some ms if /*RT-TODO guard*/ ms > 0.0 && crate::float::is_finite ms =>
-          Some (Some (max 1 (int_of_float ms)))
-      _: > None)
-  None => None
-}
+      match crate::json::as_float(value) {
+      Some(ms) if ms > 0.0 && crate::float::is_finite(ms) =>
+          Some(Some(max 1 (int_of_float ms))),
+      _ => None),
+      },
+  None => None,
+}}
 
 
 pub fn timeouts_of<T0, T1>(config: T0, settings: T1, model: crate::models_catalog::ModelInfo) {
-  match config.timeouts /*RT-TODO with*/
-  Some timeouts => timeouts
+  match config.timeouts {
+  Some(timeouts) => timeouts,
   None =>
-      let family = crate::option::value model.family /*RT-TODO label*/ default: "" ;
+      let family = crate::option::value(model.family) , "" ;
       let long_header =
         starts_with "gemini" family || starts_with "deepseek" family
       ;
       {
         crate::provider_transport::total_ms =
-          crate::option::value (timeout_setting settings "timeout") /*RT-TODO label*/ default: None;
+          crate::option::value((timeout_setting settings "timeout")) , None;
         headers_ms: 
           crate::option::value
             (timeout_setting settings "headerTimeout")
-            /*RT-TODO label*/ default: 
-              (Some (if long_header { /*RT-TODO if-then*/ 600_000 } else { /*RT-TODO else*/ 300_000));
+            , 
+              (Some(if long_header { 600_000 } else { 300_000));
         chunk_ms: 
           crate::option::value
             (timeout_setting settings "chunkTimeout")
-            /*RT-TODO label*/ default: (Some 900_000);
+            , (Some 900_000);
       }
 
 // model-resolver.ts defaultEncoding + provider.ts encoding():
 // an explicit settings.encoding wins (invalid values dropped);
 // otherwise opencode/opencode-go on an https opencode.ai host
 // defaults to gzip unless OPENCODE_DISABLE_GZIP is 1/true.
+}}
+
+
 }
-
-
 pub fn is_opencode_host<T0>(base_url: T0) {
-  let lower = crate::string::lowercase_ascii (crate::string::trim base_url) ;
+  let lower = crate::string::lowercase_ascii((crate::string::trim(base_url))) ;
   let prefix = "https://" ;
-  if !(starts_with prefix lower) { /*RT-TODO if-then*/ false
-  } else { /*RT-TODO else*/
+  if !(starts_with prefix lower) { false
+  } else {
     let rest =
-      crate::string::sub lower (crate::string::length prefix)
-        (crate::string::length lower - crate::string::length prefix)
+      crate::string::sub(lower, (crate::string::length(prefix)))
+        (crate::string::length(lower) - crate::string::length(prefix))
     ;
     let host =
-      match crate::string::index_opt rest '/' /*RT-TODO with*/
-      Some i => crate::string::sub rest 0 i
-      None => rest
+      match crate::string::index_opt(rest, '/') {
+      Some(i) => crate::string::sub(rest, 0, i),
+      None => rest,
+      }
     ;
     let host =
-      match crate::string::index_opt host ':' /*RT-TODO with*/
-      Some i => crate::string::sub host 0 i
-      None => host
+      match crate::string::index_opt(host, ':') {
+      Some(i) => crate::string::sub(host, 0, i),
+      None => host,
+      }
     ;
     host:  "opencode.ai" || ends_with ".opencode.ai" host
 
@@ -505,34 +525,35 @@ pub fn is_opencode_host<T0>(base_url: T0) {
 }
 
 
-pub fn openai_oauth_method<T0>(config: T0) {
-  match crate::credential::active_entry config.credentials "openai" /*RT-TODO with*/
-  Some { crate::credential::value = crate::credential::o_auth { method_id; metadata; _ }; _ } =>
-      Some (method_id, metadata)
-  _: > None
 }
+pub fn openai_oauth_method<T0>(config: T0) {
+  match crate::credential::active_entry(config.credentials, "openai") {
+  Some { crate::credential::value = crate::credential::o_auth { method_id, metadata, _ }; _ } =>
+      Some((method_id, metadata)),
+  _ => None,
+}}
 
 
 pub fn chatgpt_credential<T0, T1>(config: T0, provider_id: T1) {
   provider_id = "openai"
   &&
-  match openai_oauth_method config /*RT-TODO with*/
-  Some (("chatgpt-browser" | "chatgpt-headless" | "chatgpt-token-sharing"), _) =>
-      true
-  _: > false
-}
+  match openai_oauth_method config {
+  Some(("chatgpt-browser" | "chatgpt-headless" | "chatgpt-token-sharing"), _) =>
+      true,
+  _ => false,
+}}
 
 
 pub fn copilot_metadata<T0>(config: T0) {
-  match crate::credential::active_entry config.credentials "github-copilot" /*RT-TODO with*/
-  Some { crate::credential::value = crate::credential::o_auth { metadata; _ }; _ } => metadata
-  _: > None
-}
+  match crate::credential::active_entry(config.credentials, "github-copilot") {
+  Some { crate::credential::value = crate::credential::o_auth { metadata, _ }; _ } => metadata,
+  _ => None,
+}}
 
 
 pub fn encoding_of<T0, T1, T2, T3>(config: T0, settings: T1, provider_id: T2, base_url: T3) {
   match
-    crate::option::bind (json_string_field "encoding" settings)
+    crate::option::bind((json_string_field "encoding" settings))
       crate::ai_core::request_encoding::of_string
   /*RT-TODO with*/
   Some _ as explicit => explicit
@@ -540,125 +561,131 @@ pub fn encoding_of<T0, T1, T2, T3>(config: T0, settings: T1, provider_id: T2, ba
       if
         chatgpt_credential config provider_id
         && json_string_field "baseURL" settings = None
-      { /*RT-TODO if-then*/ Some crate::ai_core::request_encoding::zstd
-      } else { /*RT-TODO else*/ (
-        match config.getenv "OPENCODE_DISABLE_GZIP" /*RT-TODO with*/
-        | Some value
+      { Some crate::ai_core::request_encoding::zstd
+      } else { (
+        match config.getenv "OPENCODE_DISABLE_GZIP" {
+        | Some(value)
           if /*RT-TODO guard*/ crate::list::mem
-                 (crate::string::lowercase_ascii value)
-                 [ "1"; "true" ] ->
+                 (crate::string::lowercase_ascii(value))
+                 [ "1", "true" ] ->
             None
-        _: >
+        _ =>
             if
-              crate::list::mem provider_id [ "opencode"; "opencode-go" ]
+              crate::list::mem(provider_id, [ "opencode", "opencode-go" ])
               && is_opencode_host base_url
-            { /*RT-TODO if-then*/ Some crate::ai_core::request_encoding::gzip
-            } else { /*RT-TODO else*/ None)
-}
+            { Some crate::ai_core::request_encoding::gzip
+            } else { None),
+}}
 
 
+}}
 pub fn auth_for_secret<T0, T1, T2>(provider_id: T0, route: T1, secret: T2) {
-  match (provider_id, route) /*RT-TODO with*/
+  match (provider_id, route) {
   // providers/azure.ts: chat/responses use the api-key header,
 // Anthropic-on-Azure x-api-key.
   Some "azure", Openai_chat =>
-      crate::provider_transport::api_key /*RT-TODO label*/ header: "api-key" secret
+      crate::provider_transport::api_key , "api-key" secret
   // github-copilot applyHeaders: Bearer on every route, the
 // x-api-key of the Messages route is deleted.
-  Some "github-copilot", _ => crate::provider_transport::openai_auth secret
-  _, Anthropic_messages => crate::provider_transport::anthropic_auth secret
-  _: > crate::provider_transport::openai_auth secret
+  Some "github-copilot", _ => crate::provider_transport::openai_auth(secret),
+  _, Anthropic_messages => crate::provider_transport::anthropic_auth(secret),
+  _ => crate::provider_transport::openai_auth(secret)
 
 // Integration.connection.resolve: non-OAuth values as stored;
 // OAuth refreshed only when expiring and a refresh implementation
 // exists (Oauth_exec.resolve_credential), failures surface as
 // AuthorizationError. Without an oauth env the stored value is
 // used as-is, as before this wiring.
-}
+}}
 
 
 pub fn resolved_credential_value<T0>(config: T0, entry: crate::credential::Entry) {
-  match (entry.value, config.oauth_env) /*RT-TODO with*/
-  crate::credential::o_auth _, Some env => (
+  match (entry.value, config.oauth_env) {
+  crate::credential::o_auth(_), Some(env) => (
       match
-        crate::oauth_exec::resolve_credential env config.credentials
-          /*RT-TODO opt-label*/ lock_dir: config.credential_lock_dir /*RT-TODO label*/ id: entry.id ()
+        crate::oauth_exec::resolve_credential(env, config.credentials)
+          /*RT-TODO opt-label*/ lock_dir: config.credential_lock_dir , entry.id ()
       /*RT-TODO with*/
-      Ok (Some value) => (
+      Ok(Some(value)) => (
           // A refreshed credential that cannot be written back is
 // a failure, not a success: the next process would
 // replay the stale (possibly revoked) refresh token.
 // Original Credential.refresh/update orDie on DB error.
           match
-            if value = entry.value { /*RT-TODO if-then*/ Ok ()
-            } else { /*RT-TODO else*/
-              match config.persist_credential /*RT-TODO with*/
-              None => Ok ()
-              Some persist => persist entry.id value
+            if value == entry.value { Ok()
+            } else {
+              match config.persist_credential {
+              None => Ok(),
+              Some(persist) => persist entry.id value,
+              }
           /*RT-TODO with*/
-          Ok () => Ok value
-          Err message =>
+          Ok() => Ok(value)
+          Err(message) =>
               Err
-                (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-                   /*RT-TODO label*/ message: 
+                (make_provider_error , "provider.auth"
+                   , 
                      ("failed to save refreshed credential: "  /*RT-TODO concat*/ +  message)
                    ()))
       Ok None =>
           Err
-            (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-               /*RT-TODO label*/ message: "Authorization failed" ())
-      Err error =>
+            (make_provider_error , "provider.auth"
+               , "Authorization failed" ())
+      Err(error) =>
           Err
-            (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-               /*RT-TODO label*/ message: (crate::oauth_refresh::error_message error) ()))
-  value, _ => Ok value
+            (make_provider_error , "provider.auth"
+               , (crate::oauth_refresh::error_message(error)) ())),
+  value, _ => Ok(value)
 
 // model-resolver.ts prepare: read the identity token on every
 // resolve; only an identity the provider names explicitly is used
 // and an undefined one fails rather than falling back. Returns
 // filled headers and, for a named identity, the auth override
 // (no configured key; the bearer header carries the token).
+}}
+
+
 }
-
-
 pub fn identity_apply<T0, T1, T2>(config: T0, snapshot: T1, headers: T2) {
   let provider = snapshot.crate::models_catalog::provider ;
-  match config.identity_service /*RT-TODO with*/
+  match config.identity_service {
   None => (
-      match provider.identity /*RT-TODO with*/
-      None => Ok (headers, None)
-      Some identity =>
+      match provider.identity {
+      None => Ok((headers, None)),
+      Some(identity) =>
           Err
-            (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-               /*RT-TODO label*/ message: 
-                 (crate::identity::error_message (crate::identity::not_found identity))
-               ()))
-  Some service => (
-      match provider.identity /*RT-TODO with*/
+            (make_provider_error , "provider.auth"
+               , 
+                 (crate::identity::error_message((crate::identity::not_found(identity))))
+               ())),
+      },
+  Some(service) => (
+      match provider.identity {
       None => (
-          match service.headers (Some headers) /*RT-TODO with*/
-          Ok filled => Ok (crate::option::value filled /*RT-TODO label*/ default: headers, None)
-          Err error =>
+          match service.headers (Some(headers)) {
+          Ok(filled) => Ok(crate::option::value(filled) , headers, None),
+          Err(error) =>
               Err
-                (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-                   /*RT-TODO label*/ message: (crate::identity::error_message error) ()))
-      Some identity => (
+                (make_provider_error , "provider.auth"
+                   , (crate::identity::error_message(error)) ())),
+          },
+      Some(identity) => (
           match
-            crate::identity_wire::provider_headers service identity
-              /*RT-TODO label*/ headers: (Some headers)
+            crate::identity_wire::provider_headers(service, identity)
+              , (Some(headers))
           /*RT-TODO with*/
-          Ok filled =>
+          Ok(filled) =>
               Ok
                 ( filled,
                   Some
                     ( crate::provider_transport::no_auth,
                       Identity_token identity,
                       None ) )
-          Err error =>
+          Err(error) =>
               Err
-                (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-                   /*RT-TODO label*/ message: (crate::identity::error_message error) ())))
-}
+                (make_provider_error , "provider.auth"
+                   , (crate::identity::error_message(error)) ()))),
+      },
+}}
 
 
 pub fn resolve_auth<T0, T1, T2, T3, T4>(config: T0, snapshot: T1, model: T2, route: T3, settings: T4) {
@@ -667,47 +694,51 @@ pub fn resolve_auth<T0, T1, T2, T3, T4>(config: T0, snapshot: T1, model: T2, rou
 // apiKey/authToken/baseURL/headers/body become child env in
 // Claude_agent_proc.connection_env, never HTTP auth. Login is
 // checked when the process opens.
-  if route = Claude_agent { /*RT-TODO if-then*/
+  if route == Claude_agent {
     Ok
       ( crate::provider_transport::no_auth,
         Keyless,
         crate::option::map
           (|entry, :, crate::credential::entry| entry.id)
-          (crate::credential::active_entry config.credentials
+          (crate::credential::active_entry(config.credentials)
              (integration_id snapshot)) )
-  } else { /*RT-TODO else*/
+  } else {
   let provider = snapshot.crate::models_catalog::provider ;
   let credential =
-    crate::credential::active_entry config.credentials (integration_id snapshot)
+    crate::credential::active_entry(config.credentials, (integration_id snapshot))
   ;
   let configured_secret =
     first_some
       [
         crate::option::map
-          (|secret| (secret, `Api_key))
-          (match json_string_field "apiKey" settings /*RT-TODO with*/
-           Some secret if /*RT-TODO guard*/ secret != "" => Some secret
-           _: > None);
+          (|secret| (secret, Api_key))
+          (match json_string_field "apiKey" settings {
+           Some(secret) if secret != "" => Some(secret),
+           _ => None),
+          }
         crate::option::map
-          (|secret| (secret, `Bearer))
-          (match json_string_field "authToken" settings /*RT-TODO with*/
-           Some secret if /*RT-TODO guard*/ secret != "" => Some secret
-           _: > None);
+          (|secret| (secret, Bearer))
+          (match json_string_field "authToken" settings {
+           Some(secret) if secret != "" => Some(secret),
+           _ => None),
+          }
         crate::option::map
-          (|secret| (secret, `Bearer))
-          (match json_string_field "accessToken" settings /*RT-TODO with*/
-           Some secret if /*RT-TODO guard*/ secret != "" => Some secret
-           _: > None);
+          (|secret| (secret, Bearer))
+          (match json_string_field "accessToken" settings {
+           Some(secret) if secret != "" => Some(secret),
+           _ => None),
+          }
         crate::option::map
-          (|secret| (secret, `Api_key))
-          (match json_string_field "gatewayApiKey" settings /*RT-TODO with*/
-           Some secret if /*RT-TODO guard*/ secret != "" => Some secret
-           _: > None);
+          (|secret| (secret, Api_key))
+          (match json_string_field "gatewayApiKey" settings {
+           Some(secret) if secret != "" => Some(secret),
+           _ => None),
+          }
       ]
   ;
   // settings.apiKey: false is explicit keyless (keyless-auth.test.ts):
 // no credential/env/configured secret is sent; caller headers stay.
-  let explicit_keyless = json_field "apiKey" settings = Some (crate::json::bool false) ;
+  let explicit_keyless = json_field "apiKey" settings = Some(crate::json::bool(false)) ;
   let keyless =
     explicit_keyless
     || provider.activation = crate::models_catalog::enabled
@@ -716,58 +747,60 @@ pub fn resolve_auth<T0, T1, T2, T3, T4>(config: T0, snapshot: T1, model: T2, rou
                (|cost, :, crate::models_catalog::cost| cost.input > 0.0)
                model.crate::models_catalog::cost))
   ;
-  if explicit_keyless { /*RT-TODO if-then*/ Ok (crate::provider_transport::no_auth, Keyless, None)
-  } else { /*RT-TODO else*/ if provider.identity != None { /*RT-TODO if-then*/
+  if explicit_keyless { Ok(crate::provider_transport::no_auth, Keyless, None)
+  } else { if provider.identity != None {
     // A provider naming an identity sends the identity token
 // (identity_apply fills it); a saved key/env/configured
 // secret is never sent and none is required, and the
 // connection carries no credentialID.
     Ok
       ( crate::provider_transport::no_auth,
-        Identity_token (crate::option::get provider.identity),
+        Identity_token (crate::option::get(provider.identity)),
         None )
-  } else { /*RT-TODO else*/
-  match credential /*RT-TODO with*/
-  Some entry => (
-      match resolved_credential_value config entry /*RT-TODO with*/
-      Err _ as error => error
-      Ok value => (
-      match value /*RT-TODO with*/
-      crate::credential::key { key; _ } if /*RT-TODO guard*/ key != "" =>
+  } else {
+  match credential {
+  Some(entry) => (
+      match resolved_credential_value config entry {
+      Err _ as error => error,
+      Ok(value) => (,
+      }
+      match value {
+      crate::credential::key { key, _ } if key != "" =>
           Ok
-            ( auth_for_secret /*RT-TODO label*/ provider_id: provider.id route key,
+            ( auth_for_secret , provider.id route key,
               Stored_credential entry.id,
-              Some entry.id )
-      crate::credential::o_auth { access; _ } if /*RT-TODO guard*/ access != "" =>
+              Some(entry.id) ),
+      crate::credential::o_auth { access, _ } if access != "" =>
           Ok
-            ( crate::provider_transport::api_key access,
+            ( crate::provider_transport::api_key(access),
               Stored_credential entry.id,
-              Some entry.id )
-      crate::credential::external _ if /*RT-TODO guard*/ keyless =>
-          Ok (crate::provider_transport::no_auth, Keyless, Some entry.id)
-      _: >
+              Some(entry.id) ),
+      crate::credential::external(_, if, keyless) =>
+          Ok(crate::provider_transport::no_auth, Keyless, Some(entry.id)),
+      _ =>
           Err
-            (make_provider_error /*RT-TODO label*/ type_: "provider.auth"
-               /*RT-TODO label*/ message: "Authorization failed" ())))
+            (make_provider_error , "provider.auth"
+               , "Authorization failed" ()))),
+      },
   None => (
       let environment =
-        crate::provider_env::credential_env_names provider.id snapshot.environment
+        crate::provider_env::credential_env_names(provider.id, snapshot.environment)
       ;
-      match crate::provider_env::lookup /*RT-TODO label*/ getenv: config.getenv environment /*RT-TODO with*/
-      Some (name, secret) =>
-          Ok (auth_for_secret /*RT-TODO label*/ provider_id: provider.id route secret, Environment name, None)
+      match crate::provider_env::lookup , config.getenv environment {
+      Some((name, secret)) =>
+          Ok(auth_for_secret , provider.id route secret, Environment name, None),
       None => (
-          match configured_secret /*RT-TODO with*/
-          Some (secret, `Api_key) =>
-              Ok (auth_for_secret /*RT-TODO label*/ provider_id: provider.id route secret, Configured_settings, None)
-          Some (secret, `Bearer) =>
+          match configured_secret {
+          Some((secret, Api_key)) =>
+              Ok(auth_for_secret , provider.id route secret, Configured_settings, None),
+          Some((secret, Bearer)) =>
               Ok
-                ( crate::provider_transport::api_key secret,
+                ( crate::provider_transport::api_key(secret),
                   Configured_settings,
-                  None )
+                  None ),
           None =>
-              if keyless { /*RT-TODO if-then*/ Ok (crate::provider_transport::no_auth, Keyless, None)
-              } else { /*RT-TODO else*/
+              if keyless { Ok(crate::provider_transport::no_auth, Keyless, None)
+              } else {
                 Err
                   (model_unavailable provider.id model.id)))
 
@@ -782,111 +815,121 @@ pub fn resolve_auth<T0, T1, T2, T3, T4>(config: T0, snapshot: T1, model: T2, rou
 // plugin sets, openai-compatible, moves). Portkey copies any
 // bearer token into x-portkey-api-key unless one is already
 // there, and keeps Authorization for an open-source gateway.
-}
+          },
+      },
+}}
 
 
+}}}}
 pub fn gateway_header_move<T0, T1, T2, T3, T4, T5>(config: T0, snapshot: T1, package: T2, settings: T3, headers: T4, auth: T5) {
   let provider_id = snapshot.crate::models_catalog::provider::id ;
   let spec =
-    match provider_id /*RT-TODO with*/
-    "kong" => Some crate::provider_plugins::gateway_plugin::kong
-    "bifrost" => Some crate::provider_plugins::gateway_plugin::bifrost
-    "portkey" => Some crate::provider_plugins::gateway_plugin::portkey
-    _: > None
+    match provider_id {
+    "kong" => Some crate::provider_plugins::gateway_plugin::kong,
+    "bifrost" => Some crate::provider_plugins::gateway_plugin::bifrost,
+    "portkey" => Some crate::provider_plugins::gateway_plugin::portkey,
+    _ => None,
+    }
   ;
-  match spec /*RT-TODO with*/
-  None => (headers, auth)
-  Some spec => (
-      match spec.key_header /*RT-TODO with*/
-      None => (headers, auth)
-      Some key_header =>
+  match spec {
+  None => (headers, auth),
+  Some(spec) => (
+      match spec.key_header {
+      None => (headers, auth),
+      Some(key_header) =>
           let lower = crate::string::lowercase_ascii ;
           let header_value name =
             crate::list::find_map
-              (|key,, value|
-                if lower key = name { /*RT-TODO if-then*/ Some (crate::string::trim value) } else { /*RT-TODO else*/ None)
+              (|(key, value)|
+                if lower key == name { Some(crate::string::trim(value)) } else { None)
               headers
           ;
           let bearer_token value =
             let prefix = "bearer " ;
             if
-              crate::string::length value > crate::string::length prefix
-              && lower (crate::string::sub value 0 (crate::string::length prefix)) = prefix
-            { /*RT-TODO if-then*/
+              crate::string::length(value) > crate::string::length(prefix)
+              && lower (crate::string::sub(value, 0, (crate::string::length(prefix)))) = prefix
+            {
               let token =
                 crate::string::trim
-                  (crate::string::sub value (crate::string::length prefix)
-                     (crate::string::length value - crate::string::length prefix))
+                  (crate::string::sub(value, (crate::string::length(prefix)))
+                     (crate::string::length(value) - crate::string::length(prefix)))
               ;
               if
                 token != ""
                 && !(crate::string::exists
                         (|c| c = ' ' || c = '\t' || c = '\r' || c = '\n')
                         token)
-              { /*RT-TODO if-then*/ Some token
-              } else { /*RT-TODO else*/ None
-            } else { /*RT-TODO else*/ None
+              { Some(token)
+              } else { None
+            } else { None
           ;
           // The token the final Authorization header carries: auth
 // replaces any caller value for its own header.
           let auth_authorization, token =
-            match auth /*RT-TODO with*/
-            crate::provider_transport::bearer key => (true, Some key)
-            | crate::provider_transport::api_key { header; prefix; key }
+            match auth {
+            crate::provider_transport::bearer(key) => (true, Some(key)),
+            }
+            | crate::provider_transport::api_key { header, prefix, key }
               if /*RT-TODO guard*/ lower header = "authorization" ->
                 (true, bearer_token (prefix  /*RT-TODO concat*/ +  key))
-            | crate::provider_transport::header (name, key)
+            | crate::provider_transport::header((name, key))
               if /*RT-TODO guard*/ lower name = "authorization" ->
                 (true, bearer_token key)
-            _: >
+            _ =>
                 ( false,
-                  crate::option::bind (header_value "authorization") bearer_token )
+                  crate::option::bind((header_value "authorization"), bearer_token) )
           ;
-          match (provider_id, token) /*RT-TODO with*/
-          _, None => (headers, auth)
-          "portkey", Some token =>
-              if header_value key_header != None { /*RT-TODO if-then*/ (headers, auth)
-              } else { /*RT-TODO else*/ (headers /*RT-TODO append*/ + [ (key_header, token) ], auth)
-          _, Some token =>
+          match (provider_id, token) {
+          _, None => (headers, auth),
+          "portkey", Some(token) =>
+              if header_value key_header != None { (headers, auth)
+              } else { (headers /*RT-TODO append*/ + [ (key_header, token) ], auth),
+          _, Some(token) =>
               let known_keys =
                 let saved =
-                  crate::credential::list config.credentials
+                  crate::credential::list(config.credentials)
                     (integration_id snapshot)
-                  |> crate::list::filter_map (|entry, :, crate::credential::entry|
-                         match entry.value /*RT-TODO with*/
-                         crate::credential::key { key; _ } if /*RT-TODO guard*/ key != "" =>
-                             Some key
-                         _: > None)
+                  |> crate::list::filter_map((|entry, :, crate::credential::entry|)
+                         match entry.value {
+                         crate::credential::key { key, _ } if key != "" =>
+                             Some(key),
+                         _ => None),
+                         }
                 ;
                 let environment =
-                  crate::provider_env::credential_env_names provider_id
+                  crate::provider_env::credential_env_names(provider_id)
                     snapshot.environment
-                  |> crate::list::filter_map config.getenv
-                  |> crate::list::filter (|value| value != "")
+                  |> crate::list::filter_map(config.getenv)
+                  |> crate::list::filter((|value| value != ""))
                 ;
                 let configured =
-                  match json_string_field "apiKey" settings /*RT-TODO with*/
-                  Some key if /*RT-TODO guard*/ key != "" => [ key ]
-                  _: > Vec::new()
+                  match json_string_field "apiKey" settings {
+                  Some(key) if key != "" => [ key ],
+                  _ => Vec::new(),
+                  }
                 ;
                 saved /*RT-TODO append*/ + environment /*RT-TODO append*/ + configured
               ;
               if
-                !(crate::list::mem token known_keys)
+                !(crate::list::mem(token, known_keys))
                 || (provider_id = "kong"
                    && normalize_package package
                       != "@opencode/ai/providers/openai-compatible")
-              { /*RT-TODO if-then*/ (headers, auth)
-              } else { /*RT-TODO else*/
+              { (headers, auth)
+              } else {
                 let headers =
                   crate::list::filter
-                    (|key,, _|
+                    (|(key, _)|
                       lower key != "authorization" && lower key != key_header)
                     headers
                   /*RT-TODO append*/ + [ (key_header, token) ]
                 ;
                 ( headers,
-                  if auth_authorization { /*RT-TODO if-then*/ crate::provider_transport::no_auth
-                  } else { /*RT-TODO else*/ auth ))
-}
+                  if auth_authorization { crate::provider_transport::no_auth
+                  } else { auth )),
+          },
+      },
+}}
 
+}}}}}}

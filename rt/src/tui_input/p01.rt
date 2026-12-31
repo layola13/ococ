@@ -21,27 +21,33 @@
    cells/graphemes via OpenTUI), so combining marks, ZWJ emoji and
    flags move/delete as one unit. */
 
-pub type Mode = Normal | Shell;
-
-pub struct Pasted {
-     text : String; label : String; start : i64; stop : i64 }
-    
+pub type RtAny = String; // RT-TODO: placeholder type
+pub enum Mode {
+    Normal,
+    Shell,
 }
-pub type MentionKind = File | Agent | Skill | Reference;
+
+pub struct Pasted { pub text: String, pub label: String, pub start: i64, pub stop: i64 }
+    
+pub enum MentionKind {
+    File,
+    Agent,
+    Skill,
+    Reference,
+}
 
 pub struct Mention {
-    pub kind: mention_kind,
+    pub kind: MentionKind,
     pub name: String,
     pub start: i64,
     pub stop: i64,
-    pub text: String; /* "@name" as shown */,
+    pub text: String, /* "@name" as shown */
     /* Server path for a reference mention (reference-completion.ts
      resolveReferenceFile): the alias display name resolves under
      the reference root, so the submitted file uri points there,
      not at a same-named path in the project. None for project
      files/agents/skills. */
     pub path: Option<String>,
-}
 
 /* Inline attachment chip (prompt/attachment.ts): [Image N]/[PDF N]
    virtual text in the composer, uri carried to submit files. */
@@ -52,6 +58,7 @@ pub struct Mention {
    label is a mentionless attachment (codec.ts projected prompt:
    mention may be absent, attachment.ts
    preserveMentionlessPromptAttachments keeps it). */
+}
 pub struct FileChip {
     pub uri: String,
     pub name: Option<String>,
@@ -61,14 +68,14 @@ pub struct FileChip {
     pub label: String,
     pub start: i64,
     pub stop: i64,
-}
 
+}
 pub struct HistoryEntry {
     pub text: String,
-    pub mode: mode,
-    pub pasted: pasted list,
-    pub mentions: mention list,
-    pub files: file_chip list,
+    pub mode: Mode,
+    pub pasted: Vec<Pasted>,
+    pub mentions: Vec<Mention>,
+    pub files: Vec<FileChip>,
     /* The prompt-history/stash JSON this entry was read from, when
      it was. parsePromptInfo spreads the parsed object, so a
      history rewrite (load self-heal, trim) writes unknown
@@ -76,37 +83,45 @@ pub struct HistoryEntry {
      above alone dropped them. Entry_to_json returns this
      verbatim while the entry is unchanged and merges its
      unknown fields under the regenerated shape once edited. */
-    pub raw: crate::json::t option,
-}
+    pub raw: Option<crate::json::Json>,
 
+}
 pub fn max_history_entries() {
     50
+
 }
 pub fn draft_retention_min_chars() {
     20
 
 /* --- autocomplete types (autocomplete.tsx AutocompleteOption) --- */
 
+
 }
-pub type OptionKind = OFile | OAgent | OSkill | OReference | OCommand;
+pub enum OptionKind {
+    OFile,
+    OAgent,
+    OSkill,
+    OReference,
+    OCommand,
+}
 
 pub struct CompletionOption {
     pub display: String,
-    pub value: String; /* inserted name/path, without @ or / */,
+    pub value: String, /* inserted name/path, without @ or / */
     pub description: Option<String>,
-    pub kind: option_kind,
+    pub kind: OptionKind,
     pub is_directory: bool,
     pub aliases: Vec<String>,
-    pub queueable: bool; /* server commands */,
-    pub takes_arguments: bool; /* slash commands with arguments */,
-    pub command_id: Option<String>; /* keymap command id (plugin slash) */,
-    pub plugin_owner: Option<String>; /* owning TUI plugin (toggle gate) */,
-    pub server_path: Option<String>; /* reference root / nested entry */,
-}
+    pub queueable: bool, /* server commands */
+    pub takes_arguments: bool, /* slash commands with arguments */
+    pub command_id: Option<String>, /* keymap command id (plugin slash) */
+    pub plugin_owner: Option<String>, /* owning TUI plugin (toggle gate) */
+    pub server_path: Option<String>, /* reference root / nested entry */
 
-pub fn completion_option(description: Option<_>, (is_directory: Option<_>) {
-    false) ?(aliases = [])
-    ?(queueable = false) ?(takes_arguments = false) ?command_id
+}
+pub fn completion_option(description: Option<RtAny>, is_directory: Option<RtAny>) {
+    false) aliases: RtAny
+    queueable: RtAny takes_arguments: RtAny ?command_id
     ?plugin_owner ?server_path kind display value =
   {
     display;
@@ -122,27 +137,32 @@ pub fn completion_option(description: Option<_>, (is_directory: Option<_>) {
     server_path;
   }
 
+
 }
-pub type AutocompleteMode = Reference | Command | Directory;
+pub enum AutocompleteMode {
+    Reference,
+    Command,
+    Directory,
+}
 
 pub struct Autocomplete {
-    pub mode: autocomplete_mode,
-    pub index: i64; /* byte offset of the @ or / trigger */,
+    pub mode: AutocompleteMode,
+    pub index: i64, /* byte offset of the @ or / trigger */
     pub query: String,
-    pub options: completion_option list,
+    pub options: Vec<CompletionOption>,
     pub selected: i64,
-    pub failed: bool; /* directory search failed (file.list error) */,
+    pub failed: bool, /* directory search failed (file.list error) */
     /* autocomplete.tsx confirming: destructive id (a recent
      directory's absolute path) armed by the first ctrl+d */
     pub confirming: Option<String>,
-}
 
+}
 pub struct Candidates {
-    pub files: completion_option list; /* already fuzzy-ranked by file search */,
-    pub agents: completion_option list,
-    pub skills: completion_option list,
-    pub references: completion_option list,
-    pub commands: completion_option list,
+    pub files: Vec<CompletionOption>, /* already fuzzy-ranked by file search */
+    pub agents: Vec<CompletionOption>,
+    pub skills: Vec<CompletionOption>,
+    pub references: Vec<CompletionOption>,
+    pub commands: Vec<CompletionOption>,
     /* location directory for /cd argument completion
      (directory-completion.ts); "" = process cwd */
     pub directory_root: String,
@@ -157,9 +177,9 @@ pub struct Candidates {
      non-file option does (a reference alias's path lives on the
      part insertPart records, not on the option); file options
      are pre-ranked and untouched (par462). */
-    pub frecency: (String * f64 * f64) list,
-}
+    pub frecency: Vec<(String , f64 , f64)>,
 
+}
 pub fn no_candidates() {
   {
     files = [];
@@ -175,47 +195,48 @@ pub fn no_candidates() {
 /* Undo/redo snapshot: OpenTUI restores the deleted chip's extmark
    with its data (prompt/index.tsx syncExtmarksWithPromptParts), so
    a snapshot carries pasted/mention chips, not just text+cursor. */
+
 }
 pub struct Snapshot {
     pub snap_text: String,
     pub snap_cursor: i64,
-    pub snap_pasted: pasted list,
-    pub snap_mentions: mention list,
-    pub snap_files: file_chip list,
-}
+    pub snap_pasted: Vec<Pasted>,
+    pub snap_mentions: Vec<Mention>,
+    pub snap_files: Vec<FileChip>,
 
+}
 pub struct State {
     pub text: String,
     pub cursor: i64,
-    pub anchor: Option<i64>; /* selection anchor; cursor is the moving end */,
-    pub mode: mode,
-    pub width: i64; /* textarea inner width, for visual-line movement */,
-    pub paste_full: bool; /* config prompt.paste = "full" */,
-    pub pasted: pasted list,
-    pub mentions: mention list,
-    pub files: file_chip list,
-    pub history: history_entry list; /* chronological */,
-    pub history_index: i64; /* 0 = draft, negative = into history */,
-    pub draft: history_entry option,
-    pub undo: snapshot list,
-    pub redo: snapshot list,
-    pub autocomplete: autocomplete option,
-    pub dismissed: Option<String>; /* value at which autocomplete was dismissed */,
-    pub goal_col: Option<i64>; /* remembered column for up/down */,
+    pub anchor: Option<i64>, /* selection anchor; cursor is the moving end */
+    pub mode: Mode,
+    pub width: i64, /* textarea inner width, for visual-line movement */
+    pub paste_full: bool, /* config prompt.paste = "full" */
+    pub pasted: Vec<Pasted>,
+    pub mentions: Vec<Mention>,
+    pub files: Vec<FileChip>,
+    pub history: Vec<HistoryEntry>, /* chronological */
+    pub history_index: i64, /* 0 = draft, negative = into history */
+    pub draft: Option<HistoryEntry>,
+    pub undo: Vec<Snapshot>,
+    pub redo: Vec<Snapshot>,
+    pub autocomplete: Option<Autocomplete>,
+    pub dismissed: Option<String>, /* value at which autocomplete was dismissed */
+    pub goal_col: Option<i64>, /* remembered column for up/down */
     /* draft-stash.ts restored: prompts an undo/revert appended,
      oldest first, as (text, byte offset append_entry put it at),
      so redo takes back exactly those segments */
-    pub restored: (String * i64) list,
+    pub restored: Vec<(String , i64)>,
     /* /cxu-tips (user 2026-12-26, T3 Code prompt prediction):
      ghost-text prompt suggestion from history + common phrases,
      Tab accepts. Off unless cli.json "tips": true (cxu plugin
      writes it; core syncs the flag, first frame never waits). */
     pub tips: bool,
-    pub hint_state: Vec<String>; /* slash ghost context: goal:paused etc */,
-}
+    pub hint_state: Vec<String>, /* slash ghost context: goal:paused etc */
 
-pub fn create((width: Option<_>) {
-    80) ?(paste_full = false) ?(history = []) () =
+}
+pub fn create(width: Option<RtAny>) {
+    80) paste_full: RtAny history: RtAny () =
   {
     text = "";
     cursor = 0;
@@ -239,17 +260,20 @@ pub fn create((width: Option<_>) {
     hint_state = [];
   }
 
+
 }
-pub fn of_text(width: Option<_>, paste_full: Option<_>, history: Option<_>, text: _) {
-  let mut s = create ?width ?paste_full ?history ();
+pub fn of_text(width: Option<RtAny>, paste_full: Option<RtAny>, history: Option<RtAny>, text: RtAny) {
+  let s = create ?width ?paste_full ?history ();
   { s { // RT-TODO: with text; cursor = String::length text }
 
 /* A fresh composer in place of [state] (ref.set/reset, stash
    restore, fork/undo restore): the prompt history provider and
    the prompt.paste config live outside the composer in the
    original, so replacing the draft keeps both. */
-}
-pub fn fresh(state: _) {
+
+
+}}}
+pub fn fresh(state: RtAny) {
   {
     (create /*~*/width: state.width /*~*/paste_full: state.paste_full
        /*~*/history: state.history ())
@@ -260,69 +284,84 @@ pub fn fresh(state: _) {
 
 /* --- UTF-8 helpers --- */
 
-}
-pub fn cp_len(s: _, i: _) {
-  let mut c = u8::code s[i];
+
+
+}}
+pub fn cp_len(s: RtAny, i: RtAny) {
+  let c = u8::code s[i];
   if c < 0x80 { 1 } else { if c < 0xE0 { 2 } else { if c < 0xF0 { 3 } else { 4
 
-}
-pub fn cp_at(s: _, i: _) {
-  let mut c = u8::code s[i];
+
+
+}}}}
+pub fn cp_at(s: RtAny, i: RtAny) {
+  let c = u8::code s[i];
   if c < 0x80 { c
   } else { if c < 0xE0 { ((c & 0x1F) << 6) | (u8::code s[i + 1] & 0x3F)
   } else { if c < 0xF0 {
     ((c & 0x0F) << 12)
-    ((u8::code s[i + 1] & 0x3F) << 6)
+    (u8: :code s[i + 1] & 0x3F << 6)
     (u8::code s[i + 2] & 0x3F)
   } else {
     ((c & 0x07) << 18)
-    ((u8::code s[i + 1] & 0x3F) << 12)
-    ((u8::code s[i + 2] & 0x3F) << 6)
+    (u8: :code s[i + 1] & 0x3F << 12)
+    (u8: :code s[i + 2] & 0x3F << 6)
     (u8::code s[i + 3] & 0x3F)
 
-}
-pub fn next_cp(s: _, i: _) {
+
+
+}}}}
+pub fn next_cp(s: RtAny, i: RtAny) {
     min (String::length s) (i + cp_len s i)
 
+
 }
-pub fn prev_cp(s: _, i: _) {
-  let go = |j| { if j <= 0 || u8::code s[j] & 0xC0 != 0x80 { j } else { go (j - 1) in };
+pub fn prev_cp(s: RtAny, i: RtAny) {
+  pub fn go(j: RtAny) { if j <= 0 || u8::code s[j] & 0xC0 != 0x80 { j } else { go (j - 1) }
   go (i - 1)
 
 /* Grapheme-cluster boundaries for cursor movement/deletion.
    Code-point steps landed inside combining sequences, ZWJ emoji
    and regional-indicator flags, so left/backspace split clusters
    (the 2.6.1 non-ASCII input crash class). */
-}
-pub fn prev_grapheme(s: _, i: _) {
-  let mut i = max 0 (min i (String::length s));
+
+
+}}
+pub fn prev_grapheme(s: RtAny, i: RtAny) {
+  let i = max 0 (min i (String::length s));
   if i = 0 { 0
   } else {
     let mut prefix = String::sub s 0 i;
-    match list::rev (crate::tui_util::graphemes prefix) {
+    Vec<Match>::rev (crate::tui_util::graphemes prefix) {
     [] => 0
     | last /*RT-TODO: cons ::*/ , _ => i - String::length last
 
-}
-pub fn next_grapheme(s: _, i: _) {
-  let mut i = max 0 (min i (String::length s));
+
+
+}}}
+pub fn next_grapheme(s: RtAny, i: RtAny) {
+  let i = max 0 (min i (String::length s));
   if i >= String::length s { String::length s
   } else {
     match crate::tui_util::graphemes (String::sub s i (String::length s - i)) {
     [] => String::length s
     | first /*RT-TODO: cons ::*/ , _ => i + String::length first
 
-}
-pub fn cp_count(s: _) {
-  let go = |i, acc| { if i >= String::length s { acc } else { go (next_cp s i) (acc + 1) in };
+
+
+}}}
+pub fn cp_count(s: RtAny) {
+  pub fn go(i: RtAny, acc: RtAny) { if i >= String::length s { acc } else { go (next_cp s i) (acc + 1) }
   go 0 0
 
 /* JS String.length: UTF-16 code units. The original's paste-fold
    (> 150) and draft-retention (>= 20) thresholds measure this,
    so an astral character counts 2, not 1 code point. */
-}
-pub fn utf16_length(s: _) {
-  let go = |i, acc| {  };
+
+
+}}
+pub fn utf16_length(s: RtAny) {
+  pub fn go(i: RtAny, acc: RtAny) {  };
     if i >= String::length s { acc
     } else { go (next_cp s i) (acc + if cp_at s i >= 0x10000 { 2 } else { 1)
   go 0 0
@@ -330,18 +369,21 @@ pub fn utf16_length(s: _) {
 /* JS /\s/ and String.trim (prompt/display.ts triggers,
    submitInner trim, description collapse): NBSP, U+3000 and
    U+FEFF count; U+0085 (NEL, Rust White_Space) does not. */
-}
-pub fn is_whitespace_cp(cp: _) {
+
+
+}}}
+pub fn is_whitespace_cp(cp: RtAny) {
   (cp >= 0x09 && cp <= 0x0D)
   || cp = 0x20 || cp = 0xA0 || cp = 0x1680
   || (cp >= 0x2000 && cp <= 0x200A)
   || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F
   || cp = 0x3000 || cp = 0xFEFF
 
+
 }
-pub fn trim_unicode(s: _) {
-  let mut n = String::length s;
-  let first = |i| {  };
+pub fn trim_unicode(s: RtAny) {
+  let n = String::length s;
+  pub fn first(i: RtAny) {  };
     if i < n && is_whitespace_cp (cp_at s i) { first (next_cp s i) } else { i
   let last = |i| {  };
     if i > 0 {
@@ -352,9 +394,11 @@ pub fn trim_unicode(s: _) {
   let mut b = max a (last n);
   String::sub s a (b - a)
 
-}
-pub fn trim_end_unicode(s: _) {
-  let last = |i| {  };
+
+
+}}}}
+pub fn trim_end_unicode(s: RtAny) {
+  pub fn last(i: RtAny) {  };
     if i > 0 {
       let mut j = prev_cp s i;
       if is_whitespace_cp (cp_at s j) { last j } else { i
@@ -363,21 +407,23 @@ pub fn trim_end_unicode(s: _) {
 
 /* split_whitespace().join(" "): description rows collapse every
    Unicode whitespace run, edges dropped. */
-}
-pub fn collapse_whitespace(s: _) {
-  let mut buf = buffer::create (String::length s);
-  let mut pending = ref false;
-  let go = |i| {  };
+
+
+}}}
+pub fn collapse_whitespace(s: RtAny) {
+  let buf = buffer::create (String::length s);
+  let pending = ref false;
+  pub fn go(i: RtAny) {  };
     if i < String::length s {
       let mut j = next_cp s i;
       if is_whitespace_cp (cp_at s i) { {
         if buffer::length buf > 0 { pending = true;
         go j
-}
+
       } else { {
         if *pending { buffer::add_char buf b' ';
         pending = false;
-        buffer::add_substring buf s i (j - i);
+        buffer::add_substring buf s i (j - i),
         go j
       }
   go 0;
@@ -391,23 +437,28 @@ pub fn collapse_whitespace(s: _) {
    ranges directory names usually meet. Fuzzy.lowercase_string
    already carries the full table (U+0130 multi-codepoint and
    the Final_Sigma condition included), so delegate. */
-pub fn lowercase_unicode(s: _) {
+
+}}}}}}
+pub fn lowercase_unicode(s: RtAny) {
     crate::fuzzy::lowercase_string s
 
 /* Display width of a byte range, measured as the renderer does
    (Tui_util grapheme widths): combining marks and ZWJ sequences
    count once, so up/down goal columns agree with the painted
    cursor. */
+
 }
-pub fn text_width_range(s: _, a: _, b: _) {
+pub fn text_width_range(s: RtAny, a: RtAny, b: RtAny) {
   crate::tui_util::string_width (String::sub s a (b - a))
 
-}
-pub fn is_space_cp(cp: _) {
-    cp = 0x20 || cp = 0x09 || cp = 0x0A || cp = 0x0D
 
 }
-pub fn is_word_cp(cp: _) {
+pub fn is_space_cp(cp: RtAny) {
+    cp = 0x20 || cp = 0x09 || cp = 0x0A || cp = 0x0D
+
+
+}
+pub fn is_word_cp(cp: RtAny) {
   (cp >= 0x30 && cp <= 0x39)
   || (cp >= 0x41 && cp <= 0x5A)
   || (cp >= 0x61 && cp <= 0x7A)
@@ -415,45 +466,55 @@ pub fn is_word_cp(cp: _) {
 
 /* --- line geometry --- */
 
-}
-pub fn line_start(s: _, i: _) {
-  let go = |j| { if j <= 0 || s[j - 1] = b'\n' { j } else { go (j - 1) in };
-  go i
 
 }
-pub fn line_end(s: _, i: _) {
-  let go = |j| { if j >= String::length s || s[j] = b'\n' { j } else { go (j + 1) in };
+pub fn line_start(s: RtAny, i: RtAny) {
+  pub fn go(j: RtAny) { if j <= 0 || s[j - 1] = b'\n' { j } else { go (j - 1) }
+  go i
+
+
+
+}}
+pub fn line_end(s: RtAny, i: RtAny) {
+  pub fn go(j: RtAny) { if j >= String::length s || s[j] = b'\n' { j } else { go (j + 1) }
   go i
 
 /* Visual rows: the same soft wrap the renderer uses
    (Tui_util.wrap_rows: word wrap, hard-break long words), so
    up/down movement, rendering and cursor position agree. */
-}
-pub fn visual_rows(state: _) {
+
+
+}}
+pub fn visual_rows(state: RtAny) {
     crate::tui_util::wrap_rows state.width state.text
 
+
 }
-pub fn visual_row_index(state: _, cursor: _) {
-  let row = |__arg0, _| { crate::tui_util::wrap_cursor state.width state.text cursor in };
+pub fn visual_row_index(state: RtAny, cursor: RtAny) {
+  pub fn row(__arg0: RtAny, _: RtAny) { crate::tui_util::wrap_cursor state.width state.text cursor }
   row
 
+
 }
-pub fn visual_row(state: _, cursor: _) {
-  let mut rows = visual_rows state;
-  let mut index = visual_row_index state cursor;
-  match list::nth_opt rows index {
-  Some row => row
+pub fn visual_row(state: RtAny, cursor: RtAny) {
+  let rows = visual_rows state;
+  let index = visual_row_index state cursor;
+  Vec<Match>::nth_opt rows index {
+  Some(row) => row
   None => (String::length state.text, String::length state.text)
 
-}
-pub fn visual_col(state: _, cursor: _) {
-  let _ = |__arg0, col| { crate::tui_util::wrap_cursor state.width state.text cursor in };
+
+
+}}
+pub fn visual_col(state: RtAny, cursor: RtAny) {
+  pub fn _(__arg0: RtAny, col: RtAny) { crate::tui_util::wrap_cursor state.width state.text cursor }
   col
 
+
 }
-pub fn offset_at_visual_col(state: _, row_start: _, row_end: _, col: _) {
-  let mut s = state.text;
-  let go = |i, acc| {  };
+pub fn offset_at_visual_col(state: RtAny, row_start: RtAny, row_end: RtAny, col: RtAny) {
+  let s = state.text;
+  pub fn go(i: RtAny, acc: RtAny) {  };
     if i >= row_end || acc >= col { i
     } else {
       let mut j = min row_end (next_grapheme s i);
@@ -465,9 +526,11 @@ pub fn offset_at_visual_col(state: _, row_start: _, row_end: _, col: _) {
 
 /* An edit replacing [a,b) { // RT-TODO: with [len] bytes: chips fully before stay, chips
    after shift, overlapping chips are dropped (their extmark text changed). */
-}
-pub fn adjust_range(a: _, b: _, len: _, __arg3: _ /*RT-TODO: pattern (start, stop)*/) {
-  if stop <= a { Some (start, stop)
+
+
+}}}
+pub fn adjust_range(a: RtAny, b: RtAny, len: RtAny, __arg3: RtAny /*RT-TODO: pattern (start, stop)*/) {
+  if stop <= a { Some (start, Stop)
   } else { if start >= b {
     let mut shift = len - (b - a);
     Some (start + shift, stop + shift)
@@ -483,54 +546,62 @@ pub fn adjust_range(a: _, b: _, len: _, __arg3: _ /*RT-TODO: pattern (start, sto
    it lands. Files are the exception:
    preserveMentionlessPromptAttachments keeps a mentionless
    attachment in place through any edit. */
-}
-pub fn sync_keeps_mention(m: mention) {
+
+
+}}}
+pub fn sync_keeps_mention(m: Mention) {
   !(m.text = "" && (m.kind = Agent || m.kind = Skill))
 
+
 }
-pub fn adjust_chips(state: _, a: _, b: _, len: _) {
-  let mut pasted = 
+pub fn adjust_chips(state: RtAny, a: RtAny, b: RtAny, len: RtAny) {
+  let mut pasted =
     list::filter_map
-      (fun (p : pasted) ->
+      (|p : pasted|
         if p.label = "" { None
         } else {
           match adjust_range a b len (p.start, p.stop) {
-          Some (start, stop) => Some { p { // RT-TODO: with start; stop }
+          Some (start, Stop) => Some { p { // RT-TODO: with start; stop }
           None => None)
       state.pasted
   let mut mentions = 
     list::filter_map
-      (fun (m : mention) ->
+      (|m : mention|
         if !(sync_keeps_mention m) { None
-        } else { if m.text = "" { Some m
+        } else { if m.text = "" { Some(m)
         } else {
           match adjust_range a b len (m.start, m.stop) {
-          Some (start, stop) => Some { m { // RT-TODO: with start; stop }
+          Some (start, Stop) => Some { m { // RT-TODO: with start; stop }
           None => None)
       state.mentions
   let mut files = 
     list::filter_map
-      (fun (f : file_chip) ->
-        if f.label = "" { Some f
+      (|f : file_chip|
+        if f.label = "" { Some(f)
         } else {
           match adjust_range a b len (f.start, f.stop) {
-          Some (start, stop) => Some { f { // RT-TODO: with start; stop }
+          Some (start, Stop) => Some { f { // RT-TODO: with start; stop }
           None => None)
       state.files
-  (pasted, mentions, files)
+  (pasted, Mentions, Files)
 
 /* --- core edit --- */
 
-}
-pub fn selection_range(state: _) {
+
+
+
+}}}}}}}}}}}}}}
+pub fn selection_range(state: RtAny) {
   match state.anchor {
   None => None
-  Some anchor => 
+  Some(anchor) => 
       if anchor = state.cursor { None
       } else { Some (min anchor state.cursor, max anchor state.cursor)
 
-}
-pub fn selected_text(state: _) {
+
+
+}}}
+pub fn selected_text(state: RtAny) {
   match selection_range state {
   None => ""
   Some (a, b) => String::sub state.text a (b - a)
@@ -545,16 +616,17 @@ pub fn selected_text(state: _) {
    between its ends, and an offset inside a grapheme snaps to
    the boundary before it.  JS slice then clamps an index past
    the (possibly shrunk) result to its length. */
-}
-pub fn expand_tracked(text: _, ranges: _) {
+
+
+}}
+pub fn expand_tracked(text: RtAny, ranges: RtAny) {
   let mut boundaries = 
     let _ = |__arg0, acc| {  };
       list::fold_left
-        (fun (at, acc) grapheme ->
+        (fun (at, Acc) grapheme ->
           let mut next = at + String::length grapheme;
-          (next, next /*RT-TODO: cons ::*/ , acc))
-        (0, [ 0 ]) (crate::tui_util::graphemes text)
-    list::rev acc
+          (next, next /*RT-TODO: cons ::*/ , Acc))
+        (0, [ 0 ]) Vec<(crate::tui_util::graphemes text)>::rev acc
   let offset_index = |offset| {  };
     list::fold_left
       (fun best boundary -> if boundary <= offset { boundary } else { best)
@@ -562,7 +634,7 @@ pub fn expand_tracked(text: _, ranges: _) {
   ranges
   /*RT-TODO: pipe |>*/ list::stable_sort (fun (a, _, _) (b, _, _) -> compare b a)
   /*RT-TODO: pipe |>*/ list::fold_left
-       (fun result (start, stop, part) ->
+       (fun result (start, Stop, Part) ->
          let mut a = offset_index start and b = offset_index stop;
          let mut len = String::length result;
          String::sub result 0 (min a len)
@@ -577,22 +649,26 @@ pub fn expand_tracked(text: _, ranges: _) {
    the selection only partly covers, copies as written. The
    placeholder search is only for a selection spanning other
    renderables, whose text is not the textarea's own. */
-}
-pub fn selected_text_expanded(state: _) {
+
+
+}}
+pub fn selected_text_expanded(state: RtAny) {
   match selection_range state {
   None => ""
   Some (a, b) => 
       let mut parts = 
         list::filter_map
-          (fun (p : pasted) ->
+          (|p : pasted|
             if p.start >= a && p.stop <= b {
               Some (p.start - a, p.stop - a, p.text)
             } else { None)
           state.pasted
       expand_tracked (String::sub state.text a (b - a)) parts
 
-}
-pub fn snapshot_of(state: _) {
+
+
+}}}
+pub fn snapshot_of(state: RtAny) {
   {
     snap_text = state.text;
     snap_cursor = state.cursor;
@@ -601,14 +677,15 @@ pub fn snapshot_of(state: _) {
     snap_files = state.files;
   }
 
+
 }
-pub fn replace(state: _, a: _, b: _, insert: _) {
+pub fn replace(state: RtAny, a: RtAny, b: RtAny, insert: RtAny) {
   if a = b && insert = "" { state
   } else {
   let mut text = 
     String::sub state.text 0 a + insert
     + String::sub state.text b (String::length state.text - b)
-  let pasted = |__arg0, __arg1, files| { adjust_chips state a b (String::length insert) in };
+  let pasted = |__arg0, __arg1, files| { adjust_chips state a b (String::length insert) }
   {
     state { // RT-TODO: with
     text;
@@ -622,20 +699,26 @@ pub fn replace(state: _, a: _, b: _, insert: _) {
     goal_col = None;
   }
 
-}
-pub fn insert_text(state: _, insert: _) {
+
+
+}}}
+pub fn insert_text(state: RtAny, insert: RtAny) {
   match selection_range state {
   Some (a, b) => replace state a b insert
   None => replace state state.cursor state.cursor insert
 
-}
-pub fn delete_range(state: _, a: _, b: _) {
+
+
+}}
+pub fn delete_range(state: RtAny, a: RtAny, b: RtAny) {
     if a = b { state } else { replace state a b ""
 
 /* --- word movement (input.word.forward/backward) --- */
 
-}
-pub fn word_forward(s: _, i: _) {
+
+
+}}
+pub fn word_forward(s: RtAny, i: RtAny) {
   let mut n = String::length s;
   let skip_space = |j| {  };
     if j < n && is_space_cp (cp_at s j) { skip_space (next_cp s j) } else { j
@@ -648,8 +731,10 @@ pub fn word_forward(s: _, i: _) {
   let mut j = skip_space i;
   if j >= n { n } else { if is_word_cp (cp_at s j) { skip_word j } else { skip_punct j
 
-}
-pub fn word_backward(s: _, i: _) {
+
+
+}}}}}}
+pub fn word_backward(s: RtAny, i: RtAny) {
   let skip_space = |j| {  };
     if j > 0 && is_space_cp (cp_at s (prev_cp s j)) { skip_space (prev_cp s j)
     } else { j
@@ -670,11 +755,13 @@ pub fn word_backward(s: _, i: _) {
 
 /* --- history (prompt/history.tsx) --- */
 
-}
-pub fn append_history(state: _, entry: history_entry) {
+
+
+}}}}}}
+pub fn append_history(state: RtAny, entry: HistoryEntry) {
   let mut duplicate = 
-    match list::rev state.history {
-    | last /*RT-TODO: cons ::*/ , _ ->
+    Vec<Match>::rev state.history {
+    last /*RT-TODO: cons ::*/ , _ =>
         /* isDuplicateEntry: JSON.stringify of the whole entry */
         last.text = entry.text && last.mode = entry.mode
         && last.pasted = entry.pasted && last.mentions = entry.mentions
@@ -694,8 +781,10 @@ pub fn append_history(state: _, entry: history_entry) {
    history shrank under it) reads entries.at(index) as undefined,
    so a non-empty prompt is refused but an empty one steps back
    into range instead of sticking forever. */
-}
-pub fn history_move(state: _, direction: _) {
+
+
+}}}}}}}}
+pub fn history_move(state: RtAny, direction: RtAny) {
   let mut next = state.history_index + direction;
   if next < -list::length state.history || next > 0 { None
   } else { if
@@ -703,7 +792,7 @@ pub fn history_move(state: _, direction: _) {
     && state.text != ""
     && (let at = list::length state.history + state.history_index in
         match if at < 0 { None } else { list::nth_opt state.history at {
-        Some entry => entry.text
+        Some(entry) => entry.text
         None => "")
        != state.text
   { None
@@ -722,11 +811,13 @@ pub fn history_move(state: _, direction: _) {
       } else { state.draft
     if next != 0 {
       let mut entry = 
-        list::nth state.history (list::length state.history + next)
+        list::nth state.history (list_::length state.history + next)
       Some (entry, { state { // RT-TODO: with history_index = next; draft })
     } else {
       match draft {
-      Some entry => Some (entry, { state { // RT-TODO: with history_index = 0; draft = None })
+      Some(entry) => Some (entry, { state { // RT-TODO: with history_index = 0; draft = None })
       None => None
 
-}
+
+
+}}}}}}}}}}}}

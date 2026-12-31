@@ -73,7 +73,7 @@ pub fn convert_html_to_markdown(mut html: String) {
             value
         }
     };
-    let mut quote_prefix = || { string_concat("", (list_init((min_generic(8, (quote_depth).clone() /* deref */)), ((|_: String /* RT-TODO: param type */| { "> " }))))) };
+    let mut quote_prefix = || { string_concat("", (list_init((min_generic(8, (quote_depth).clone() /* deref */)), (|_: String /* RT-TODO: param type */| { "> " })))) };
     let mut prefix_quote = || {
         if (((needs_quote_prefix).clone() /* deref */ && ((quote_depth).clone() /* deref */ > 0)) && (!(active_cell).clone() /* deref */)) {
             append((quote_prefix()));
@@ -184,14 +184,14 @@ pub fn convert_html_to_markdown(mut html: String) {
             let mut tildes = 0;
             let mut current_backticks = 0;
             let mut current_tildes = 0;
-            string_iter(((|mut c: String /* RT-TODO: param type */| {
+            string_iter(|mut c: String /* RT-TODO: param type */| {
                 current_backticks = if (c == '`') { ((current_backticks).clone() /* deref */ + 1) }
                 else { 0 };
                 current_tildes = if (c == '~') { ((current_tildes).clone() /* deref */ + 1) }
                 else { 0 };
                 backticks = max_generic((backticks).clone() /* deref */, (current_backticks).clone() /* deref */);
                 tildes = max_generic((tildes).clone() /* deref */, (current_tildes).clone() /* deref */)
-            })), code_text);
+            }, code_text);
             if code.inline {
                 let mut fence = string_make((max_generic(1, (((backticks).clone() /* deref */ + 1)))), '`');
                 flush_space();
@@ -238,7 +238,7 @@ pub fn convert_html_to_markdown(mut html: String) {
                             else { "\n" }),
                             fence)));
                             let mut value = if (quote == "") { candidate }
-                                                        else { string_concat("\n", list_map(((|mut line: String| { string_cat(quote, line) })),
+                                                        else { string_concat("\n", list_map(|mut line: String| { string_cat(quote, line) },
                                 string_split_on_char('\n', candidate))) };
                             let mut value_bytes = string_length(value);
                             if (((output_bytes_stub).clone() /* deref */ + value_bytes) <= content_bytes) { append_raw(value); block() }
@@ -383,14 +383,14 @@ pub fn convert_html_to_markdown(mut html: String) {
                                 (match ((active_link).clone() /* deref */, (active_code).clone() /* deref */) {
                                     (Some(link), Some(code)) if code.inline => {
                                         ( {
-                                            let mut parent = find_frame(((|mut candidate: String| {
+                                            let mut parent = find_frame(|mut candidate: String| {
                                                 ((match candidate.link {
                                                     Some(candidate_link) => { (candidate_link == link) },
                                                     None => { false }
                                                 }) && match candidate.link_code { Some(candidate_code) => { (candidate_code == code) },
                                                     None => { false }
                                                 })
-                                            })));
+                                            });
                                             match parent {
                                                 Some(parent) => {
                                                     finish_code(code);
@@ -431,10 +431,10 @@ pub fn convert_html_to_markdown(mut html: String) {
                                         (match (active_link).clone() /* deref */ {
                                             Some(link) => {
                                                 if (link_open).clone() /* deref */ { close_link(link); };
-                                                (match find_frame(((|mut candidate: String| {
+                                                (match find_frame(|mut candidate: String| {
                                                                                                         match candidate.link { Some(candidate_link) => { (candidate_link == link) },
                                                         None => { false } }
-                                                }))) { Some(parent) => { parent.link = None },
+                                                }) { Some(parent) => { parent.link = None },
                                                     None => { () }
                                                 });
                                                 active_link = None;
@@ -549,10 +549,10 @@ pub fn convert_html_to_markdown(mut html: String) {
     let mut normalize_cell = |mut value: String /* RT-TODO: param type */| {
         let mut value = trim_js((replace_ws_runs(value, " ")));
         let mut buf = buffer_create(((string_length(value) + 4)));
-        string_iteri(((|mut i: i64, mut c: String /* RT-TODO: param type */| {
+        string_iteri(|mut i: i64, mut c: String /* RT-TODO: param type */| {
             if ((c == '|') && (((i == 0) || (string_get(value, (i - 1)) != '\\')))) { buffer_add_char(buf, '\\'); };
             buffer_add_char(buf, c)
-        })), value);
+        }, value);
         buffer_contents(buf)
     };
     let mut on_close = |mut name: String| {
@@ -729,7 +729,7 @@ pub fn convert_html_to_markdown(mut html: String) {
                                                                 /* RT-TODO: cons pattern */ [first, _ @ ..] => { list_length(first) },
                                                                 [] => { 0 }
                                                             };
-                                                                                                                        let mut rectangular = ((width > 0) && list_for_all(((|mut row: i64| { (list_length(row) == width) })),
+                                                                                                                        let mut rectangular = ((width > 0) && list_for_all(|mut row: i64| { (list_length(row) == width) },
                                                                 rows));
                                                             if (loose != "") { append(loose); block(); };
                                                                                                                         (match table.caption { Some(caption) if (caption != "") => { append(caption); block() },
@@ -741,27 +741,27 @@ pub fn convert_html_to_markdown(mut html: String) {
                                                                 pending_indent = "";
                                                                 {
                                                                                                                                         let mut separator = string_concat("",
-                                                                        (list_init(width, ((|_: String /* RT-TODO: param type */| {
+                                                                        (list_init(width, (|_: String /* RT-TODO: param type */| {
                                                                         " --- |"
-                                                                    })))));
+                                                                    }))));
                                                                     (match rows {
                                                                         /* RT-TODO: cons pattern */ [first, rest @ ..] => {
                                                                                                                                                         append((string_cat(prefix,
                                                                                 string_cat("| ", string_cat(string_concat(" | ", first), string_cat(" |\n", string_cat(prefix, string_cat("|", separator))))))));
-                                                                            list_iter(((|mut row: i64| {
+                                                                            list_iter(|mut row: i64| {
                                                                                                                                                                 append((string_cat("\n",
                                                                                     string_cat(prefix, string_cat("| ", string_cat(string_concat(" | ", row), " |"))))))
-                                                                            })), rest)
+                                                                            }, rest)
                                                                         },
                                                                         [] => { () }
                                                                     })
                                                                 }
                                                             }
                                                             else {
-                                                                list_iteri(((|mut index: i64, mut row: i64| {
+                                                                list_iteri(|mut index: i64, mut row: i64| {
                                                                     if (index > 0) { block(); };
                                                                     append((string_concat(" | ", row)))
-                                                                })), rows)
+                                                                }, rows)
                                                             }
                                                         },
                                                         None => { () }
@@ -783,11 +783,11 @@ pub fn convert_html_to_markdown(mut html: String) {
             }
         }
     };
-    list_iter(((|__arg: String /* RT-TODO: param type */| match __arg {
+    list_iter(|__arg: String /* RT-TODO: param type */| match __arg {
         Open_tag((name, attrs, _)) => { on_open(name, attrs) },
         Close_tag(name) => { on_close(name) },
         Html_text(value) => { on_text(value) }
-    })), (html_events(html)));
+    }, (html_events(html)));
     {
         let mut normalize_prose = |mut pending: String /* RT-TODO: param type */| {
             let mut buf = buffer_create((string_length(pending)));
@@ -861,7 +861,7 @@ pub fn convert_html_to_markdown(mut html: String) {
                     go(0)
                 };
                 let mut lines = array_of_list((string_split_on_char('\n', collapsed)));
-                string_concat("\n", array_to_list(array_mapi(((|mut index: i64, mut line: String| {
+                string_concat("\n", array_to_list(array_mapi(|mut index: i64, mut line: String| {
                     if (line != "") { line }
                     else {
                         let mut before = if (index > 0) { quote_len(lines[((index - 1)) as usize].clone()) }
@@ -871,10 +871,10 @@ pub fn convert_html_to_markdown(mut html: String) {
                         if (((before == 0) || (after == 0)) || (before == after)) { line }
                         else {
                             let mut depth = (min_generic(before, after) / 2);
-                            string_concat(" ", (list_init(depth, ((|_: String /* RT-TODO: param type */| { ">" })))))
+                            string_concat(" ", (list_init(depth, (|_: String /* RT-TODO: param type */| { ">" }))))
                         }
                     }
-                })), lines)))
+                }, lines)))
             }
         };
         let mut normalized = buffer_create(1024);

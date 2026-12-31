@@ -391,7 +391,7 @@ pub fn permission_shift<T0, T1>(state: T0, dir: T1) {
                         __arg: T0) {  match __arg { [] => { 0 }, [option, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (option == state.selected) => { i },
                             [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { index(((i + 1)),
                                 rest) } } } /*RT-TODO: recursive local fn captures*/ { let len = (options.len() as i64);
-                        { let next = options[((((index(0, options) + dir) + len))(mod_, len)) as usize].clone();
+                        { let next = options[(((((index(0, options) + dir) + len)) % len)) as usize].clone();
                             super::MenuState { selected: next, ..state.clone() } } } } } } }
 }
 

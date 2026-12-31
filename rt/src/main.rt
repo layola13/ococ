@@ -340,29 +340,28 @@ fn valid_mb(mb: &str) -> bool {
     match mb.parse::<i64>() {
         Ok(n) => n > 0,
         Err(_) => false,
-    }
-}
+}}
 
 fn strip_mem(acc: Vec<String>, args: &[String]) -> Vec<String> {
     if args.len() >= 2 && args[0] == "--mem" && valid_mb(&args[1]) {
         std::env::set_var("OPENCODE_MEM", &args[1]);
         return strip_mem(acc, &args[2..]);
-    }
+}
     if !args.is_empty() {
         let a = &args[0];
         if a.len() > 6 && &a[..6] == "--mem=" && valid_mb(&a[6..]) {
             std::env::set_var("OPENCODE_MEM", &a[6..]);
             return strip_mem(acc, &args[1..]);
-        }
+}
         if a == "--" {
             let mut out: Vec<String> = acc.into_iter().rev().collect();
             out.extend(args.iter().cloned());
             return out;
-        }
-        let mut acc = acc;
+}
+        let mut = |acc| acc;
         acc.push(a.clone());
         return strip_mem(acc, &args[1..]);
-    }
+}
     acc.into_iter().rev().collect()
 }
 
@@ -374,7 +373,7 @@ fn main() {
     let argv: Vec<String> = if raw.is_empty() {
         raw
     } else {
-        let mut v = vec![raw[0].clone()];
+        let mut = |v| vec![raw[0].clone()];
         v.extend(strip_mem(Vec::new(), &raw[1..]));
         v
     };
@@ -396,5 +395,4 @@ fn main() {
         std::process::exit(crate::pty::persistent::daemon_main(argv[1..].to_vec()));
     } else {
         std::process::exit(crate::cli::run(argv));
-    }
-}
+}}

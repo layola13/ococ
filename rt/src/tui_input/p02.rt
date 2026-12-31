@@ -1,4 +1,5 @@
-pub fn apply_history_entry(state: _, entry: history_entry, cursor_at_end: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn apply_history_entry(state: RtAny, entry: HistoryEntry, cursor_at_end: RtAny) {
   {
     state { // RT-TODO: with
     text = entry.text;
@@ -24,10 +25,12 @@ pub fn apply_history_entry(state: _, entry: history_entry, cursor_at_end: _) {
    (composer.set gotoBufferEnd). The append is recorded for redo
    unless [redoable] is false (a fork's restored prompt, a queued
    undo: no revert is staged for redo to take back). */
-}
-pub fn append_entry((redoable: Option<_>) {
-    true) state (entry : history_entry) =
-  let mut offset = 
+
+
+}}}
+pub fn append_entry(redoable: Option<RtAny>) {
+    true) state (entry : HistoryEntry) =
+  let mut offset =
     if state.text = "" { 0 } else { String::length state.text + 2
   /* appendPrompt shifts every mention that is present, empty
      text included; only an absent mention stays. Absent is the
@@ -52,7 +55,7 @@ pub fn append_entry((redoable: Option<_>) {
     pasted =
       state.pasted
       /*RT-TODO: list append @*/ + list::map
-          (fun (p : pasted) ->
+          (|p : pasted|
             { p { // RT-TODO: with start = p.start + offset; stop = p.stop + offset })
           entry.pasted;
     mentions = state.mentions /*RT-TODO: list append @*/ + list::map shift_mention entry.mentions;
@@ -67,7 +70,7 @@ pub fn append_entry((redoable: Option<_>) {
     redo = [];
     restored =
       (if redoable && entry.text != "" {
-         state.restored /*RT-TODO: list append @*/ + [ (entry.text, offset) ]
+         state.restored /*RT-TODO: list append @*/ + [ (entry.text, Offset) ]
        } else { state.restored);
   }
 
@@ -80,8 +83,11 @@ pub fn append_entry((redoable: Option<_>) {
    inside the removed range go with it; later chips shift left
    by the removed span. A removal is a composer.set: cursor at
    the end, history navigation reset. */
-}
-pub fn remove_restored_at(state: _, text: _, at: _) {
+
+
+
+}}}}}}}}}}}}}
+pub fn remove_restored_at(state: RtAny, text: RtAny, at: RtAny) {
   let mut n = String::length state.text and m = String::length text;
   if
     text = "" || at < 0 || at + m > n
@@ -116,11 +122,10 @@ pub fn remove_restored_at(state: _, text: _, at: _) {
     let mut boundaries = 
       let _ = |__arg0, acc| {  };
         list::fold_left
-          (fun (at, acc) grapheme ->
+          (fun (at, Acc) grapheme ->
             let mut next = at + String::length grapheme;
-            (next, next /*RT-TODO: cons ::*/ , acc))
-          (0, [ 0 ]) (crate::tui_util::graphemes state.text)
-      list::rev acc
+            (next, next /*RT-TODO: cons ::*/ , Acc))
+          (0, [ 0 ]) Vec<(crate::tui_util::graphemes state.text)>::rev acc
     let move = |offset| {  };
       let mut old_index = 
         list::fold_left
@@ -132,7 +137,7 @@ pub fn remove_restored_at(state: _, text: _, at: _) {
       if index >= 0 { min index len } else { max (len + index) 0
     let shift_range = |range_start, range_stop| {  };
       if range_start < stop && range_stop > start { None
-      } else { if range_start < start { Some (range_start, range_stop)
+      } else { if range_start < start { Some (range_start, RangeStop)
       } else { Some (move range_start, move range_stop)
     {
       state { // RT-TODO: with
@@ -141,9 +146,9 @@ pub fn remove_restored_at(state: _, text: _, at: _) {
       anchor = None;
       pasted =
         list::filter_map
-          (fun (p : pasted) ->
+          (|p : pasted|
             option::map
-              (fun (start, stop) -> { p { // RT-TODO: with start; stop })
+              (|start, stop| { p { // RT-TODO: with start; stop })
               (shift_range p.start p.stop))
           state.pasted;
       /* removePrompt likewise: a part { // RT-TODO: with no mention stays, a
@@ -152,21 +157,21 @@ pub fn remove_restored_at(state: _, text: _, at: _) {
          (0, 0), as in append_entry */
       mentions =
         list::filter_map
-          (fun (mention : mention) ->
+          (|mention : mention|
             if mention.text = "" && mention.start = 0 && mention.stop = 0
-            { Some mention
+            { Some(mention)
             } else {
               option::map
-                (fun (start, stop) -> { mention { // RT-TODO: with start; stop })
+                (|start, stop| { mention { // RT-TODO: with start; stop })
                 (shift_range mention.start mention.stop))
           state.mentions;
       files =
         list::filter_map
-          (fun (f : file_chip) ->
-            if f.label = "" && f.start = 0 && f.stop = 0 { Some f
+          (|f : file_chip|
+            if f.label = "" && f.start = 0 && f.stop = 0 { Some(f)
             } else {
               option::map
-                (fun (start, stop) -> { f { // RT-TODO: with start; stop })
+                (|start, stop| { f { // RT-TODO: with start; stop })
                 (shift_range f.start f.stop))
           state.files;
       autocomplete = None;
@@ -182,32 +187,38 @@ pub fn remove_restored_at(state: _, text: _, at: _) {
 /* Take back the newest recorded segment { // RT-TODO: with [entry]'s text;
    with no record (never appended here, or already forgotten)
    nothing leaves, as clearRestoredSessionPrompt with no entries. */
-}
-pub fn remove_restored(state: _, entry: history_entry) {
+
+
+}}}}}}}}}}}}}}}}}
+pub fn remove_restored(state: RtAny, entry: HistoryEntry) {
   let take = |acc| { match __arg { // RT-TODO: function };
     [] => None
-    | (text, at) /*RT-TODO: cons ::*/ , rest when text = entry.text ->
-        Some (at, list::rev (list::rev acc /*RT-TODO: list append @*/ + rest))
-    | item /*RT-TODO: cons ::*/ , rest => take (item /*RT-TODO: cons ::*/ , acc) rest
-  match take [] (list::rev state.restored) {
+    (text, At) /*RT-TODO: cons ::*/ , rest when text = entry.text =>
+        Some (at, list_::rev (list_::rev acc /*RT-TODO: list append @*/ + rest))
+    | item /*RT-TODO: cons ::*/ , rest => take (item /*RT-TODO: cons ::*/ , Acc) rest
+  match take [] (list_::rev state.restored) {
   None => state
-  Some (at, restored) => 
+  Some (at, Restored) => 
       remove_restored_at { state { // RT-TODO: with restored } entry.text at
 
 /* clearRestoredSessionPrompt: every recorded segment leaves,
    newest first, and the record is dropped either way. */
-}
-pub fn clear_restored(state: _) {
+
+
+}}}}}}
+pub fn clear_restored(state: RtAny) {
   let mut state = 
     list::fold_left
-      (fun state (text, at) -> remove_restored_at state text at)
-      state (list::rev state.restored)
+      (fun state (text, At) -> remove_restored_at state text at)
+      state (list_::rev state.restored)
   { state { // RT-TODO: with restored = [] }
 
 /* Record a restored segment appended outside append_entry (the
    text-only revert settle), at the offset it was put. */
-}
-pub fn record_restored(state: _, text: _, at: _) {
+
+
+}}}
+pub fn record_restored(state: RtAny, text: RtAny, at: RtAny) {
   if text = "" { state
   } else { { state { // RT-TODO: with restored = state.restored /*RT-TODO: list append @*/ + [ (text, at) ] }
 
@@ -215,20 +226,22 @@ pub fn record_restored(state: _, text: _, at: _) {
    every part whose mention text is non-empty; pasteAttachment /
    pasteText / insertPart create the same marks). A mentionless
    or empty-text part has no mark and steps as plain text. */
-}
-pub fn chip_ranges(state: _) {
+
+
+}}}}
+pub fn chip_ranges(state: RtAny) {
   list::filter_map
-    (fun (p : pasted) ->
+    (|p : pasted|
       if p.label != "" && p.start < p.stop { Some (p.start, p.stop)
       } else { None)
     state.pasted
   /*RT-TODO: list append @*/ + list::filter_map
-      (fun (m : mention) ->
+      (|m : mention|
         if m.text != "" && m.start < m.stop { Some (m.start, m.stop)
         } else { None)
       state.mentions
   /*RT-TODO: list append @*/ + list::filter_map
-      (fun (f : file_chip) ->
+      (|f : file_chip|
         if f.label != "" && f.start < f.stop { Some (f.start, f.stop)
         } else { None)
       state.files
@@ -240,18 +253,19 @@ pub fn chip_ranges(state: _) {
    wrapped over three rows moves before the mention -- down to
    its end, the forward edge. Landing exactly on an edge stays.
    The remembered goal column is the caller's to keep. */
-}
-pub fn snap_vertical(state: _, direction: _, target: _) {
-  match
-    list::filter
-      (fun (start, stop) -> start < target && target < stop)
+
+
+}}}}
+pub fn snap_vertical(state: RtAny, direction: RtAny, target: RtAny) {
+  Vec<Match>::filter
+      (|start, stop| start < target && target < Stop)
       (chip_ranges state)
   { // RT-TODO: with
   [] => target
   ranges => 
       if direction < 0 {
         list::fold_left (fun acc (start, _) -> min acc start) target ranges
-      } else { list::fold_left (fun acc (_, stop) -> max acc stop) target ranges
+      } else { list::fold_left (fun acc (_, Stop) -> max acc stop) target ranges
 
 /* The mouse ending inside a virtual extmark likewise leaves the
    cursor outside it (cli-rs parity extmark-mouse, deviation
@@ -261,11 +275,12 @@ pub fn snap_vertical(state: _, direction: _, target: _) {
    end. Landing exactly on an edge stays. A pasted label's press
    expands it instead (prompt/index.tsx onMouseDown), but a drag
    ending inside one snaps like any other mark. */
-}
-pub fn mouse_snap_nearer(state: _, offset: _) {
-  match
-    list::filter
-      (fun (start, stop) -> start < offset && offset < stop)
+
+
+}}}
+pub fn mouse_snap_nearer(state: RtAny, offset: RtAny) {
+  Vec<Match>::filter
+      (|start, stop| start < offset && offset < Stop)
       (chip_ranges state)
   { // RT-TODO: with
   [] => offset
@@ -273,14 +288,15 @@ pub fn mouse_snap_nearer(state: _, offset: _) {
       let mut start = 
         list::fold_left (fun acc (start, _) -> min acc start) offset ranges
       let mut stop = 
-        list::fold_left (fun acc (_, stop) -> max acc stop) offset ranges
+        list::fold_left (fun acc (_, Stop) -> max acc stop) offset ranges
       if offset - start <= stop - offset { start } else { stop
 
-}
-pub fn mouse_snap_from(state: _, from: _, offset: _) {
-  match
-    list::filter
-      (fun (start, stop) -> start < offset && offset < stop)
+
+
+}}}
+pub fn mouse_snap_from(state: RtAny, from: RtAny, offset: RtAny) {
+  Vec<Match>::filter
+      (|start, stop| start < offset && offset < Stop)
       (chip_ranges state)
   { // RT-TODO: with
   [] => offset
@@ -288,33 +304,36 @@ pub fn mouse_snap_from(state: _, from: _, offset: _) {
       let mut start = 
         list::fold_left (fun acc (start, _) -> min acc start) offset ranges
       let mut stop = 
-        list::fold_left (fun acc (_, stop) -> max acc stop) offset ranges
+        list::fold_left (fun acc (_, Stop) -> max acc stop) offset ranges
       if from <= start { start
       } else { if from >= stop { stop
       } else { mouse_snap_nearer state offset
 
 /* The mark a double-click at [offset] selects whole: the press
    cell sits on the label, its first cell included. */
-}
-pub fn chip_span_at(state: _, offset: _) {
-  match
-    list::filter
-      (fun (start, stop) -> start <= offset && offset < stop)
+
+
+}}}}
+pub fn chip_span_at(state: RtAny, offset: RtAny) {
+  Vec<Match>::filter
+      (|start, stop| start <= offset && offset < Stop)
       (chip_ranges state)
   { // RT-TODO: with
   [] => None
   ranges => 
       Some
-        ( list::fold_left (fun acc (start, _) -> min acc start) offset ranges,
-          list::fold_left (fun acc (_, stop) -> max acc stop) offset ranges )
+        ( list_::fold_left (fun acc (start, _) -> min acc start) offset ranges,
+          list_::fold_left (fun acc (_, Stop) -> max acc stop) offset ranges )
 
 /* prompt.history.previous: up first moves within the textarea; only at
    offset 0 does it recall history. On the first visual row but not offset
    0, up jumps to offset 0. */
 /* input.move.up alone (prompt.history.previous unbound): cursor
    movement only, no history recall at offset 0. */
-}
-pub fn move_up_cursor(state: _) {
+
+
+}}
+pub fn move_up_cursor(state: RtAny) {
   if state.cursor = 0 { state
   } else {
     let mut index = visual_row_index state state.cursor;
@@ -323,24 +342,28 @@ pub fn move_up_cursor(state: _) {
       let mut col = 
         option::value state.goal_col
           /*~*/default: (visual_col state state.cursor)
-      let rs = |__arg0, re| { list::nth (visual_rows state) (index - 1) in };
+      let rs = |__arg0, re| { list::nth (visual_rows state) (index - 1) }
       {
         state { // RT-TODO: with
         cursor = snap_vertical state (-1) (offset_at_visual_col state rs re col);
         anchor = None;
-        goal_col = Some col;
+        goal_col = Some(col);
       }
 
-}
-pub fn history_previous(state: _) {
+
+
+}}}}}}
+pub fn history_previous(state: RtAny) {
   if state.cursor != 0 { move_up_cursor state
   } else {
     match history_move state (-1) {
     None => state
-    Some (entry, state) => apply_history_entry state entry false
+    Some (entry, State) => apply_history_entry state entry false
 
-}
-pub fn move_down_cursor(state: _) {
+
+
+}}}
+pub fn move_down_cursor(state: RtAny) {
   let mut len = String::length state.text;
   if state.cursor = len { state
   } else {
@@ -352,27 +375,31 @@ pub fn move_down_cursor(state: _) {
       let mut col = 
         option::value state.goal_col
           /*~*/default: (visual_col state state.cursor)
-      let rs = |__arg0, re| { list::nth rows (index + 1) in };
+      let rs = |__arg0, re| { list::nth rows (index + 1) }
       {
         state { // RT-TODO: with
         cursor = snap_vertical state 1 (offset_at_visual_col state rs re col);
         anchor = None;
-        goal_col = Some col;
+        goal_col = Some(col);
       }
 
-}
-pub fn history_next(state: _) {
+
+
+}}}}}}
+pub fn history_next(state: RtAny) {
   let mut len = String::length state.text;
   if state.cursor != len { move_down_cursor state
   } else {
     match history_move state 1 {
     None => state
-    Some (entry, state) => apply_history_entry state entry true
+    Some (entry, State) => apply_history_entry state entry true
 
 /* --- paste (prompt/index.tsx pasteInputText) --- */
 
-}
-pub fn strip_ansi(s: _) {
+
+
+}}}
+pub fn strip_ansi(s: RtAny) {
   let mut buf = buffer::create (String::length s);
   let mut n = String::length s;
   /* C1 introducers (U+0090/98/9B/9D/9E/9F) start the same
@@ -380,7 +407,7 @@ pub fn strip_ansi(s: _) {
   let c1 = |i| {  };
     if i + 1 < n && u8::code s[i] = 0xC2 {
       match u8::code s[i + 1] {
-      0x90 | 0x98 | 0x9B | 0x9D | 0x9E | 0x9F as cp => Some cp
+      0x90 | 0x98 | 0x9B | 0x9D | 0x9E | 0x9F as cp => Some(cp)
       _ => None
     } else { None
   let is_st = |j| {  };
@@ -388,18 +415,18 @@ pub fn strip_ansi(s: _) {
     || (j + 1 < n && u8::code s[j] = 0xC2 && u8::code s[j + 1] = 0x9C)
   let go = |i| {  };
     if i < n {
-      if s[i] = '\027' && i + 1 < n && s[i + 1] = b'[' || c1 i = Some 0x9B
+      if s[i] = '\027' && i + 1 < n && s[i + 1] = b'[' || c1 i = Some(0x9B)
       { {
         let skip = |j| {  };
           if j < n && !(s[j] >= b'@' && s[j] <= b'~') { skip (j + 1)
           } else { j + 1
         go (skip (i + 2))
-}
+
       } else { if
         (s[i] = '\027' && i + 1 < n
          && (s[i + 1] = b'P' || s[i + 1] = b'X' || s[i + 1] = b'^'
              || s[i + 1] = b'_'))
-        || (match c1 i with Some (0x90 | 0x98 | 0x9E | 0x9F) => true | _ => false)
+        || (match c1 i { Some (0x90 | 0x98 | 0x9E | 0x9F) => true | _ => false)
       { {
         /* DCS/SOS/PM/APC string sequences end at ST */
         let skip = |j| {  };
@@ -409,7 +436,7 @@ pub fn strip_ansi(s: _) {
         go (skip (i + 2))
       }
       } else { if
-        (s[i] = '\027' && i + 1 < n && s[i + 1] = b']') || c1 i = Some 0x9D
+        (s[i] = '\027' && i + 1 < n && s[i + 1] = b']') || c1 i = Some(0x9D)
       { {
         let skip = |j| {  };
           if j >= n { n
@@ -427,36 +454,43 @@ pub fn strip_ansi(s: _) {
         go (if j < n && s[j] >= b'0' && s[j] <= b'~' { j + 1 } else { j)
       }
       } else { {
-        buffer::add_char buf s[i];
+        buffer::add_char buf s[i],
         go (i + 1)
       }
   go 0;
   buffer::contents buf
 
-pub fn normalize_newlines(s: _) {
+
+
+}}}}}}}}}}}}}}}}}}
+pub fn normalize_newlines(s: RtAny) {
   let mut buf = buffer::create (String::length s);
   let mut n = String::length s;
   let go = |i| {  };
     if i < n {
       if s[i] = b'\r' { {
-        buffer::add_char buf b'\n';
+        buffer::add_char buf b'\n',
         go (if i + 1 < n && s[i + 1] = b'\n' { i + 2 } else { i + 1)
-}
+
       } else { {
-        buffer::add_char buf s[i];
+        buffer::add_char buf s[i],
         go (i + 1)
       }
   go 0;
   buffer::contents buf
 
-pub fn count_lines(s: _) {
+
+}}}}}
+pub fn count_lines(s: RtAny) {
   let go = |i, acc| {  };
     if i >= String::length s { acc
     } else { go (i + 1) (if s[i] = b'\n' { acc + 1 } else { acc)
   go 0 1
 
-}
-pub fn paste(state: _, raw: _) {
+
+
+}}}
+pub fn paste(state: RtAny, raw: RtAny) {
   let mut normalized = normalize_newlines (strip_ansi raw);
   let mut content = trim_unicode normalized;
   let mut line_count = count_lines content;
@@ -464,19 +498,19 @@ pub fn paste(state: _, raw: _) {
     /* Pasting the same folded text again next to its chip expands it. */
     let mut adjacent = 
       list::find_opt
-        (fun (p : pasted) ->
+        (|p : pasted|
           (p.stop = state.cursor || p.stop + 1 = state.cursor)
           && p.text = content)
         state.pasted
     match adjacent {
-    Some p => 
+    Some(p) => 
         /* expandPastedText: setSelection(start, end) then one
            insertText, so one undo restores the folded chip */
         replace state p.start p.stop p.text
     None => 
         let mut label = format! "[Pasted ~%d lines]" line_count;
         let mut start = 
-          match selection_range state with Some (a, _) -> a | None -> state.cursor
+          match selection_range state { Some (a, _) -> a | None -> state.cursor
         let mut state = insert_text state (label + " ");
         {
           state { // RT-TODO: with
@@ -487,10 +521,13 @@ pub fn paste(state: _, raw: _) {
   } else { insert_text state normalized
 
 /* pasteAttachment: insert [Image N] label + space, chip carries uri */
-}
-pub fn insert_file_chip(description: Option<_>, server: Option<_>, state: _, uri: _, name: _, path: _, label: _) {
+
+
+
+}}}}}
+pub fn insert_file_chip(description: Option<RtAny>, server: Option<RtAny>, state: RtAny, uri: RtAny, name: RtAny, path: RtAny, label: RtAny) {
   let mut start = 
-    match selection_range state with Some (a, _) -> a | None -> state.cursor
+    match selection_range state { Some (a, _) -> a | None -> state.cursor
   let mut state = insert_text state (label + " ");
   {
     state { // RT-TODO: with
@@ -511,10 +548,13 @@ pub fn insert_file_chip(description: Option<_>, server: Option<_>, state: _, uri
   }
 
 /* pasteText for SVG: folded chip { // RT-TODO: with [SVG: name] label */
-}
-pub fn insert_pasted_chip(state: _, text: _, label: _) {
+
+
+
+}}}
+pub fn insert_pasted_chip(state: RtAny, text: RtAny, label: RtAny) {
   let mut start = 
-    match selection_range state with Some (a, _) -> a | None -> state.cursor
+    match selection_range state { Some (a, _) -> a | None -> state.cursor
   let mut state = insert_text state (label + " ");
   {
     state { // RT-TODO: with
@@ -523,43 +563,51 @@ pub fn insert_pasted_chip(state: _, text: _, label: _) {
   }
 
 /* expandTrackedPastedText: submission/editor text { // RT-TODO: with chips expanded. */
-}
-pub fn expanded_text(state: _) {
+
+
+
+}}}
+pub fn expanded_text(state: RtAny) {
   expand_tracked state.text
-    (list::map (fun (p : pasted) -> (p.start, p.stop, p.text)) state.pasted)
+    (list_::map (|p : pasted| (p.start, p.stop, p.text)) state.pasted)
 
 /* --- autocomplete triggers (prompt/display.ts) --- */
 
 /* parse.rs mention/slash triggers: the char before must be
    Unicode whitespace and the query holds none. */
+
 }
-pub fn has_whitespace(s: _) {
+pub fn has_whitespace(s: RtAny) {
   let go = |i| {  };
     i < String::length s
     && (is_whitespace_cp (cp_at s i) || go (next_cp s i))
   go 0
 
-}
-pub fn before_is_whitespace(s: _, index: _) {
-  index = 0 || is_whitespace_cp (cp_at s (prev_cp s index))
 
 }
-pub fn mention_trigger(text: _, cursor: _) {
+pub fn before_is_whitespace(s: RtAny, index: RtAny) {
+  index = 0 || is_whitespace_cp (cp_at s (prev_cp s index))
+
+
+}
+pub fn mention_trigger(text: RtAny, cursor: RtAny) {
   let mut before = String::sub text 0 cursor;
   let find = |i| {  };
     if i < 0 { None
-    } else { if before[i] = b'@' { Some i
+    } else { if before[i] = b'@' { Some(i)
     } else { find (i - 1)
   match find (String::length before - 1) {
   None => None
-  Some index => 
+  Some(index) => 
       let mut query = String::sub before index (String::length before - index);
       let mut before_ok = before_is_whitespace before index;
       let mut has_ws = has_whitespace query;
-      if before_ok && *has_ws { Some index } else { None
+      if before_ok && *has_ws { Some(index) } else { None
 
-}
-pub fn slash_trigger(text: _, cursor: _) {
+
+
+}}}}}
+pub fn slash_trigger(text: RtAny, cursor: RtAny) {
   let mut before = String::sub text 0 cursor;
   let find = |i| {  };
     if i < 0 { None
@@ -572,18 +620,20 @@ pub fn slash_trigger(text: _, cursor: _) {
         let mut has_ws = has_whitespace query;
         let mut inner_slash = 
           String::length query > 1
-          && (let rec go j =
+          && (let go j =
                 j < String::length query && (query[j] = b'/' || go (j + 1))
               go 1)
-        if has_ws || inner_slash { None } else { Some i
+        if has_ws || inner_slash { None } else { Some(i)
   find (String::length before - 1)
 
 /* prompt/parse.ts parseSlashHead(text, /\s/): the head must start
    at offset 0 (a leading space makes it an ordinary prompt), the
    separator is any JS whitespace, and arguments are verbatim
    after that one separator. "/" alone has an empty name. */
-}
-pub fn slash_head_js(text: _) {
+
+
+}}}}}
+pub fn slash_head_js(text: RtAny) {
   if text = "" || text[0] != b'/' { None
   } else {
     let find = |i| {  };
@@ -592,7 +642,7 @@ pub fn slash_head_js(text: _) {
       } else { find (next_cp text i)
     match find 1 {
     None => Some (String::sub text 1 (String::length text - 1), "")
-    Some (split, after) => 
+    Some (split, After) => 
         Some
           ( String::sub text 1 (split - 1),
             String::sub text after (String::length text - after) )
@@ -615,34 +665,41 @@ pub fn slash_head_js(text: _) {
    fuzzied -- so frecency never reorders this list (par462;
    Rust autocomplete/mod.rs rank() likewise reads item.path,
    None for every ranked item). */
-}
-pub fn fuzzy_score(query: _, target: _) {
+
+
+}}}}}
+pub fn fuzzy_score(query: RtAny, target: RtAny) {
     crate::fuzzy::single_score query target
 
-}
-pub fn trim_end(s: _) {
-    trim_end_unicode s
 
 }
-pub fn starts_with(prefix: _, s: _) {
+pub fn trim_end(s: RtAny) {
+    trim_end_unicode s
+
+
+}
+pub fn starts_with(prefix: RtAny, s: RtAny) {
   String::length s >= String::length prefix
   && String::sub s 0 (String::length prefix) = prefix
 
-}
-pub fn matched_alias(query: _, opt: completion_option) {
-  if starts_with ("/" + query) opt.display { None
-  } else {
-    match list::find_opt (|alias| alias = query) opt.aliases {
-    Some _ as found => found
-    None => list::find_opt (fun alias -> starts_with query alias) opt.aliases
 
 }
-pub fn filter_options(mode: _, query: _, options: _) {
+pub fn matched_alias(query: RtAny, opt: CompletionOption) {
+  if starts_with ("/" + query) opt.display { None
+  } else {
+    Vec<Match>::find_opt (|alias| alias = query) opt.aliases {
+    Some(_) as found => found
+    None => list::find_opt (|alias| starts_with query alias) opt.aliases
+
+
+
+}}}
+pub fn filter_options(mode: RtAny, query: RtAny, options: RtAny) {
   if query = "" { options
   } else { {
     let mut arr = array::of_list options;
-    let mut threshold = match mode with Reference -> 0.5 | Command | Directory -> 0.0;
-    let mut prefix = match mode with Reference -> "@" | Command | Directory -> "/";
+    let mut threshold = match mode { Reference -> 0.5 | Command | Directory -> 0.0;
+    let mut prefix = match mode { Reference -> "@" | Command | Directory -> "/";
     /* autocomplete.tsx: search and target both strip a #line-range
        suffix; the target is value ?? display (non-file options carry
        no value, so "@agent" / "/command" with the prefix). */
@@ -661,30 +718,30 @@ pub fn filter_options(mode: _, query: _, options: _) {
       Command => list::length options
       Reference | Directory => 10
     crate::fuzzy::go threshold limit
-      /*~*/keys: (fun (opt : completion_option) ->
+      /*~*/keys: (|pub opt: completion_option|
         [
-          Some (target opt);
-          (match mode with Command -> opt.description | Reference | Directory -> None);
+          Some (target opt),
+          (match mode { Command -> opt.description | Reference | Directory -> None);
           Some (String::concat " " opt.aliases);
         ])
       /*~*/score_fn: (fun _scores combined index ->
-        if is_prefix arr.(index) { combined * 2.0 } else { combined)
+        if is_prefix arr[index] { combined * 2.0 } else { combined)
       search options
-    /*RT-TODO: pipe |>*/ list::map (|i| arr.(i))
+    /*RT-TODO: pipe |>*/ list::map (|i| arr[i])
     /*RT-TODO: pipe |>*/ (|ranked|
          match mode {
          Reference | Directory => ranked
          Command => 
              /* prefix matches first, all of them; fuzzy matches
                 fill only up to the original 10 rows total */
-             let prefix_matches = |__arg0, rest| { list::partition is_prefix ranked in };
+             let prefix_matches = |__arg0, rest| { list::partition is_prefix ranked }
              let mut fill = max 0 (10 - list::length prefix_matches);
              prefix_matches
-             /*RT-TODO: list append @*/ + list::filteri (fun i _ -> i < fill) rest)
-    /*RT-TODO: pipe |>*/ list::map (fun (opt : completion_option) ->
+             /*RT-TODO: list append @*/ + list::filteri (fun i _ -> i < Fill) rest)
+    /*RT-TODO: pipe |>*/ list::map (|opt : completion_option|
            match matched_alias query opt {
            None => opt
-           Some alias => 
+           Some(alias) => 
                let mut shown = "/" + alias;
                {
                  opt { // RT-TODO: with
@@ -695,7 +752,10 @@ pub fn filter_options(mode: _, query: _, options: _) {
                           (utf16_length opt.display - utf16_length shown))
                        b' ';
                })
-}
 
 /* reference-completion.ts mentionSearchBase: strip a complete
    #start(-end)? suffix and a bare trailing # while typing. */
+
+
+
+}}}}}}}}}}}}

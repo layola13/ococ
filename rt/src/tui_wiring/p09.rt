@@ -4,6 +4,17 @@
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
 
+// RT-TODO: stitch prefix for run fragment (part 09 of 14): dummy
+// constructs recreating the delimiter stack at this split point so
+// the fragment parses as items; remove when run is reassembled
+// into callable parts. Original fragment text follows verbatim.
+pub fn run_part09_stitch() {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { rt_stitch( rt_stitch( rt_stitch( { { { { { { { { { { { { { { { { { { {
+rt_stitch( rt_stitch( rt_stitch( {
+
                                             })), text)
                                             }; { let mut cursor = max_generic(0, (min_generic((string_length(dialog.filter)),
                                             dialog.filter_cursor))); {
@@ -392,7 +403,7 @@ use super::*;
                                             }
                                             }
                                             /* RT-TODO: try/with arms: exn -> { close_shown(());
-                                               panic!("{:?}", exn) /* RT-TODO: exception->Result * / } */
+                                               panic!("{:?}", exn) / * RT-TODO: exception->Result * / } */
                                             ; { close_shown(());
                                             /* Close before the ask is released (outer protect), so the
                                                resumed poller never steps keys against a dialog whose
@@ -706,3 +717,13 @@ use super::*;
                                             /* RT-TODO: record update */
                                             }))); loop_(index)
                                             }
+// RT-TODO: stitch suffix: closers for the delimiter stack open
+// at this split point (see prefix note); remove on reassembly.
+}, }, ); }; }; }, }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }, }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}
+} // RT-TODO: stitch wrapper close (run_part09_stitch)

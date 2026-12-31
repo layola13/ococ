@@ -193,7 +193,7 @@ pub struct Info {
     pub source: Source,
 }
 
-pub const updated_event = "reference.updated";
+pub const updated_event: &str = "reference.updated";
 
 pub struct Editor {
     pub add: Box<dyn Fn(String, Source) -> ()>,

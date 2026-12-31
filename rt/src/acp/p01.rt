@@ -26,31 +26,31 @@ pub fn default_version() {
 
 /* --- JSON helpers --- */
 }
-pub fn obj(fields: _) {
+pub fn obj<T0>(fields: T0) {
 crate::json::Object fields
 }
-pub fn str(s: _) {
+pub fn str<T0>(s: T0) {
 crate::json::String s
 }
-pub fn bool(b: _) {
-crate::json::Bool b
+pub fn bool<T0>(b: T0) {
+crate::json::bool b
 }
-pub fn int(i: _) {
+pub fn int<T0>(i: T0) {
 crate::json::Number (string_of_int i)
 }
-pub fn arr(items: _) {
+pub fn arr<T0>(items: T0) {
 crate::json::Array items
 }
-pub fn opt_field(name: _, value: _, fields: _) {
-match value { /* RT-TODO: match arms/close */ None => fields | Some v => fields + [ (name, v) ]
-}
-pub fn field(name: _, json: _) {
+pub fn opt_field<T0, T1, T2>(name: T0, value: T1, fields: T2) {
+match value { /* RT-TODO: match arms/close */ None => fields | Some(v) => fields + [ (name, v) ]
+}}
+pub fn field<T0, T1>(name: T0, json: T1) {
 crate::json::find name json
 }
-pub fn string_field(name: _, json: _) {
+pub fn string_field<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_string
 }
-pub fn array_field(name: _, json: _) {
+pub fn array_field<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_array
 
 /* --- errors (acp/error.ts toRequestError) --- */
@@ -60,52 +60,52 @@ pub struct RpcError {
     pub message: String,
     pub data: crate::json::Json,
 }
-pub fn invalid_params(data: _, obj: _, message: _) /* RT-TODO: labelled/optional params */ {
-{ code: -32602; message: "Invalid params: " + message; data }
+pub fn invalid_params<T0, T1, T2>(data: T0, obj: T1, message: T2) /* RT-TODO: labelled/optional params */ {
+{ code: -32602, message: "Invalid params: " + message, data }
 }
-pub fn internal_error(data: _, obj: _, message: _) /* RT-TODO: labelled/optional params */ {
-{ code: -32603; message: "Internal error: " + message; data }
+pub fn internal_error<T0, T1, T2>(data: T0, obj: T1, message: T2) /* RT-TODO: labelled/optional params */ {
+{ code: -32603, message: "Internal error: " + message, data }
 }
-pub fn session_not_found(session_id: _) {
+pub fn session_not_found<T0>(session_id: T0) {
 invalid_params
-    ~data:(obj [ ("sessionId", str session_id) ])
+    (obj [ ("sessionId", str session_id) ])
     ("session not found: " + session_id)
 }
-pub fn session_directory_mismatch(session_id: _, cwd: _, directory: _) /* RT-TODO: labelled/optional params */ {
+pub fn session_directory_mismatch<T0, T1, T2>(session_id: T0, cwd: T1, directory: T2) /* RT-TODO: labelled/optional params */ {
 invalid_params
-    ~data:
+    
       (obj
          [
-           ("sessionId", str session_id);
-           ("cwd", str cwd);
-           ("directory", str directory);
+           ("sessionId", str session_id),
+           ("cwd", str cwd),
+           ("directory", str directory),
          ])
     (printf_sprintf "session %s does not belong to cwd: %s" session_id cwd)
 }
-pub fn unknown_config_option(config_id: _) {
+pub fn unknown_config_option<T0>(config_id: T0) {
 invalid_params
-    ~data:(obj [ ("configId", str config_id) ])
+    (obj [ ("configId", str config_id) ])
     ("unknown config option: " + config_id)
 }
-pub fn model_not_found(provider_id: _, model_id: _) /* RT-TODO: labelled/optional params */ {
+pub fn model_not_found<T0, T1>(provider_id: T0, model_id: T1) /* RT-TODO: labelled/optional params */ {
 invalid_params
-    ~data:
+    
       (obj
          (opt_field "providerId" (option_map str provider_id)
             [ ("modelId", str model_id) ]))
     ("model not found: " + model_id)
 }
-pub fn effort_not_found(effort: _) {
-invalid_params ~data:(obj [ ("effort", str effort) ])
+pub fn effort_not_found<T0>(effort: T0) {
+invalid_params (obj [ ("effort", str effort) ])
     ("effort not found: " + effort)
 }
-pub fn mode_not_found(mode: _) {
-invalid_params ~data:(obj [ ("mode", str mode) ])
+pub fn mode_not_found<T0>(mode: T0) {
+invalid_params (obj [ ("mode", str mode) ])
     ("mode not found: " + mode)
 }
-pub fn invalid_additional_directory(directory: _) {
+pub fn invalid_additional_directory<T0>(directory: T0) {
 invalid_params
-    ~data:(obj [ ("additionalDirectory", str directory) ])
+    (obj [ ("additionalDirectory", str directory) ])
     ("additional directory must be an absolute path without glob \
       characters: "
     + directory)
@@ -115,44 +115,46 @@ pub fn auth_required() {
     code = -32000;
     message = "Authentication required: provider authentication required";
     data = obj Vec::new();
-  }
-}
-pub fn unknown_auth_method(method_id: _) {
+}}
+pub fn unknown_auth_method<T0>(method_id: T0) {
 invalid_params
-    ~data:(obj [ ("methodId", str method_id) ])
+    (obj [ ("methodId", str method_id) ])
     ("unknown auth method: " + method_id)
 }
-pub fn invalid_request(field: _, message: _) /* RT-TODO: labelled/optional params */ {
+pub fn invalid_request<T0, T1>(field: T0, message: T1) /* RT-TODO: labelled/optional params */ {
 invalid_params
-    ~data:(obj (opt_field "field" (option_map str field) Vec::new()))
+    (obj (opt_field "field" (option_map str field) Vec::new()))
     message
 }
-pub fn service_failure(service: _, error_name: _, status: _, retry_after_ms: _, message: _) /* RT-TODO: labelled/optional params */ {
+pub fn service_failure<T0, T1, T2, T3, T4>(service: T0, error_name: T1, status: T2, retry_after_ms: T3, message: T4) /* RT-TODO: labelled/optional params */ {
 let data =
     Vec::new()
-    > opt_field "service" (option_map str service)
-    > opt_field "errorName" (option_map str error_name)
-    > opt_field "status" (option_map int status)
-    > opt_field "retryAfterMs" (option_map int retry_after_ms);
-  internal_error ~data:(obj data) message
+    opt_field "service" (option_map str service)
+    opt_field "errorName" (option_map str error_name)
+    opt_field "status" (option_map int status)
+    opt_field "retryAfterMs" (option_map int retry_after_ms);
+  internal_error (obj data) message
 }
 pub fn server_unavailable() {
 internal_error
-    ~data:(obj [ ("errorName", str "ServerUnavailable") ])
+    (obj [ ("errorName", str "ServerUnavailable") ])
     "OpenCode server is unavailable"
 
 /* error.ts CatalogNotReadyError + agent.ts mapping: a catalog that
    still has no models (or no primary agents) after the load poll
    surfaces as a service failure, not invalid params. */
 }
-pub type CatalogNotReadyReason = Models | Agents;
-pub fn catalog_not_ready(reason: _) {
-service_failure ~error_name:"CatalogNotReady"
-    (match reason { /* RT-TODO: match arms/close */
-     Models => "No models are available"
-     Agents => "No primary agents are available")
+pub enum CatalogNotReadyReason {
+    Models,
+    Agents,
 }
-pub fn is_catalog_not_ready(error: _) {
+pub fn catalog_not_ready<T0>(reason: T0) {
+service_failure "CatalogNotReady"
+    (match reason { /* RT-TODO: match arms/close */
+     Models => "No models are available",
+     Agents => "No primary agents are available")
+}}
+pub fn is_catalog_not_ready<T0>(error: T0) {
 error.code = -32603
   && field "errorName" error.data = Some (crate::json::String "CatalogNotReady")
 
@@ -161,12 +163,12 @@ error.code = -32603
 pub fn from_unknown() {
 service_failure "Internal service failure"
 }
-pub fn error_json(error: _) {
+pub fn error_json<T0>(error: T0) {
 /* ndJsonStream parse errors carry no data field in the
      original; Json.Null is the omit sentinel. */
   obj
-    ([ ("code", int error.code); ("message", str error.message) ]
-    + if error.data = crate::json::Null { Vec::new() } else { [ ("data", error.data) ])
+    ([ ("code", int error.code), ("message", str error.message) ]
+    + if error.data = crate::json::Null { Vec::new() } else { [ ("data", error.data) ] }
 
 /* --- client capabilities (acp/capabilities.ts) --- */
 }
@@ -176,18 +178,18 @@ pub struct Capabilities {
     pub compaction: bool,
 }
 pub fn no_capabilities() {
-{ child_session_updates: false; form_elicitation: false; compaction: false }
+{ child_session_updates: false, form_elicitation: false, compaction: false }
 }
 pub fn present() {
-match _arg { /* RT-TODO: function arms/close */ None | Some crate::json::Null => false | Some _ => true
-}
-pub fn parse_capabilities(client: _) {
+match _arg { /* RT-TODO: function arms/close */ None | Some(crate::json::Null) => false | Some(_) => true
+}}
+pub fn parse_capabilities<T0>(client: T0) {
 match client { /* RT-TODO: match arms/close */
-  None => no_capabilities
-  Some client =>       let meta = field "_meta" client;
+  None => no_capabilities,
+  Some(client) =>       let meta = field "_meta" client;
       let child =
         match option_bind meta (field child_session_updates_meta) { /* RT-TODO: match arms/close */
-        Some (crate::json::Bool true) => true
+        Some (crate::json::bool true) => true,
         _ => false;
       let elicitation = field "elicitation" client;
       let session = field "session" client;
@@ -196,40 +198,40 @@ match client { /* RT-TODO: match arms/close */
         form_elicitation =
           present (option_bind elicitation (field "form"));
         compaction = present (option_bind session (field "compaction"));
-      }
+}
 
 /* --- initialize / authenticate (acp/service.ts) --- */
-}
-pub fn initialize_result(version: _, default_version: _, params: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn initialize_result<T0, T1, T2>(version: T0, default_version: T1, params: T2) /* RT-TODO: labelled/optional params */ {
 let client = field "clientCapabilities" params;
   let auth_terminal =
     match option_bind client (field "auth") { /* RT-TODO: match arms/close */
-    Some auth => (
+    Some(auth) => (
         /* JS truthiness: auth.terminal false/null/0/"" adds nothing */
         match field "terminal" auth { /* RT-TODO: match arms/close */
-        Some (crate::json::Bool true) | Some (crate::json::Object _) | Some (crate::json::Array _)
-          =>             true
-        Some (crate::json::String value) => value != ""
-        Some (crate::json::Number value) => value != "0" && value != "0.0"
-        _ => false)
+        Some (crate::json::bool true) | Some (crate::json::Object _) | Some (crate::json::Array _)
+          =>             true,
+        Some (crate::json::String value) => value != "",
+        Some (crate::json::Number value) => value != "0" && value != "0.0",
+        _ => false),
     None => false;
   let terminal_auth_meta =
     match option_bind client (field "_meta") { /* RT-TODO: match arms/close */
-    Some meta => (
+    Some(meta) => (
         match field "terminal-auth" meta { /* RT-TODO: match arms/close */
-        Some (crate::json::Bool true) => true
-        _ => false)
+        Some (crate::json::bool true) => true,
+        _ => false),
     None => false;
   let auth_method =
     let base =
       [
-        ("description", str "Run `opencode auth login` in the terminal");
-        ("name", str "Login with opencode");
-        ("id", str auth_method_id);
+        ("description", str "Run `opencode auth login` in the terminal"),
+        ("name", str "Login with opencode"),
+        ("id", str auth_method_id),
       ];
     let base =
       if auth_terminal {
-        base + [ ("type", str "terminal"); ("args", arr [ str "--login" ]) ]
+        base + [ ("type", str "terminal"), ("args", arr [ str "--login" ]) ]
       } else { base;
     let base =
       if terminal_auth_meta {
@@ -241,101 +243,101 @@ let client = field "clientCapabilities" params;
                   ( "terminal-auth",
                     obj
                       [
-                        ("command", str "opencode");
-                        ("args", arr [ str "auth"; str "login" ]);
-                        ("label", str "OpenCode Login");
-                      ] );
-                ] );
+                        ("command", str "opencode"),
+                        ("args", arr [ str "auth", str "login" ]),
+                        ("label", str "OpenCode Login"),
+                      ] ),
+                ] ),
           ]
       } else { base;
     obj base;
   obj
     [
-      ("protocolVersion", int protocol_version);
+      ("protocolVersion", int protocol_version),
       ( "agentCapabilities",
         obj
           [
-            ("loadSession", bool true);
+            ("loadSession", bool true),
             ( "mcpCapabilities",
-              obj [ ("http", bool true); ("sse", bool false) ] );
+              obj [ ("http", bool true), ("sse", bool false) ] ),
             ( "promptCapabilities",
-              obj [ ("embeddedContext", bool true); ("image", bool true) ]
-            );
+              obj [ ("embeddedContext", bool true), ("image", bool true) ]
+            ),
             ( "sessionCapabilities",
               obj
                 [
-                  ("additionalDirectories", obj Vec::new());
-                  ("close", obj Vec::new());
-                  ("delete", obj Vec::new());
-                  ("fork", obj Vec::new());
-                  ("list", obj Vec::new());
-                  ("resume", obj Vec::new());
-                ] );
+                  ("additionalDirectories", obj Vec::new()),
+                  ("close", obj Vec::new()),
+                  ("delete", obj Vec::new()),
+                  ("fork", obj Vec::new()),
+                  ("list", obj Vec::new()),
+                  ("resume", obj Vec::new()),
+                ] ),
             ( "_meta",
-              obj [ (child_session_updates_meta, bool true) ] );
-          ] );
-      ("authMethods", arr [ auth_method ]);
-      ("_meta", obj [ ("steering", obj [ ("supported", bool true) ]) ]);
+              obj [ (child_session_updates_meta, bool true) ] ),
+          ] ),
+      ("authMethods", arr [ auth_method ]),
+      ("_meta", obj [ ("steering", obj [ ("supported", bool true) ]) ]),
       ( "agentInfo",
-        obj [ ("name", str "OpenCode"); ("version", str version) ] );
+        obj [ ("name", str "OpenCode"), ("version", str version) ] ),
     ]
-}
-pub fn authenticate(params: _) {
+}}}}}}}
+pub fn authenticate<T0>(params: T0) {
 match string_field "methodId" params { /* RT-TODO: match arms/close */
-  Some id when id = auth_method_id => Ok (obj Vec::new())
-  Some id => Err (unknown_auth_method id)
-  None => Err (invalid_request ~field:"methodId" "methodId is required")
+  Some(id) if id = auth_method_id => Ok (obj Vec::new()),
+  Some(id) => Err (unknown_auth_method id),
+  None => Err (invalid_request "methodId" "methodId is required")
 
 /* --- directories (acp/directories.ts) --- */
+}}
+pub fn is_absolute<T0>(path: T0) {
+string_length path > 0 && path[0] = '/'
 }
-pub fn is_absolute(path: _) {
-string_length path > 0 && path.[0] = '/'
-}
-pub fn parse_cwd(cwd: _) {
-if is_absolute cwd { Ok cwd
+pub fn parse_cwd<T0>(cwd: T0) {
+if is_absolute cwd { Ok(cwd)
   } else {
     Err
-      (invalid_request ~field:"cwd"
+      (invalid_request "cwd"
          ("cwd must be an absolute path: " + cwd))
-}
-pub fn has_glob(path: _) {
+}}
+pub fn has_glob<T0>(path: T0) {
 string_contains path '*' || string_contains path '?'
 
 /* FSUtil.resolve: lexical normalization (., .., duplicate and
    trailing slashes); catalog entries and directory dedupe key on
    the resolved form, so /a/b, /a/b/ and /a/./b are one location. */
 }
-pub fn resolve_directory(path: _) {
+pub fn resolve_directory<T0>(path: T0) {
 let parts =
     string_split_on_char '/' path
-    > list_fold_left
+    list_fold_left
          (|acc part|            match part { /* RT-TODO: match arms/close */
-           "" | "." => acc
-           ".." => ( match acc { /* RT-TODO: match arms/close */ _  /* RT-TODO: cons */ +  rest => rest | Vec::new() => Vec::new())
+           "" | "." => acc,
+           ".." => ( match acc { /* RT-TODO: match arms/close */ _  /* RT-TODO: cons */ +  rest => rest | Vec::new() => Vec::new()),
            part => part  /* RT-TODO: cons */ +  acc)
          Vec::new()
-    > list_rev;
+    list_rev;
   "/" + string_concat "/" parts
-}
-pub fn parse_directories(cwd: _, additional: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn parse_directories<T0, T1>(cwd: T0, additional: T1) /* RT-TODO: labelled/optional params */ {
 match parse_cwd cwd { /* RT-TODO: match arms/close */
-  Err e => Err e
-  Ok _ => (
+  Err(e) => Err(e),
+  Ok(_) => (
       match
         list_find_opt
-          (|d| (not (is_absolute d)) || has_glob d)
+          (|d| (!(is_absolute d)) || has_glob d)
           additional
       with
-      Some invalid => Err (invalid_additional_directory invalid)
+      Some(invalid) => Err (invalid_additional_directory invalid),
       None =>           /* directories.ts: resolve each (., .., trailing slash),
              dedupe, drop the cwd root itself */
           let root = resolve_directory cwd;
           let dedup =
             list_fold_left
               (|acc d|                 let d = resolve_directory d;
-                if d = root || list_mem d acc { acc } else { acc + [ d ])
+                if d == root || list_mem d acc { acc } else { acc + [ d ] }
               Vec::new() additional;
-          Ok dedup)
+          Ok(dedup))
 
 /* service.ts supportedMcpServers: a server is supported iff it has
    no [type] field at all (stdio) or [type] is exactly "http";
@@ -345,57 +347,56 @@ match parse_cwd cwd { /* RT-TODO: match arms/close */
    service in the original (the SDK schema rejects it first); it
    is rejected here with the same field instead of being silently
    dropped. */
-}
-pub fn supported_mcp_servers(params: _) {
+}}
+pub fn supported_mcp_servers<T0>(params: T0) {
 let unsupported =
     Err
-      (invalid_request ~field:"mcpServers"
+      (invalid_request "mcpServers"
          "Only stdio and HTTP MCP servers are supported");
   match field "mcpServers" params { /* RT-TODO: match arms/close */
-  None => Ok Vec::new()
-  Some (crate::json::Array servers) =>       let supported server =
+  None => Ok(Vec)::new(),
+  Some (crate::json::Array servers) =>       let supported = |server|
         match server { /* RT-TODO: match arms/close */
         crate::json::Object _ => (
             match field "type" server { /* RT-TODO: match arms/close */
-            None => true
-            Some (crate::json::String "http") => true
-            Some _ => false)
+            None => true,
+            Some (crate::json::String "http") => true,
+            Some(_) => false),
         _ => false;
-      if list_for_all supported servers { Ok servers } else { unsupported
-  Some _ => unsupported
+      if list_for_all supported servers { Ok(servers) } else { unsupported
+  Some(_) => unsupported
 
 /* --- prompt content (acp/prompt.ts, content.ts subset) --- */
-}
-pub type PromptContent = {
-  text : String;
-  files : (String , Option<String>) list; /* uri, name */
-  synthetic : Vec<String>;
-  slash : (String , String) option; /* name, args */
-}
-
-/* prompt.ts detectSlashCommand: trim, split on any whitespace;
-   "/ name" has an empty name and is not a command. */;
-pub fn detect_slash(text: _) {
+}}}}}
+pub struct PromptContent {
+    pub text: String,
+    pub files: Vec<(String , Option<String>)>,
+    // RT-TODO: record field /* uri, name */   synthetic : Vec<String>
+    pub slash: Option<(String , String)>,
+    // RT-TODO: record field /* name, args */
+}/* prompt.ts detectSlashCommand: trim, split on any whitespace;
+   "/ name" has an empty name and is not a command. */
+pub fn detect_slash<T0>(text: T0) {
 let trimmed = string_trim text;
-  if trimmed = "" || trimmed.[0] != '/' { None
+  if trimmed == "" || trimmed[0] != '/' { None
   } else {
     let rest = string_sub trimmed 1 (string_length trimmed - 1);
     let parts =
       let buf = buffer_create 16;
-      let mut acc = Vec::new();
+      let mut = |acc| Vec::new();
       string_iter
         (|c|           if c = ' ' || c = '\t' || c = '\n' || c = '\r' { {
             acc = buffer_contents buf  /* RT-TODO: cons */ +  acc;
             buffer_clear buf
-          }
-          } else { buffer_add_char buf c)
+}
+          else { buffer_add_char buf c }
         rest;
       list_rev (buffer_contents buf  /* RT-TODO: cons */ +  acc)
-      > list_filter (|part| part != "");
-    if rest != "" && (rest.[0] = ' ' || rest.[0] = '\t' || rest.[0] = '\n') { None
+      list_filter (|part| part != "");
+    if rest != "" && (rest[0] == ' ' || rest[0] = '\t' || rest[0] = '\n') { None
     } else {
       match parts { /* RT-TODO: match arms/close */
-      Vec::new() => None
+      Vec::new() => None,
       name  /* RT-TODO: cons */ +  args => Some (name, string_concat " " args)
 
 /* content.ts promptContentToParts + prompt.ts prepare: audience
@@ -405,48 +406,49 @@ let trimmed = string_trim text;
    file; resource_link file:/zed: becomes a file, anything else a
    markdown link reference in the text; an unreadable file://
    reference degrades to the link reference. */
+}}}}
 }
-pub fn prepare_prompt(blocks: _) {
-let nonempty = match _arg { /* RT-TODO: function arms/close */ Some value when value != "" => Some value | _ => None;
+pub fn prepare_prompt<T0>(blocks: T0) {
+let nonempty = match _arg { /* RT-TODO: function arms/close */ Some(value) when value != "" => Some(value) | _ => None;
   let image_without_data =
     list_exists
-      (|block|         string_field "type" block = Some "image"
+      (|block|         string_field "type" block = Some("image")
         && nonempty (string_field "data" block) = None
         && nonempty (string_field "uri" block) = None)
       blocks;
   if image_without_data {
     Err
-      (invalid_request ~field:"prompt" "image content has no data or uri")
+      (invalid_request "prompt" "image content has no data or uri")
   } else {
-    let basename path =
+    let basename = |path|
       match string_rindex_opt path '/' { /* RT-TODO: match arms/close */
-      Some index =>           string_sub path (index + 1) (string_length path - index - 1)
+      Some(index) =>           string_sub path (index + 1) (string_length path - index - 1),
       None => path;
-    let filename_from_uri uri =
+    let filename_from_uri = |uri|
       match uri { /* RT-TODO: match arms/close */
-      None => None
-      Some uri when string_length uri >= 5 && string_sub uri 0 5 = "data:" =>           None
-      Some uri =>           let path =
+      None => None,
+      Some(uri) if string_length uri >= 5 && string_sub uri 0 5 = "data:" =>           None,
+      Some(uri) =>           let path =
             match string_index_opt uri '?' { /* RT-TODO: match arms/close */
-            Some index => string_sub uri 0 index
+            Some(index) => string_sub uri 0 index,
             None => uri;
           let path =
             match string_index_opt path '#' { /* RT-TODO: match arms/close */
-            Some index => string_sub path 0 index
+            Some(index) => string_sub path 0 index,
             None => path;
           let name = basename path;
-          if name = "" { None } else { Some name;
-    let link_reference name uri =
+          if name == "" { None } else { Some(name);
+    let link_reference = |name, uri|
       match name { /* RT-TODO: match arms/close */
-      Some name when name != "" => "[" + name + "](" + uri + ")"
+      Some(name) if name != "" => "[" + name + "](" + uri + ")",
       _ => uri;
-    let mut texts = Vec::new();
-    let mut files = Vec::new();
-    let mut synthetic = Vec::new();
-    let add_text text = texts = text  /* RT-TODO: cons */ +  texts;
-    let add_file uri name = files = (uri, name)  /* RT-TODO: cons */ +  files;
-    let resource_link uri name =
-      let starts prefix =
+    let mut = |texts| Vec::new();
+    let mut = |files| Vec::new();
+    let mut = |synthetic| Vec::new();
+    let add_text = |text| texts = text  /* RT-TODO: cons */ +  texts;
+    let add_file = |uri, name| files = (uri, name)  /* RT-TODO: cons */ +  files;
+    let resource_link = |uri, name|
+      let starts = |prefix|
         string_length uri >= string_length prefix
         && string_sub uri 0 (string_length prefix) = prefix;
       if starts "file:" { {
@@ -464,131 +466,131 @@ let nonempty = match _arg { /* RT-TODO: function arms/close */ Some value when v
           add_file normalized
             (Some
                (match name { /* RT-TODO: match arms/close */
-                Some name when name != "" => name
-                _ =>                     option_value (filename_from_uri (Some uri))
-                      ~default:"file"))
-        } else { add_text (link_reference name uri)
-      }
-      } } else { if starts "zed:" { {
+                Some(name) if name != "" => name,
+                _ =>                     option_value (filename_from_uri (Some(uri)))
+                      "file"))
+        } else { add_text (link_reference name uri }
+}
+      else { if starts "zed:" { {
         /* zed://...?path=<decoded path> */
         let query =
           match string_index_opt uri '?' { /* RT-TODO: match arms/close */
-          Some index =>               string_sub uri (index + 1) (string_length uri - index - 1)
+          Some(index) =>               string_sub uri (index + 1) (string_length uri - index - 1),
           None => "";
         let path =
           string_split_on_char '&' query
-          > list_find_map (|pair|                  match string_index_opt pair '=' { /* RT-TODO: match arms/close */
-                 Some index
-                   when string_sub pair 0 index = "path" =>                      Some
+          list_find_map (|pair|                  match string_index_opt pair '=' { /* RT-TODO: match arms/close */
+                 Some(index)
+                   if string_sub pair 0 index = "path" =>                      Some
                        (string_sub pair (index + 1)
                           (string_length pair - index - 1))
                  _ => None);
         match path { /* RT-TODO: match arms/close */
-        Some path when path != "" =>             add_file ("file://" + path)
+        Some(path) if path != "" =>             add_file ("file://" + path)
               (Some
                  (match name { /* RT-TODO: match arms/close */
-                  Some name when name != "" => name
+                  Some(name) if name != "" => name,
                   _ =>                       let base = basename path;
-                      if base = "" { "file" } else { base))
+                      if base == "" { "file" } else { base) }
         _ => add_text (link_reference name uri)
-      }
-      } else { add_text (link_reference name uri);
+}
+      else { add_text (link_reference name uri);
     list_iter
       (|block|         match string_field "type" block { /* RT-TODO: match arms/close */
-        Some "text" => (
+        Some("text") => (
             match string_field "text" block { /* RT-TODO: match arms/close */
-            None => ()
-            Some text =>                 let audience =
+            None => (),
+            Some(text) =>                 let audience =
                   match field "annotations" block { /* RT-TODO: match arms/close */
-                  Some annotations => array_field "audience" annotations
+                  Some(annotations) => array_field "audience" annotations,
                   None => None;
                 (match audience { /* RT-TODO: match arms/close */
-                 Some [ crate::json::String "assistant" ] =>                      synthetic = text  /* RT-TODO: cons */ +  synthetic
-                 Some [ crate::json::String "user" ] => ()
-                 _ => add_text text))
-        Some "image" => (
+                 Some([ crate::json::String "assistant" ]) =>                      synthetic = text  /* RT-TODO: cons */ +  synthetic,
+                 Some([ crate::json::String "user" ]) => (),
+                 _ => add_text text)),
+        Some("image") => (
             let mime =
               option_value (string_field "mimeType" block)
-                ~default:"image/png";
+                "image/png";
             match nonempty (string_field "data" block) { /* RT-TODO: match arms/close */
-            Some data =>                 add_file
+            Some(data) =>                 add_file
                   ("data:" + mime + ";base64," + data)
                   (Some
                      (option_value
                         (filename_from_uri (string_field "uri" block))
-                        ~default:"image"))
+                        "image"))
             None => (
                 match nonempty (string_field "uri" block) { /* RT-TODO: match arms/close */
-                Some uri =>                     resource_link uri
+                Some(uri) =>                     resource_link uri
                       (Some
-                         (option_value (filename_from_uri (Some uri))
-                            ~default:"image"))
-                None => ()))
-        Some "resource_link" => (
+                         (option_value (filename_from_uri (Some(uri)))
+                            "image"))
+                None => ())),
+        Some("resource_link") => (
             match string_field "uri" block { /* RT-TODO: match arms/close */
-            Some uri => resource_link uri (string_field "name" block)
-            None => ())
-        Some "resource" => (
+            Some(uri) => resource_link uri (string_field "name" block),
+            None => ()),
+        Some("resource") => (
             match field "resource" block { /* RT-TODO: match arms/close */
-            None => ()
-            Some resource => (
+            None => (),
+            Some(resource) => (
                 let uri =
-                  option_value (string_field "uri" resource) ~default:"";
+                  option_value (string_field "uri" resource) "";
                 match string_field "text" resource { /* RT-TODO: match arms/close */
-                Some text =>                     let label =
+                Some(text) =>                     let label =
                       if
                         string_length uri >= 7
                         && string_sub uri 0 7 = "file://"
-                      then
+                      {
                         let rest =
                           string_sub uri 7 (string_length uri - 7);
                         let path, line =
                           match string_index_opt rest '#' { /* RT-TODO: match arms/close */
-                          Some index =>                               let frag =
+                          Some(index) =>                               let frag =
                                 string_sub rest (index + 1)
                                   (string_length rest - index - 1);
                               let line =
                                 if
                                   string_length frag >= 2
-                                  && frag.[0] = 'L'
-                                then
+                                  && frag[0] = 'L'
+                                {
                                   let digits =
-                                    let mut i = 1;
+                                    let mut = |i| 1;
                                     while
                                       i < string_length frag
-                                      && frag.[i] >= '0'
-                                      && frag.[i] <= '9'
-                                    do
+                                      && frag[i] >= '0'
+                                      && frag[i] <= '9'
+                                    {
                                       i += 1
                                     };
                                     string_sub frag 1 (i - 1);
-                                  if digits = "" { None } else { Some digits
-                                } else { None;
+                                  if digits == "" { None } else { Some(digits) }
+                                else { None;
                               (string_sub rest 0 index, line)
                           None => (rest, None);
                         path
                         + (match line { /* RT-TODO: match arms/close */
-                           Some line => ":" + line
+                           Some(line) => ":" + line,
                            None => "")
                       } else { uri;
                     add_text ("[" + label + "]\n" + text)
                 None => (
                     match string_field "blob" resource { /* RT-TODO: match arms/close */
-                    Some blob =>                         let filename =
-                          option_value (filename_from_uri (Some uri))
-                            ~default:"file";
+                    Some(blob) =>                         let filename =
+                          option_value (filename_from_uri (Some(uri)))
+                            "file";
                         let mime =
                           match nonempty (string_field "mimeType" resource) { /* RT-TODO: match arms/close */
-                          Some mime => mime
+                          Some(mime) => mime,
                           None => "application/octet-stream";
                         let url =
                           if
                             string_length uri >= 5
                             && string_sub uri 0 5 = "data:"
-                          then uri
-                          } else { "data:" + mime + ";base64," + blob;
-                        add_file url (Some filename)
-                    None => ())))
+                          { uri }
+                          else { "data:" + mime + ";base64," + blob;
+                        add_file url (Some(filename))
+                    None => ()))),
         _ => ())
       blocks;
     let text = string_concat "\n" (list_rev texts);
@@ -598,99 +600,100 @@ let nonempty = match _arg { /* RT-TODO: function arms/close */ Some value when v
         files = list_rev files;
         synthetic = list_rev synthetic;
         slash = detect_slash text;
-      }
+}
 
 /* --- session/update notifications (acp/translate.ts, replay.ts) --- */
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}
+pub fn text_content<T0>(text: T0) {
+obj [ ("type", str "text"), ("text", str text) ]
 }
-pub fn text_content(text: _) {
-obj [ ("type", str "text"); ("text", str text) ]
-}
-pub fn update_notification(session_id: _, update: _) /* RT-TODO: labelled/optional params */ {
+pub fn update_notification<T0, T1>(session_id: T0, update: T1) /* RT-TODO: labelled/optional params */ {
 obj
     [
-      ("jsonrpc", str "2.0");
-      ("method", str "session/update");
-      ("params", obj [ ("sessionId", str session_id); ("update", update) ]);
+      ("jsonrpc", str "2.0"),
+      ("method", str "session/update"),
+      ("params", obj [ ("sessionId", str session_id), ("update", update) ]),
     ]
 }
-pub fn agent_message_chunk(message_id: _, text: _) /* RT-TODO: labelled/optional params */ {
+pub fn agent_message_chunk<T0, T1>(message_id: T0, text: T1) /* RT-TODO: labelled/optional params */ {
 obj
     [
-      ("sessionUpdate", str "agent_message_chunk");
-      ("messageId", str message_id);
-      ("content", text_content text);
+      ("sessionUpdate", str "agent_message_chunk"),
+      ("messageId", str message_id),
+      ("content", text_content text),
     ]
 }
-pub fn user_message_chunk(message_id: _, text: _) /* RT-TODO: labelled/optional params */ {
+pub fn user_message_chunk<T0, T1>(message_id: T0, text: T1) /* RT-TODO: labelled/optional params */ {
 obj
     [
-      ("sessionUpdate", str "user_message_chunk");
-      ("messageId", str message_id);
-      ("content", text_content text);
+      ("sessionUpdate", str "user_message_chunk"),
+      ("messageId", str message_id),
+      ("content", text_content text),
     ]
 
 /* translate.ts reasoningMessageID */
 }
-pub fn reasoning_message_id(message_id: _, ordinal: _) {
+pub fn reasoning_message_id<T0, T1>(message_id: T0, ordinal: T1) {
 printf_sprintf "%s:reasoning:%d" message_id ordinal
 }
-pub fn agent_thought_chunk(message_id: _, ordinal: _, text: _) /* RT-TODO: labelled/optional params */ {
+pub fn agent_thought_chunk<T0, T1, T2>(message_id: T0, ordinal: T1, text: T2) /* RT-TODO: labelled/optional params */ {
 obj
     [
-      ("sessionUpdate", str "agent_thought_chunk");
-      ("messageId", str (reasoning_message_id message_id ordinal));
-      ("content", text_content text);
+      ("sessionUpdate", str "agent_thought_chunk"),
+      ("messageId", str (reasoning_message_id message_id ordinal)),
+      ("content", text_content text),
     ]
 }
-pub fn tool_call(tool_call_id: _, title: _, kind: _, status: _, raw_input: _) /* RT-TODO: labelled/optional params */ {
+pub fn tool_call<T0, T1, T2, T3, T4>(tool_call_id: T0, title: T1, kind: T2, status: T3, raw_input: T4) /* RT-TODO: labelled/optional params */ {
 obj
     ([
-       ("sessionUpdate", str "tool_call");
-       ("toolCallId", str tool_call_id);
-       ("title", str title);
+       ("sessionUpdate", str "tool_call"),
+       ("toolCallId", str tool_call_id),
+       ("title", str title),
      ]
-    > opt_field "kind" (option_map str kind)
-    > opt_field "status" (option_map str status)
-    > opt_field "rawInput" raw_input)
+    opt_field "kind" (option_map str kind)
+    opt_field "status" (option_map str status)
+    opt_field "rawInput" raw_input)
 }
-pub fn tool_call_update(tool_call_id: _, status: _, content: _, raw_output: _) /* RT-TODO: labelled/optional params */ {
+pub fn tool_call_update<T0, T1, T2, T3>(tool_call_id: T0, status: T1, content: T2, raw_output: T3) /* RT-TODO: labelled/optional params */ {
 obj
     ([
-       ("sessionUpdate", str "tool_call_update");
-       ("toolCallId", str tool_call_id);
+       ("sessionUpdate", str "tool_call_update"),
+       ("toolCallId", str tool_call_id),
      ]
-    > opt_field "status" (option_map str status)
-    > opt_field "content" content
-    > opt_field "rawOutput" raw_output)
+    opt_field "status" (option_map str status)
+    opt_field "content" content
+    opt_field "rawOutput" raw_output)
 }
-pub fn session_info_update(title: _, meta: _) /* RT-TODO: labelled/optional params */ {
+pub fn session_info_update<T0, T1>(title: T0, meta: T1) /* RT-TODO: labelled/optional params */ {
 obj
     ([ ("sessionUpdate", str "session_info_update") ]
-    > opt_field "title" (option_map str title)
-    > opt_field "_meta" meta)
+    opt_field "title" (option_map str title)
+    opt_field "_meta" meta)
 
 /* turn.ts sendUsageUpdate: used = TokenUsage.total(last step),
    size = model limit.context, cost.amount = session cost +
    subagent sessions' cost, currency USD. Sent at settle, before
    the prompt response; skipped when used or size is 0/absent. */
 }
-pub fn usage_update(used: _, size: _, cost: _) /* RT-TODO: labelled/optional params */ {
+pub fn usage_update<T0, T1, T2>(used: T0, size: T1, cost: T2) /* RT-TODO: labelled/optional params */ {
 obj
     [
-      ("sessionUpdate", str "usage_update");
-      ("used", int used);
-      ("size", int size);
+      ("sessionUpdate", str "usage_update"),
+      ("used", int used),
+      ("size", int size),
       ( "cost",
         obj
           [
-            ("amount", crate::json::Number (printf_sprintf "%g" cost));
-            ("currency", str "USD");
-          ] );
+            ("amount", crate::json::Number (printf_sprintf "%g" cost)),
+            ("currency", str "USD"),
+          ] ),
     ]
 
 /* TokenUsage.total over one step's recorded tokens */
 }
-pub fn tokens_total(tokens: _) {
+pub fn tokens_total<T0>(tokens: T0) {
 tokens.input + tokens.output + tokens.reasoning + tokens.cache_read
   + tokens.cache_write
 
@@ -703,59 +706,59 @@ pub struct Usage {
     pub cache_read_tokens: i64,
     pub cache_write_tokens: i64,
 }
-pub fn usage_json(usage: _) {
+pub fn usage_json<T0>(usage: T0) {
 let total =
     usage.input_tokens + usage.output_tokens + usage.reasoning_tokens
     + usage.cache_read_tokens + usage.cache_write_tokens;
   obj
     ([
-       ("inputTokens", int usage.input_tokens);
-       ("outputTokens", int usage.output_tokens);
-       ("totalTokens", int total);
+       ("inputTokens", int usage.input_tokens),
+       ("outputTokens", int usage.output_tokens),
+       ("totalTokens", int total),
      ]
-    > opt_field "thoughtTokens"
+    opt_field "thoughtTokens"
          (if usage.reasoning_tokens > 0 { Some (int usage.reasoning_tokens)
-          } else { None)
-    > opt_field "cachedReadTokens"
+          } else { None }
+    opt_field "cachedReadTokens"
          (if usage.cache_read_tokens > 0 { Some (int usage.cache_read_tokens)
-          } else { None)
-    > opt_field "cachedWriteTokens"
+          } else { None }
+    opt_field "cachedWriteTokens"
          (if usage.cache_write_tokens > 0 {
             Some (int usage.cache_write_tokens)
-          } else { None))
+          } else { None) }
 }
-pub type Terminal = Succeeded | Interrupted | Failed;
-pub fn stop_reason(terminal: _, finish: _, error: _) /* RT-TODO: labelled/optional params */ {
-if terminal = Interrupted || error = Some "aborted" { "cancelled"
-  } } else { if finish = Some "length" { "max_tokens"
-  } } else { if finish = Some "content-filter"
-          || error = Some "provider.content-filter"
-  then "refusal"
-  } else { "end_turn"
+pub enum Terminal {
+    Succeeded,
+    Interrupted,
+    Failed,
 }
-pub fn prompt_response(terminal: _, finish: _, error: _, usage: _) /* RT-TODO: labelled/optional params */ {
+pub fn stop_reason<T0, T1, T2>(terminal: T0, finish: T1, error: T2) /* RT-TODO: labelled/optional params */ {
+if terminal == Interrupted || error = Some("aborted") { "cancelled"
+  } else { if finish = Some("length") { "max_tokens"
+  } else { if finish = Some("content-filter" }
+          || error = Some("provider.content-filter")
+  { "refusal" }
+  else { "end_turn"
+}}
+}
+pub fn prompt_response<T0, T1, T2, T3>(terminal: T0, finish: T1, error: T2, usage: T3) /* RT-TODO: labelled/optional params */ {
 obj
-    ([ ("stopReason", str (stop_reason ~terminal ?finish ?error ())) ]
-    > opt_field "usage" (option_map usage_json usage)
-    > |fields| fields + [ ("_meta", obj Vec::new()) ])
+    ([ ("stopReason", str (stop_reason terminal finish error ())) ]
+    opt_field "usage" (option_map usage_json usage)
+    |fields| fields + [ ("_meta", obj Vec::new()) ])
 
 /* --- server state and dispatch --- */
 }
-pub type Attached = {
-  session : crate::session::Session;
-  cwd : String;
-  additional_directories : Vec<String>;
-  mutable prompted : bool;
-  mutable cancelled : bool;
-}
-
-/* The prompt turn seam: given the session and prepared prompt, emit
+pub struct Attached {
+    pub session: crate::session::Session,
+    pub cwd: String,
+    pub additional_directories: Vec<String>,
+    pub prompted: bool,
+    pub cancelled: bool,
+}/* The prompt turn seam: given the session and prepared prompt, emit
    session/update values through [emit] and return the prompt
-   response JSON (see prompt_response) or an rpc_error. */;
-pub type Turn = session_id:String ->
-  prompt:prompt_content ->
-  emit:(crate::json::Json -> ()) ->
-  Result<crate::json::Json, rpc_error,String>
+   response JSON (see prompt_response) or an rpc_error. */
+pub type Turn = Box<dyn Fn(String, prompt_content, (crate::json::Json, ())) -> Result<crate::json::Json, rpc_error,String>
 
 /* acp/catalog.ts Catalog + config-option.ts: models/modes the
    client can pick from. The catalog is location-scoped: the host
@@ -763,7 +766,7 @@ pub type Turn = session_id:String ->
    entries are cached per resolved cwd like catalog.ts. The plain
    [catalog] seam stays for tests that inject a fixed catalog;
    with no [catalog_for] there is no location and no NotReady
-   gate, matching the injected config_options seam. */;
+   gate, matching the injected config_options seam. */>;
 pub struct CatalogModel {
     pub provider_id: String,
     pub provider_name: String,
@@ -777,12 +780,12 @@ pub struct CatalogMode {
     pub mode_description: Option<String>,
 }
 pub struct Catalog {
-    pub models: Vec<catalog_model>,
-    pub modes: Vec<catalog_mode>,
-    pub default_model: (String , String) option,
+    pub models: Vec<CatalogModel>,
+    pub modes: Vec<CatalogMode>,
+    pub default_model: Option<(String , String)>,
     pub default_mode: Option<String>,
-    pub commands: (String , String) list,
-    pub skills: (String , String) list,
+    pub commands: Vec<(String , String)>,
+    pub skills: Vec<(String , String)>,
 }
 pub fn empty_catalog() {
 { models: Vec::new(); modes: Vec::new(); default_model: None; default_mode: None;
@@ -790,30 +793,30 @@ pub fn empty_catalog() {
 }
 pub struct Server {
     pub version: String,
-    pub catalog: () -> catalog,
-    /* RT-TODO: field /* catalog.ts Interface.get/reload, host-wired per location. */
-  catalog_for : (cwd:string -> (catalog, rpc_error) re */
+    pub catalog: Box<dyn Fn(()) -> catalog>,
+    /* RT-TODO: field / * catalog.ts Interface.get/reload, host-wired per location. */
+  pub catalog_for: Box<dyn Fn((cwd:string) -> (catalog, rpc_error) re */>,
     pub catalog_entries: std::collections::HashMap<String, catalog>,
-    pub catalog_mutex: mutex_t,
-    /* RT-TODO: field /* catalog.ts poll: retry a NotReady load every 25ms for up to
+    pub catalog_mutex: std::sync::Mutex<()>,
+    /* RT-TODO: field / * catalog.ts poll: retry a NotReady load every 25ms for up to
      5s while a cold location activates. */
-  catalog_poll_spacing : float */
+  pub catalog_poll_spacing: Float,
     pub catalog_poll_budget: f64,
     pub store: crate::session_store::SessionStore,
     pub attached: std::collections::HashMap<String, attached>,
-    pub capabilities: capabilities,
-    pub config_options: attached -> crate::json::Vec<t>,
-    pub turn: turn,
-    /* RT-TODO: field /* Server->client request channel (elicitation/create), installed
+    pub capabilities: Capabilities,
+    pub config_options: Box<dyn Fn(attached) -> Vec<crate::json::Json>>,
+    pub turn: Turn,
+    /* RT-TODO: field / * Server->client request channel (elicitation/create), installed
      by serve_stdio: writes the request, reads until the matching
      response, queues interleaved client messages. */
   mutable request_client :
     (string -> Json.t -> (J */
-    /* RT-TODO: field /* Notification sink installed by handle while dispatching, so a
+    /* RT-TODO: field / * Notification sink installed by handle while dispatching, so a
      turn can emit ext notifications (child_update) live in order
      with session/update notifications. */
-  mutable current_emit : (Json.t -> unit) option */
-    /* RT-TODO: field /* Background consumer (turn.ts handoff/followBackground): work
+  pub current_emit: Option<Box<dyn Fn(Json.t) -> unit>>,
+    /* RT-TODO: field / * Background consumer (turn.ts handoff/followBackground): work
      that outlives the root turn -- background children, shells and
      the turns their notices wake -- still reaches the client.
      serve_stdio installs the raw notification writer here; emits
@@ -821,35 +824,35 @@ pub struct Server {
      being dropped. [emit_mutex] serializes the dispatch buffer
      against background writers so a notification cannot land in a
      buffer whose response was already written. */
-  mutable background_write : (Json.t -> unit) option */
-    pub emit_mutex: mutex_t,
+  pub background_write: Option<Box<dyn Fn(Json.t) -> unit>>,
+    pub emit_mutex: std::sync::Mutex<()>,
     pub next_request_id: i64,
-    /* RT-TODO: field /* Notifications the original sends after the response
+    /* RT-TODO: field / * Notifications the original sends after the response
      (available_commands_update / config_option_update on attach). */
-  mutable after_response : Json.t list */
-    /* RT-TODO: field /* _session/steering handler installed by the host: admit the
+  pub after_response: Json.t list,
+    /* RT-TODO: field / * _session/steering handler installed by the host: admit the
      prepared prompt as a steer inbox item (resume:false);
      returns false when no turn is running. */
-  mutable steer_handler : (string -> prompt_content -> */
-    /* RT-TODO: field /* Host persistence (service.ts talks to the server store, never
+  pub steer_handler: (String -> prompt_content ->,
+    /* RT-TODO: field / * Host persistence (service.ts talks to the server store, never
      a private one): cli wires the shared DB-backed store plus a
      per-operation persist, so list/load/delete survive restarts
      and a delete cannot resurrect at exit. */
-  persist : Session.t -> unit */
-    pub db: crate::sqlite_store::Option<t>,
-    /* RT-TODO: field /* session/cancel + close interrupt the running turn
+  pub persist: Box<dyn Fn(Session.t) -> unit */>,
+    pub db: Option<crate::sqlite_store::SqliteStore>,
+    /* RT-TODO: field / * session/cancel + close interrupt the running turn
      (turn.ts cancel/close -> session.interrupt). */
-  mutable cancel_handler : (string -> unit) option */
-    /* RT-TODO: field /* turn.ts FiberMap: one active prompt per session; a second
+  pub cancel_handler: Option<Box<dyn Fn(String) -> unit>>,
+    /* RT-TODO: field / * turn.ts FiberMap: one active prompt per session; a second
      concurrent prompt fails instead of queueing behind dispatch. */
-  active_prompts : (string, unit) Hashtbl.t */
-    pub state_mutex: mutex_t,
-    /* RT-TODO: field /* Per-dispatch context keyed by thread: concurrent requests
+  pub active_prompts: (String, unit) Hashtbl.t,
+    pub state_mutex: std::sync::Mutex<()>,
+    /* RT-TODO: field / * Per-dispatch context keyed by thread: concurrent requests
      (prompt + cancel/steer/other session) each own their emit
      sink and after-response queue instead of sharing globals. */
-  dispatches : (int, (Json.t -> unit) * Json.t list re */
+  pub dispatches: Box<dyn Fn((int, (Json.t) -> unit) * Json.t list re */>,
 }
-pub fn create_server(version: _, default_version: _, config_options: _, _: _, catalog: _, empty_catalog: _, catalog_for: _, catalog_poll: _, store: _, persist: _, db: _, turn: _) /* RT-TODO: labelled/optional params */ {
+pub fn create_server<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(version: T0, default_version: T1, config_options: T2, _arg3: T3, catalog: T4, empty_catalog: T5, catalog_for: T6, catalog_poll: T7, store: T8, persist: T9, db: T10, turn: T11) /* RT-TODO: labelled/optional params */ {
 {
     version;
     catalog;
@@ -858,7 +861,7 @@ pub fn create_server(version: _, default_version: _, config_options: _, _: _, ca
     catalog_mutex = mutex_create ();
     catalog_poll_spacing = fst catalog_poll;
     catalog_poll_budget = snd catalog_poll;
-    store = option_value store ~default:(crate::session_store::create_store ());
+    store = option_value store (crate::session_store::create_store ());
     attached = hashtbl_create 16;
     capabilities = no_capabilities;
     config_options;
@@ -876,5 +879,4 @@ pub fn create_server(version: _, default_version: _, config_options: _, _: _, ca
     active_prompts = hashtbl_create 8;
     state_mutex = mutex_create ();
     dispatches = hashtbl_create 8;
-  }
-}
+}}

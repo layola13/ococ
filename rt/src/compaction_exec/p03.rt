@@ -2,34 +2,36 @@
 // part 03 of compaction_exec
 
 pub fn anchor_of<T0, T1>(entries: T0, model: T1) {
-  let /*RT-TODO rec*/ find index found = match /*RT-TODO function*/
-    Vec::new() => found
-    entry /*RT-TODO cons*/ :: rest =>
+  let /*RT-TODO rec*/ find index found = match arg0 {
+    Vec::new() => found,
+    [entry, rest @ ..] =>
         find (index + 1)
-          (if crate::compaction::has_measured_prompt model entry { /*RT-TODO if-then*/
-             Some (index, entry)
-           } else { /*RT-TODO else*/ found)
-          rest
+          (if crate::compaction::has_measured_prompt(model, entry) {
+             Some((index, entry))
+           } else { found)
+          rest,
+  }
   ;
   find 0 None entries
 }
 
 
-pub fn anchor_tokens() {
- match /*RT-TODO function*/
-  crate::compaction::message (crate::message::assistant { tokens:  Some tokens; _ }) =>
-      Some tokens
-  _: > None
+}
+pub fn anchor_tokens<T0>(arg0: T0) { match arg0 {
+  crate::compaction::message((crate::message::assistant { tokens:  Some(tokens), _ })) =>
+      Some(tokens),
+  _ => None,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn anchor_model() {
- match /*RT-TODO function*/
-  crate::compaction::message (crate::message::assistant { model; _ }) => Some model
-  _: > None
+pub fn anchor_model<T0>(arg0: T0) { match arg0 {
+  crate::compaction::message((crate::message::assistant { model, _ })) => Some(model),
+  _ => None
 
 // idleAnchor: a measured, large, same-model latest response in a
 // root session with nothing outstanding, under idle_compaction.
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -38,34 +40,35 @@ pub fn idle_anchor<T0, T1, T2>(t: T0, session: T1, entries: T2) {
   if
     (!settings.auto) || (!settings.background)
     || session.crate::session::parentID != None || !t.ops.idle_compaction
-  { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
-    match session.crate::session::model /*RT-TODO with*/
-    None => None
-    Some model =>
+  { None
+  } else {
+    match session.crate::session::model {
+    None => None,
+    Some(model) =>
         if
           t.ops.override_of session.crate::session::id = None
           && t.ops.native_of model
-        { /*RT-TODO if-then*/ None
-        } else { /*RT-TODO else*/
+        { None
+        } else {
           let last_assistant =
             crate::list::fold_left
               (|found, entry|
-                match entry /*RT-TODO with*/
-                crate::compaction::message (crate::message::assistant _) => Some entry
-                _: > found)
+                match entry {
+                crate::compaction::message((crate::message::assistant(_))) => Some(entry),
+                _ => found),
+                }
               None entries
           ;
-          match last_assistant /*RT-TODO with*/
-          Some entry => (
-              match (anchor_tokens entry, anchor_model entry) /*RT-TODO with*/
-              | Some tokens, Some anchor_model
-                if /*RT-TODO guard*/ crate::compaction::has_measured_prompt model entry
+          match last_assistant {
+          Some(entry) => (
+              match (anchor_tokens entry, anchor_model entry) {
+              | Some(tokens), Some(anchor_model)
+                if /*RT-TODO guard*/ crate::compaction::has_measured_prompt(model, entry)
                      && anchor_model.id = model.id
                      && anchor_model.variant = model.variant
-                     && crate::compaction::prompt_tokens tokens >= 200_000
+                     && crate::compaction::prompt_tokens(tokens) >= 200_000
                      && outstanding_items t
-                        |> crate::list::for_all (|fields|
+                        |> crate::list::for_all((|fields|)
                                // SessionBackground.outstanding for
 // this session: own jobs and
 // descendant subagents.
@@ -73,132 +76,143 @@ pub fn idle_anchor<T0, T1, T2>(t: T0, session: T1, entries: T2) {
                                  json_string_field fields "sessionID"
                                ;
                                owner != Some session.crate::session::id
-                               && crate::option::bind owner (|owner|
-                                      direct_child t /*RT-TODO label*/ from: owner
-                                        /*RT-TODO label*/ root: session.crate::session::id)
+                               && crate::option::bind(owner, (|owner|)
+                                      direct_child t , owner
+                                        , session.crate::session::id)
                                   = None) ->
-                  Some (crate::compaction::entry_id entry)
-              _: > None)
+                  Some(crate::compaction::entry_id(entry))
+              _ => None),
+              },
           None => None
 
 // startSummary: summarize everything before the latest measured
 // response in the background and hold it. One per session; a
 // held summary that still fits is kept, a failed/behind one is
 // replaced (at most PRECOMPUTE_MAX_FAILURES failures).
-}
+          },
+}}
 
 
+}}
 pub fn start_summary<T0, T1, T2, T3, T4>(t: T0, session: T1, entries: T2, window: T3, arg4: T4 /*RT-TODO pattern ?(idle = false)*/) {
   let session_id = session.crate::session::id ;
-  if t.ops.override_error_of session_id != None { /*RT-TODO if-then*/ ()
-  } else { /*RT-TODO else*/
-  match session.crate::session::model /*RT-TODO with*/
-  None => ()
-  Some model => (
-      match anchor_of entries model /*RT-TODO with*/
-      Some (anchor_index, anchor) if /*RT-TODO guard*/ anchor_index > 0 => (
+  if t.ops.override_error_of session_id != None { ()
+  } else {
+  match session.crate::session::model {
+  None => (),
+  Some(model) => (
+      match anchor_of entries model {
+      Some((anchor_index, anchor)) if anchor_index > 0 => (
           // selectModel for the summary (override first): a held
 // summary from another selection is discarded, never
 // reused as this model's output.
           let selected_model =
-            match t.ops.override_of session_id /*RT-TODO with*/
-            Some _ as selected => selected
+            match t.ops.override_of session_id {
+            Some _ as selected => selected,
             None => (
-                match t.ops.model_of session_id /*RT-TODO with*/
-                Some _ as selected => selected
-                None => Some model)
+                match t.ops.model_of session_id {
+                Some _ as selected => selected,
+                None => Some(model)),
+                },
+            }
           ;
-          let existing = crate::hashtbl::find_opt t.precomputed session_id ;
+          let existing = crate::hashtbl::find_opt(t.precomputed, session_id) ;
           let failed =
-            match existing /*RT-TODO with*/
-            Some held => (
-                match held.result /*RT-TODO with*/ Some (Err _) -> true | _ -> false)
-            None => false
+            match existing {
+            Some(held) => (
+                match held.result { Some(Err(_)) => true, _ => false }),
+            None => false,
+            }
           ;
           let failures =
-            (match existing /*RT-TODO with*/ Some held -> held.failures | None -> 0)
-            + if failed { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0
+            (match existing { Some(held) => held.failures, None => 0 })
+            + if failed { 1 } else { 0
           ;
           let keep_existing =
-            match existing /*RT-TODO with*/
-            None => false
-            Some held =>
+            match existing {
+            None => false,
+            Some(held) =>
                 let index = held_index held entries ;
-                if held.model != selected_model { /*RT-TODO if-then*/ {
+                if held.model != selected_model { {
                   held.cancelled = true;
-                  crate::hashtbl::remove t.precomputed session_id;
+                  crate::hashtbl::remove(t.precomputed, session_id);
                   false
                 }
-                } else { /*RT-TODO else*/ if
+                } else { if
                   index >= 0 && !failed
-                  && crate::compaction::tail_tokens entries index <= held.tail_limit
-                { /*RT-TODO if-then*/ {
-                  (match window /*RT-TODO with*/
-                   Some window => held.idle = Some window
+                  && crate::compaction::tail_tokens(entries, index) <= held.tail_limit
+                { {
+                  (match window {
+                   Some(window) => held.idle = Some(window),
                    None => ());
+                  }
                   true
                 }
-                } else { /*RT-TODO else*/ if
+                } else { if
                   index >= 0
-                  && (held.keep_id = crate::compaction::entry_id anchor
+                  && (held.keep_id = crate::compaction::entry_id(anchor)
                      || failures >= crate::compaction::precompute_max_failures)
-                { /*RT-TODO if-then*/ true
-                } else { /*RT-TODO else*/ {
+                { true
+                } else { {
                   held.cancelled = true;
-                  crate::hashtbl::remove t.precomputed session_id;
+                  crate::hashtbl::remove(t.precomputed, session_id);
                   false
-                }
+                },
+            }
           ;
-          if keep_existing { /*RT-TODO if-then*/ ()
-          } else { /*RT-TODO else*/
-            match anchor_model anchor /*RT-TODO with*/
-            | Some anchor_model
+          if keep_existing { ()
+          } else {
+            match anchor_model anchor {
+            | Some(anchor_model)
               if /*RT-TODO guard*/ anchor_model.id = model.id
                    && anchor_model.variant = model.variant ->
                 let expires =
-                  match window /*RT-TODO with*/
-                  Some window => window.expires
+                  match window {
+                  Some(window) => window.expires,
                   None =>
                       crate::int64::add
-                        (match anchor /*RT-TODO with*/
-                         crate::compaction::message message =>
-                             crate::message::time_created message
-                         crate::compaction::compaction message =>
-                             message.base.time_created)
+                        (match anchor {
+                         crate::compaction::message(message) =>
+                             crate::message::time_created(message),
+                         crate::compaction::compaction(message) =>
+                             message.base.time_created),
+                        }
                         (crate::int64::of_int
                            (crate::compaction::cache_lifetime
-                              (t.ops.cache_ttl_of model)))
+                              (t.ops.cache_ttl_of model))),
+                  }
                 ;
                 if
                   t.ops.now_ms ()
-                  > crate::int64::sub expires
-                      (crate::int64::of_int crate::compaction::cache_margin_ms)
-                { /*RT-TODO if-then*/ ()
-                } else { /*RT-TODO else*/
+                  > crate::int64::sub(expires)
+                      (crate::int64::of_int(crate)::compaction::cache_margin_ms)
+                { ()
+                } else {
                   let summary_model = selected_model ;
                   let limit =
                     t.ops.limit_of
-                      (crate::option::value summary_model /*RT-TODO label*/ default: model)
+                      (crate::option::value(summary_model) , model)
                   ;
                   let cap =
-                    crate::compaction::cap limit t.ops.settings.buffer
+                    crate::compaction::cap(limit, t.ops.settings.buffer)
                   ;
                   let background_entries =
-                    crate::list::filteri (|index, _| index < anchor_index) entries
+                    crate::list::filteri((|index, _| index < anchor_index), entries)
                   ;
                   let usage = Vec::new() ;
                   let result = None ;
                   let cancelled = false ;
                   let held =
                     {
-                      idle:  window;
+                      idle:  window,
                       first_id: 
-                        (match entries /*RT-TODO with*/
-                         Vec::new() => None
-                         entry /*RT-TODO cons*/ :: _ => Some (crate::compaction::entry_id entry));
-                      keep_id:  crate::compaction::entry_id anchor;
+                        (match entries {
+                         Vec::new() => None,
+                         [entry, _ @ ..] => Some(crate::compaction::entry_id(entry)));
+                        }
+                      keep_id:  crate::compaction::entry_id(anchor);
                       fingerprint:  entries_fingerprint background_entries;
-                      tail_limit:  crate::compaction::tail_limit cap;
+                      tail_limit:  crate::compaction::tail_limit(cap);
                       failures;
                       usage;
                       result;
@@ -211,185 +225,194 @@ pub fn start_summary<T0, T1, T2, T3, T4>(t: T0, session: T1, entries: T2, window
                     let outcome =
                       /*RT-TODO try*/
                         let split =
-                          crate::compaction::split_conversation background_entries
+                          crate::compaction::split_conversation(background_entries)
                             t.ops.settings.keep
                         ;
-                        match split /*RT-TODO with*/
-                        None => Err crate::compaction::nothing_to_compact
-                        Some split =>
+                        match split {
+                        None => Err crate::compaction::nothing_to_compact,
+                        Some(split) =>
                             let prompt =
                               crate::compaction::build_prompt
-                                /*RT-TODO label*/ update: 
+                                , 
                                   (crate::compaction::previous_summary
                                      background_entries
                                   != None)
-                                /*RT-TODO label*/ jobs: t.ops.jobs ()
+                                , t.ops.jobs ()
                             ;
                             let window_messages =
                               background_entries
-                              |> crate::list::filter_map (match /*RT-TODO function*/
-                                   crate::compaction::message message =>
-                                       Some message
-                                   crate::compaction::compaction _ => None)
+                              |> crate::list::filter_map((match arg0 {)
+                                   crate::compaction::message(message) =>
+                                       Some(message),
+                                   crate::compaction::compaction(_) => None),
+                              }
                             ;
                             let keep_id =
-                              if idle { /*RT-TODO if-then*/ split.keep_id } else { /*RT-TODO else*/ None
+                              if idle { split.keep_id } else { None
                             ;
                             run_summary t.ops session_id
-                              /*RT-TODO label*/ agent: 
-                                (crate::option::value session.crate::session::agent
-                                   /*RT-TODO label*/ default: crate::session::default_agent)
-                              /*RT-TODO label*/ entries: background_entries
-                              /*RT-TODO label*/ window: window_messages keep_id prompt
-                              /*RT-TODO label*/ budget: cap limit
-                              /*RT-TODO label*/ model: 
-                                (crate::option::value summary_model
-                                   /*RT-TODO label*/ default: model)
-                              /*RT-TODO label*/ estimate: 
+                              , 
+                                (crate::option::value(session.crate)::session::agent
+                                   , crate::session::default_agent)
+                              , background_entries
+                              , window_messages keep_id prompt
+                              , cap limit
+                              , 
+                                (crate::option::value(summary_model)
+                                   , model)
+                              , 
                                 (crate::compaction::estimate_prompt
-                                   /*RT-TODO label*/ system: (t.ops.system_of session_id)
-                                   /*RT-TODO label*/ tools: (t.ops.tools_of session_id)
-                                   /*RT-TODO label*/ model: 
-                                     (crate::option::value summary_model
-                                        /*RT-TODO label*/ default: model)
+                                   , (t.ops.system_of session_id)
+                                   , (t.ops.tools_of session_id)
+                                   , 
+                                     (crate::option::value(summary_model)
+                                        , model)
                                    background_entries)
-                              /*RT-TODO label*/ trigger: crate::compaction::auto_trigger
-                              /*RT-TODO label*/ spend: (|recorded|
+                              , crate::compaction::auto_trigger
+                              , (|recorded|
                                 crate::option::iter
                                   (|recorded|
                                     usage:  recorded /*RT-TODO cons*/ :: usage)
                                   recorded)
-                              /*RT-TODO label*/ on_delta: None
-                            |> crate::result::map (|summary|
+                              , None
+                            |> crate::result::map((|summary|)
                                    {
                                      summary;
                                      metadata: 
-                                       (match keep_id /*RT-TODO with*/
-                                        Some keep_id =>
+                                       (match keep_id {
+                                        Some(keep_id) =>
                                             [
                                               ( "keepID",
-                                                crate::message::string keep_id );
-                                            ]
+                                                crate::message::string(keep_id) ),
+                                            ],
                                         None => Vec::new());
-                                   })
+                                       }
+                                   }),
+                        }
                       /*RT-TODO with*/ exn ->
                         Err
                           {
                             crate::message::type_ = "compaction.failed";
-                            message:  crate::printexc::to_string exn;
+                            message:  crate::printexc::to_string(exn);
                             status:  None;
                             retryAfterMs:  None; response_body:  None;
                           }
                     ;
-                    if !cancelled { /*RT-TODO if-then*/ result = Some outcome
+                    if !cancelled { result = Some(outcome)
                   ;
-                  held.thread = Some (crate::thread::create run ());
-                  crate::hashtbl::replace t.precomputed session_id held
-            _: > ())
-      _: > ())
-}
+                  held.thread = Some(crate::thread::create(run, ()));
+                  crate::hashtbl::replace(t.precomputed, session_id, held)
+            _ => ()),
+            },
+      _ => ()),
+      },
+}}
 
 
+}}}}}}}}}
 pub fn idle_window_of<T0, T1, T2, T3, T4>(t: T0, session: T1, entries: T2, started: T3, ttl: T4) {
   let lifetime =
-    match ttl /*RT-TODO with*/
-    Some _ as ttl => ttl
+    match ttl {
+    Some _ as ttl => ttl,
     None =>
-        crate::option::bind session.crate::session::model t.ops.cache_ttl_of
+        crate::option::bind(session.crate)::session::model t.ops.cache_ttl_of,
+    }
   ;
   let ttl_ms =
-    crate::compaction::cache_lifetime (crate::option::value lifetime /*RT-TODO label*/ default: "1h" |> crate::option::some)
+    crate::compaction::cache_lifetime((crate::option::value(lifetime) , "1h" |> crate::option::some))
   ;
-  if ttl_ms < 30 * 60_000 { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
-    match idle_anchor t session entries /*RT-TODO with*/
-    None => None
-    Some id =>
+  if ttl_ms < 30 * 60_000 { None
+  } else {
+    match idle_anchor t session entries {
+    None => None,
+    Some(id) =>
         let start =
-          if lifetime != None { /*RT-TODO if-then*/ started } else { /*RT-TODO else*/ t.ops.now_ms ()
+          if lifetime != None { started } else { t.ops.now_ms ()
         ;
         Some
           {
             id;
             start: 
-              crate::int64::add start
-                (crate::int64::of_float (float_of_int ttl_ms * 0.9));
-            expires:  crate::int64::add start (crate::int64::of_int ttl_ms);
+              crate::int64::add(start)
+                (crate::int64::of_float((float_of_int ttl_ms * 0.9)));
+            expires:  crate::int64::add(start, (crate::int64::of_int(ttl_ms)));
           }
 
 // precompute: near the ceiling, start now; with an idle window,
 // arm a timer that reloads and re-checks the anchor when it
 // fires. Never waits.
-}
+}}
 
 
+}}
 pub fn precompute<T0, T1, T2, T3>(t: T0, session_id: T1, estimate_total: T2, idle: T3) {
   let settings = t.ops.settings ;
-  if (!settings.background) || !settings.auto { /*RT-TODO if-then*/ ()
-  } else { /*RT-TODO else*/
-    match crate::session_store::get t.store session_id /*RT-TODO with*/
-    None => ()
-    Some session => (
-        match session.crate::session::model /*RT-TODO with*/
-        None => ()
-        Some model =>
+  if (!settings.background) || !settings.auto { ()
+  } else {
+    match crate::session_store::get(t.store, session_id) {
+    None => (),
+    Some(session) => (
+        match session.crate::session::model {
+        None => (),
+        Some(model) =>
             if
               t.ops.override_error_of session_id != None
               || (t.ops.override_of session_id = None
                   && t.ops.native_of model)
-            { /*RT-TODO if-then*/ ()
-            } else { /*RT-TODO else*/
+            { ()
+            } else {
               let entries = entries_of session ;
               let limit = t.ops.limit_of model ;
               let ceiling =
-                crate::compaction::calculate_ceiling limit settings.buffer
+                crate::compaction::calculate_ceiling(limit, settings.buffer)
               ;
               let estimate_total =
-                crate::option::value estimate_total
-                  /*RT-TODO label*/ default: 
+                crate::option::value(estimate_total)
+                  , 
                     (crate::compaction::total
                        (crate::compaction::estimate_prompt
-                          /*RT-TODO label*/ system: (t.ops.system_of session_id)
-                          /*RT-TODO label*/ tools: (t.ops.tools_of session_id) model entries))
+                          , (t.ops.system_of session_id)
+                          , (t.ops.tools_of session_id) model entries))
               ;
               let cycle_start =
                 match
                   crate::list::find_opt
-                    (crate::compaction::has_measured_prompt model)
+                    (crate::compaction::has_measured_prompt(model))
                     entries
                 /*RT-TODO with*/
-                Some entry => (
-                    match anchor_tokens entry /*RT-TODO with*/
-                    Some tokens => crate::compaction::prompt_tokens tokens
-                    None => 0)
+                Some(entry) => (
+                    match anchor_tokens entry {
+                    Some(tokens) => crate::compaction::prompt_tokens(tokens),
+                    None => 0),
+                    }
                 None => 0
               ;
               let window =
-                crate::option::bind idle (|started,, ttl|
+                crate::option::bind(idle, (|(started, ttl)|)
                     idle_window_of t session entries started ttl)
               ;
               if
-                crate::compaction::precompute_due ceiling cycle_start
+                crate::compaction::precompute_due(ceiling, cycle_start)
                   estimate_total
-              { /*RT-TODO if-then*/ start_summary t session entries ?window ()
-              } else { /*RT-TODO else*/
-                match window /*RT-TODO with*/
-                None => ()
-                Some window =>
+              { start_summary t session entries ?window ()
+              } else {
+                match window {
+                None => (),
+                Some(window) =>
                     cancel_timer t session_id;
                     let cancelled = false ;
-                    crate::hashtbl::replace t.timers session_id cancelled;
+                    crate::hashtbl::replace(t.timers, session_id, cancelled);
                     let _ = (crate::thread::create
                          (||
                            let delay_ms =
                              crate::int64::to_float
-                               (crate::int64::sub window.start (t.ops.now_ms ()))
+                               (crate::int64::sub(window.start, (t.ops.now_ms ())))
                            ;
-                           if delay_ms > 0.0 { /*RT-TODO if-then*/
-                             crate::thread::delay (delay_ms / 1000.0);
-                           if !cancelled { /*RT-TODO if-then*/
-                             match crate::session_store::get t.store session_id /*RT-TODO with*/
-                             | Some current
+                           if delay_ms > 0.0 {
+                             crate::thread::delay((delay_ms / 1000.0));
+                           if !cancelled {
+                             match crate::session_store::get(t.store, session_id) {
+                             | Some(current)
                                if /*RT-TODO guard*/ current.crate::session::time_archived = None
                                     && current.crate::session::model
                                        = session.crate::session::model
@@ -398,73 +421,83 @@ pub fn precompute<T0, T1, T2, T3>(t: T0, session_id: T1, estimate_total: T2, idl
                                  let entries = entries_of current ;
                                  if
                                    idle_anchor t current entries
-                                   = Some window.id
-                                 { /*RT-TODO if-then*/
+                                   = Some(window.id)
+                                 {
                                    start_summary t current entries
-                                     window /*RT-TODO label*/ idle: true ()
-                             _: > ())
+                                     window , true ()
+                             _ => ()),
+                             }
                          ()))
 
 // resume: take a ready idle summary before promoting the next
 // prompt. Opportunistic: never waits, never pays for a fallback.
-}
+                },
+        },
+}}
 
 
+}}}}}}
 pub fn resume<T0, T1>(t: T0, session_id: T1) {
-  if crate::session_claim::foreign_active session_id { /*RT-TODO if-then*/ false
-  } else { /*RT-TODO else*/ {
+  if crate::session_claim::foreign_active(session_id) { false
+  } else { {
   cancel_timer t session_id;
-  match crate::hashtbl::find_opt t.precomputed session_id /*RT-TODO with*/
-  Some held => (
-      match held.idle /*RT-TODO with*/
-      Some window if /*RT-TODO guard*/ t.ops.now_ms () >= window.expires => (
-          match held.result /*RT-TODO with*/
-          Some (Ok _) => (
-              match crate::session_store::get t.store session_id /*RT-TODO with*/
-              None => false
-              Some session =>
+  match crate::hashtbl::find_opt(t.precomputed, session_id) {
+  Some(held) => (
+      match held.idle {
+      Some(window) if t.ops.now_ms () >= window.expires => (
+          match held.result {
+          Some(Ok(_)) => (
+              match crate::session_store::get(t.store, session_id) {
+              None => false,
+              Some(session) =>
                   let entries = entries_of session ;
-                  if idle_anchor t session entries != Some window.id { /*RT-TODO if-then*/
+                  if idle_anchor t session entries != Some window.id {
                     false
-                  } else { /*RT-TODO else*/
+                  } else {
                     let selected_model =
-                      match t.ops.override_of session_id /*RT-TODO with*/
-                      Some _ as selected => selected
+                      match t.ops.override_of session_id {
+                      Some _ as selected => selected,
                       None => (
-                          match t.ops.model_of session_id /*RT-TODO with*/
-                          Some _ as selected => selected
-                          None => session.crate::session::model)
+                          match t.ops.model_of session_id {
+                          Some _ as selected => selected,
+                          None => session.crate::session::model),
+                          },
+                      }
                     ;
                     let cap =
-                      match selected_model /*RT-TODO with*/
-                      Some model =>
+                      match selected_model {
+                      Some(model) =>
                           crate::compaction::cap
                             (t.ops.limit_of model)
-                            t.ops.settings.buffer
-                      None => 0
+                            t.ops.settings.buffer,
+                      None => 0,
+                      }
                     ;
                     let index = held_index held entries ;
                     let _ = (take_held t session_id);
                     if
                       held.model != selected_model || index < 0
-                      || crate::compaction::tail_tokens entries index
-                         > crate::compaction::tail_limit cap
-                    { /*RT-TODO if-then*/ false
-                    } else { /*RT-TODO else*/
+                      || crate::compaction::tail_tokens(entries, index)
+                         > crate::compaction::tail_limit(cap)
+                    { false
+                    } else {
                       match
-                        execute t.ops t.store session_id /*RT-TODO label*/ reason: "auto"
-                          /*RT-TODO label*/ input_id: None held /*RT-TODO label*/ force: true
-                          /*RT-TODO label*/ lists: (collect_lists t session_id) ()
+                        execute t.ops t.store session_id , "auto"
+                          , None held , true
+                          , (collect_lists t session_id) ()
                       /*RT-TODO with*/
                       Completed _ => true
-                      _: > false)
-          _: > false)
-      _: > false)
-  None => false
-  }
-}
+                      _ => false),
+              },
+          _ => false),
+          },
+      _ => false),
+      },
+  None => false,
+}}}
 
 
+}}}
 pub fn held<T0, T1>(t: T0, session_id: T1) {
- crate::hashtbl::find_opt t.precomputed session_id
+ crate::hashtbl::find_opt(t.precomputed, session_id)
 }

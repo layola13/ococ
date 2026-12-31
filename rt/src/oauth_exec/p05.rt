@@ -1,5 +1,6 @@
-pub fn digitalocean_authorize(env: _) {
-  let mut state = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 32);
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn digitalocean_authorize(env: RtAny) {
+  let state = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 32);
   match
     listen_loopback /*~*/host: "localhost" /*~*/port: 1456
       /*~*/in_use: 
@@ -11,7 +12,7 @@ pub fn digitalocean_authorize(env: _) {
                port))
   { // RT-TODO: with
   Error _ as error => error
-  Ok server => 
+  Ok(server) => 
       let mut received = ref None;
       let handle = |request| {  };
         if request.meth = "GET" && request.path = "/auth/callback" {
@@ -20,28 +21,28 @@ pub fn digitalocean_authorize(env: _) {
                /*~*/provider: "DigitalOcean")
         } else { if request.meth = "POST" && request.path = "/auth/token" {
           let mut body = json_of_body request.body;
-          let field = |key| { option::bind body (|json| jstring json key) in };
+          let field = |key| { option::bind body (|Json| jstring Json key) }
           let mut nonempty = match __arg { // RT-TODO: function
-            Some value if value != "" => Some value
+            Some(value) if value != "" => Some(value)
             _ => None
           let mut error = 
             match nonempty (field "error_description") {
-            Some _ as error => error
+            Some(_) as error => error
             None => nonempty (field "error")
           let mut access = nonempty (field "access_token");
-          if error != None || access = None || field "state" != Some state
+          if error != None || access = None || field "state" != Some(state)
           { {
             let mut message = 
               match error {
-              Some error => error
+              Some(error) => error
               None => 
                   if access != None { "Invalid OAuth state"
                   } else { "Missing access token"
             if *received = None { received = Some (Error message);
             request.respond 400 "application/json"
-              (crate::json::to_string
-                 (crate::json::Object [ ("error", crate::json::String message) ]))
-}
+              (crate::Json::Jsono_string
+                 (crate::Json::Object [ ("error", crate::Json::String(message)) ]))
+
           } else { {
             let mut expires = 
               /* parseInt semantics: leading integer prefix. */
@@ -57,12 +58,12 @@ pub fn digitalocean_authorize(env: _) {
                 };
                 if *i = start { None
                 } else { int_of_string_opt (String::sub value 0 *i)
-              match option::bind (field "expires_in") parse_int {
-              Some seconds if seconds > 0 => seconds
+              Option<Match>::bind (field "expires_in") parse_int {
+              Some(seconds) if seconds > 0 => seconds
               _ => 60 * 60 * 24 * 30
             if *received = None {
               received =
-                Some (Ok (option::value access /*~*/default: "", expires));
+                Some (Ok (option_::value access /*~*/default: "", Expires));
             request.respond 200 "application/json" "{\"ok\":true}"
           }
         } else { request.respond 404 "text/plain" "Not found"
@@ -76,14 +77,14 @@ pub fn digitalocean_authorize(env: _) {
               ( "client_id",
                 "b1a6c5158156caac821fd1b30253ca8acb52454a48fa744420e41889cb589f82"
               );
-              ("redirect_uri", redirect);
+              ("redirect_uri", Redirect);
               ("scope", "genai:read inference:query");
-              ("state", state);
+              ("state", State);
             ]
       let poll = || {  };
         let drain = || {  };
           match poll_loopback server {
-          Some request => 
+          Some(request) => 
               handle request;
               drain ()
           None => ()
@@ -93,7 +94,7 @@ pub fn digitalocean_authorize(env: _) {
         Some (Error message) => 
             close_loopback server;
             Some (Failed message)
-        Some (Ok (access, expires_in)) => 
+        Some (Ok (access, ExpiresIn)) => 
             close_loopback server;
             Some
               (Settled
@@ -110,37 +111,39 @@ pub fn digitalocean_authorize(env: _) {
 
 /* --- opencode console device (opencode.ts) --- */
 
-pub fn console_authorize(env: _, answer: _) {
-  let mut server = 
+
+}}}}}}}}}}}}}}}}}
+pub fn console_authorize(env: RtAny, answer: RtAny) {
+  let mut server =
     option::value (answer_string answer "server")
       /*~*/default: crate::connect::console_default_server
   match crate::connect::normalize_server server {
   Error _ as error => error
-  Ok server => (
-      let url = |__arg0, body| { crate::connect::console_device_code_request server in };
+  Ok(server) => (
+      let url = |__arg0, body| { crate::connect::console_device_code_request server }
       match post_json env url /*~*/headers: (json_headers env) body {
       Error _ as error => error
-      Ok response
+      Ok(response)
         when response.status < 200 || response.status >= 300 ->
           Error (format! "Request failed: %d" response.status)
-      Ok response => (
+      Ok(response) => (
           match json_of_body response.body {
-          Some json => (
+          Some(Json) => (
               match
-                ( jstring json "device_code",
-                  jstring json "user_code",
-                  jstring json "verification_uri_complete",
-                  jfloat json "interval",
-                  jfloat json "expires_in" )
+                ( jstring Json "device_code",
+                  jstring Json "user_code",
+                  jstring Json "verification_uri_complete",
+                  jfloat Json "interval",
+                  jfloat Json "expires_in" )
               { // RT-TODO: with
-              Some device_code, Some user_code, Some verification,
-                Some interval_s, Some _expires_s
+              Some(device_code), Some(user_code), Some(verification),
+                Some(interval_s), Some(_expires_s)
                 when device_code != "" && user_code != "" -> (
                   match
                     crate::connect::console_verification_url server verification
                   { // RT-TODO: with
                   Error _ as error => error
-                  Ok url => 
+                  Ok(url) => 
                       let mut interval = 
                         ref (max (int_of_float (interval_s * 1000.)) 1)
                       /* First token request waits one interval. */
@@ -157,14 +160,14 @@ pub fn console_authorize(env: _, answer: _) {
                               /*~*/headers: (json_headers env) body
                           { // RT-TODO: with
                           Error message => Some (Failed message)
-                          Ok response => (
+                          Ok(response) => (
                               match json_of_body response.body {
                               None => 
                                   Some
                                     (Failed "Device authorization failed")
-                              Some json => (
-                                  match jstring json "error" {
-                                  Some error => (
+                              Some(Json) => (
+                                  match jstring Json "error" {
+                                  Some(error) => (
                                       match
                                         crate::connect::device_poll_step
                                           (Error error)
@@ -174,21 +177,21 @@ pub fn console_authorize(env: _, answer: _) {
                                           interval =
                                             crate::connect::device_next_interval_ms
                                               /*~*/interval_ms: *interval
-                                              crate::connect::Device_slow_down;
+                                              crate::connect::Device_slow_down,
                                           next_poll =
                                             env.now_ms () + *interval;
                                           None
-                                      crate::connect::Device_failed message => 
+                                      crate::connect::Device_failed(message) => 
                                           Some (Failed message)
                                       crate::connect::Device_token => None)
                                   None => (
                                       match
-                                        ( jstring json "access_token",
-                                          jstring json "refresh_token",
-                                          jfloat json "expires_in" )
+                                        ( jstring Json "access_token",
+                                          jstring Json "refresh_token",
+                                          jfloat Json "expires_in" )
                                       { // RT-TODO: with
-                                      Some access, Some refresh,
-                                        Some expires_s
+                                      Some(access), Some(refresh),
+                                        Some(expires_s)
                                         when access != ""
                                              && refresh != "" ->
                                           let mut headers = 
@@ -210,8 +213,8 @@ pub fn console_authorize(env: _, answer: _) {
                                                 (crate::connect::console_orgs_url
                                                    server)
                                               headers
-                                          (match (user, orgs) {
-                                           Ok user, Ok orgs
+                                          (match (user, Orgs) {
+                                           Ok(user), Ok(orgs)
                                              when user.status >= 200
                                                   && user.status < 300
                                                   && orgs.status >= 200
@@ -220,8 +223,8 @@ pub fn console_authorize(env: _, answer: _) {
                                                  ( json_of_body user.body,
                                                    json_of_body orgs.body )
                                                { // RT-TODO: with
-                                               Some user,
-                                                 Some (crate::json::Array items) -> (
+                                               Some(user),
+                                                 Some (crate::Json::Array(items)) -> (
                                                    let mut org_list = 
                                                      list::filter_map
                                                        (|item|
@@ -231,29 +234,29 @@ pub fn console_authorize(env: _, answer: _) {
                                                              jstring item
                                                                "name" )
                                                          { // RT-TODO: with
-                                                         Some id, Some name
+                                                         Some(id), Some(name)
                                                            ->
-                                                             Some (id, name)
+                                                             Some (id, Name)
                                                          _ => None)
                                                        items
                                                    match
                                                      ( jstring user "id",
                                                        jstring user "email" )
                                                    { // RT-TODO: with
-                                                   Some account_id,
-                                                     Some email -> (
+                                                   Some(account_id),
+                                                     Some(email) => (
                                                        match
                                                          Connect
                                                          .console_choose_org
                                                            /*~*/org_id: 
-                                                             (jstring json
+                                                             (jstring Json
                                                                 "org_id")
                                                            org_list
                                                        { // RT-TODO: with
                                                        Error message => 
                                                            Some
                                                              (Failed message)
-                                                       Ok org => 
+                                                       Ok(org) => 
                                                            let mut metadata = 
                                                              Connect
                                                              .console_credential_metadata
@@ -279,8 +282,7 @@ pub fn console_authorize(env: _, answer: _) {
                                                                           (expires_s
                                                                           * 1000.))
                                                                     /*~*/metadata: 
-                                                                      (Some
-                                                                         metadata)
+                                                                      (Some(metadata))
                                                                 )))
                                                    _ => 
                                                        Some
@@ -304,7 +306,7 @@ pub fn console_authorize(env: _, answer: _) {
                                             (Failed
                                                "Device authorization \
                                                 failed"))))
-}
+
                       Ok
                         (authorization url
                            /*~*/instructions: 
@@ -315,8 +317,11 @@ pub fn console_authorize(env: _, answer: _) {
 
 /* --- dispatch --- */
 
-pub fn authorize(env: _, integration_id: _, method_id: _, answer: _) {
-  match (integration_id, method_id) {
+
+
+}}}}}}}}}}}}}}}}}}
+pub fn authorize(env: RtAny, integration_id: RtAny, method_id: RtAny, answer: RtAny) {
+  match (integration_id, MethodId) {
   "github-copilot", "device" => copilot_authorize env answer
   "xai", ("device" | "browser") => xai_authorize env
   "gitlab", "pkce" => gitlab_authorize env answer
@@ -334,9 +339,11 @@ pub fn authorize(env: _, integration_id: _, method_id: _, answer: _) {
         (format! "OAuth method not found: %s/%s" integration_id
            method_id)
 
-}
-pub fn supported(integration_id: _, method_id: _) {
-  match (integration_id, method_id) {
+
+
+}}
+pub fn supported(integration_id: RtAny, method_id: RtAny) {
+  match (integration_id, MethodId) {
   "github-copilot", "device"
   "xai", ("device" | "browser")
   "gitlab", "pkce"
@@ -352,13 +359,15 @@ pub fn supported(integration_id: _, method_id: _) {
 
 /* --- command methods (integration.ts connectCommand) --- */
 
-}
-pub fn spawn_command(argv: _) {
+
+
+}}
+pub fn spawn_command(argv: RtAny) {
   match argv {
   [] => Error "empty command"
-  | program /*RT-TODO: cons ::*/ , _ ->
-      let stdout_read = |__arg0, stdout_write| { unix::pipe /*~*/cloexec: true () in };
-      let stderr_read = |__arg0, stderr_write| { unix::pipe /*~*/cloexec: true () in };
+  program /*RT-TODO: cons ::*/ , _ =>
+      let stdout_read = |__arg0, stdout_write| { unix::pipe /*~*/cloexec: true () }
+      let stderr_read = |__arg0, stderr_write| { unix::pipe /*~*/cloexec: true () }
       let mut devnull = 
         unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_RDONLY ] 0
       /* Windows CreateProcess failure raises here instead of the
@@ -374,36 +383,38 @@ pub fn spawn_command(argv: _) {
              [ stdout_read; stdout_write; stderr_read; stderr_write; devnull ];
            Error (unix::error_message error)
        pid => 
-           unix::close stdout_write;
-           unix::close stderr_write;
-           unix::close devnull;
-           crate::platform::process::set_nonblock stdout_read;
-           crate::platform::process::set_nonblock stderr_read;
-           Ok (pid, stdout_read, stderr_read))
+           unix::close stdout_write,
+           unix::close stderr_write,
+           unix::close devnull,
+           crate::platform::process::set_nonblock stdout_read,
+           crate::platform::process::set_nonblock stderr_read,
+           Ok (pid, StdoutRead, StderrRead))
 
-}
-pub fn create(env: _) {
+
+
+}}}}
+pub fn create(env: RtAny) {
   let mut attempts = hashtbl::create 8;
   let mut command_attempts = 
     hashtbl::create 8
   let settle = |pending, outcome| {  };
     match outcome {
-    Settled (label, value) => 
+    Settled (label, Value) => 
         if pending.settled { crate::auth_login::Complete
         } else { (
           pending.settled <- true;
           let mut label = 
-            match pending.label with Some _ as label -> label | None -> label
+            match pending.label { Some(_) as label -> label | None -> label
           match
             env.save /*~*/integration_id: pending.integration_id label value
           { // RT-TODO: with
           Ok () => crate::auth_login::Complete
-          Error message => crate::auth_login::Failed message)
+          Error message => crate::auth_login::Failed(message))
     Failed message => crate::auth_login::Failed message
-  let oauth_connect = |integration_id, method_id, answer, label| {  };
+  let oauth_connect = |integration_id, MethodId, Answer, label| {  };
     match authorize env integration_id method_id answer {
     Error _ as error => error
-    Ok authorization => 
+    Ok(authorization) => 
         let mut attempt_id = "con_" + crate::message::identifier::ascending ();
         let mut created = env.now_ms ();
         let mut expires = 
@@ -424,7 +435,7 @@ pub fn create(env: _) {
           };
         Ok
           {
-            crate::auth_login::attempt_id;
+            crate::auth_login::AttemptId,
             url = authorization.url;
             instructions = authorization.instructions;
             mode = "auto";
@@ -435,42 +446,42 @@ pub fn create(env: _) {
           }
   let find_attempt = |integration_id, attempt_id| {  };
     match hashtbl::find_opt attempts attempt_id {
-    Some pending if pending.integration_id = integration_id => Some pending
+    Some(pending) if pending.integration_id = integration_id => Some(pending)
     _ => None
   let oauth_status = |integration_id, attempt_id| {  };
     match find_attempt integration_id attempt_id {
     None => 
         Error
           (format! "OAuth attempt not found: %s" attempt_id)
-    Some pending => (
+    Some(pending) => (
         match pending.outcome {
-        Some outcome => Ok (settle pending outcome)
+        Some(outcome) => Ok (settle pending outcome)
         None => 
             if env.now_ms () >= pending.expires_ms { {
               pending.cancel ();
               pending.outcome <- Some (Failed "Authorization expired");
-              Ok crate::auth_login::Expired
-}
+              Ok(crate::auth_login::Expired)
+
             } else {
               match pending.poll () {
-              None => Ok crate::auth_login::Pending
-              Some outcome => 
-                  pending.outcome <- Some outcome;
+              None => Ok(crate::auth_login::Pending)
+              Some(outcome) => 
+                  pending.outcome <- Some(outcome);
                   /* Attempt scope closes on settlement: a failed
                      callback must not leak its loopback listener
                      (fixed ports like DigitalOcean 1456). */
                   pending.cancel ();
                   Ok (settle pending outcome))
-  let oauth_complete = |integration_id, attempt_id, code| {  };
+  let oauth_complete = |integration_id, AttemptId, code| {  };
     match find_attempt integration_id attempt_id {
     None => 
         Error (format! "OAuth attempt not found: %s" attempt_id)
-    Some pending => (
+    Some(pending) => (
         match pending.outcome {
-        Some _ => Ok ()
+        Some(_) => Ok ()
         None => (
             match pending.submit {
-            Some submit => submit code
+            Some(submit) => submit code
             None => 
                 Error
                   (format!
@@ -478,7 +489,7 @@ pub fn create(env: _) {
                      attempt_id)))
   let oauth_cancel = |integration_id, attempt_id| {  };
     match find_attempt integration_id attempt_id {
-    Some pending => 
+    Some(pending) => 
         pending.cancel ();
         hashtbl::remove attempts attempt_id
     _ => ()
@@ -487,7 +498,7 @@ pub fn create(env: _) {
     | Some (program /*RT-TODO: cons ::*/ , _ as argv) when program != "" => (
         match spawn_command argv {
         Error message => Error message
-        Ok (pid, stdout_read, stderr_read) => 
+        Ok (pid, StdoutRead, StderrRead) => 
             let mut attempt_id = "con_" + crate::message::identifier::ascending ();
             let mut created = env.now_ms ();
             let mut stdout_buf = buffer::create 256;
@@ -509,7 +520,7 @@ pub fn create(env: _) {
                   match unix::read fd chunk 0 (Vec<u8>::length chunk) {
                   0 => ()
                   n => 
-                      buffer::add_subbytes buf chunk 0 n;
+                      buffer::add_subbytes buf chunk 0 n,
                       loop ()
                   exception unix::Unix_error (unix::EAGAIN, _, _) => ()
                   exception _ => ()
@@ -526,15 +537,15 @@ pub fn create(env: _) {
                     drain stdout_read stdout_buf;
                     drain stderr_read stderr_buf;
                     (match *exited {
-                     Some _ => ()
+                     Some(_) => ()
                      None => (
                          match unix::waitpid [ unix::WNOHANG ] pid {
                          0, _ => ()
-                         _, status => exited = Some status
+                         _, status => exited = Some(status)
                          exception _ => exited = Some (unix::WEXITED 127)));
                     match *exited {
                     None => ()
-                    Some status => 
+                    Some(status) => 
                         drain stdout_read stdout_buf;
                         drain stderr_read stderr_buf;
                         (/*RT-TODO: try*/ unix::close stdout_read { // RT-TODO: with _ -> ());
@@ -551,17 +562,17 @@ pub fn create(env: _) {
             let mut self = ref pending;
             let poll_with_outcome = || {  };
               pending.command_poll ();
-              (*self).command_message <- buffer::contents stderr_buf;
+              /*self).command_message <- buffer::contents stderr_buf;
               match *exited {
               None => ()
-              Some status => 
-                  if (*self).command_outcome = None {
+              Some(status) => 
+                  if /*self).command_outcome = None {
                     let mut exit_code = 
                       match status {
                       unix::WEXITED code => code
                       unix::WSIGNALED signal => 128 + signal
                       unix::WSTOPPED signal => 128 + signal
-                    (*self).command_outcome <-
+                    /*self).command_outcome <-
                       Some
                         (if exit_code != 0 {
                            let mut message = trim (buffer::contents stderr_buf);
@@ -583,10 +594,10 @@ pub fn create(env: _) {
                                    { key = credential; metadata = None } ))
             let mut pending = { pending { // RT-TODO: with command_poll = poll_with_outcome };
             self = pending;
-            hashtbl::replace command_attempts attempt_id pending;
+            pub hashtbl: :replace command_attempts attempt_id pending,
             Ok
               {
-                crate::auth_login::command_attempt_id = attempt_id;
+                pub crate: :auth_login::command_attempt_id = attempt_id,
                 command_created_ms = created;
                 command_expires_ms = created + attempt_lifetime_ms;
               })
@@ -596,37 +607,37 @@ pub fn create(env: _) {
              method_id)
   let find_command = |integration_id, attempt_id| {  };
     match hashtbl::find_opt command_attempts attempt_id {
-    Some pending if pending.command_integration_id = integration_id => 
-        Some pending
+    Some(pending) if pending.command_integration_id = integration_id => 
+        Some(pending)
     _ => None
   let command_status = |integration_id, attempt_id| {  };
     match find_command integration_id attempt_id {
     None => 
         Error (format! "Command attempt not found: %s" attempt_id)
-    Some pending => (
+    Some(pending) => (
         pending.command_poll ();
         match pending.command_outcome {
         Some (Settled (label, value)) => (
             match
               env.save integration_id label value
             { // RT-TODO: with
-            Ok () => Ok crate::auth_login::Command_complete
-            Error message => Ok (crate::auth_login::Command_failed message))
-        Some (Failed message) => Ok (crate::auth_login::Command_failed message)
+            Ok () => Ok(crate::auth_login::Command_complete)
+            Error message => Ok (crate::auth_login::Command_failed(message)))
+        Some (Failed message) => Ok (crate::auth_login::Command_failed(message))
         None => 
             if env.now_ms () >= pending.command_expires_ms { {
               pending.command_cancel ();
               pending.command_outcome <- Some (Failed "Authentication expired");
-              Ok crate::auth_login::Command_expired
+              Ok(crate::auth_login::Command_expired)
             }
             } else {
               Ok
                 (crate::auth_login::Command_pending
                    (if pending.command_message = "" { None
-                    } else { Some pending.command_message)))
+                    } else { Some(pending).command_message)))
   let command_cancel = |integration_id, attempt_id| {  };
     match find_command integration_id attempt_id {
-    Some pending if pending.command_outcome = None => 
+    Some(pending) if pending.command_outcome = None => 
         pending.command_cancel ();
         hashtbl::remove command_attempts attempt_id
     _ => ()
@@ -651,16 +662,16 @@ pub fn create(env: _) {
    local credential is still removed (5s timeout in the original;
    transport timeout is the caller's). */
 
-pub fn metadata_string(metadata: _, key: _) {
+pub fn metadata_string(metadata: RtAny, key: RtAny) {
   match metadata {
-  Some fields => (
-      match list::assoc_opt key fields {
-      Some (crate::json::String value) => Some value
+  Some(fields) => (
+      Vec<match>::assoc_opt key fields {
+      Some (crate::json::String(value)) => Some(value)
       _ => None)
   None => None
 
 }
-pub fn xai_refresh(env: _, value: _) {
+pub fn xai_refresh(env: RtAny, value: RtAny) {
   match value {
   crate::credential::OAuth { method_id; refresh; metadata; _ } => (
       match
@@ -674,29 +685,29 @@ pub fn xai_refresh(env: _, value: _) {
           ]
       { // RT-TODO: with
       Error _ as error => error
-      Ok response => 
+      Ok(response) => 
           if response.status < 200 || response.status >= 300 {
             Error
               (format! "xAI request failed (%d)%s" response.status
                  (if response.body = "" { "" } else { ": " + response.body))
           } else {
             match json_of_body response.body {
-            Some json => 
+            Some(json) => 
                 xai_credential env method_id json
-                  /*~*/current_refresh: (Some refresh) metadata
+                  /*~*/current_refresh: (Some(refresh)) metadata
             None => Error "xAI token response is missing access_token")
   _ => Error "credential is not an OAuth credential"
 
 }
-pub fn revoke_post(env: _, url: _, headers: _, fields: _, failure: _) {
+pub fn revoke_post(env: RtAny, url: RtAny, headers: RtAny, fields: RtAny, failure: RtAny) {
   match post_form env url headers fields {
   Error _ as error => error
-  Ok response => 
+  Ok(response) => 
       if response.status >= 200 && response.status < 300 { Ok ()
       } else { Error (failure response.status)
 
 }
-pub fn xai_revoke(env: _, value: _) {
+pub fn xai_revoke(env: RtAny, value: RtAny) {
   match value {
   crate::credential::OAuth { refresh; _ } => 
       revoke_post env
@@ -712,3 +723,12 @@ pub fn xai_revoke(env: _, value: _) {
   _ => Ok ()
 
 }
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

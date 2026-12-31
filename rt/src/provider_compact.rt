@@ -24,7 +24,7 @@ pub enum Api {
     Unsupported_api { provider: String, route: String },
 }
 
-pub fn capabilities(__arg: _) {
+pub fn capabilities<Tg0>(__arg: Tg0) {
     match __arg {
         Openai_responses => crate::ai_core::compaction::responses_api,
         Xai_responses => crate::ai_core::compaction::xai_responses_api,
@@ -33,7 +33,7 @@ pub fn capabilities(__arg: _) {
     }
 }
 
-pub fn provider_of(__arg: _) {
+pub fn provider_of<Tg0>(__arg: Tg0) {
     match __arg {
         Openai_responses => "openai",
         Xai_responses => "xai",
@@ -42,28 +42,28 @@ pub fn provider_of(__arg: _) {
     }
 }
 
-pub fn route_of(__arg: _) {
+pub fn route_of<Tg0>(__arg: Tg0) {
     match __arg {
         Openai_responses | Xai_responses | Azure_responses => "responses",
         Unsupported_api { route, .. } => route,
     }
 }
 
-pub fn can_compact(api: _, mechanism: _) {
+pub fn can_compact<Tg0, Tg1>(api: Tg0, mechanism: Tg1) {
     crate::ai_core::compaction::can_compact(mechanism, (capabilities)(api))
 }
 
 pub type Error = crate::provider_openai::Error;
 
-pub fn invalid_request(message: _) -> Error {
+pub fn invalid_request<Tg0>(message: Tg0) -> Error {
     /* RT-TODO: record literal type */ { message, problem: "invalid-request", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
 
-pub fn invalid_output(message: _, status: _) -> Error {
+pub fn invalid_output<Tg0, Tg1>(message: Tg0, status: Tg1) -> Error {
     /* RT-TODO: record literal type */ { message, problem: "invalid-output", status, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
 
-pub fn unsupported_error(api: _, mechanism: _) {
+pub fn unsupported_error<Tg0, Tg1>(api: Tg0, mechanism: Tg1) {
     match crate::ai_core::compaction::unsupported_compaction((provider_of)(api), (route_of)(api), mechanism, ()) {
         Err(message) => (invalid_request)(message),
         Ok(unsupported) => /* RT-TODO: record literal type */ { message: unsupported.message, problem: "unsupported", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None },
@@ -105,7 +105,7 @@ pub struct Config {
     pub send_payloads: Option<fn(crate::provider_transport::Request) -> Result<Vec<String>, crate::provider_transport::Error>>,
 }
 
-pub fn default_config(base_url: _) {
+pub fn default_config<Tg0>(base_url: Tg0) {
     Config { base_url, headers: Vec::new(), auth: crate::provider_transport::No_auth, timeouts: crate::provider_transport::default_timeouts, curl_path: "curl", encoding: None, send_collect: None, send_payloads: None }
 }
 
@@ -113,13 +113,13 @@ pub fn transport_error(e: crate::provider_transport::Error) -> Error {
     /* RT-TODO: record literal type */ { message: e.message, problem: e.problem, status: e.status, code: e.code, retry_after_ms: e.retry_after_ms, body: e.body, http: e.http, cause: e.cause }
 }
 
-pub fn make_transport(config: _, url: _, body: _) {
+pub fn make_transport<Tg0, Tg1, Tg2>(config: Tg0, url: Tg1, body: Tg2) {
     crate::provider_transport::make_request(url, crate::provider_openai::json_to_string(body), config.headers, config.auth, config.timeouts, config.curl_path, config.encoding, ())
 }
 
-pub fn trim_trailing_slashes(value: _) {
+pub fn trim_trailing_slashes<Tg0>(value: Tg0) {
     {
-        fn go(length: _) {
+        fn go<Tg0>(length: Tg0) {
             if ((length > 0) && (value[((length - 1)) as usize] == b'/')) {
                 (go)((length - 1))
             } else {
@@ -130,12 +130,12 @@ pub fn trim_trailing_slashes(value: _) {
     }
 }
 
-pub fn ends_with(suffix: _, value: _) {
+pub fn ends_with<Tg0, Tg1>(suffix: Tg0, value: Tg1) {
     (((value.len() as i64) >= (suffix.len() as i64)) && (value[(((value.len() as i64) - (suffix.len() as i64))) as usize..((((value.len() as i64) - (suffix.len() as i64))) + ((suffix.len() as i64))) as usize].to_string() == suffix))
 }
 
 // Endpoint.render(api.path) then pathname + "/compact".
-pub fn compact_url(base_url: _) {
+pub fn compact_url<Tg0>(base_url: Tg0) {
     {
         let base = (trim_trailing_slashes)(base_url.trim().to_string());
         if (ends_with)("/responses", base) {
@@ -146,7 +146,7 @@ pub fn compact_url(base_url: _) {
     }
 }
 
-pub fn responses_url(base_url: _) {
+pub fn responses_url<Tg0>(base_url: Tg0) {
     {
         let base = (trim_trailing_slashes)(base_url.trim().to_string());
         if (ends_with)("/responses", base) {
@@ -166,7 +166,7 @@ pub fn endpoint_fields() {
 
 /* Shared generation/compaction requests often carry stream or
    store in http.body, which /compact rejects.  */
-pub fn compact_overlay(__arg: _) {
+pub fn compact_overlay<Tg0>(__arg: Tg0) {
     match __arg {
         None => Vec::new(),
         Some(crate::message::Message::Object(fields)) => fields.iter().cloned().filter(|x| (|__p0| {
@@ -182,9 +182,9 @@ pub fn compact_overlay(__arg: _) {
    clock tool and drops effort; while it is off, timing items are
    filtered from the input. Applied after the overlay merge so an
    overlay cannot reintroduce effort or timing items.  */
-pub fn apply_persistent_compact(request: crate::provider_responses::Request, fields: _) {
+pub fn apply_persistent_compact<Tg0>(request: crate::provider_responses::Request, fields: Tg0) {
     {
-        fn map_input(f: _, fields: _) {
+        fn map_input<Tg0, Tg1>(f: Tg0, fields: Tg1) {
             fields.iter().cloned().map(|__p0| {
                 let (key, value) = __p0;
                 if (key == "input") {
@@ -235,7 +235,7 @@ pub fn apply_persistent_compact(request: crate::provider_responses::Request, fie
     }
 }
 
-pub fn endpoint_body(request: crate::provider_responses::Request, overlay: _) {
+pub fn endpoint_body<Tg0>(request: crate::provider_responses::Request, overlay: Tg0) {
     {
         let fields = match crate::provider_responses::body(request) {
             crate::message::Message::Object(fields) => fields,
@@ -261,14 +261,14 @@ pub fn endpoint_body(request: crate::provider_responses::Request, overlay: _) {
     }
 }
 
-pub fn field(name: _, __arg: _) {
+pub fn field<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
     match __arg {
         crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
         _ => None,
     }
 }
 
-pub fn string_field(name: _, json: _) {
+pub fn string_field<Tg0, Tg1>(name: Tg0, json: Tg1) {
     match (field)(name, json) {
         Some(crate::message::Message::String(s)) => Some(s),
         _ => None,
@@ -277,7 +277,7 @@ pub fn string_field(name: _, json: _) {
 
 /* replayMedia: a data URL's own type wins; http(s) stays a URL;
    anything else is base64 under the fallback type.  */
-pub fn replay_media(value: _, fallback_type: _) {
+pub fn replay_media<Tg0, Tg1>(value: Tg0, fallback_type: Tg1) {
     match crate::ai_core::media::parse_data_url(value) {
         Some(asset) => asset,
         None => {
@@ -291,7 +291,7 @@ pub fn replay_media(value: _, fallback_type: _) {
     }
 }
 
-pub fn replacement_part(role: _, part: _) {
+pub fn replacement_part<Tg0, Tg1>(role: Tg0, part: Tg1) {
     match (string_field)("type", part) {
         Some("input_text" | "output_text") => match (string_field)("text", part) {
             Some(text) => Ok(crate::ai_core::content_part::Text(text)),
@@ -315,7 +315,7 @@ pub fn replacement_part(role: _, part: _) {
     }
 }
 
-pub fn replacement_of_item(provider: _, item: _) {
+pub fn replacement_of_item<Tg0, Tg1>(provider: Tg0, item: Tg1) {
     match (string_field)("type", item) {
         Some("compaction") => match (string_field)("encrypted_content", item) {
             Some(encrypted) => Ok(Some(Assistant_compaction(crate::ai_core::compaction::make(provider, (string_field)("id", item), crate::turn::Encrypted(encrypted))))),
@@ -339,7 +339,7 @@ pub fn replacement_of_item(provider: _, item: _) {
             Some("developer") => Ok(None),
             Some(role @ "user" | "assistant") => match (field)("content", item) {
                 Some(crate::message::Message::Array(content @ [_, _ @ ..])) => {
-                    fn go(acc: _, __arg: _) {
+                    fn go<Tg0, Tg1>(acc: Tg0, __arg: Tg1) {
                         match __arg {
                             [] => Ok({ let mut v = acc.clone(); v.reverse(); v }),
                             [part, rest @ ..] => match (replacement_part)(role, part) {
@@ -368,12 +368,12 @@ pub fn replacement_of_item(provider: _, item: _) {
     }
 }
 
-pub fn parse_endpoint_response(provider: _, text: _, status: _) {
+pub fn parse_endpoint_response<Tg0, Tg1, Tg2>(provider: Tg0, text: Tg1, status: Tg2) {
     match crate::stream::json::parse_opt(text) {
         None => Err((invalid_output)(status, "Invalid compaction response")),
         Some(json) => match ((string_field)("object", json), (field)("output", json)) {
             (Some("response.compaction"), Some(crate::message::Message::Array(output))) => {
-                fn go(acc: _, has_checkpoint: _, __arg: _) {
+                fn go<Tg0, Tg1, Tg2>(acc: Tg0, has_checkpoint: Tg1, __arg: Tg2) {
                     match __arg {
                         [] => if (!has_checkpoint) {
                             Err((invalid_output)(status, "Compaction response did not contain a checkpoint"))
@@ -395,7 +395,7 @@ pub fn parse_endpoint_response(provider: _, text: _, status: _) {
     }
 }
 
-pub fn compact_endpoint(config: _, api: _, request: _, overlay: _) {
+pub fn compact_endpoint<Tg0, Tg1, Tg2, Tg3>(config: Tg0, api: Tg1, request: Tg2, overlay: Tg3) {
     if (!(capabilities)(api).endpoint) {
         Err((unsupported_error)(api, Some("endpoint")))
     } else {
@@ -414,7 +414,7 @@ pub fn compact_endpoint(config: _, api: _, request: _, overlay: _) {
 
 // ---------- trigger ----------
 // checkpointBody: complete canonical history, streamed.
-pub fn trigger_body(request: crate::provider_responses::Request, overlay: _) {
+pub fn trigger_body<Tg0>(request: crate::provider_responses::Request, overlay: Tg0) {
     {
         let overlay_fields = match overlay {
             Some(crate::message::Message::Object(fields)) => fields,
@@ -463,11 +463,11 @@ pub struct TriggerState {
 }
 
 // id -> encrypted
-pub fn event_error(message: _) -> Error {
+pub fn event_error<Tg0>(message: Tg0) -> Error {
     /* RT-TODO: record literal type */ { message, problem: "invalid-output", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
 
-pub fn on_output_item(provider: _, state: _, output_index: _, item: _) {
+pub fn on_output_item<Tg0, Tg1, Tg2, Tg3>(provider: Tg0, state: Tg1, output_index: Tg2, item: Tg3) {
     {
         let item_id = (string_field)("id", item).unwrap_or("");
         {
@@ -507,7 +507,7 @@ pub fn on_output_item(provider: _, state: _, output_index: _, item: _) {
     }
 }
 
-pub fn trigger_step(provider: _, state: _, payload: _) {
+pub fn trigger_step<Tg0, Tg1, Tg2>(provider: Tg0, state: Tg1, payload: Tg2) {
     match crate::stream::json::parse_opt(payload) {
         None => Ok(state),
         Some(json) => {
@@ -551,7 +551,7 @@ pub fn trigger_step(provider: _, state: _, payload: _) {
                                             _ => Vec::new(),
                                         };
                                         {
-                                            fn fold(state: _, index: _, __arg: _) {
+                                            fn fold<Tg0, Tg1, Tg2>(state: Tg0, index: Tg1, __arg: Tg2) {
                                                 match __arg {
                                                     [] => Ok(state),
                                                     [item, rest @ ..] => match (on_output_item)(provider, state, Some(index), item) {
@@ -580,11 +580,11 @@ pub fn trigger_step(provider: _, state: _, payload: _) {
     }
 }
 
-pub fn parse_trigger_payloads(provider: _, payloads: _) {
+pub fn parse_trigger_payloads<Tg0, Tg1>(provider: Tg0, payloads: Tg1) {
     {
         let initial = TriggerState { response_id: None, checkpoints: Vec::new(), output_items: Vec::new(), result: None };
         {
-            fn go(state: _, __arg: _) {
+            fn go<Tg0, Tg1>(state: Tg0, __arg: Tg1) {
                 match __arg {
                     [] => match state.result {
                         Some(result) => Ok(result),
@@ -601,7 +601,7 @@ pub fn parse_trigger_payloads(provider: _, payloads: _) {
     }
 }
 
-pub fn compact_trigger(config: _, api: _, request: _, overlay: _) {
+pub fn compact_trigger<Tg0, Tg1, Tg2, Tg3>(config: Tg0, api: Tg1, request: Tg2, overlay: Tg3) {
     if (!(capabilities)(api).trigger) {
         Err((unsupported_error)(api, Some("trigger")))
     } else {
@@ -629,7 +629,7 @@ pub fn compact_trigger(config: _, api: _, request: _, overlay: _) {
 
 /* route/client.ts compact dispatch: trigger only when asked and
    supported, endpoint by default, otherwise unsupported.  */
-pub fn compact(config: _, api: _, request: _, mechanism: _, overlay: _) {
+pub fn compact<Tg0, Tg1, Tg2, Tg3, Tg4>(config: Tg0, api: Tg1, request: Tg2, mechanism: Tg3, overlay: Tg4) {
     match mechanism {
         Some("trigger") if (capabilities)(api).trigger => (compact_trigger)(config, api, overlay, request).map(|response| (Trigger)(response)),
         Some("trigger") => Err((unsupported_error)(api, mechanism)),
@@ -641,7 +641,7 @@ pub fn compact(config: _, api: _, request: _, mechanism: _, overlay: _) {
 // ---------- native window JSON (compaction.ts toResult) ----------
 /* The replacement window persists as canonical ai Messages JSON
    (native.messages), replayed by to-llm-message decode.  */
-pub fn media_part_json(asset: crate::ai_core::media::Asset, filename: _) {
+pub fn media_part_json<Tg0>(asset: crate::ai_core::media::Asset, filename: Tg0) {
     {
         let source = match asset.source {
             crate::ai_core::media::Bytes { data, media_type } => crate::message::Message::Object(vec![("type", crate::message::Message::String("bytes")), ("data", crate::message::Message::String(crate::ai_core::media::base64_encode(data))), ("mediaType", crate::message::Message::String(media_type))]),
@@ -665,7 +665,7 @@ pub fn media_part_json(asset: crate::ai_core::media::Asset, filename: _) {
     }
 }
 
-pub fn content_part_json(__arg: _) {
+pub fn content_part_json<Tg0>(__arg: Tg0) {
     match __arg {
         crate::ai_core::content_part::Text(text) => crate::message::Message::Object(vec![("type", crate::message::Message::String("text")), ("text", crate::message::Message::String(text))]),
         crate::ai_core::content_part::Media { asset, filename, .. } => (media_part_json)(asset, filename),
@@ -676,7 +676,7 @@ pub fn checkpoint_json(part: crate::ai_core::compaction::Part) {
     crate::message::Message::Object(vec![("role", crate::message::Message::String("assistant")), ("content", crate::message::Message::Array(vec![crate::ai_core::compaction::part_to_json(part)]))])
 }
 
-pub fn replacement_window_json(replacement: _) {
+pub fn replacement_window_json<Tg0>(replacement: Tg0) {
     replacement.iter().cloned().map(|__arg| match __arg {
         Assistant_compaction(part) => (checkpoint_json)(part),
         Assistant_reasoning { text, item_id, encrypted_content } => crate::message::Message::Object(vec![("role", crate::message::Message::String("assistant")), ("content", crate::message::Message::Array(vec![crate::message::Message::Object({ let mut v = { let mut v = vec![("type", crate::message::Message::String("reasoning")), ("text", crate::message::Message::String(text))].clone(); v.extend(match item_id {

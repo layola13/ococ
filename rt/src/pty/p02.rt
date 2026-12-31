@@ -2,33 +2,36 @@
 // part 02 of pty
 
 pub fn create<T0, T1>(registry: T0, input: T1) {
-  let id = "pty_"  /*RT-TODO concat*/ +  crate::message::identifier::ascending () ;
+  let id = "pty_"  /*RT-TODO concat*/ +  crate::message::identifier::ascending(()) ;
   let command =
-    match input.command /*RT-TODO with*/
-    Some command if /*RT-TODO guard*/ command != "" => command
-    _: > default_command ()
+    match input.command {
+    Some(command) if command != "" => command,
+    _ => default_command (),
+    }
   ;
   // bun-pty passes the command as a C string: everything from
 // the first NUL is truncated for resolution and spawn, while
 // info keeps the request value (dual-serve v2.5.1, par167).
   let spawn_command =
-    match crate::string::index_opt command '\000' /*RT-TODO with*/
-    Some index => crate::string::sub command 0 index
-    None => command
+    match crate::string::index_opt(command) '\000' {
+    Some(index) => crate::string::sub(command, 0, index),
+    None => command,
+    }
   ;
   let args =
-    if login_shell spawn_command { /*RT-TODO if-then*/ input.args /*RT-TODO append*/ + [ "-l" ]
-    } else { /*RT-TODO else*/ input.args
+    if login_shell spawn_command { input.args /*RT-TODO append*/ + [ "-l" ]
+    } else { input.args
   ;
   let cwd =
-    match input.cwd /*RT-TODO with*/
-    Some cwd if /*RT-TODO guard*/ cwd != "" => cwd
-    _: > registry.directory
+    match input.cwd {
+    Some(cwd) if cwd != "" => cwd,
+    _ => registry.directory,
+    }
   ;
   // An invalid cwd does not fail the spawn (pty.ts): the process
 // starts in the location directory, info keeps the request.
   let spawn_cwd =
-    /*RT-TODO try*/ if crate::sys::is_directory cwd { /*RT-TODO if-then*/ cwd } else { /*RT-TODO else*/ registry.directory
+    /*RT-TODO try*/ if crate::sys::is_directory(cwd) { cwd } else { registry.directory
     /*RT-TODO with*/ _ -> registry.directory
   ;
   // bun-pty spawn validates the command before forking; a miss
@@ -40,45 +43,47 @@ pub fn create<T0, T1>(registry: T0, input: T1) {
 // non-executable relative/bare path) still spawns and exits 1
 // in the child (dual-serve v2.5.1, par177).
   let accessible mode path =
-    /*RT-TODO try*/ crate::unix::access path [ mode ]; true /*RT-TODO with*/ _ -> false
+    /*RT-TODO try*/ crate::unix::access(path, [ mode ]); true /*RT-TODO with*/ _ -> false
   ;
   let resolvable =
     if
-      crate::string::contains spawn_command '/'
-      || (crate::platform::is_windows && crate::string::contains spawn_command '\\')
-    { /*RT-TODO if-then*/
-      if crate::filename::is_relative spawn_command { /*RT-TODO if-then*/
-        accessible crate::unix::f__o_k (crate::filename::concat spawn_cwd spawn_command)
-      } else { /*RT-TODO else*/ accessible crate::unix::x__o_k spawn_command
-    } else { /*RT-TODO else*/
+      crate::string::contains(spawn_command, '/')
+      || (crate::platform::is_windows && crate::string::contains(spawn_command, '\\'))
+    {
+      if crate::filename::is_relative(spawn_command) {
+        accessible crate::unix::f__o_k((crate::filename::concat(spawn_cwd, spawn_command)))
+      } else { accessible crate::unix::x__o_k(spawn_command)
+    } else {
       let path =
-        match crate::list::assoc_opt "PATH" input.env /*RT-TODO with*/
-        Some path => path
-        None => crate::option::value (crate::sys::getenv_opt "PATH") /*RT-TODO label*/ default: ""
+        match crate::list::assoc_opt("PATH", input.env) {
+        Some(path) => path,
+        None => crate::option::value((crate::sys::getenv_opt("PATH"))) , "",
+        }
       ;
       // Windows PATH is ';'-separated and CreateProcess appends
 // .exe to a bare name, so "powershell" resolves there.
-      crate::string::split_on_char (if crate::platform::is_windows { /*RT-TODO if-then*/ ';' } else { /*RT-TODO else*/ ':') path
-      |> crate::list::exists (|dir|
-             let dir = if dir = "" { /*RT-TODO if-then*/ spawn_cwd } else { /*RT-TODO else*/ dir ;
-             let candidate = crate::filename::concat dir spawn_command ;
-             accessible crate::unix::f__o_k candidate
-             || (crate::platform::is_windows && accessible crate::unix::f__o_k (candidate  /*RT-TODO concat*/ +  ".exe")))
+      crate::string::split_on_char((if crate::platform::is_windows { ';' } else { ':'), path)
+      |> crate::list::exists((|dir|)
+             let dir = if dir = "" { spawn_cwd } else { dir ;
+             let candidate = crate::filename::concat(dir, spawn_command) ;
+             accessible crate::unix::f__o_k(candidate)
+             || (crate::platform::is_windows && accessible crate::unix::f__o_k((candidate  /*RT-TODO concat*/ +  ".exe"))))
   ;
-  if !resolvable { /*RT-TODO if-then*/ Err ("spawn "  /*RT-TODO concat*/ +  command  /*RT-TODO concat*/ +  " ENOENT")
-  } else { /*RT-TODO else*/
+  if !resolvable { Err("spawn "  /*RT-TODO concat*/ +  command  /*RT-TODO concat*/ +  " ENOENT")
+  } else {
   /*RT-TODO try*/
     let proc =
-      spawn /*RT-TODO label*/ command: spawn_command args /*RT-TODO label*/ cwd: spawn_cwd /*RT-TODO label*/ env: input.env /*RT-TODO label*/ cols: 80 /*RT-TODO label*/ rows: 24
+      spawn , spawn_command args , spawn_cwd , input.env , 80 , 24
     ;
-    if crate::sys::getenv_opt "OPENCODE_PTY_DEBUG" != None { /*RT-TODO if-then*/
-      crate::printf::eprintf "conpty: create spawn done pid={}\n%!" proc.pid;
+    if crate::sys::getenv_opt("OPENCODE_PTY_DEBUG") != None {
+      crate::printf::eprintf("conpty: create spawn done pid={}\n%!", proc.pid);
     let title =
-      match input.title /*RT-TODO with*/
-      Some title if /*RT-TODO guard*/ title != "" => title
-      _: >
+      match input.title {
+      Some(title) if title != "" => title,
+      _ =>
           "Terminal "
-           /*RT-TODO concat*/ +  crate::string::sub id (crate::string::length id - 4) 4
+           /*RT-TODO concat*/ +  crate::string::sub(id, (crate::string::length(id) - 4), 4),
+      }
     ;
     let info =
       {
@@ -93,64 +98,68 @@ pub fn create<T0, T1>(registry: T0, input: T1) {
       }
     ;
     let session =
-      { info; proc; subscribers:  crate::hashtbl::create 4; next_token:  0 }
+      { info, proc, subscribers:  crate::hashtbl::create(4), next_token:  0 }
     ;
     registry.sessions = registry.sessions /*RT-TODO append*/ + [ session ];
     registry.on_event "pty.created"
       (crate::json::object [ ("info", info_json info) ]);
-    if crate::sys::getenv_opt "OPENCODE_PTY_DEBUG" != None { /*RT-TODO if-then*/
-      crate::printf::eprintf "conpty: create ok id={}\n%!" id;
-    Ok info
-  /*RT-TODO with*/ crate::unix::unix_error (error, _, _) ->
-    Err (crate::unix::error_message error)
+    if crate::sys::getenv_opt("OPENCODE_PTY_DEBUG") != None {
+      crate::printf::eprintf("conpty: create ok id={}\n%!", id);
+    Ok(info)
+  /*RT-TODO with*/ crate::unix::unix_error((error, _, _)) ->
+    Err(crate::unix::error_message(error))
 }
 
 
+}}}}}}}}}
 pub fn update<T0, T1, T2, T3>(registry: T0, id: T1, title: T2, size: T3) {
   poll registry;
-  match find_session registry id /*RT-TODO with*/
-  None => None
-  Some session =>
-      (match title /*RT-TODO with*/
-       Some title if /*RT-TODO guard*/ title != "" => session.info.title = title
-       _: > ());
-      (match size /*RT-TODO with*/
-       Some (cols, rows) if /*RT-TODO guard*/ session.info.status = "running" =>
-           resize_proc session.proc cols rows
-       _: > ());
+  match find_session registry id {
+  None => None,
+  Some(session) =>
+      (match title {
+       Some(title) if title != "" => session.info.title = title,
+       _ => ());
+      }
+      (match size {
+       Some((cols, rows)) if session.info.status = "running" =>
+           resize_proc session.proc cols rows,
+       _ => ());
+      }
       registry.on_event "pty.updated"
         (crate::json::object [ ("info", info_json session.info) ]);
-      Some session.info
-}
+      Some(session.info),
+}}
 
 
 pub fn remove<T0, T1>(registry: T0, id: T1) {
   poll registry;
-  if find_session registry id = None { /*RT-TODO if-then*/ false
-  } else { /*RT-TODO else*/ {
+  if find_session registry id == None { false
+  } else { {
     remove_session registry id;
     true
-  }
+}}
+
+
 }
-
-
 pub fn write<T0, T1, T2>(registry: T0, id: T1, data: T2) {
   poll registry;
-  match find_session registry id /*RT-TODO with*/
-  None => false
-  Some session =>
-      if session.info.status = "running" { /*RT-TODO if-then*/ write_proc session.proc data;
-      true
+  match find_session registry id {
+  None => false,
+  Some(session) =>
+      if session.info.status = "running" { write_proc session.proc data;
+      true,
+}}
+
+
 }
-
-
 pub fn attach<T0, T1, T2, T3, T4>(registry: T0, id: T1, cursor: T2, on_data: T3, on_end: T4) {
   poll registry;
-  match find_session registry id /*RT-TODO with*/
-  None => Err `Not_found
-  Some session =>
-      if session.info.status != "running" { /*RT-TODO if-then*/ Err `Exited
-      } else { /*RT-TODO else*/ {
+  match find_session registry id {
+  None => Err Not_found,
+  Some(session) =>
+      if session.info.status != "running" { Err Exited
+      } else { {
         let token = session.next_token ;
         session.next_token = token + 1;
         let subscriber =
@@ -163,7 +172,7 @@ pub fn attach<T0, T1, T2, T3, T4>(registry: T0, id: T1, cursor: T2, on_data: T3,
             ended:  None;
           }
         ;
-        crate::hashtbl::replace session.subscribers token subscriber;
+        crate::hashtbl::replace(session.subscribers, token, subscriber);
         let replay, end_cursor, available = replay_from session.proc cursor ;
         Ok
           {
@@ -172,36 +181,38 @@ pub fn attach<T0, T1, T2, T3, T4>(registry: T0, id: T1, cursor: T2, on_data: T3,
             cursor:  end_cursor;
             write: 
               (|data|
-                if session.info.status = "running" { /*RT-TODO if-then*/
+                if session.info.status = "running" {
                   write_proc session.proc data);
             activate: 
               (||
-                if !subscriber.active && !subscriber.detached { /*RT-TODO if-then*/ {
+                if !subscriber.active && !subscriber.detached { {
                   subscriber.active = true;
                   /*RT-TODO try*/
                     crate::list::iter
-                      (|chunk,, end_| subscriber.on_data chunk end_)
+                      (|(chunk, end_)| subscriber.on_data chunk end_)
                       subscriber.pending;
                     subscriber.pending = Vec::new();
-                    match subscriber.ended /*RT-TODO with*/
-                    Some event => subscriber.on_end event
-                    None => ()
-                  /*RT-TODO with*/ _ -> crate::hashtbl::remove session.subscribers token
+                    match subscriber.ended {
+                    Some(event) => subscriber.on_end event,
+                    None => (),
+                    }
+                  /*RT-TODO with*/ _ -> crate::hashtbl::remove(session.subscribers, token)
                 });
             detach: 
               (||
                 subscriber.detached = true;
                 subscriber.pending = Vec::new();
                 subscriber.ended = None;
-                crate::hashtbl::remove session.subscribers token);
+                crate::hashtbl::remove(session.subscribers, token));
           }
-      }
-}
+      },
+}}
 
 
+}}}
 pub fn shutdown<T0>(registry: T0) {
-  crate::list::iter teardown registry.sessions;
-  crate::list::iter (|session| close_proc session.proc) registry.sessions;
+  crate::list::iter(teardown, registry.sessions);
+  crate::list::iter((|session| close_proc session.proc), registry.sessions);
   registry.sessions = Vec::new();
   registry.exit_order = Vec::new()
 

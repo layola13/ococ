@@ -1,10 +1,10 @@
 // Ported from lib/tui_notty.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-/* Parse one CSI sequence body (between ESC [ and the final
+/* Parse one CSI sequence body (between ESC [ and the final_
    byte). Returns Some event for kitty forms, None to let
    notty handle the raw bytes.  */
-pub fn parse_kitty_csi(body: _, final: _) -> Option<crate::notty::unescape::Event> {
+pub fn parse_kitty_csi(body: _, final_: _) -> Option<crate::notty::unescape::Event> {
     {
         let fields = body.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|field| field.split(b':' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|part| if (part == "") {
             0
@@ -26,7 +26,7 @@ pub fn parse_kitty_csi(body: _, final: _) -> Option<crate::notty::unescape::Even
                 if (event_type == 3) {
                     Some((Key)(((ASCII)('\u{0}'), Vec::new())))
                 } else {
-                    if (final == b'u') {
+                    if (final_ == b'u') {
                         {
                             // release: dropped by caller
                             let codepoint = (field)(0, 0);
@@ -47,14 +47,14 @@ pub fn parse_kitty_csi(body: _, final: _) -> Option<crate::notty::unescape::Even
                             }
                         }
                     } else {
-                        if (vec![b'A', b'B', b'C', b'D', b'E', b'F', b'H', b'P', b'Q', b'R', b'S', b'Z'].contains(&final) && (body.contains(b':' as char) || ((field)(0, 0) == 1))) {
+                        if (vec![b'A', b'B', b'C', b'D', b'E', b'F', b'H', b'P', b'Q', b'R', b'S', b'Z'].contains(&final_) && (body.contains(b':' as char) || ((field)(0, 0) == 1))) {
                             {
                                 let mods = (kitty_mods)(match (field)(1, 0) {
                                     0 => 1,
                                     n => n,
                                 });
                                 {
-                                    let key = match final {
+                                    let key = match final_ {
                                         b'A' => Some((Arrow)(Up)),
                                         b'B' => Some((Arrow)(Down)),
                                         b'C' => Some((Arrow)(Right)),
@@ -69,7 +69,7 @@ pub fn parse_kitty_csi(body: _, final: _) -> Option<crate::notty::unescape::Even
                                         b'Z' => Some(Tab),
                                         _ => None,
                                     };
-                                    key.map(|key| (Key)((key, if ((final == b'Z') && (!mods.contains(&Shift))) {
+                                    key.map(|key| (Key)((key, if ((final_ == b'Z') && (!mods.contains(&Shift))) {
                                         { let mut v = vec![Shift]; v.extend(mods); v }
                                     } else {
                                         mods
@@ -77,7 +77,7 @@ pub fn parse_kitty_csi(body: _, final: _) -> Option<crate::notty::unescape::Even
                                 }
                             }
                         } else {
-                            if ((final == b'~') && body.contains(b':' as char)) {
+                            if ((final_ == b'~') && body.contains(b':' as char)) {
                                 {
                                     let mods = (kitty_mods)(match (field)(1, 0) {
                                         0 => 1,

@@ -1,12 +1,12 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 01 of tool_loop
 
-// Tool execution loop, mirroring opencode's core session runner:
+// Tool execution loop_, mirroring opencode's core session runner:
 // packages/core/src/session/runner/step.ts (local tool calls start
 // after their Tool.Called publication, provider-executed calls are
 // not run locally, Tool.Error settles model-visible, a permission
 // decline stops the turn, last-step refusal, needsContinuation),
-// runner/llm.ts (multi-step loop, agent step allowance,
+// runner/llm.ts (multi-step loop_, agent step allowance,
 // MAX_STEPS_PROMPT), runner/publish-stream-event.ts (malformed
 // tool input, needsContinuation), runner/to-llm-message.ts
 // (tool result backfill), tool.ts (registry dispatch, unknown
@@ -24,7 +24,7 @@
 
 // options.codemode in the original: [Direct] is codemode:false,
 // [Codemode] is codemode true/object (the default for plugin/MCP
-// tools), [Full_codemode] is the pinned set whose codemode option
+// tools), [Full_codemode] is the pinned set whose codemode option_
 // only applies under the full_codemode flag (read/edit/write/
 // patch/shell/websearch), direct otherwise.
 
@@ -42,14 +42,14 @@ pub struct Definition {
     pub description: String,
     pub codemode_description: Option<String>,
     pub permission_action: String,
-    pub codemode: codemode_option,
+    pub codemode: CodemodeOption,
     pub namespace: Option<String>,
     pub leaf_name: String,
     pub idempotent: bool,
     pub pinned: bool,
     pub async_: Option<bool>,
-    pub native: crate::message::Option<json>,
-    pub freeform: crate::ai_freeform::Option<format>,
+    pub native: Option<crate::message::Json>,
+    pub freeform: Option<crate::ai_freeform::Format>,
 }
 
 
@@ -75,133 +75,133 @@ pub fn definition<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(name: T0, id: T1, desc
 
 
 pub fn qualified_path(definition: definition) {
-  match definition.namespace /*RT-TODO with*/
-  Some namespace => namespace  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  definition.leaf_name
-  None => definition.name
-}
+  match definition.namespace {
+  Some(namespace) => namespace  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  definition.leaf_name,
+  None => definition.name,
+}}
 
 
 pub fn registry() {
   [
-    definition /*RT-TODO label*/ name: crate::tool_read::name /*RT-TODO label*/ id: crate::tool_read::id
-      /*RT-TODO label*/ description: crate::tool_read::description
-      /*RT-TODO label*/ codemode_description: crate::tool_read::codemode_description
-      /*RT-TODO label*/ permission_action: "read" /*RT-TODO label*/ codemode: Full_codemode /*RT-TODO label*/ pinned: true ();
-    definition /*RT-TODO label*/ name: crate::tool_glob::name /*RT-TODO label*/ id: crate::tool_glob::id
-      /*RT-TODO label*/ description: crate::tool_glob::description /*RT-TODO label*/ permission_action: "glob"
-      /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_grep::name /*RT-TODO label*/ id: crate::tool_grep::id
-      /*RT-TODO label*/ description: crate::tool_grep::description /*RT-TODO label*/ permission_action: "grep"
-      /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_edit::edit::name /*RT-TODO label*/ id: crate::tool_edit::edit::id
-      /*RT-TODO label*/ description: crate::tool_edit::edit::description
-      /*RT-TODO label*/ codemode_description: crate::tool_edit::edit::codemode_description
-      /*RT-TODO label*/ permission_action: crate::tool_edit::edit::permission_action
-      /*RT-TODO label*/ codemode: Full_codemode /*RT-TODO label*/ pinned: true ();
-    definition /*RT-TODO label*/ name: crate::tool_edit::write::name /*RT-TODO label*/ id: crate::tool_edit::write::id
-      /*RT-TODO label*/ description: crate::tool_edit::write::description
-      /*RT-TODO label*/ codemode_description: crate::tool_edit::write::codemode_description
-      /*RT-TODO label*/ permission_action: crate::tool_edit::write::permission_action
-      /*RT-TODO label*/ codemode: Full_codemode /*RT-TODO label*/ pinned: true ();
-    definition /*RT-TODO label*/ name: crate::tool_patch::name /*RT-TODO label*/ id: crate::tool_patch::id
-      /*RT-TODO label*/ description: crate::tool_patch::description
-      /*RT-TODO label*/ codemode_description: crate::tool_patch::codemode_description
-      /*RT-TODO label*/ permission_action: crate::tool_patch::permission_action
-      /*RT-TODO label*/ codemode: Full_codemode /*RT-TODO label*/ pinned: true
-      /*RT-TODO label*/ freeform: (crate::ai_freeform::lark { grammar:  crate::tool_patch::grammar; field:  None })
-      ();
-    definition /*RT-TODO label*/ name: crate::tool_bash::name /*RT-TODO label*/ id: crate::tool_bash::id
-      /*RT-TODO label*/ description: (crate::tool_bash::description ())
-      /*RT-TODO label*/ codemode_description: (crate::tool_bash::codemode_description ())
-      /*RT-TODO label*/ permission_action: "shell" /*RT-TODO label*/ codemode: Full_codemode /*RT-TODO label*/ pinned: true ();
+    definition , crate::tool_read::name , crate::tool_read::id
+      , crate::tool_read::description
+      , crate::tool_read::codemode_description
+      , "read" , Full_codemode , true (),
+    definition , crate::tool_glob::name , crate::tool_glob::id
+      , crate::tool_glob::description , "glob"
+      , Direct (),
+    definition , crate::tool_grep::name , crate::tool_grep::id
+      , crate::tool_grep::description , "grep"
+      , Direct (),
+    definition , crate::tool_edit::edit::name , crate::tool_edit::edit::id
+      , crate::tool_edit::edit::description
+      , crate::tool_edit::edit::codemode_description
+      , crate::tool_edit::edit::permission_action
+      , Full_codemode , true (),
+    definition , crate::tool_edit::write::name , crate::tool_edit::write::id
+      , crate::tool_edit::write::description
+      , crate::tool_edit::write::codemode_description
+      , crate::tool_edit::write::permission_action
+      , Full_codemode , true (),
+    definition , crate::tool_patch::name , crate::tool_patch::id
+      , crate::tool_patch::description
+      , crate::tool_patch::codemode_description
+      , crate::tool_patch::permission_action
+      , Full_codemode , true
+      , (crate::ai_freeform::lark { grammar:  crate::tool_patch::grammar, field:  None })
+      (),
+    definition , crate::tool_bash::name , crate::tool_bash::id
+      , (crate::tool_bash::description(()))
+      , (crate::tool_bash::codemode_description(()))
+      , "shell" , Full_codemode , true (),
     // codemode:false built-ins (tool/plugin/{question,subagent,
 // todo,webfetch}.ts); todowrite only registers under the
 // opt-in todo flag, filtered in Runner_provider.model_tools.
-    definition /*RT-TODO label*/ name: crate::tool_task::question::name /*RT-TODO label*/ id: crate::tool_task::question::id
-      /*RT-TODO label*/ description: crate::tool_task::question::description
-      /*RT-TODO label*/ permission_action: "question" /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_task::subagent::name /*RT-TODO label*/ id: crate::tool_task::subagent::id
-      /*RT-TODO label*/ description: (crate::tool_task::subagent::description ())
-      /*RT-TODO label*/ permission_action: "subagent" /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_task::todo::name /*RT-TODO label*/ id: crate::tool_task::todo::id
-      /*RT-TODO label*/ description: crate::tool_task::todo::description
-      /*RT-TODO label*/ permission_action: "todowrite" /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_web::webfetch::name /*RT-TODO label*/ id: crate::tool_web::webfetch::id
-      /*RT-TODO label*/ description: crate::tool_web::webfetch::description
-      /*RT-TODO label*/ permission_action: "webfetch" /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_web::websearch::name /*RT-TODO label*/ id: crate::tool_web::websearch::id
-      /*RT-TODO label*/ description: (crate::tool_web::websearch::description ())
-      /*RT-TODO label*/ permission_action: "websearch" /*RT-TODO label*/ codemode: Full_codemode /*RT-TODO label*/ pinned: true
-      ();
+    definition , crate::tool_task::question::name , crate::tool_task::question::id
+      , crate::tool_task::question::description
+      , "question" , Direct (),
+    definition , crate::tool_task::subagent::name , crate::tool_task::subagent::id
+      , (crate::tool_task::subagent::description(()))
+      , "subagent" , Direct (),
+    definition , crate::tool_task::todo::name , crate::tool_task::todo::id
+      , crate::tool_task::todo::description
+      , "todowrite" , Direct (),
+    definition , crate::tool_web::webfetch::name , crate::tool_web::webfetch::id
+      , crate::tool_web::webfetch::description
+      , "webfetch" , Direct (),
+    definition , crate::tool_web::websearch::name , crate::tool_web::websearch::id
+      , (crate::tool_web::websearch::description(()))
+      , "websearch" , Full_codemode , true
+      (),
     // codemode:false host-hook built-ins (tool/plugin/{skill,wait,
 // cancel,env-secret}.ts); wait/cancel/request_secret register
 // only under their flags, filtered in
 // Runner_provider.model_tools.
-    definition /*RT-TODO label*/ name: crate::tool_hooks::skill::name /*RT-TODO label*/ id: crate::tool_hooks::skill::id
-      /*RT-TODO label*/ description: crate::tool_hooks::skill::description /*RT-TODO label*/ permission_action: "skill"
-      /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_hooks::wait::name /*RT-TODO label*/ id: crate::tool_hooks::wait::id
-      /*RT-TODO label*/ description: crate::tool_hooks::wait::description /*RT-TODO label*/ permission_action: "wait"
-      /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_hooks::cancel::name /*RT-TODO label*/ id: crate::tool_hooks::cancel::id
-      /*RT-TODO label*/ description: crate::tool_hooks::cancel::description
-      /*RT-TODO label*/ permission_action: "cancel" /*RT-TODO label*/ codemode: Direct ();
-    definition /*RT-TODO label*/ name: crate::tool_hooks::env_secret::name
-      /*RT-TODO label*/ id: crate::tool_hooks::env_secret::id
-      /*RT-TODO label*/ description: crate::tool_hooks::env_secret::description
-      /*RT-TODO label*/ permission_action: "request_secret" /*RT-TODO label*/ codemode: Direct ();
+    definition , crate::tool_hooks::skill::name , crate::tool_hooks::skill::id
+      , crate::tool_hooks::skill::description , "skill"
+      , Direct (),
+    definition , crate::tool_hooks::wait::name , crate::tool_hooks::wait::id
+      , crate::tool_hooks::wait::description , "wait"
+      , Direct (),
+    definition , crate::tool_hooks::cancel::name , crate::tool_hooks::cancel::id
+      , crate::tool_hooks::cancel::description
+      , "cancel" , Direct (),
+    definition , crate::tool_hooks::env_secret::name
+      , crate::tool_hooks::env_secret::id
+      , crate::tool_hooks::env_secret::description
+      , "request_secret" , Direct (),
     // codemode:{pinned:true} media tools (tool/plugin/{image,
 // video}-generate.ts); each registers only while a model of
-// its type is available and experimental.<kind>_generate is
+// its type_ is available and experimental.<kind>_generate is
 // not false, filtered in Runner_provider.model_tools and
 // Codemode_exec.registry_entries.
-    definition /*RT-TODO label*/ name: crate::tool_media::image::name /*RT-TODO label*/ id: crate::tool_media::image::id
-      /*RT-TODO label*/ description: crate::tool_media::image::description
-      /*RT-TODO label*/ permission_action: "generate_image" /*RT-TODO label*/ codemode: Codemode /*RT-TODO label*/ pinned: true
-      ();
-    definition /*RT-TODO label*/ name: crate::tool_media::video::name /*RT-TODO label*/ id: crate::tool_media::video::id
-      /*RT-TODO label*/ description: crate::tool_media::video::description
-      /*RT-TODO label*/ permission_action: "generate_video" /*RT-TODO label*/ codemode: Codemode /*RT-TODO label*/ pinned: true
-      ();
+    definition , crate::tool_media::image::name , crate::tool_media::image::id
+      , crate::tool_media::image::description
+      , "generate_image" , Codemode , true
+      (),
+    definition , crate::tool_media::video::name , crate::tool_media::video::id
+      , crate::tool_media::video::description
+      , "generate_video" , Codemode , true
+      (),
     // codemode:true cd (machines flag) / classify (decision model
 // available); filtered in Runner_provider.model_tools and
 // Codemode_exec.registry_entries.
-    definition /*RT-TODO label*/ name: crate::tool_cd_classify::cd::name /*RT-TODO label*/ id: crate::tool_cd_classify::cd::id
-      /*RT-TODO label*/ description: crate::tool_cd_classify::cd::description /*RT-TODO label*/ permission_action: "cd"
-      /*RT-TODO label*/ codemode: Codemode ();
-    definition /*RT-TODO label*/ name: crate::tool_cd_classify::classify::name
-      /*RT-TODO label*/ id: crate::tool_cd_classify::classify::id
-      /*RT-TODO label*/ description: crate::tool_cd_classify::classify::description
-      /*RT-TODO label*/ permission_action: "classify" /*RT-TODO label*/ codemode: Codemode ();
+    definition , crate::tool_cd_classify::cd::name , crate::tool_cd_classify::cd::id
+      , crate::tool_cd_classify::cd::description , "cd"
+      , Codemode (),
+    definition , crate::tool_cd_classify::classify::name
+      , crate::tool_cd_classify::classify::id
+      , crate::tool_cd_classify::classify::description
+      , "classify" , Codemode (),
   ]
   /*RT-TODO append*/ + crate::list::map
       (|d, :, crate::tool_namespace::definition|
         {
-          name:  crate::tool_namespace::effective_name d;
-          id:  d.id;
-          description:  d.description;
-          codemode_description:  None;
-          permission_action:  d.permission_action;
-          codemode:  Codemode;
-          namespace:  Some d.namespace;
-          leaf_name:  d.name;
-          idempotent:  d.idempotent;
-          pinned:  d.pinned;
-          async_:  d.async_;
-          native:  d.native;
-          freeform:  None;
+          name:  crate::tool_namespace::effective_name(d),
+          id:  d.id,
+          description:  d.description,
+          codemode_description:  None,
+          permission_action:  d.permission_action,
+          codemode:  Codemode,
+          namespace:  Some(d.namespace),
+          leaf_name:  d.name,
+          idempotent:  d.idempotent,
+          pinned:  d.pinned,
+          async_:  d.async_,
+          native:  d.native,
+          freeform:  None,
         })
       crate::tool_namespace::definitions
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn names() {
- crate::list::map (|definition| definition.name) registry
+ crate::list::map((|definition| definition.name), registry)
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn find<T0>(name: T0) {
- crate::list::find_opt (|definition| definition.name = name) registry
+ crate::list::find_opt((|definition| definition.name = name), registry)
 
 // Tool descriptions are never overridden: prompt rewriting is
 // forbidden (free gateway judges prompt shape, 429 on change;
@@ -232,19 +232,18 @@ pub fn tools_interrupted<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-T
 
 pub fn result_missing<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Message.error*/) {
   {
-    type_:  "tool.result-missing";
-    message:  "Provider did not return a tool result";
-    status:  None;
+    type_:  "tool.result-missing",
+    message:  "Provider did not return a tool result",
+    status:  None,
     retryAfterMs:  None; response_body:  None;
-  }
-}
+}}
 
 
 pub fn declined_error<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Message.error*/) {
   {
-    type_:  "aborted";
-    message:  "The user declined this tool call";
-    status:  None;
+    type_:  "aborted",
+    message:  "The user declined this tool call",
+    status:  None,
     retryAfterMs:  None; response_body:  None;
   }
 
@@ -257,27 +256,27 @@ pub fn declined_error<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO
 
 pub fn dismissed_error<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Message.error*/) {
   {
-    type_:  "aborted";
-    message:  "The user dismissed this question";
-    status:  None;
+    type_:  "aborted",
+    message:  "The user dismissed this question",
+    status:  None,
     retryAfterMs:  None; response_body:  None;
   }
 
 
 // A hosted leaf failure: model-facing message, session error
-// type (to-session-error.ts), and ToolFailure metadata.
+// type_ (to-session-error.ts), and ToolFailure metadata.
 }
 
 
 pub struct HostFailure {
     pub message: String,
     pub type_: String,
-    pub metadata: Vec<String ,  crate::message::Option<json>>,
+    pub metadata: Vec<String ,  Option<crate::message::Json>>,
 }
 
 
 pub fn host_failure<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(type_ = "tool.execution")*/, metadata: T1, message: T2) {
-  { message; type_; metadata }
+  { message, type_, metadata }
 
 // ---------- context ----------
 }
@@ -293,48 +292,48 @@ pub struct Context {
     pub declined: bool,
     pub message_id: Option<String>,
     pub policy: crate::permission::Policy,
-    pub saved: Vec<String , String>,
+    pub saved: Vec<(String, String)>,
     pub permission_scope: Option<String>,
-    pub on_save: String -> String -> (),
-    pub unattended: crate::permission::Option<ruleset>,
-    pub managed: () -> crate::permission::Vec<managed_statement>,
-    pub ask: crate::permission::Request -> crate::permission::Reply , Option<String>,
+    pub on_save: Box<dyn Fn(String, String) -> ()>,
+    pub unattended: Option<crate::permission::Ruleset>,
+    pub managed: Box<dyn Fn(()) -> crate::permission::Vec<ManagedStatement>>,
+    pub ask: Box<dyn Fn(crate::permission::Request) -> crate::permission::Reply , Option<String>>,
     pub last_step: bool,
     pub ends_turn_tool: Option<String>,
-    pub formatter: crate::formatter::Option<t>,
+    pub formatter: Option<crate::formatter::Formatter>,
     pub codemode: bool,
-    pub parent_call_id: Option<String> ref,
+    pub parent_call_id: std::sync::Arc<std::sync::Mutex<Option<String>>>, // RT-TODO ref_
     pub todo_enabled: Option<bool>,
     pub full_codemode: bool,
-    pub structured_output: (crate::message::Json -Option<> Result<String, String>)>,
+    pub structured_output: (crate::message::Json - Result<String, String>)>,
     pub todo_state: crate::tool_task::todo::State,
-    pub question_ask: Option<crate::tool_task::question::FormRequest -> crate::tool_task::question::FormState>,
-    pub subagent_handler: (crate::message::Json ,  (Vec<String ,  crate::message::Json> -> ()) -> Result<String ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, host_failure>)>,
-    pub websearch_handler: (crate::message::Json ,  (Vec<String ,  crate::message::Json> -> ()) -> Result<String ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, host_failure>)>,
-    pub namespace_handler: (String -> crate::message::Json -> Result<String ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, String>)>,
-    pub skill_resolve: (String -> Result<crate::instructions::Option<skill>Option<, String>)>,
-    pub instruction_discover: Option<crate::tool_read::DiscoverInfo -> ()>,
-    pub wait_handler: (() -Option<> Result<String, String>)>,
-    pub cancel_handler: Vec<(String> -Option<> Result<String, String>)>,
-    pub env_secret_handler: (crate::tool_hooks::env_secret::Input -> Result<crate::tool_hooks::env_secret::Option<result, String>)>,
-    pub shell_env: (() -> Vec<String , Option<String>)>,
-    pub redactor: Option<() -> crate::tool_hooks::env_secret::Redactor>,
-    pub media_handler: Option<(message_id:String> -> call_id:String -> String -> crate::message::Json -> Result<String ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, String>)>,
-    pub cd_handler: (crate::tool_cd_classify::cd::Authorize -Option<> String> -> Result<String ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, String>)>,
+    pub question_ask: Box<dyn Fn(Option<crate::tool_task::question::FormRequest>) -> crate::tool_task::question::FormState>,
+    pub subagent_handler: Box<dyn Fn((crate::message::Json ,  (Vec<(String, crate::message::Json)>, ())) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, host_failure>)>>,
+    pub websearch_handler: Box<dyn Fn((crate::message::Json ,  (Vec<(String, crate::message::Json)>, ())) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, host_failure>)>>,
+    pub namespace_handler: Box<dyn Fn((String, crate::message::Json) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
+    pub skill_resolve: Box<dyn Fn((String) -> Result<Option<crate::instructions::Skill>Option<, String>)>>,
+    pub instruction_discover: Box<dyn Fn(Option<crate::tool_read::DiscoverInfo>) -> ()>>,
+    pub wait_handler: (() - Result<String, String>)>,
+    pub cancel_handler: Vec<(String> - Result<String, String>)>,
+    pub env_secret_handler: Box<dyn Fn((crate::tool_hooks::env_secret::Input) -> Result<crate::tool_hooks::env_secret::Option<result, String>)>>,
+    pub shell_env: Box<dyn Fn((()) -> Vec<String , Option<String>)>>,
+    pub redactor: Box<dyn Fn(Option<()) -> crate::tool_hooks::env_secret::Redactor>>,
+    pub media_handler: Box<dyn Fn(Option<(message_id:String>, String, String, crate::message::Json) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
+    pub cd_handler: Box<dyn Fn((:tool_cd_classify::cd::Authorize, Option<String>) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
     pub automation: bool,
     pub subagent_join: bool,
     pub codemode_shell_timeout: bool,
     pub wait_offered: bool,
-    pub classify_handler: (crate::message::Json -> Result<String ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, String>)>,
-    pub tool_output: crate::tool_output::Option<t>,
-    pub shell_select: crate::platform::shell::Option<t>,
-    pub progress: (id:String -> Vec<String ,  crate::message::Json> -Option<> ())>,
+    pub classify_handler: Box<dyn Fn((crate::message::Json) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
+    pub tool_output: Option<crate::tool_output::ToolOutput>,
+    pub shell_select: crate::platform::shell::Option<T>,
+    pub progress: (id:String -> Vec<(String, crate::message::Json)> - ())>,
     pub agent_id: Option<String>,
     pub home: Option<String>,
-    pub simulated_tools: Vec<String ,  String>,
-    pub simulated_handler: (String -> crate::message::Json -> Result<crate::message::Vec<tool_content> ,  crate::message::Option<json> ,  Vec<String ,  crate::message::Option<json>>Option<, String>)>,
+    pub simulated_tools: Vec<(String, String)>,
+    pub simulated_handler: Box<dyn Fn((String, crate::message::Json) -> Result<crate::message::Vec<ToolContent> ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
     pub extra_tools: Vec<String>,
-    pub extra_handler: (String -> crate::message::Json -Option<> Result<String, String>)>,
+    pub extra_handler: (String -> crate::message::Json - Result<String, String>)>,
 }
 
 let make_context cwd ?location ?project_directory session_id ?message_id ?(policy = crate::permission::empty)
@@ -343,7 +342,7 @@ let make_context cwd ?location ?project_directory session_id ?message_id ?(polic
       |_| (crate::permission::reject, Some crate::permission::permission_rejected_feedback))
     ?(last_step = false) ?ends_turn_tool ?formatter ?(codemode = false)
     ?todo_enabled ?(full_codemode = false)
-    ?structured_output ?(todo_state = crate::tool_task::todo::create_state ())
+    ?structured_output ?(todo_state = crate::tool_task::todo::create_state(()))
     ?question_ask ?subagent_handler ?websearch_handler ?namespace_handler
     ?skill_resolve ?instruction_discover ?wait_handler ?cancel_handler
     ?env_secret_handler
@@ -356,11 +355,11 @@ let make_context cwd ?location ?project_directory session_id ?message_id ?(polic
     ?permission_scope ?(on_save = |_, _| ()) () =
   {
     cwd;
-    location:  crate::option::value location /*RT-TODO label*/ default: cwd;
-    project_directory:  crate::option::value project_directory /*RT-TODO label*/ default: cwd;
+    location:  crate::option::value(location) , cwd;
+    project_directory:  crate::option::value(project_directory) , cwd;
     session_id;
-    ask_mutex:  crate::mutex::create ();
-    question_mutex:  crate::mutex::create ();
+    ask_mutex:  crate::mutex::create(());
+    question_mutex:  crate::mutex::create(());
     declined:  false;
     message_id;
     policy;
@@ -369,7 +368,7 @@ let make_context cwd ?location ?project_directory session_id ?message_id ?(polic
     on_save;
     unattended;
     managed: 
-      (match managed_fn /*RT-TODO with*/ Some fn -> fn | None -> || managed);
+      (match managed_fn { Some(fn) => fn, None => || managed });
     ask;
     last_step;
     ends_turn_tool;
@@ -411,12 +410,12 @@ let make_context cwd ?location ?project_directory session_id ?message_id ?(polic
 
 
 pub fn format_file<T0, T1>(context: T0, path: T1) {
-  match context.formatter /*RT-TODO with*/
-  Some formatter => crate::formatter::file formatter path
+  match context.formatter {
+  Some(formatter) => crate::formatter::file(formatter, path),
   None => false
 
 // ---------- calls and settlement ----------
-}
+}}
 
 
 pub struct Call {
@@ -428,80 +427,81 @@ pub struct Call {
 
 
 pub fn call<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(provider_executed = false)*/, id: T1, name: T2, input: T3) {
-  { id; name; input; provider_executed }
+  { id, name, input, provider_executed }
 }
 
 
 pub enum Outcome {
-    Completed({ content : crate::message::Vec<tool_content>; metadata : Vec<String ,  crate::message::Option<json>>; output : crate::message::Option<json>; }),
+    Completed { content: crate::message::Vec<ToolContent>, metadata: Vec<String ,  Option<crate::message::Json>>, output: Option<crate::message::Json> },
     Failed(crate::message::Error),
     Declined,
 }
 
 
 pub struct Settled {
-    pub call: call,
-    pub outcome: outcome,
-    pub error_metadata: Vec<String ,  crate::message::Option<json>>,
+    pub call: Call,
+    pub outcome: Outcome,
+    pub error_metadata: Vec<String ,  Option<crate::message::Json>>,
     pub content: crate::message::AssistantContent,
 }
 
 
 pub fn input_record() {
- match /*RT-TODO function*/ crate::message::object fields -> fields | _ -> Vec::new()
+ match /*RT-TODO function*/ crate::message::object(fields) -> fields | _ -> Vec::new()
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn declined_error_for(call: call) {
-  if call.name = "question" { /*RT-TODO if-then*/ dismissed_error } else { /*RT-TODO else*/ declined_error
+  if call.name = "question" { dismissed_error } else { declined_error
 }
 
 
+}
 pub fn settled_content<T0, T1, T2>(error_metadata: T0, call: T1, outcome: T2) {
   let state =
-    match outcome /*RT-TODO with*/
-    Completed { content; metadata; _ } =>
-        crate::message::completed { input:  input_record call.input; content; metadata }
+    match outcome {
+    Completed { content, metadata, _ } =>
+        crate::message::completed { input:  input_record call.input, content, metadata },
     Failed error =>
         crate::message::error
           {
-            input:  input_record call.input;
+            input:  input_record call.input,
             error;
             content:  None;
             metadata:  error_metadata;
-          }
+          },
     Declined =>
         crate::message::error
           {
-            input:  input_record call.input;
-            error:  declined_error_for call;
-            content:  None;
-            metadata:  None;
-          }
+            input:  input_record call.input,
+            error:  declined_error_for call,
+            content:  None,
+            metadata:  None,
+          },
+    }
   ;
-  let now = crate::message::now_ms () ;
+  let now = crate::message::now_ms(()) ;
   crate::message::tool
     {
-      id:  call.id;
-      name:  call.name;
-      executed:  (if call.provider_executed { /*RT-TODO if-then*/ Some true } else { /*RT-TODO else*/ None);
-      native:  None;
+      id:  call.id,
+      name:  call.name,
+      executed:  (if call.provider_executed { Some true } else { None),
+      native:  None,
       state;
       time_created:  now;
-      time_ran:  Some now;
-      time_completed:  Some now;
-    }
+      time_ran:  Some(now);
+      time_completed:  Some(now);
+}}
+
+
 }
-
-
 pub fn settle<T0, T1, T2>(error_metadata: T0, call: T1, outcome: T2) {
   {
     call;
     outcome;
     error_metadata;
     content:  settled_content ?error_metadata call outcome;
-  }
-}
+}}
 
 
 pub fn failed<T0, T1, T2>(call: T0, type_: T1, message: T2) {
@@ -515,21 +515,22 @@ pub fn failed<T0, T1, T2>(call: T0, type_: T1, message: T2) {
 
 
 pub fn with_error_metadata<T0, T1>(settled: T0, metadata: T1) {
-  match (settled.content, metadata) /*RT-TODO with*/
-  crate::message::tool tool, Some metadata =>
+  match (settled.content, metadata) {
+  crate::message::tool(tool), Some(metadata) =>
       let state =
-        match tool.state /*RT-TODO with*/
-        crate::message::error error =>
-            crate::message::error { error /*RT-TODO with*/ metadata = Some metadata }
+        match tool.state {
+        crate::message::error(error) =>
+            crate::message::error { metadata: Some(metadata), ..error },
+        }
         state: > state
       ;
       {
         settled /*RT-TODO with*/
-        error_metadata:  Some metadata;
+        error_metadata:  Some(metadata);
         content:  crate::message::tool { tool /*RT-TODO with*/ state };
-      }
-  _: > settled
-}
+      },
+  _ => settled,
+}}
 
 
 pub fn error_metadata<T0>(settled: T0) {
@@ -545,69 +546,71 @@ pub fn failed_with_metadata<T0, T1, T2, T3>(call: T0, type_: T1, message: T2, me
 }
 
 
-pub struct Blocked_call(pub crate::permission::Blocked); // RT-TODO: exception type
+pub struct Blocked_call(pub crate::permission::Blocked); // RT-TODO: exception type_
 
 
-pub struct Corrected_call(pub String); // RT-TODO: exception type
+pub struct Corrected_call(pub String); // RT-TODO: exception type_
 
 
-pub struct Declined_call(); // RT-TODO: exception type
+pub struct Declined_call(); // RT-TODO: exception type_
 
 
-pub struct Interrupted_call(); // RT-TODO: exception type
+pub struct Interrupted_call(); // RT-TODO: exception type_
 
 
 pub fn authorize_with_metadata_locked<T0, T1, T2, T3, T4, T5, T6, T7>(context: T0, call: T1, action: T2, resources: T3, metadata: T4, metadata_json: T5, files: T6, save: T7) {
-  if context.declined { /*RT-TODO if-then*/ panic! /*RT-TODO raise*/ Interrupted_call;
+  if context.declined { panic! /*RT-TODO raise*/ Interrupted_call;
   let source =
     crate::option::map
-      (|message_id| { crate::permission::message_id; id:  call.id })
+      (|message_id| { crate::permission::message_id, id:  call.id })
       context.message_id
   ;
   let request =
-    crate::permission::make_request /*RT-TODO label*/ session_id: context.session_id action resources
+    crate::permission::make_request , context.session_id action resources
       ?save ?source metadata ?metadata_json /*RT-TODO opt-label*/ scope: context.permission_scope
-      /*RT-TODO label*/ tool_name: call.name
-      /*RT-TODO label*/ tool_input: call.input ?files ()
+      , call.name
+      , call.input ?files ()
   ;
   match
-    crate::permission::decide /*RT-TODO opt-label*/ unattended: context.unattended /*RT-TODO label*/ managed: (context.managed ()) /*RT-TODO label*/ policy: context.policy
-      /*RT-TODO label*/ saved: context.saved request
+    crate::permission::decide /*RT-TODO opt-label*/ unattended: context.unattended , (context.managed ()) , context.policy
+      , context.saved request
   /*RT-TODO with*/
   crate::permission::allowed => true
-  crate::permission::denied blocked => panic! /*RT-TODO raise*/ (Blocked_call blocked)
-  crate::permission::asking request => (
-      match context.ask request /*RT-TODO with*/
-      crate::permission::once, _ => true
+  crate::permission::denied(blocked) => panic! /*RT-TODO raise*/ (Blocked_call blocked)
+  crate::permission::asking(request) => (
+      match context.ask request {
+      crate::permission::once, _ => true,
       crate::permission::always, _ =>
-          (match request.save /*RT-TODO with*/
-           Some resources =>
+          (match request.save {
+           Some(resources) =>
                crate::list::iter
                  (|resource|
-                   if !(crate::list::mem (action, resource) context.saved) { /*RT-TODO if-then*/ {
+                   if !(crate::list::mem((action, resource), context.saved)) { {
                      context.saved =
                        context.saved /*RT-TODO append*/ + [ (action, resource) ];
                      context.on_save action resource
                    })
-                 resources
+                 resources,
            None => ());
-          true
-      crate::permission::reject, Some feedback => panic! /*RT-TODO raise*/ (Corrected_call feedback)
+          }
+          true,
+      crate::permission::reject, Some(feedback) => panic! /*RT-TODO raise*/ (Corrected_call feedback),
       crate::permission::reject, None =>
           context.declined = true;
           panic! /*RT-TODO raise*/ Declined_call)
 
 // Concurrent calls queue their asks: the surface presents one
-// pending permission at a time (permission.ts pending list, the
+// pending permission at a time (permission.ts pending list_, the
 // TUI footer shows the head), and a saved Always from one call
 // must be visible to the next call's decide.
-}
+}}
 
 
+}}
 pub fn authorize_with_metadata<T0, T1, T2, T3, T4, T5, T6, T7>(context: T0, call: T1, action: T2, resources: T3, metadata: T4, metadata_json: T5, files: T6, save: T7) {
-  crate::mutex::lock context.ask_mutex;
+  crate::mutex::lock(context.ask_mutex);
   crate::fun::protect
-    /*RT-TODO label*/ finally: (|| crate::mutex::unlock context.ask_mutex)
+    , (|| crate::mutex::unlock(context.ask_mutex))
     (||
       authorize_with_metadata_locked context call action resources
         metadata ?metadata_json ?files save ())
@@ -622,18 +625,18 @@ pub fn with_leaf_authorizer<T0, T1, T2>(context: T0, call: T1, f: T2) {
   crate::permission::leaf_authorizer =
     Some
       (|request, :, crate::permission::leaf_request|
-        let _ = (authorize_with_metadata context call /*RT-TODO label*/ action: request.action
-             /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: Vec::new()
-             /*RT-TODO label*/ metadata_json: request.metadata /*RT-TODO label*/ save: request.save ());
-        Ok ());
+        let _ = (authorize_with_metadata context call , request.action
+             , request.resources , Vec::new()
+             , request.metadata , request.save ());
+        Ok());
   crate::fun::protect
-    /*RT-TODO label*/ finally: (|| crate::permission::leaf_authorizer = previous)
+    , (|| crate::permission::leaf_authorizer = previous)
     f
 }
 
 
 pub fn authorize<T0, T1, T2, T3, T4>(context: T0, call: T1, action: T2, resources: T3, save: T4) {
-  authorize_with_metadata context call action resources /*RT-TODO label*/ metadata: Vec::new() save ()
+  authorize_with_metadata context call action resources , Vec::new() save ()
 
 // Permission.allows, for the edit miss hint disclosure gate.
 }
@@ -641,74 +644,77 @@ pub fn authorize<T0, T1, T2, T3, T4>(context: T0, call: T1, action: T2, resource
 
 pub fn allows<T0, T1, T2>(context: T0, action: T1, resources: T2) {
   let request =
-    crate::permission::make_request /*RT-TODO label*/ session_id: context.session_id action resources
-      /*RT-TODO opt-label*/ scope: context.permission_scope /*RT-TODO label*/ save: [ "*" ] ()
+    crate::permission::make_request , context.session_id action resources
+      /*RT-TODO opt-label*/ scope: context.permission_scope , [ "*" ] ()
   ;
   match
-    crate::permission::decide /*RT-TODO opt-label*/ unattended: context.unattended /*RT-TODO label*/ managed: (context.managed ()) /*RT-TODO label*/ policy: context.policy
-      /*RT-TODO label*/ saved: context.saved request
+    crate::permission::decide /*RT-TODO opt-label*/ unattended: context.unattended , (context.managed ()) , context.policy
+      , context.saved request
   /*RT-TODO with*/
   crate::permission::allowed => true
-  crate::permission::denied _ | crate::permission::asking _ => false
+  crate::permission::denied(_) | crate::permission::asking(_) => false
 
 // ---------- input decode (tool/runtime.ts formatInputIssues) ----------
 }
 
 
 pub fn json_to_string<T0, T1>(arg0: T0 /*RT-TODO pattern ?(indent = None)*/, json: T1) {
-  let pad level = crate::string::make (level * 2) ' ' ;
-  let /*RT-TODO rec*/ go level = match /*RT-TODO function*/
-    crate::message::null => "null"
-    crate::message::bool b => if b { /*RT-TODO if-then*/ "true" } else { /*RT-TODO else*/ "false"
-    crate::message::int i => string_of_int i
-    crate::message::float f =>
-        if crate::float::is_integer f && crate::float::abs f < 1e15 { /*RT-TODO if-then*/
-          crate::printf::sprintf "{}" f
-        } else { /*RT-TODO else*/ crate::printf::sprintf "{}" f
-    crate::message::string s => quote s
-    crate::message::array Vec::new() => "[]"
-    crate::message::array items => (
-        match indent /*RT-TODO with*/
+  let pad = |level| crate::string::make((level * 2), ' ') ;
+  let /*RT-TODO rec*/ go level = match arg0 {
+    crate::message::null => "null",
+    crate::message::bool(b) => if b { "true" } else { "false",
+    crate::message::int(i) => string_of_int i,
+    crate::message::float(f) =>
+        if crate::float::is_integer(f) && crate::float::abs(f) < 1e15 {
+          crate::printf::sprintf("{}", f)
+        } else { crate::printf::sprintf("{}", f),
+    crate::message::string(s) => quote s,
+    crate::message::array Vec::new() => "[]",
+    crate::message::array(items) => (
+        match indent {
         None =>
-            "["  /*RT-TODO concat*/ +  crate::string::concat "," (crate::list::map (go level) items)  /*RT-TODO concat*/ +  "]"
-        Some _ =>
+            "["  /*RT-TODO concat*/ +  crate::string::concat(",", (crate::list::map((go level), items)))  /*RT-TODO concat*/ +  "]",
+        Some(_) =>
             "[\n"
-             /*RT-TODO concat*/ +  crate::string::concat ",\n"
-                (crate::list::map (|item| pad (level + 1)  /*RT-TODO concat*/ +  go (level + 1) item) items)
-             /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  pad level  /*RT-TODO concat*/ +  "]")
-    crate::message::object Vec::new() => "{}"
-    crate::message::object fields => (
-        match indent /*RT-TODO with*/
+             /*RT-TODO concat*/ +  crate::string::concat(",\n")
+                (crate::list::map((|item| pad (level + 1)  /*RT-TODO concat*/ +  go (level + 1) item), items))
+             /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  pad level  /*RT-TODO concat*/ +  "]"),
+        }
+    crate::message::object Vec::new() => "{}",
+    crate::message::object(fields) => (
+        match indent {
         None =>
             "{"
-             /*RT-TODO concat*/ +  crate::string::concat ","
-                (crate::list::map (|k,, v| quote k  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  go level v) fields)
-             /*RT-TODO concat*/ +  "}"
-        Some _ =>
+             /*RT-TODO concat*/ +  crate::string::concat(",")
+                (crate::list::map((|(k, v)| quote k  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  go level v), fields))
+             /*RT-TODO concat*/ +  "}",
+        Some(_) =>
             "{\n"
-             /*RT-TODO concat*/ +  crate::string::concat ",\n"
+             /*RT-TODO concat*/ +  crate::string::concat(",\n")
                 (crate::list::map
-                   (|k,, v|
+                   (|(k, v)|
                      pad (level + 1)  /*RT-TODO concat*/ +  quote k  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  go (level + 1) v)
                    fields)
-             /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  pad level  /*RT-TODO concat*/ +  "}")
+             /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  pad level  /*RT-TODO concat*/ +  "}"),
+}}
   and quote s =
-    let buf = crate::buffer::create (crate::string::length s + 2) ;
-    crate::buffer::add_char buf '"';
+    let buf = crate::buffer::create((crate::string::length(s) + 2)) ;
+    crate::buffer::add_char(buf, '"');
     crate::string::iter
       (|c|
-        match c /*RT-TODO with*/
-        '"' => crate::buffer::add_string buf "\\\""
-        '\\' => crate::buffer::add_string buf "\\\\"
-        '\n' => crate::buffer::add_string buf "\\n"
-        '\r' => crate::buffer::add_string buf "\\r"
-        '\t' => crate::buffer::add_string buf "\\t"
-        c if /*RT-TODO guard*/ crate::char::code c < 0x20 =>
-            crate::buffer::add_string buf (crate::printf::sprintf "\\u{}" (crate::char::code c))
-        c: > crate::buffer::add_char buf c)
+        match c {
+        '"' => crate::buffer::add_string(buf, "\\\""),
+        '\\' => crate::buffer::add_string(buf, "\\\\"),
+        '\n' => crate::buffer::add_string(buf, "\\n"),
+        '\r' => crate::buffer::add_string(buf, "\\r"),
+        '\t' => crate::buffer::add_string(buf, "\\t"),
+        c if crate::char::code(c) < 0x20 =>
+            crate::buffer::add_string(buf, (crate::printf::sprintf("\\u{}", (crate::char::code(c))))),
+        }
+        c: > crate::buffer::add_char(buf, c))
       s;
-    crate::buffer::add_char buf '"';
-    crate::buffer::contents buf
+    crate::buffer::add_char(buf, '"');
+    crate::buffer::contents(buf)
   ;
   go 0 json
 
@@ -718,68 +724,72 @@ pub fn json_to_string<T0, T1>(arg0: T0 /*RT-TODO pattern ?(indent = None)*/, jso
 }
 
 
+}
 pub fn invalid_arguments<T0, T1, T2, T3>(signature: T0, name: T1, issues: T2, input: T3) {
-  let shown = crate::list::filteri (|i, _| i < 5) issues ;
+  let shown = crate::list::filteri((|i, _| i < 5), issues) ;
   let details =
-    crate::list::map (|path,, message| "- "  /*RT-TODO concat*/ +  path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message) shown
+    crate::list::map((|(path, message)| "- "  /*RT-TODO concat*/ +  path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message), shown)
   ;
   let details =
-    if crate::list::length issues > 5 { /*RT-TODO if-then*/
+    if crate::list::length(issues) > 5 {
       details
       /*RT-TODO append*/ + [
-          crate::printf::sprintf "- ...and {} more {}"
-            (crate::list::length issues - 5)
-            (if crate::list::length issues = 6 { /*RT-TODO if-then*/ "issue" } else { /*RT-TODO else*/ "issues");
+          crate::printf::sprintf("- ...and {} more {}")
+            (crate::list::length(issues) - 5)
+            (if crate::list::length(issues) = 6 { "issue" } else { "issues"),
         ]
-    } else { /*RT-TODO else*/ details
+    } else { details
   ;
   crate::printf::sprintf
     "Invalid arguments for tool \"{}\":\n{}{}\n\nArguments provided:\n{}\n\n\
      Update the arguments and call the tool again."
-    name (crate::string::concat "\n" details)
-    (match signature /*RT-TODO with*/
-     Some signature => "\n\nExpected input: "  /*RT-TODO concat*/ +  signature
-     None => "")
-    (json_to_string /*RT-TODO label*/ indent: (Some 2) input)
+    name (crate::string::concat("\n", details))
+    (match signature {
+     Some(signature) => "\n\nExpected input: "  /*RT-TODO concat*/ +  signature,
+     None => ""),
+    }
+    (json_to_string , (Some 2) input)
 }
 
 
+}
 pub fn expected_input_signature<T0, T1>(context: T0, name: T1) {
-  match name /*RT-TODO with*/
+  match name {
   "shell" =>
-      if context.codemode { /*RT-TODO if-then*/
-        "{ command: string; workdir?: string"
-         /*RT-TODO concat*/ +  (if context.codemode_shell_timeout { /*RT-TODO if-then*/ "; timeout?: number"
-           } else { /*RT-TODO else*/ "")
-         /*RT-TODO concat*/ +  (if context.subagent_join { /*RT-TODO if-then*/ "; persistent?: boolean" } else { /*RT-TODO else*/ "")
+      if context.codemode {
+        "{ command: string_; workdir?: string_"
+         /*RT-TODO concat*/ +  (if context.codemode_shell_timeout { "; timeout?: number"
+           } else { "")
+         /*RT-TODO concat*/ +  (if context.subagent_join { "; persistent?: boolean" } else { "")
          /*RT-TODO concat*/ +  " }"
-      } else { /*RT-TODO else*/
-        "{ command: string; workdir?: string; timeout?: number; background?: boolean"
-         /*RT-TODO concat*/ +  (if context.subagent_join { /*RT-TODO if-then*/ "; persistent?: boolean" } else { /*RT-TODO else*/ "")
-         /*RT-TODO concat*/ +  " }"
+      } else {
+        "{ command: string_; workdir?: string_; timeout?: number; background?: boolean"
+         /*RT-TODO concat*/ +  (if context.subagent_join { "; persistent?: boolean" } else { "")
+         /*RT-TODO concat*/ +  " }",
   "glob" =>
-      "{ pattern: string; path?: string; hidden?: boolean; limit?: number }"
+      "{ pattern: string_; path?: string_; hidden?: boolean; limit?: number }",
   "grep" =>
-      "{ pattern: string; path?: string; include?: string; literal?: boolean; caseSensitive?: boolean; limit?: number }"
-  "cd" => "{ path: string | null }"
-  _: > "{}"
-}
+      "{ pattern: string_; path?: string_; include?: string_; literal?: boolean; caseSensitive?: boolean; limit?: number }",
+  "cd" => "{ path: string_ | null }",
+  _ => "{}",
+}}
 
 
+}}}}
 pub struct Decoder {
-    pub fields: Vec<String ,  crate::message::Json>,
-    pub issues: Vec<String ,  String>,
+    pub fields: Vec<(String, crate::message::Json)>,
+    pub issues: Vec<(String, String)>,
 }
 
 
 pub fn decoder_of<T0, T1, T2>(signature: T0, name: T1, input: T2) {
-  match input /*RT-TODO with*/
-  crate::message::object fields => Ok { fields; issues:  Vec::new() }
-  _: >
+  match input {
+  crate::message::object(fields) => Ok { fields, issues:  Vec::new() },
+  _ =>
       Err
         (invalid_arguments ?signature name
-           [ ("root", "Expected an object") ] input)
-}
+           [ ("root", "Expected an object") ] input),
+}}
 
 
 pub fn issue<T0, T1, T2>(decoder: T0, path: T1, message: T2) {
@@ -788,64 +798,66 @@ pub fn issue<T0, T1, T2>(decoder: T0, path: T1, message: T2) {
 
 
 pub fn req_string<T0, T1>(decoder: T0, field: T1) {
-  match crate::list::assoc_opt field decoder.fields /*RT-TODO with*/
-  Some (crate::message::string value) => value
-  Some _ =>
-      issue decoder field "Expected string";
-      ""
+  match crate::list::assoc_opt(field, decoder.fields) {
+  Some(crate::message::string(value)) => value,
+  Some(_) =>
+      issue decoder field "Expected string_";
+      "",
   None =>
       issue decoder field "Missing key";
-      ""
-}
+      "",
+}}
 
 
 pub fn opt_string<T0, T1>(decoder: T0, field: T1) {
-  match crate::list::assoc_opt field decoder.fields /*RT-TODO with*/
-  None => None
-  Some (crate::message::string value) => Some value
-  Some _ =>
-      issue decoder field "Expected string";
-      None
-}
+  match crate::list::assoc_opt(field, decoder.fields) {
+  None => None,
+  Some(crate::message::string(value)) => Some(value),
+  Some(_) =>
+      issue decoder field "Expected string_";
+      None,
+}}
 
 
 pub fn opt_bool<T0, T1>(decoder: T0, field: T1) {
-  match crate::list::assoc_opt field decoder.fields /*RT-TODO with*/
-  None => None
-  Some (crate::message::bool value) => Some value
-  Some _ =>
+  match crate::list::assoc_opt(field, decoder.fields) {
+  None => None,
+  Some(crate::message::bool(value)) => Some(value),
+  Some(_) =>
       issue decoder field "Expected boolean";
-      None
-}
+      None,
+}}
 
 
 pub fn opt_int<T0, T1, T2, T3>(min: T0, arg1: T1 /*RT-TODO pattern ?(min_message = "Expected a value greater than or equal to 0")*/, decoder: T2, field: T3) {
   let check value =
-    match min /*RT-TODO with*/
-    Some min if /*RT-TODO guard*/ value < min =>
+    match min {
+    Some(min) if value < min =>
         issue decoder field min_message;
-        None
-    _: > Some value
+        None,
+    _ => Some(value),
+    }
   ;
-  match crate::list::assoc_opt field decoder.fields /*RT-TODO with*/
-  None => None
-  Some (crate::message::int value) => check value
-  Some (crate::message::float value) if /*RT-TODO guard*/ crate::float::is_integer value =>
-      check (int_of_float value)
-  Some _ =>
+  match crate::list::assoc_opt(field, decoder.fields) {
+  None => None,
+  Some(crate::message::int(value)) => check value,
+  Some(crate::message::float(value)) if crate::float::is_integer(value) =>
+      check (int_of_float value),
+  Some(_) =>
       issue decoder field "Expected integer";
-      None
-}
+      None,
+}}
 
 
 pub fn finish_decode<T0, T1, T2, T3, T4>(signature: T0, name: T1, input: T2, decoder: T3, build: T4) {
-  if decoder.issues = Vec::new() { /*RT-TODO if-then*/ Ok (build ())
-  } else { /*RT-TODO else*/ Err (invalid_arguments ?signature name decoder.issues input)
+  if decoder.issues == Vec::new() { Ok(build ())
+  } else { Err(invalid_arguments ?signature name decoder.issues input)
 
 // ---------- per-tool dispatch ----------
 }
 
 
+}
 pub fn text_content<T0>(text: T0) {
  [ crate::message::tool_text { text } ]
 }
@@ -855,41 +867,42 @@ pub fn base64_encode<T0>(text: T0) {
   let alphabet =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   ;
-  let length = crate::string::length text ;
-  let buf = crate::buffer::create ((length + 2) / 3 * 4) ;
+  let length = crate::string::length(text) ;
+  let buf = crate::buffer::create(((length + 2) / 3 * 4)) ;
   let /*RT-TODO rec*/ go i =
-    if i < length { /*RT-TODO if-then*/ {
-      let a = crate::char::code text.[i] ;
-      let b = if i + 1 < length { /*RT-TODO if-then*/ crate::char::code text.[i + 1] } else { /*RT-TODO else*/ 0 ;
-      let c = if i + 2 < length { /*RT-TODO if-then*/ crate::char::code text.[i + 2] } else { /*RT-TODO else*/ 0 ;
-      crate::buffer::add_char buf alphabet.[a >> 2];
-      crate::buffer::add_char buf alphabet.[((a & 3) << 4) | (b >> 4)];
-      crate::buffer::add_char buf
-        (if i + 1 < length { /*RT-TODO if-then*/ alphabet.[((b & 15) << 2) | (c >> 6)]
-         } else { /*RT-TODO else*/ '=');
-      crate::buffer::add_char buf
-        (if i + 2 < length { /*RT-TODO if-then*/ alphabet.[c & 63] } else { /*RT-TODO else*/ '=');
+    if i < length { {
+      let a = crate::char::code(text).[i] ;
+      let b = if i + 1 < length { crate::char::code(text).[i + 1] } else { 0 ;
+      let c = if i + 2 < length { crate::char::code(text).[i + 2] } else { 0 ;
+      crate::buffer::add_char(buf, alphabet).[a >> 2];
+      crate::buffer::add_char(buf, alphabet).[((a & 3) << 4) | (b >> 4)];
+      crate::buffer::add_char(buf)
+        (if i + 1 < length { alphabet.[((b & 15) << 2) | (c >> 6)]
+         } else { '=');
+      crate::buffer::add_char(buf)
+        (if i + 2 < length { alphabet.[c & 63] } else { '=');
       go (i + 3)
     }
   ;
   go 0;
-  crate::buffer::contents buf
+  crate::buffer::contents(buf)
 }
 
 
+}}}}}
 pub fn diff_json(diff: crate::tool_edit::FileDiff) {
   crate::message::object
     [
-      ("file", crate::message::string diff.file);
-      ("patch", crate::message::string diff.patch);
-      ("additions", crate::message::int diff.additions);
-      ("deletions", crate::message::int diff.deletions);
-      ("status", crate::message::string (crate::tool_edit::status_to_string diff.status));
+      ("file", crate::message::string(diff.file)),
+      ("patch", crate::message::string(diff.patch)),
+      ("additions", crate::message::int(diff.additions)),
+      ("deletions", crate::message::int(diff.deletions)),
+      ("status", crate::message::string((crate::tool_edit::status_to_string(diff.status)))),
     ]
 }
 
 
 pub fn opt_field<T0, T1>(name: T0, value: T1) {
-  match value /*RT-TODO with*/ None -> Vec::new() | Some value -> [ (name, value) ]
+  match value { None => Vec::new(), Some(value) => [ (name, value) ] }
 }
 

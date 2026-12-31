@@ -45,7 +45,7 @@ pub fn build_goal(ctx: RtAny) -> RtAny {
         match
           crate::runner_routing::stream
             on_event: (function
-              | Turn.Text_delta { text = delta; _ } ->
+              | crate::turn::Text_delta { text = delta; _ } ->
                   rt_buffer_add_string text delta
               | _ -> ())
             (runner_config ?session tools: [] kind: "generate" ctx) request
@@ -63,7 +63,7 @@ pub fn build_goal(ctx: RtAny) -> RtAny {
              callers drive themselves (see Cli_wire.goal_ops) */
           if
             crate::session_execution::is_active session_id
-            && not (crate::session_execution::is_owner session_id)
+            && not ( crate_::session_execution::is_owner session_id)
           then wake_session_ids ctx inbox_ids: [ inbox_id ] session_id)
         on_enqueued: (fun ~session_id ~inbox_id ~item ->
           rt_option_iter
@@ -71,7 +71,7 @@ pub fn build_goal(ctx: RtAny) -> RtAny {
               /* par110 publish-site rule: prompt admission carries
                  location, synthetic admission does not */
               let location =
-                crate::json::find "type" item != Some (Json.String "synthetic")
+                crate::json::find "type" item != Some (crate::json::String "synthetic")
               ;
               crate::server_events::inbox_enqueued producer ~location ~session_id
                 ~inbox_id ~item)
@@ -92,9 +92,9 @@ pub fn build_goal(ctx: RtAny) -> RtAny {
                    crate::tui_screens::goal_objective = state.crate::goal::objective;
                    goal_status =
                      (match state.crate::goal::status with
-                      | Goal.Active -> Tui_screens.Goal_active
-                      | Goal.Paused -> Tui_screens.Goal_paused
-                      | Goal.Complete -> Tui_screens.Goal_complete);
+                      | crate::goal::Active -> crate::tui_screens::Goal_active
+                      | crate::goal::Paused -> crate::tui_screens::Goal_paused
+                      | crate::goal::Complete -> crate::tui_screens::Goal_complete);
                    goal_reason = state.crate::goal::reason;
                  })
                goal);
@@ -102,13 +102,13 @@ pub fn build_goal(ctx: RtAny) -> RtAny {
           | Some producer ->
               crate::server_events::publish producer type_: "rpc.opencode.goal.changed"
                 data: 
-                  (Json.Object
+                  (crate::json::Object
                      [
-                       ("sessionID", Json.String session_id);
+                       ("sessionID", crate::json::String session_id);
                        ( "goal",
                          match goal with
                          | Some goal -> crate::goal::state_to_json goal
-                         | None -> Json.Null );
+                         | None -> crate::json::Null );
                      ])
           | None -> ())
         persist: (persist_session ctx)
@@ -116,7 +116,7 @@ pub fn build_goal(ctx: RtAny) -> RtAny {
 }
 
 // RT-TODO: pattern binding
-let () = goal_hook = Some build_goal
+// RT-TODO init: let () = goal_hook = Some build_goal
 
 
 /* Configured providers from config, plus every provider with a
@@ -165,7 +165,7 @@ pub fn integrations(ctx: RtAny) -> RtAny {
           @ rt_list_map fst (configured_providers ctx)
           @ rt_list_map
               (fun (entry : crate::credential::entry) -> entry.integration_id)
-              (crate::credential::all ctx.credentials))
+              ( crate_::credential::all ctx.credentials))
       ;
       rt_list_map
         (fun id ->
@@ -187,8 +187,8 @@ pub fn integrations(ctx: RtAny) -> RtAny {
           crate::auth_models::integration_of_store store: ctx.credentials ~id ~name
             env_names: (provider_env_names ctx id) getenv: rt_sys_getenv_opt
             shared: 
-              (crate::identity_wire::shared_groups
-                 entries: (crate::cli_wire::entries_configs ctx.config_entries)
+              ( crate_::identity_wire::shared_groups
+                 entries: ( crate_::cli_wire::entries_configs ctx.config_entries)
                  provider_id: id)
             ())
         ids
@@ -216,12 +216,12 @@ pub fn read_fd_all(fd: RtAny) -> RtAny {
       let buf = rt_buffer_create 1024 ;
       let chunk = crate::bytes::create 4096 ;
       let go () =
-        match rt_unix_read fd chunk 0 (crate::bytes::length chunk) with
+        match rt_unix_read fd chunk 0 ( crate_::bytes::length chunk) with
         | 0 -> rt_buffer_contents buf
         | n ->
             rt_buffer_add_subbytes buf chunk 0 n;
             go ()
-        | exception Unix.Unix_error (Unix.EINTR, _, _) -> go ()
+        | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> go ()
       ;
       go ()
 }
@@ -229,7 +229,7 @@ pub fn read_fd_all(fd: RtAny) -> RtAny {
 /* run.ts + util/io.ts readStdinIfReady: with a message argument,
    stdin is extra context, read only if it has data or ends within
    the 1000ms grace, otherwise left unread so the open, silent
-   stdin that spawn's default stdio gives a child cannot hold the
+   stdin that spawnRtAny default stdio gives a child cannot hold the
    run. The original reads a FIFO/file in full however slow its
    producer, but a spawn pipe is indistinguishable from a shell
    pipe here, so the grace applies to pipes too; once data starts
@@ -248,7 +248,7 @@ pub fn read_piped_input(arg0: RtAny /* pattern: grace = piped_input_grace_second
         match crate::platform::process::select [ fd ] [] [] grace with
         | [], _, _ -> None
         | _ -> some_of (read_fd_all fd)
-        | exception Unix.Unix_error (Unix.EINTR, _, _) -> None
+        | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> None
 }
 
 /* Worktree wiring (session-target.ts + handlers/worktree.ts):
@@ -275,12 +275,12 @@ pub fn worktree_wiring(ctx: RtAny, directory: RtAny) -> RtAny {
       let resolve_project id =
         if id = project_id then
           Some
-            (crate::cli_wire::worktree_project
+            ( crate_::cli_wire::worktree_project
                db: (rt_option_map crate::store_wiring::db ctx.wired)
                id: project_id worktree: checkout)
         else
           /* The original resolves any stored project row, not only
-             the serve project: worktree list/create/refresh for
+             the serve project: Vec<worktree>/create/refresh for
              another activated project (git or plain) operate on
              that project's checkout. */
           match ctx.wired with
@@ -290,7 +290,7 @@ pub fn worktree_wiring(ctx: RtAny, directory: RtAny) -> RtAny {
               match crate::sqlite_store::get_project db id with
               | Ok (Some row) ->
                   Some
-                    (crate::cli_wire::worktree_project db: (Some db) ~id
+                    ( crate_::cli_wire::worktree_project db: (Some db) ~id
                        worktree: row.crate::sqlite_store::worktree)
               | _ -> None)
       ;
@@ -302,20 +302,20 @@ pub fn worktree_wiring(ctx: RtAny, directory: RtAny) -> RtAny {
                cascades from project). */
             let db = crate::store_wiring::db wired ;
             ignore
-              (crate::sqlite_store::upsert_project db id: project_id
+              ( crate_::sqlite_store::upsert_project db id: project_id
                  worktree: checkout ());
             crate::worktree_wire::make_sqlite ~db data_dir: paths.data ~resolve_project
-              config: (crate::worktree_wire::config_of ctx.config) ()
+              config: ( crate_::worktree_wire::config_of ctx.config) ()
         | None ->
             crate::worktree_wire::make data_dir: paths.data ~resolve_project
-              config: (crate::worktree_wire::config_of ctx.config) ()
+              config: ( crate_::worktree_wire::config_of ctx.config) ()
       ;
       crate::worktree_wire::seed_root wiring project;
       (wiring, project)
 }
 
 // RT-TODO: pattern binding
-let () = worktree_wiring_hook = Some worktree_wiring
+// RT-TODO init: let () = worktree_wiring_hook = Some worktree_wiring
 
 
 /* DialogWorkspaces project resolution by session projectID: the
@@ -328,7 +328,7 @@ pub fn workspace_wiring_for_session(ctx: RtAny, session: Session) -> RtAny {
         match ctx.wired with
         | Some wired -> (
             match
-              crate::sqlite_store::get_project (crate::store_wiring::db wired)
+              crate::sqlite_store::get_project ( crate_::store_wiring::db wired)
                 session.crate::session::projectID
             with
             | Ok (Some project) -> project.crate::sqlite_store::worktree
@@ -358,7 +358,7 @@ pub fn workspace_wiring_for_session(ctx: RtAny, session: Session) -> RtAny {
       let resolve_project id =
         if id = session.crate::session::projectID then
           Some
-            (crate::cli_wire::worktree_project
+            ( crate_::cli_wire::worktree_project
                db: (rt_option_map crate::store_wiring::db ctx.wired)
                id: session.crate::session::projectID worktree: checkout)
         else None
@@ -368,14 +368,14 @@ pub fn workspace_wiring_for_session(ctx: RtAny, session: Session) -> RtAny {
         | Some wired ->
             let db = crate::store_wiring::db wired ;
             ignore
-              (crate::sqlite_store::upsert_project db id: session.crate::session::projectID
+              ( crate_::sqlite_store::upsert_project db id: session.crate::session::projectID
                  worktree: checkout ());
             crate::worktree_wire::make_sqlite ~db data_dir: paths.data
               ~resolve_project
-              config: (crate::worktree_wire::config_of ctx.config) ()
+              config: ( crate_::worktree_wire::config_of ctx.config) ()
         | None ->
             crate::worktree_wire::make data_dir: paths.data ~resolve_project
-              config: (crate::worktree_wire::config_of ctx.config) ()
+              config: ( crate_::worktree_wire::config_of ctx.config) ()
       ;
       if rt_sys_file_exists checkout && rt_sys_is_directory checkout then
         crate::worktree_wire::seed_root wiring project;
@@ -388,10 +388,10 @@ pub fn workspace_wiring_for_session(ctx: RtAny, session: Session) -> RtAny {
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn move_session_to(ctx: RtAny, session: Session, directory: RtAny) -> RtAny {
       /* session.cd / session.move resolve ~ against paths.home
-         (Global.Path.home: OPENCODE_TEST_HOME, else os.homedir()),
+         (crate::global::Path.home: OPENCODE_TEST_HOME, else os.homedir()),
          not $HOME alone -- on Windows $HOME is usually unset */
       let home =
-        match (crate::platform::paths::current ()).crate::platform::paths::home with
+        match ( crate_::platform::paths::current ()).crate::platform::paths::home with
         | "" -> session.crate::session::location.directory
         | home -> home
       ;
@@ -400,9 +400,9 @@ pub fn move_session_to(ctx: RtAny, session: Session, directory: RtAny) -> RtAny 
           session_directory: session.crate::session::location.directory ~home
           directory
       with
-      | Error (Session_deep.Destination_not_found directory) ->
+      | Error (crate::session_deep::Destination_not_found directory) ->
           Error ("Directory does not exist: " + directory)
-      | Error (Session_deep.Destination_not_directory directory) ->
+      | Error (crate::session_deep::Destination_not_directory directory) ->
           Error ("Not a directory: " + directory)
       | Ok destination ->
           let move_one (sess : crate::session::t) =
@@ -410,7 +410,7 @@ pub fn move_session_to(ctx: RtAny, session: Session, directory: RtAny) -> RtAny 
             let source_unavailable = not (rt_sys_file_exists here) ;
             if
               source_unavailable
-              || not (crate::session_deep::is_active ctx.deep sess.crate::session::id)
+              || not ( crate_::session_deep::is_active ctx.deep sess.crate::session::id)
             then {
               crate::session_deep::apply_move ctx.deep session_id: sess.crate::session::id
                 destination;
@@ -425,16 +425,16 @@ pub fn move_session_to(ctx: RtAny, session: Session, directory: RtAny) -> RtAny 
             }
             else
               ignore
-                (crate::session_deep::admit ctx.deep session_id: sess.crate::session::id
-                   id: (crate::message::create_id ()) kind: "move"
-                   payload: (crate::session_deep::move_payload destination)
-                   delivery: "steer" admitted_after: (crate::session::count sess));
+                ( crate_::session_deep::admit ctx.deep session_id: sess.crate::session::id
+                   id: ( crate_::message::create_id ()) kind: "move"
+                   payload: ( crate_::session_deep::move_payload destination)
+                   delivery: "steer" admitted_after: ( crate_::session::count sess));
             crate::session_store::children ctx.store sess.crate::session::id
             |> rt_list_iter (fun listed ->
                    if listed.crate::session::location.directory = here then
                      let child =
                        rt_option_value
-                         (crate::session_store::get ctx.store (crate::session::id listed))
+                         ( crate_::session_store::get ctx.store ( crate_::session::id listed))
                          default: listed
                      ;
                      move_one child)

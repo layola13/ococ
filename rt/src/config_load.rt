@@ -10,6 +10,8 @@ pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
+// RT-TODO: stitch p03-p07 continuation fragments into normalize_legacy
+// (rattle has no include!; fragments preserved undeclared, not yet compiled)
 // p03.rt is an include fragment of the oversized declaration
 // in the preceding part (statement-boundary split), not a module.
 // p04.rt is an include fragment of the oversized declaration

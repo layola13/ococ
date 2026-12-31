@@ -3,14 +3,14 @@
 pub type RtAny = String;
 
 /* core/src/session/diff.ts SessionDiff.turn, shared by the
-   session.diff endpoint and the TUI diff viewer's "Last turn"
+   session.diff endpoint and the TUI diff viewerRtAny "Last turn"
    source (diffs/load.rs fetches session.diff with context 12).
 
    A turn runs from the first prompt after the session was last
    idle until the next idle marker, so prompts steered in while
    it was busy belong to the same turn; [to_] extends the range
    through the turn containing a later user message. Compares
-   the range's first recorded start snapshot with its last
+   the rangeRtAny first recorded start snapshot with its last
    recorded end snapshot; only a step still running in the
    active session compares against the working copy. A session
    without any idle marker predates them, so its prompts span
@@ -20,7 +20,7 @@ pub type RtAny = String;
 
 pub enum Error {
     Message_not_found(String),
-    Turn_range({ field : String; message : String }),
+    Turn_range { field: String, message: String },
     Snapshot_failed,
 }
 
@@ -32,7 +32,7 @@ pub fn turn(history: RtAny, active: RtAny, snapshot: RtAny, from: RtAny, to_: Rt
           rt_list_find_opt (fun (_, message) -> crate::message::id message = id) indexed
         with
         | None -> Error (Message_not_found id)
-        | Some (_, Message.User _) as found -> Ok found
+        | Some (_, crate::message::User _) as found -> Ok found
         | Some _ ->
             Error
               (Turn_range
@@ -52,7 +52,7 @@ pub fn turn(history: RtAny, active: RtAny, snapshot: RtAny, from: RtAny, to_: Rt
             Ok
               (rt_list_fold_left
                  (fun acc ((_, message) as entry) ->
-                   match message with Message.User _ -> Some entry | _ -> acc)
+                   match message with crate::message::User _ -> Some entry | _ -> acc)
                  None indexed)
       ;
       match anchor_result with
@@ -75,15 +75,15 @@ pub fn turn(history: RtAny, active: RtAny, snapshot: RtAny, from: RtAny, to_: Rt
                        field = "to";
                        message =
                          format! "Message %s precedes %s"
-                           (crate::message::id last_message)
-                           (crate::message::id anchor_message);
+                           ( crate_::message::id last_message)
+                           ( crate_::message::id anchor_message);
                      })
               else
                 let users =
                   rt_list_filter_map
                     (fun (index, message) ->
                       match message with
-                      | Message.User _ -> Some index
+                      | crate::message::User _ -> Some index
                       | _ -> None)
                     indexed
                 ;
@@ -91,7 +91,7 @@ pub fn turn(history: RtAny, active: RtAny, snapshot: RtAny, from: RtAny, to_: Rt
                   rt_list_filter_map
                     (fun (index, message) ->
                       match message with
-                      | Message.Idle _ -> Some index
+                      | crate::message::Idle _ -> Some index
                       | _ -> None)
                     indexed
                 ;
@@ -117,7 +117,7 @@ pub fn turn(history: RtAny, active: RtAny, snapshot: RtAny, from: RtAny, to_: Rt
                   rt_list_filter_map
                     (fun (index, message) ->
                       match message with
-                      | Message.Assistant assistant
+                      | crate::message::Assistant assistant
                         when index > start
                              && (match end_ with
                                  | None -> true
@@ -159,7 +159,7 @@ pub fn turn(history: RtAny, active: RtAny, snapshot: RtAny, from: RtAny, to_: Rt
                       rt_list_filter_map
                         (fun (index, message) ->
                           match message with
-                          | Message.LocationSwitched _ -> Some index
+                          | crate::message::LocationSwitched _ -> Some index
                           | _ -> None)
                         indexed
                     ;

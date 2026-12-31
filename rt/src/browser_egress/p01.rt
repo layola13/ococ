@@ -97,7 +97,7 @@ pub type Resolver = Box<dyn Fn(String) -> Result<Vec<ResolvedAddress>, String>>;
 
 pub enum Decision {
     Allowed(AddressClass),
-    Denied { /*RT-TODO: record payload*/ { address_class : address_class; reason : string } },
+    Denied { address_class: AddressClass, reason: String },
 }
 
 // EgressDeniedError: [denied] distinguishes policy refusals (the mux
@@ -364,7 +364,7 @@ pub fn parse_ipv4_whatwg<Arg0>(text: Arg0) {
     let number = |part|
         if part == "" { None
         } else {
-          let radix, digits ==
+          let (radix, digits) =
             if
               String::length part >= 2
               && part.as_bytes()[0] == b'0'
@@ -780,6 +780,7 @@ pub fn load_hosts_loopback_set<Arg0>(path: Arg0) {
 }
 
 // --- the attachment policy ---
+}}}
 pub struct Policy {
     pub granted: std::collections::HashMap<String, Vec<i64>>,
     pub granted_mutex: std::sync::Mutex<()>,
@@ -819,7 +820,7 @@ pub fn default_resolve<Arg0>(host: Arg0) {
     }
     })() /*RT-TODO: catch arms*/ { }
 }
-
+}
 pub fn make_policy<Arg0, Arg1, Arg2, Arg3, Arg4>(reserved_local_ports: Arg0, allow_private_lan: Arg1, pin_store: Arg2, hosts_file_path: Arg3, resolve: Arg4) {
     {
         granted : Hashtbl::create 8,
@@ -829,10 +830,10 @@ pub fn make_policy<Arg0, Arg1, Arg2, Arg3, Arg4>(reserved_local_ports: Arg0, all
            Some value => value
           , None => read_allow_private_lan_env ()),
         reserved_local_ports :
-          Option::value reserved_local_ports default:(|_| []),
-        pin_store : Option::value pin_store default:(create_pin_store ()),
+          Option::value(reserved_local_ports, |_| vec![]),
+        pin_store: Option::value(pin_store, create_pin_store()),
         hosts_file_path :
-          Option::value hosts_file_path default:(default_hosts_file_path ()),
+          Option::value(hosts_file_path, default_hosts_file_path()),
         resolve,
       }
     }

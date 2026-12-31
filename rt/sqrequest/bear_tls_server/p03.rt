@@ -1,6 +1,7 @@
-pub fn ed_reduce512(hash: string, __arg1: _ /*RT-TODO: pattern :*/, bn: _) {
-  let mut l = lazy_mod::force ed_l_mont;
-  let mut result = ref (array::make l.ml 0);
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn ed_reduce512(hash: String, __arg1: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
+  let l = lazy_mod::force ed_l_mont;
+  let result = ref (array::make l.ml 0);
   for i = 511 downto 0 {
     result = bn_addmod *result *result l.mn;
     let mut byte = u8::code hash[i / 8];
@@ -9,39 +10,44 @@ pub fn ed_reduce512(hash: string, __arg1: _ /*RT-TODO: pattern :*/, bn: _) {
   };
   *result
 
-}
-pub fn ed_clamp(hash: string, __arg1: _ /*RT-TODO: pattern :*/, bn: _) {
-  let mut m = lazy_mod::force p25519_mont;
-  let mut b = Vec<u8>::of_string (String::sub hash 0 32);
+
+
+}}
+pub fn ed_clamp(hash: String, __arg1: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
+  let m = lazy_mod::force p25519_mont;
+  let b = Vec<u8>::of_string (String::sub hash 0 32);
   Vec<u8>::set b 0 (u8::chr (u8::code (Vec<u8>::get b 0) & 248));
   Vec<u8>::set b 31 (u8::chr ((u8::code (Vec<u8>::get b 31) & 127) | 64));
   bn_of_bytes_le (Vec<u8>::to_string b) m.ml
 
+
 }
-pub fn ed_public_key(seed: _) {
-  let mut h = sha512 seed;
+pub fn ed_public_key(seed: RtAny) {
+  let h = sha512 seed;
   ed_encode (ed_mul (ed_clamp h) (ed_base ()))
 
-}
-pub fn ed_sign(seed: _, msg: _) {
-  let mut h = sha512 seed;
-  let mut a = ed_clamp h;
-  let mut pk = ed_encode (ed_mul a (ed_base ()));
-  let mut r = ed_reduce512 (sha512 (String::sub h 32 32 + msg));
-  let mut r_enc = ed_encode (ed_mul r (ed_base ()));
-  let mut k = ed_reduce512 (sha512 (r_enc + pk + msg));
-  let mut l = lazy_mod::force ed_l_mont;
-  let mut a_mod_l = bn_reduce a l.mn;
-  let mut s = bn_addmod r (bn_mulmod l k a_mod_l) l.mn;
-  r_enc + bn_to_bytes_le s 32
 
 }
-pub fn ed_verify(pk: _, msg: _, sig_bytes: _) {
+pub fn ed_sign(seed: RtAny, msg: RtAny) {
+  let h = sha512 seed;
+  let a = ed_clamp h;
+  let pk = ed_encode (ed_mul a (ed_base ()));
+  let r = ed_reduce512 (sha512 (String::sub h 32 32 + msg));
+  let r_enc = ed_encode (ed_mul r (ed_base ()));
+  let k = ed_reduce512 (sha512 (r_enc + pk + msg));
+  let l = lazy_mod::force ed_l_mont;
+  let a_mod_l = bn_reduce a l.mn;
+  let s = bn_addmod r (bn_mulmod l k a_mod_l) l.mn;
+  r_enc + bn_to_bytes_le s 32
+
+
+}
+pub fn ed_verify(pk: RtAny, msg: RtAny, sig_bytes: RtAny) {
   if String::length sig_bytes != 64 { false
   } else {
     match (ed_decode pk, ed_decode (String::sub sig_bytes 0 32)) {
     None, _ | _, None => false
-    Some a_pt, Some r_pt => 
+    Some(a_pt), Some(r_pt) => 
         let mut l = lazy_mod::force ed_l_mont;
         let mut s = bn_of_bytes_le (String::sub sig_bytes 32 32) l.ml;
         if bn_cmp s l.mn >= 0 { false
@@ -52,32 +58,33 @@ pub fn ed_verify(pk: _, msg: _, sig_bytes: _) {
           let mut lhs = ed_mul s (ed_base ());
           let mut rhs = ed_add r_pt (ed_mul k a_pt);
           ed_encode lhs = ed_encode rhs
-}
 
 /* ---- RSA: PSS signing/verification, PKCS#1 v1.5 verification ---- */
 
+
+}}}}}
 pub struct RsaCrt {
-    pub crt_p: mont,
-    pub crt_q: mont,
+    pub crt_p: Mont,
+    pub crt_q: Mont,
     pub crt_dp: String,
     pub crt_dq: String,
-    pub crt_qinv: bn,
+    pub crt_qinv: Bn,
     pub crt_q_bytes: String,
-}
 
+}
 pub struct RsaKey {
     pub rsa_n_bytes: String,
     pub rsa_e_bytes: String,
     pub rsa_d_bytes: String,
-    pub rsa_k: i64; /* modulus length in bytes */,
-    pub rsa_mont: mont,
-    pub rsa_crt: rsa_crt option,
-    pub rsa_pss_key: bool; /* SPKI algorithm id-RSASSA-PSS */,
-}
+    pub rsa_k: i64, /* modulus length in bytes */
+    pub rsa_mont: Mont,
+    pub rsa_crt: Option<RsaCrt>,
+    pub rsa_pss_key: bool, /* SPKI algorithm id-RSASSA-PSS */
 
-pub fn rsa_private_op(key: _, input: _) {
-  let mut k = key.rsa_k;
-  let mut input = 
+}
+pub fn rsa_private_op(key: RtAny, input: RtAny) {
+  let k = key.rsa_k;
+  let mut input =
     if String::length input < k {
       String::make (k - String::length input) '\000' + input
     } else { input
@@ -85,7 +92,7 @@ pub fn rsa_private_op(key: _, input: _) {
   None => 
       let mut base = bn_of_bytes_be input key.rsa_mont.ml;
       bn_to_bytes_be (bn_modexp key.rsa_mont base key.rsa_d_bytes) k
-  Some crt => 
+  Some(crt) => 
       let mut c = bn_of_bytes_be input (max key.rsa_mont.ml crt.crt_p.ml);
       let mut m1 = 
         bn_modexp crt.crt_p (bn_reduce c crt.crt_p.mn) crt.crt_dp
@@ -98,16 +105,21 @@ pub fn rsa_private_op(key: _, input: _) {
       let mut result = bn_add_plain m2 (bn_mul_plain h q_bn);
       bn_to_bytes_be result k
 
-}
-pub fn rsa_public_op(n_bytes: _, e_bytes: _, input: _) {
+
+
+
+}}}
+pub fn rsa_public_op(n_bytes: RtAny, e_bytes: RtAny, input: RtAny) {
   let mut k = String::length n_bytes;
   let mut m = mont_of_bytes_be n_bytes;
   let mut base = bn_of_bytes_be input m.ml;
   if bn_cmp base m.mn >= 0 { None
   } else { Some (bn_to_bytes_be (bn_modexp m base e_bytes) k)
 
-}
-pub fn rsa_pss_sign(key: _, hash_code: _, msg: _, rng: _) {
+
+
+}}
+pub fn rsa_pss_sign(key: RtAny, hash_code: RtAny, msg: RtAny, rng: RtAny) {
   let mut hlen = hash_len_of_code hash_code;
   let mut n_bn = bn_of_bytes_be key.rsa_n_bytes key.rsa_mont.ml;
   let mut em_bits = bn_bitlen n_bn - 1;
@@ -130,15 +142,16 @@ pub fn rsa_pss_sign(key: _, hash_code: _, msg: _, rng: _) {
             & (0xff >> excess)));
     let mut em = Vec<u8>::to_string masked + h + "\xbc";
     Some (rsa_private_op key em)
-}
 
-pub fn rsa_pss_verify(n_bytes: _, e_bytes: _, hash_code: _, msg: _, sig_bytes: _) {
+
+}}}}
+pub fn rsa_pss_verify(n_bytes: RtAny, e_bytes: RtAny, hash_code: RtAny, msg: RtAny, sig_bytes: RtAny) {
   let mut k = String::length n_bytes;
   if String::length sig_bytes != k { false
   } else {
     match rsa_public_op n_bytes e_bytes sig_bytes {
     None => false
-    Some em_full => 
+    Some(em_full) => 
         let mut n_bn = bn_of_bytes_be n_bytes ((k * 8 + 29) / 30);
         let mut em_bits = bn_bitlen n_bn - 1;
         let mut em_len = (em_bits + 7) / 8;
@@ -173,29 +186,31 @@ pub fn rsa_pss_verify(n_bytes: _, e_bytes: _, hash_code: _, msg: _, sig_bytes: _
               /* DB = PS(0x00..) || 0x01 || salt */
               let find_one = |i| {  };
                 if i >= String::length db { None
-                } else { if db[i] = '\x01' { Some i
+                } else { if db[i] = '\x01' { Some(i)
                 } else { if db[i] = '\000' { find_one (i + 1)
                 } else { None
               match find_one 0 {
               None => false
-              Some i => 
+              Some(i) => 
                   let mut salt = 
                     String::sub db (i + 1) (String::length db - i - 1)
                   let mut digest = hash_of_code hash_code;
                   let mut h' = 
                     digest (String::make 8 '\000' + digest msg + salt)
                   h' = h
-}
+
           }
         }
 
-pub fn rsa_pkcs1_verify(n_bytes: _, e_bytes: _, hash_code: _, msg: _, sig_bytes: _) {
+
+}}}}}}}}}}}}}
+pub fn rsa_pkcs1_verify(n_bytes: RtAny, e_bytes: RtAny, hash_code: RtAny, msg: RtAny, sig_bytes: RtAny) {
   let mut k = String::length n_bytes;
   if String::length sig_bytes != k { false
   } else {
     match rsa_public_op n_bytes e_bytes sig_bytes {
     None => false
-    Some em => 
+    Some(em) => 
         let mut prefix = 
           match hash_code {
           0 => bytes_of_hex "3031300d060960864801650304020105000420"
@@ -206,8 +221,10 @@ pub fn rsa_pkcs1_verify(n_bytes: _, e_bytes: _, hash_code: _, msg: _, sig_bytes:
         ps_len >= 8
         && em = "\x00\x01" + String::make ps_len '\xff' + "\x00" + t
 
-}
-pub fn rsa_pkcs1_sign(key: _, hash_code: _, msg: _) {
+
+
+}}}}
+pub fn rsa_pkcs1_sign(key: RtAny, hash_code: RtAny, msg: RtAny) {
   let mut k = key.rsa_k;
   let mut prefix = 
     match hash_code {
@@ -224,26 +241,27 @@ pub fn rsa_pkcs1_sign(key: _, hash_code: _, msg: _) {
 
 /* ---- DER ---- */
 
-}
+
+
+}}}
 pub struct Der {
-     d_tag : i64; d_content : String; d_full : String }
+     pub d_tag: i64, pub d_content: String, pub d_full: String }
     
-}
-pub fn der_read(s: string, pos: int ref, __arg2: _ /*RT-TODO: pattern :*/, der: _, option: _) {
+pub fn der_read(s: String, pos: RtAny, __arg2: RtAny /*RT-TODO: pattern :*/, der: RtAny, option_: RtAny) {
   let mut n = String::length s;
   if *pos + 2 > n { None
   } else { {
     let mut tag = u8::code s[*pos];
     let mut len_byte = u8::code s[*pos + 1];
     let header_len = |__arg0, length| {  };
-      if len_byte < 0x80 { (2, len_byte)
+      if len_byte < 0x80 { (2, LenByte)
       } else { {
         let mut nbytes = len_byte & 0x7f;
         if nbytes = 0 || nbytes > 4 || *pos + 2 + nbytes > n { (0, -1)
         } else { {
           let mut v = ref 0;
           for i = 0 to nbytes - 1 {
-            v = (*v << 8) | u8::code s[*pos + 2 + i]
+            v = /*v << 8) | u8::code s[*pos + 2 + i]
           };
           (2 + nbytes, *v)
 }
@@ -259,26 +277,26 @@ pub fn der_read(s: string, pos: int ref, __arg2: _ /*RT-TODO: pattern :*/, der: 
     }
   }
 
-pub fn der_children(content: string, __arg1: _ /*RT-TODO: pattern :*/, der: _, list: _, option: _) {
+pub fn der_children(content: String, __arg1: RtAny /*RT-TODO: pattern :*/, der: RtAny, list: RtAny, option: RtAny) {
   let mut pos = ref 0;
   let mut acc = ref [];
   let mut ok = ref true;
   while *ok && *pos < String::length content {
     match der_read content pos {
-    Some el => acc = el /*RT-TODO: cons ::*/ , *acc
+    Some(el) => acc = el /*RT-TODO: cons ::*/ , *acc
     None => ok = false
   };
   if *ok { Some (list::rev *acc) } else { None
 
 }
-pub fn der_top(s: string, tag: int, __arg2: _ /*RT-TODO: pattern :*/, der: _, option: _) {
+pub fn der_top(s: String, tag: i64, __arg2: RtAny /*RT-TODO: pattern :*/, der: RtAny, option: RtAny) {
   let mut pos = ref 0;
   match der_read s pos {
-  Some el if el.d_tag = tag && *pos = String::length s => Some el
+  Some(el) if el.d_tag = tag && *pos = String::length s => Some(el)
   _ => None
 
 }
-pub fn oid_decode(content: string, __arg1: _ /*RT-TODO: pattern :*/, int: _, list: _, option: _) {
+pub fn oid_decode(content: String, __arg1: RtAny /*RT-TODO: pattern :*/, int: RtAny, list: RtAny, option: RtAny) {
   if content = "" { None
   } else { {
     let mut first = u8::code content[0];
@@ -291,7 +309,7 @@ pub fn oid_decode(content: string, __arg1: _ /*RT-TODO: pattern :*/, int: _, lis
     let mut in_arc = ref false;
     for i = 1 to String::length content - 1 {
       let mut b = u8::code content[i];
-      v = (*v << 7) | (b & 0x7f);
+      v = /*v << 7) | (b & 0x7f);
       in_arc = true;
       if b & 0x80 = 0 { {
         arcs = *v /*RT-TODO: cons ::*/ , *arcs;
@@ -302,22 +320,22 @@ pub fn oid_decode(content: string, __arg1: _ /*RT-TODO: pattern :*/, int: _, lis
     if *in_arc { None } else { Some (list::rev *arcs)
   }
 
-pub fn oid_string(arcs: _) {
+pub fn oid_string(arcs: RtAny) {
     String::concat "." (list::map string_of_int arcs)
 
 /* ---- PEM ---- */
 
 }
-pub fn find_sub_from(s: _, sub: _, start: _) {
+pub fn find_sub_from(s: RtAny, sub: RtAny, start: RtAny) {
   let mut n = String::length s and m = String::length sub;
   let go = |i| {  };
     if i + m > n { None
-    } else { if String::sub s i m = sub { Some i
+    } else { if String::sub s i m = sub { Some(i)
     } else { go (i + 1)
   if start < 0 { None } else { go start
 
 }
-pub fn base64_decode(s: string, __arg1: _ /*RT-TODO: pattern :*/, string: _, option: _) {
+pub fn base64_decode(s: String, __arg1: RtAny /*RT-TODO: pattern :*/, string: RtAny, option: RtAny) {
   let mut value = match __arg { // RT-TODO: function
     b'A' .. b'Z' as c => u8::code c - u8::code b'A'
     b'a' .. b'z' as c => u8::code c - u8::code b'a' + 26
@@ -352,33 +370,33 @@ pub fn base64_decode(s: string, __arg1: _ /*RT-TODO: pattern :*/, string: _, opt
       let mut out = buffer::create (n * 3 / 4);
       let mut acc = ref 0 and nbits = ref 0;
       for i = 0 to n - pad - 1 {
-        acc = (*acc << 6) | value s[i];
+        acc = /*acc << 6) | value s[i];
         nbits = *nbits + 6;
         if *nbits >= 8 { {
           nbits = *nbits - 8;
-          buffer::add_char out (u8::chr ((*acc >> *nbits) & 0xff))
+          buffer::add_char out (u8::chr (/*acc >> *nbits) & 0xff))
 }
       };
       Some (buffer::contents out)
     }
   }
 
-pub fn pem_blocks(label: _, pem: _) {
+pub fn pem_blocks(label: RtAny, pem: RtAny) {
   let mut begin_marker = "-----BEGIN " + label + "-----";
   let mut end_marker = "-----END " + label + "-----";
   let go = |start, acc| {  };
     match find_sub_from pem begin_marker start {
     None => Ok (list::rev acc)
-    Some bs => 
+    Some(bs) => 
         let mut content_start = bs + String::length begin_marker;
         (match find_sub_from pem end_marker content_start {
          None => Error status_invalid
-         Some es => 
+         Some(es) => 
              let mut encoded = 
                String::sub pem content_start (es - content_start)
              (match base64_decode encoded {
               None => Error status_invalid
-              Some der => 
+              Some(der) => 
                   go (es + String::length end_marker) (der /*RT-TODO: cons ::*/ , acc)))
   go 0 []
 
@@ -386,57 +404,57 @@ pub fn pem_blocks(label: _, pem: _) {
 
 }
 pub struct BufferRegistry {
-     mutable br_slots : Option<String> array }
+     mutable br_slots : Vec<Option<String>> }
     
 }
 pub fn buffer_registry_create() {
     { br_slots = array::make 0 None }
 
 }
-pub fn buffer_register(reg: _, bytes: _) {
+pub fn buffer_register(reg: RtAny, bytes: RtAny) {
   let find = |i| {  };
     if i >= array::length reg.br_slots { None
-    } else { if reg.br_slots.(i) = None { Some i
+    } else { if reg.br_slots.(i) = None { Some(i)
     } else { find (i + 1)
   match find 0 {
-  Some i => 
-      reg.br_slots.(i) <- Some Vec<u8>;
+  Some(i) => 
+      reg.br_slots.(i) <- Some(Vec)<u8>;
       i + 1
   None => 
-      reg.br_slots <- array::append reg.br_slots [| Some Vec<u8> |];
+      reg.br_slots <- array::append reg.br_slots [| Some(Vec)<u8> |];
       array::length reg.br_slots
 
 }
-pub fn buffer_lookup(reg: _, handle: _) {
+pub fn buffer_lookup(reg: RtAny, handle: RtAny) {
   if handle <= 0 || handle > array::length reg.br_slots { None
   } else { reg.br_slots.(handle - 1)
 
 }
-pub fn buffer_data(reg: _, handle: _) {
+pub fn buffer_data(reg: RtAny, handle: RtAny) {
     buffer_lookup reg handle
 
 }
-pub fn buffer_len(reg: _, handle: _) {
+pub fn buffer_len(reg: RtAny, handle: RtAny) {
   match buffer_lookup reg handle {
-  Some s => String::length s
+  Some(s) => String::length s
   None => 0
 
 }
-pub fn buffer_free(reg: _, handle: _) {
+pub fn buffer_free(reg: RtAny, handle: RtAny) {
   if handle = 0 { status_ok
   } else { if handle < 0 || handle > array::length reg.br_slots {
     status_invalid
   } else {
     match reg.br_slots.(handle - 1) {
     None => status_invalid
-    Some _ => 
+    Some(_) => 
         reg.br_slots.(handle - 1) <- None;
         status_ok
 
 /* ---- ALPN ---- */
 
 }
-pub fn parse_alpn_csv(csv: _) {
+pub fn parse_alpn_csv(csv: RtAny) {
   if csv = "" { Ok []
   } else { {
     let trim = |s| {  };
@@ -444,14 +462,14 @@ pub fn parse_alpn_csv(csv: _) {
       let mut i = ref 0 and j = ref (n - 1);
       while *i < n && (s[*i] = b' ' || s[*i] = b'\t') { i += 1 };
       while *j >= *i && (s[*j] = b' ' || s[*j] = b'\t') { j -= 1 };
-      if *j < *i { "" } else { String::sub s *i (*j - *i + 1)
+      if *j < *i { "" } else { String::sub s *i /*j - *i + 1)
     let mut pieces = list::map trim (String::split_on_char b',' csv);
-    if list::exists (|p| p = "" || String::length p > 255) pieces {
+    Vec<if>::exists (|p| p = "" || String::length p > 255) pieces {
       Error status_invalid
-    } else { Ok pieces
+    } else { Ok(pieces)
 }
 
-pub fn select_alpn(server: _, client: _) {
+pub fn select_alpn(server: RtAny, client: RtAny) {
   list::find_opt (|proto| list::mem proto client) server
 
 /* ---- X.509 certificates ---- */
@@ -484,7 +502,7 @@ pub fn curve_of_oid() {
 
 /* epoch seconds from UTCTime / GeneralizedTime DER element */
 }
-pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _) {
+pub fn x509_time(el: der, __arg1: RtAny /*RT-TODO: pattern :*/, int64: RtAny, option: RtAny) {
   let mut s = el.d_content;
   let digits_from = |i, len| {  };
     if i + len > String::length s { None
@@ -493,7 +511,7 @@ pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _)
       for j = 0 to len - 1 {
         let mut c = s[i + j];
         if c < b'0' || c > b'9' { ok = false
-        } else { v = (*v * 10) + (u8::code c - u8::code b'0')
+        } else { v = /*v * 10) + (u8::code c - u8::code b'0')
       };
       if *ok { Some *v } else { None
 }
@@ -505,7 +523,7 @@ pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _)
         digits_from (year_digits + 4) 2,
         digits_from (year_digits + 6) 2 )
     { // RT-TODO: with
-    Some year, Some mon, Some day, Some hour, Some min => 
+    Some(year), Some(mon), Some(day), Some(hour), Some(min) => 
         let mut year = 
           if year_digits = 2 {
             if year < 50 { 2000 + year } else { 1900 + year
@@ -518,7 +536,7 @@ pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _)
            whole string to be consumed. */
         let sec = |__arg0, __arg1, sec_ok| {  };
           match digits_from rest 2 {
-          Some sec => (sec, rest + 2, true)
+          Some(sec) => (sec, rest + 2, true)
           None => (0, rest, year_digits = 4)
         let rest = |__arg0, frac_ok| {  };
           if rest < String::length s && (s[rest] = b'.' || s[rest] = b',')
@@ -527,16 +545,16 @@ pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _)
             while *i < String::length s && s[*i] >= b'0' && s[*i] <= b'9' {
               i += 1
             };
-            (*i, year_digits = 4 && *i > rest + 1)
+            /*i, year_digits = 4 && *i > rest + 1)
           } } else { (rest, true)
         let mut offset_min = 
-          if rest + 1 = String::length s && s[rest] = b'Z' { Some 0
+          if rest + 1 = String::length s && s[rest] = b'Z' { Some(0)
           } else { if
             year_digits = 4 && rest + 5 = String::length s
             && (s[rest] = b'+' || s[rest] = b'-')
           { {
             match (digits_from (rest + 1) 2, digits_from (rest + 3) 2) {
-            Some hh, Some mm if hh <= 23 && mm <= 59 => 
+            Some(hh), Some(mm) if hh <= 23 && mm <= 59 => 
                 let mut v = (hh * 60) + mm;
                 Some (if s[rest] = b'+' { v } else { -v)
             _ => None
@@ -554,8 +572,8 @@ pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _)
           && day <= days_in_month && hour <= 23 && min <= 59 && sec <= 60
         (match offset_min {
          None => None
-         Some _ if *fields_ok => None
-         Some offset => 
+         Some(_) if *fields_ok => None
+         Some(offset) => 
              /* days since epoch, Howard Hinnant's algorithm */
              let mut y = if mon <= 2 { year - 1 } else { year;
              let mut era = if y >= 0 { y / 400 } else { (y - 399) / 400;
@@ -579,52 +597,52 @@ pub fn x509_time(el: der, __arg1: _ /*RT-TODO: pattern :*/, int64: _, option: _)
 pub struct NameConstraints {
     pub nc_permitted_dns: Vec<String>,
     pub nc_excluded_dns: Vec<String>,
-    pub nc_permitted_ip: (String * String) list; /* address, mask */,
-    pub nc_excluded_ip: (String * String) list,
+    pub nc_permitted_ip: Vec<(String , String)>, /* address, mask */
+    pub nc_excluded_ip: Vec<(String , String)>,
 }
 
 pub struct Cert {
     pub cert_der: String,
     pub cert_tbs: String,
-    pub cert_serial: String; /* raw INTEGER content */,
-    pub cert_issuer: String; /* full DER of issuer Name */,
+    pub cert_serial: String, /* raw INTEGER content */
+    pub cert_issuer: String, /* full DER of issuer Name */
     pub cert_subject: String,
     pub cert_not_before: i64,
     pub cert_not_after: i64,
     pub cert_spki_alg: Vec<i64>,
-    pub cert_spki_params: der option,
-    pub cert_spki_pub: String; /* BIT STRING payload */,
+    pub cert_spki_params: Option<der>,
+    pub cert_spki_pub: String, /* BIT STRING payload */
     pub cert_sig_alg: Vec<i64>,
-    pub cert_sig_params: der option,
+    pub cert_sig_params: Option<der>,
     pub cert_sig: String,
     pub cert_san_dns: Vec<String>,
-    pub cert_san_ip: Vec<String>; /* raw address bytes */,
+    pub cert_san_ip: Vec<String>, /* raw address bytes */
     pub cert_common_name: String,
     pub cert_is_ca: bool,
     pub cert_path_len: Option<i64>,
-    pub cert_eku: Vec<i64> list option,
-    pub cert_ku: Option<i64>; /* KeyUsage bitmask, bit i = usage i */,
-    pub cert_nc: name_constraints option,
+    pub cert_eku: Option<Vec<Vec<i64>>>,
+    pub cert_ku: Option<i64>, /* KeyUsage bitmask, bit i = usage i */
+    pub cert_nc: Option<name_constraints>,
     pub cert_ext_bad: bool,
 }
 
-pub fn utf8_of_codepoint(buf: _, cp: _) {
+pub fn utf8_of_codepoint(buf: RtAny, cp: RtAny) {
   if cp < 0x80 { buffer::add_char buf (u8::chr cp)
   } else { if cp < 0x800 { {
-    buffer::add_char buf (u8::chr (0xc0 | (cp >> 6)));
+    pub buffer: :add_char buf (u8::chr (0xc0 | (cp >> 6))),
     buffer::add_char buf (u8::chr (0x80 | (cp & 0x3f)))
   } } else { if cp < 0x10000 { {
-    buffer::add_char buf (u8::chr (0xe0 | (cp >> 12)));
-    buffer::add_char buf (u8::chr (0x80 | ((cp >> 6) & 0x3f)));
+    pub buffer: :add_char buf (u8::chr (0xe0 | (cp >> 12))),
+    pub buffer: :add_char buf (u8::chr (0x80 | ((cp >> 6) & 0x3f))),
     buffer::add_char buf (u8::chr (0x80 | (cp & 0x3f)))
   } } else { {
-    buffer::add_char buf (u8::chr (0xf0 | (cp >> 18)));
-    buffer::add_char buf (u8::chr (0x80 | ((cp >> 12) & 0x3f)));
-    buffer::add_char buf (u8::chr (0x80 | ((cp >> 6) & 0x3f)));
+    pub buffer: :add_char buf (u8::chr (0xf0 | (cp >> 18))),
+    pub buffer: :add_char buf (u8::chr (0x80 | ((cp >> 12) & 0x3f))),
+    pub buffer: :add_char buf (u8::chr (0x80 | ((cp >> 6) & 0x3f))),
     buffer::add_char buf (u8::chr (0x80 | (cp & 0x3f)))
 }
 
-pub fn directory_string(el: der, __arg1: _ /*RT-TODO: pattern :*/, string: _) {
+pub fn directory_string(el: der, __arg1: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
   match el.d_tag {
   0x1e => 
       /* BMPString: UTF-16BE */
@@ -635,7 +653,7 @@ pub fn directory_string(el: der, __arg1: _ /*RT-TODO: pattern :*/, string: _) {
       while *i < n {
         let mut u = () *i;
         if u >= 0xd800 && u <= 0xdbff && *i + 1 < n { {
-          let mut u2 = () (*i + 1);
+          let mut u2 = () /*i + 1);
           if u2 >= 0xdc00 && u2 <= 0xdfff { {
             utf8_of_codepoint buf
               (0x10000 + ((u - 0xd800) << 10) + (u2 - 0xdc00));
@@ -688,13 +706,13 @@ pub fn name_attr_short_name() {
    preset pinned in sci as 0x82031f): "CN = localhost, O = Acme",
    multi-valued RDNs joined with " + ". */
 }
-pub fn render_name(name_der: string, __arg1: _ /*RT-TODO: pattern :*/, string: _) {
+pub fn render_name(name_der: String, __arg1: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
   match der_top name_der 0x30 {
   None => ""
-  Some seq => (
+  Some(seq) => (
       match der_children seq.d_content {
       None => ""
-      Some rdns => 
+      Some(rdns) => 
           let escape_value = |v| {  };
             let mut buf = buffer::create (String::length v + 4);
             String::iteri
@@ -948,3 +966,12 @@ let parse_cert (der_bytes : string) : cert option =
                                                    c;
                                                  path_len := Some !vv
                                                end
+
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}

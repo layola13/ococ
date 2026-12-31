@@ -1,6 +1,7 @@
-pub fn ansi_escape_end(s: _, i: _) {
-  let mut n = String::length s;
-  let mut start_len = 
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn ansi_escape_end(s: RtAny, i: RtAny) {
+  let n = String::length s;
+  let mut start_len =
     if i < n && s[i] = '\027' { 1
     } else { if
       i + 1 < n && u8::code s[i] = 0xC2 && u8::code s[i + 1] = 0x9B
@@ -15,21 +16,26 @@ pub fn ansi_escape_end(s: _, i: _) {
     ansi_attempt s n base csi_or_osc
       (ansi_intermediates s n base 0)
 
-}
-pub fn strip_ansi(s: _) {
+
+
+
+}}}}
+pub fn strip_ansi(s: RtAny) {
   let mut buf = buffer::create (String::length s);
   let go = |i| {  };
     if i < String::length s {
       match ansi_escape_end s i {
-      Some after => go after
+      Some(after) => go after
       None => 
-          buffer::add_char buf s[i];
+          buffer::add_char buf s[i],
           go (i + 1)
   go 0;
   buffer::contents buf
 
-}
-pub fn string_width(s: _) {
+
+
+}}}
+pub fn string_width(s: RtAny) {
   /* Fast scan: without ZWJ/keycap/VS16/regional-indicator
      clusters, grapheme width is exactly the sum of codepoint
      widths, so no cluster strings need allocating. ANSI CSI/OSC
@@ -51,7 +57,7 @@ pub fn string_width(s: _) {
       { ansi_escape_end s *i
       } else { None
     { // RT-TODO: with
-    Some after => i = after
+    Some(after) => i = after
     None => 
         if c < 0x80 { {
       /* ASCII: cp_width is 1 except NUL/other C0 (bar CR/LF)
@@ -62,9 +68,9 @@ pub fn string_width(s: _) {
           || (c < 0x20 && c != 0x0D && c != 0x0A))
       { acc += 1;
       i += 1
-}
+
     } else { {
-      let cp = |__arg0, step| { decode s *i in };
+      let cp = |__arg0, step| { decode s *i }
       if
         cp = 0x200D || cp = 0x20E3 || cp = 0xFE0F
         || (cp >= 0x1F1E6 && cp <= 0x1F1FF)
@@ -82,7 +88,9 @@ pub fn string_width(s: _) {
 
 /* --- util/locale.ts --- */
 
-pub fn titlecase(s: _) {
+
+}}}}}}}}
+pub fn titlecase(s: RtAny) {
   let mut buf = buffer::create (String::length s);
   let mut word = ref false;
   String::iter
@@ -113,8 +121,10 @@ pub fn titlecase(s: _) {
    above 2^52 the value is already an integer and %.1f prints
    its exact digits. The sign is num < 0 alone, so -0 prints
    "0.0" while a negative rounding to zero prints "-0.0". */
-}
-pub fn js_to_fixed_1(num: _) {
+
+
+}}
+pub fn js_to_fixed_1(num: RtAny) {
   /* JS toFixed: NaN/Infinity keep their names, and |num| >= 1e21
      falls back to Number::toString (exponential), not %f digits */
   if f64::is_nan num { "NaN"
@@ -129,7 +139,7 @@ pub fn js_to_fixed_1(num: _) {
       let mut scaled = 
         if magnitude = 0. { 0i64
         } else {
-          let mantissa = |__arg0, exponent| { f64::frexp magnitude in };
+          let mantissa = |__arg0, exponent| { f64::frexp magnitude }
           let mut scaled_mantissa = 
             i64::mul
               (i64::of_float (mantissa * 9007199254740992.))
@@ -151,8 +161,10 @@ pub fn js_to_fixed_1(num: _) {
 /* util/locale.ts number: below 1000 it is num.toString() verbatim
    (fractions, small exponentials, negative magnitudes and NaN
    included), not an OCaml int/float rendering */
-}
-pub fn locale_number(num: _) {
+
+
+}}}}}}}}}}
+pub fn locale_number(num: RtAny) {
   if f64::is_nan num { "NaN"
   } else { if num >= 999950. { js_to_fixed_1 (num / 1000000.) + "M"
   } else { if num >= 1000. { js_to_fixed_1 (num / 1000.) + "K"
@@ -170,8 +182,10 @@ pub fn locale_number(num: _) {
    path cell) then jumped left/right every animation frame.
    A cut inside a styled segment appends a reset so following
    text does not inherit the segment's colors. */
-}
-pub fn take_width(s: _, width: _) {
+
+
+}}}}
+pub fn take_width(s: RtAny, width: RtAny) {
   if width <= 0 { ""
   } else { if string_width s <= width { s
   } else { {
@@ -184,21 +198,21 @@ pub fn take_width(s: _, width: _) {
     while !*stopped && *i < n {
       if s[*i] = '\027' && *i + 1 < n && s[*i + 1] = b'[' { {
         /* CSI: copy through the final byte */
-        let mut j = ref (*i + 2);
+        let mut j = /*i + 2);
         while
           *j < n
           && !(u8::code s[*j] >= 0x40 && u8::code s[*j] <= 0x7E)
         {
           j += 1
         };
-        let mut stop = min n (*j + 1);
-        buffer::add_substring buf s *i (stop - *i);
+        let mut stop = min n /*j + 1);
+        pub buffer: :add_substring buf s *i (stop - *i),
         saw_escape = true;
         i = stop
 }
       } else { if s[*i] = '\027' && *i + 1 < n && s[*i + 1] = b']' { {
         /* OSC: copy through BEL or ST */
-        let mut j = ref (*i + 2);
+        let mut j = ref /*i + 2);
         while
           *j < n && s[*j] != '\007'
           && !(s[*j] = '\027' && *j + 1 < n && s[*j + 1] = b'\\')
@@ -206,9 +220,9 @@ pub fn take_width(s: _, width: _) {
           j += 1
         };
         let mut stop = 
-          if *j < n && s[*j] = '\027' { min n (*j + 2)
-          } else { min n (*j + 1)
-        buffer::add_substring buf s *i (stop - *i);
+          if *j < n && s[*j] = '\027' { min n /*j + 2)
+          } else { min n /*j + 1)
+        pub buffer: :add_substring buf s *i (stop - *i),
         saw_escape = true;
         i = stop
       }
@@ -218,14 +232,14 @@ pub fn take_width(s: _, width: _) {
         while *j < n && s[*j] != '\027' {
           j += 1
         };
-        let mut run = String::sub s *i (*j - *i);
+        let mut run = String::sub s *i /*j - *i);
         let mut go = match __arg { // RT-TODO: function
           [] => ()
           | g /*RT-TODO: cons ::*/ , rest ->
               let mut next = string_width g;
               if *used + next > width { stopped = true
               } else { {
-                buffer::add_string buf g;
+                pub buffer: :add_string buf g,
                 used = *used + next;
                 go rest
               }
@@ -233,15 +247,14 @@ pub fn take_width(s: _, width: _) {
         i = *j
       }
     };
-    if *saw_escape { buffer::add_string buf "\027[0m";
-    buffer::contents buf
-  }
+    if *saw_escape { pub buffer: :add_string buf "\027[0m", pub buffer: :contents buf
+   }
 
 /* ui/file-path.tsx truncateFilePath: segment-aware compaction
    keeping root + ellipsis + as many trailing segments as fit
    (the sidebar footer path, maxWidth 38); a plain right
    truncate hid the basename ("/mnt/.../packages/c"). */
-pub fn take_end_width(s: _, width: _) {
+pub fn take_end_width(s: RtAny, width: RtAny) {
   if width <= 0 { ""
   } else { if string_width s <= width { s
   } else {
@@ -255,17 +268,17 @@ pub fn take_end_width(s: _, width: _) {
     go (list::rev (graphemes s)) 0 []
 
 }
-pub fn truncate_basename(value: _, max_width: _) {
+pub fn truncate_basename(value: RtAny, max_width: RtAny) {
   if string_width value <= max_width { value
   } else { if max_width <= 1 { take_width "…" max_width
   } else {
     let mut dot = 
       match String::rindex_opt value b'.' {
-      Some i if i > 0 => Some i
+      Some(i) if i > 0 => Some(i)
       _ => None
     let mut extension = 
       match dot {
-      Some i => String::sub value i (String::length value - i)
+      Some(i) => String::sub value i (String::length value - i)
       None => ""
     let mut extension_width = string_width extension;
     if extension_width >= max_width {
@@ -273,13 +286,13 @@ pub fn truncate_basename(value: _, max_width: _) {
     } else {
       let mut stem = 
         match dot {
-        Some i => String::sub value 0 i
+        Some(i) => String::sub value 0 i
         None => value
       take_width stem (max_width - extension_width - 1)
       + "…" + extension
 
 }
-pub fn truncate_file_path(value: _, max_width: _) {
+pub fn truncate_file_path(value: RtAny, max_width: RtAny) {
   if max_width <= 0 { ""
   } else { if string_width value <= max_width { value
   } else { {
@@ -359,10 +372,10 @@ pub fn truncate_file_path(value: _, max_width: _) {
           } else { |xs| xs)
       /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
     let mut basename = 
-      match list::rev segments {
+      Vec<match>::rev segments {
       | last /*RT-TODO: cons ::*/ , _ => last
       [] => value
-    if list::length segments < 2 { {
+    Vec<if>::length segments < 2 { {
       let mut root_width = string_width root;
       if root_width >= max_width { take_width root max_width
       } else { root + truncate_basename basename (max_width - root_width)
@@ -409,7 +422,7 @@ pub fn truncate_file_path(value: _, max_width: _) {
    [stop] excludes the newline, a break space stays at the end
    of its row so ranges are contiguous and cursor mapping is
    exact. Wide (CJK) graphemes count 2 cells. */
-pub fn wrap_rows_uncached(width: _, text: _) {
+pub fn wrap_rows_uncached(width: RtAny, text: RtAny) {
   let mut width = max 1 width;
   let mut n = String::length text;
   let mut rows = ref [];
@@ -454,7 +467,7 @@ pub fn wrap_rows_uncached(width: _, text: _) {
     } else {
       let mut le = 
         match String::index_from_opt text ls b'\n' {
-        Some i => i
+        Some(i) => i
         None => n
       wrap_line ls le;
       if le < n { lines (le + 1)
@@ -469,11 +482,11 @@ pub fn wrap_rows_uncached(width: _, text: _) {
    shared across frames until the next edit, so physical
    equality hits; equal-but-copied text still beats
    re-segmenting. */
-pub fn wrap_rows_cache(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (int * string * (int * int) list)*/, option: _, ref: _) {
+pub fn wrap_rows_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (int * string * (int * int) list)*/, option: RtAny, ref: RtAny) {
   ref None
 
 }
-pub fn wrap_rows(width: _, text: _) {
+pub fn wrap_rows(width: RtAny, text: RtAny) {
   let mut width = max 1 width;
   match *wrap_rows_cache {
   Some (w, t, rows) if w = width && (t == text || t = text) => rows
@@ -488,7 +501,7 @@ pub fn wrap_rows(width: _, text: _) {
    end of text on an exactly-full row it stays at that row's end
    (col = width), as in the textarea. */
 }
-pub fn wrap_cursor(width: _, text: _, cursor: _) {
+pub fn wrap_cursor(width: RtAny, text: RtAny, cursor: RtAny) {
   let mut width = max 1 width;
   let mut cursor = max 0 (min cursor (String::length text));
   let mut rows = wrap_rows width text;
@@ -506,7 +519,7 @@ pub fn wrap_cursor(width: _, text: _, cursor: _) {
   find 0 rows
 
 }
-pub fn truncate_width(s: _, width: _) {
+pub fn truncate_width(s: RtAny, width: RtAny) {
   if width <= 0 { ""
   } else { if string_width s <= width { s
   } else { if width = 1 { "…"
@@ -519,7 +532,7 @@ pub fn truncate_width(s: _, width: _) {
    truncates. Slices stay code-point aligned (a split surrogate
    pair drops, as in Goal.take_units). */
 }
-pub fn truncate_middle(s: _, max_length: _) {
+pub fn truncate_middle(s: RtAny, max_length: RtAny) {
   let mut chars = codepoints s;
   let units = |cp| { if cp >= 0x10000 { 2 } else { 1 in };
   let mut len = list::fold_left (fun acc (cp, _) -> acc + units cp) 0 chars;
@@ -548,7 +561,7 @@ pub fn truncate_middle(s: _, max_length: _) {
 /* --- util/path-format.ts --- */
 
 }
-pub fn windows_path(s: _) {
+pub fn windows_path(s: RtAny) {
   (String::length s >= 3
    && ((s[0] >= b'A' && s[0] <= b'Z') || (s[0] >= b'a' && s[0] <= b'z'))
    && s[1] = b':' && (s[2] = b'\\' || s[2] = b'/'))
@@ -557,7 +570,7 @@ pub fn windows_path(s: _) {
 /* Split on [sep], resolving "." and ".." lexically (path.resolve /
    path.relative semantics for the shapes the tests exercise). */
 }
-pub fn normalize_segments(windows: _, segments: _) {
+pub fn normalize_segments(windows: RtAny, segments: RtAny) {
   let go = |acc| { match __arg { // RT-TODO: function };
     [] => list::rev acc
     | ("" | ".") /*RT-TODO: cons ::*/ , rest => go acc rest
@@ -570,13 +583,13 @@ pub fn normalize_segments(windows: _, segments: _) {
   go [] segments
 
 }
-pub fn split_path(windows: _, s: _) {
+pub fn split_path(windows: RtAny, s: RtAny) {
   let mut sep = if windows { b'\\' } else { b'/';
   let mut s = if windows { replace_all /*~*/pattern: "/" /*~*/with_: "\\" s } else { s;
   String::split_on_char sep s
 
 }
-pub fn join_path(windows: _, segments: _) {
+pub fn join_path(windows: RtAny, segments: RtAny) {
   String::concat (if windows { "\\" } else { "/") segments
 
 /* Absolute form: root prefix + normalized segments. A Windows
@@ -584,7 +597,7 @@ pub fn join_path(windows: _, segments: _) {
    absolute form round-trips instead of collapsing to one
    backslash. */
 }
-pub fn absolute_parts(windows: _, s: _) {
+pub fn absolute_parts(windows: RtAny, s: RtAny) {
   if windows {
     if starts_with "\\\\" s || starts_with "//" s {
       match
@@ -606,13 +619,13 @@ pub fn absolute_parts(windows: _, s: _) {
   } else { ("", normalize_segments windows (split_path windows s))
 
 }
-pub fn is_absolute(windows: _, s: _) {
+pub fn is_absolute(windows: RtAny, s: RtAny) {
   if windows {
     windows_path s || starts_with "\\" s || starts_with "/" s
   } else { starts_with "/" s
 
 }
-pub fn resolve_path(windows: _, base: _, input: _) {
+pub fn resolve_path(windows: RtAny, base: RtAny, input: RtAny) {
   let root = |__arg0, base_segments| { absolute_parts windows base in };
   if windows && (starts_with "\\" input || starts_with "/" input)
      && !(starts_with "\\\\" input || starts_with "//" input)
@@ -640,7 +653,7 @@ pub fn resolve_path(windows: _, base: _, input: _) {
 /* path.win32.relative compares segments case-insensitively;
    the surviving tail keeps the target's own casing. */
 }
-pub fn relative_segments(windows: _, from_segments: _, to_segments: _) {
+pub fn relative_segments(windows: RtAny, from_segments: RtAny, to_segments: RtAny) {
   let equal = |x, y| {  };
     if windows {
       String::lowercase_ascii x = String::lowercase_ascii y
@@ -653,13 +666,13 @@ pub fn relative_segments(windows: _, from_segments: _, to_segments: _) {
   list::map (|_| "..") from_rest /*RT-TODO: list append @*/ + to_rest
 
 }
-pub fn same_root(windows: _, a: _, b: _) {
+pub fn same_root(windows: RtAny, a: RtAny, b: RtAny) {
   if windows {
     String::lowercase_ascii a = String::lowercase_ascii b
   } else { a = b
 
 }
-pub fn abbreviate_home(home: _, input: _) {
+pub fn abbreviate_home(home: RtAny, input: RtAny) {
   if home = "" { input
   } else {
     let mut windows = windows_path home;
@@ -681,13 +694,13 @@ pub fn abbreviate_home(home: _, input: _) {
       _ => "~/" + String::concat "/" relative
 
 }
-pub fn format_path(home: Option<_>, (forward_slashes: Option<_>) {
+pub fn format_path(home: Option<RtAny>, forward_slashes: Option<RtAny> {
     false) base input =
   match input {
-  None | Some "" => ""
-  Some input => 
+  None | Some("") => ""
+  Some(input) => 
       let mut windows = windows_path base;
-      if (*windows) && windows_path input {
+      if /*windows) && windows_path input {
         if forward_slashes { replace_all /*~*/pattern: "\\" /*~*/with_: "/" input
         } else { input
       } else {
@@ -704,14 +717,14 @@ pub fn format_path(home: Option<_>, (forward_slashes: Option<_>) {
         let mut formatted = 
           if windows && !(same_root windows root base_root) {
             match home {
-            Some home => abbreviate_home home absolute_string
+            Some(home) => abbreviate_home home absolute_string
             None => absolute_string
           } else {
             match relative {
             [] => "."
             | ".." /*RT-TODO: cons ::*/ , _ => (
                 match home {
-                Some home => abbreviate_home home absolute_string
+                Some(home) => abbreviate_home home absolute_string
                 None => absolute_string)
             _ => join_path windows relative
         if forward_slashes {
@@ -721,3 +734,12 @@ pub fn format_path(home: Option<_>, (forward_slashes: Option<_>) {
 /* --- util/filetype.ts (extension table transcribed) --- */
 
 }
+
+}}}}}}}
+}}}}}}}
+}}}}}}}
+}}}}}}}
+}}}}}}};
+}}}}}}}
+}}}}}}}
+}}}}}}}

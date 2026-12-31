@@ -13,51 +13,58 @@
    walk when rg is absent. Cached per directory for the ripgrep
    layer's 10s refresh interval. */
 
-pub struct Entry {
-     path : String; kind : String }
+pub type RtAny = String; // RT-TODO: placeholder type
+pub struct Entry { pub path: String, pub kind: String  }
     
-}
-pub fn truthy_env(name: _) {
+pub fn truthy_env(name: RtAny) {
   match sys::getenv_opt name {
-  Some value => value = "1" || String::lowercase_ascii value = "true"
+  Some(value) => value = "1" || String::lowercase_ascii value = "true"
   None => false
 
-}
-pub fn fff_enabled(directory: _) {
-  let mut gate = 
+
+
+}}
+pub fn fff_enabled(directory: RtAny) {
+  let mut gate =
     match sys::getenv_opt "OPENCODE_DISABLE_FFF" {
     None => *crate::platform::is_windows
-    Some _ => !(truthy_env "OPENCODE_DISABLE_FFF")
+    Some(_) => !(truthy_env "OPENCODE_DISABLE_FFF")
   gate
   && sys::file_exists (filename::concat directory ".git")
   && directory != option::value (sys::getenv_opt "HOME") /*~*/default: ""
 
-}
-pub fn index_cache(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, float * string list)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+
+
+
+}}
+pub fn index_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, float * string list)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
   hashtbl::create 8
 
+
 }
-pub fn rg_files(directory: _) {
+pub fn rg_files(directory: RtAny) {
   match crate::tool_glob::find_rg () {
   None => None
-  Some _ => (
+  Some(_) => (
       match
         crate::tool_glob::run_rg /*~*/cwd: directory
           /*~*/args: [ "--no-config"; "--files"; "--hidden"; "--glob"; "!.git" ]
           /*~*/max_items: 100_000 /*~*/is_item: (|_| true)
       { // RT-TODO: with
-      Ok outcome if outcome.code = 0 || outcome.lines != [] => 
-          Some outcome.lines
+      Ok(outcome) if outcome.code = 0 || outcome.lines != [] => 
+          Some(outcome).lines
       _ => None)
 
-}
-pub fn walk_files(directory: _) {
+
+
+}}}
+pub fn walk_files(directory: RtAny) {
   let mut files = ref [];
-  let walk = |relative, absolute, depth| {  };
+  let walk = |relative, Absolute, depth| {  };
     if depth <= 32 && list::length *files < 100_000 {
-      match (/*RT-TODO: try*/ Some (sys::readdir absolute) with Sys_error _ -> None) {
+      match (/*RT-TODO: try*/ Some (sys::readdir absolute) { Sys_error _ -> None) {
       None => ()
-      Some names => 
+      Some(names) => 
           array::iter
             (|name|
               if name != ".git" {
@@ -68,30 +75,35 @@ pub fn walk_files(directory: _) {
                   (/*RT-TODO: try*/ Some (unix::lstat child_abs)
                    { // RT-TODO: with unix::Unix_error _ -> None)
                 { // RT-TODO: with
-                Some stat if stat.unix::st_kind = unix::S_DIR => 
+                Some(stat) if stat.unix::st_kind = unix::S_DIR => 
                     walk child_rel child_abs (depth + 1)
-                Some stat if stat.unix::st_kind = unix::S_REG => 
+                Some(stat) if stat.unix::st_kind = unix::S_REG => 
                     files = child_rel /*RT-TODO: cons ::*/ , *files
                 _ => ())
             names
   walk "" directory 0;
   list::rev *files
 
-}
-pub fn index(directory: _) {
+
+
+
+}}}}}}}}
+pub fn index(directory: RtAny) {
   let mut now = unix::gettimeofday ();
   match hashtbl::find_opt index_cache directory {
-  Some (at, files) if now - at < 10. => files
+  Some (at, Files) if now - at < 10. => files
   _ => 
       let mut files = 
         match rg_files directory {
-        Some files => files
+        Some(files) => files
         None => walk_files directory
-      hashtbl::replace index_cache directory (now, files);
+      hashtbl::replace index_cache directory (now, Files),
       files
 
-}
-pub fn directories_of(files: _) {
+
+
+}}}
+pub fn directories_of(files: RtAny) {
   let mut seen = hashtbl::create 64;
   let mut dirs = ref [];
   list::iter
@@ -99,10 +111,10 @@ pub fn directories_of(files: _) {
       let mut parts = String::split_on_char b'/' file;
       let prefixes = |acc| { match __arg { // RT-TODO: function };
         [] | [ _ ] => ()
-        | part /*RT-TODO: cons ::*/ , rest ->
+        part /*RT-TODO: cons ::*/ , rest =>
             let mut dir = acc + part + "/";
             if !(hashtbl::mem seen dir) { {
-              hashtbl::add seen dir ();
+              hashtbl::add seen dir (),
               dirs = dir /*RT-TODO: cons ::*/ , *dirs
             };
             prefixes dir rest
@@ -110,8 +122,10 @@ pub fn directories_of(files: _) {
     files;
   list::rev *dirs
 
-}
-pub fn trim(text: _) {
+
+
+}}}}
+pub fn trim(text: RtAny) {
   let mut n = String::length text;
   let first = |i| {  };
     if i < n && (text[i] = b' ' || text[i] = b'\t') { first (i + 1)
@@ -130,8 +144,10 @@ pub fn trim(text: _) {
    exact-case bonus; gaps and leading offset penalised. Whole
    basename / prefix / substring matches score highest; deeper
    and longer paths decay. */
-}
-pub fn fff_score(query: _, path: _) {
+
+
+}}}}
+pub fn fff_score(query: RtAny, path: RtAny) {
   let mut q = String::lowercase_ascii query;
   let mut p = String::lowercase_ascii path;
   let mut qn = String::length q and pn = String::length p;
@@ -146,7 +162,7 @@ pub fn fff_score(query: _, path: _) {
   let mut neg = -1_000_000;
   let mut dp = array::make_matrix (qn + 1) (pn + 1) neg;
   for pi = 0 to pn {
-    dp.(0).(pi) <- 0
+    dp[0].(pi) <- 0
   };
   for qi = 1 to qn {
     for pi = 1 to pn {
@@ -160,24 +176,24 @@ pub fn fff_score(query: _, path: _) {
           } else {
             let mut best = ref neg;
             for prev = qi - 1 to pi - 2 {
-              if dp.(qi - 1).(prev) > neg / 2 {
+              if dp[qi - 1].(prev) > neg / 2 {
                 best =
-                  max *best (dp.(qi - 1).(prev) - min (pi - 1 - prev) 12)
+                  max *best (dp[qi - 1].(prev) - min (pi - 1 - prev) 12)
             };
             if *best <= neg / 2 { neg } else { *best + bonus
         let mut from_consecutive = 
-          if qi > 1 && dp.(qi - 1).(pi - 1) > neg / 2 {
-            dp.(qi - 1).(pi - 1) + bonus + 14
+          if qi > 1 && dp[qi - 1].(pi - 1) > neg / 2 {
+            dp[qi - 1].(pi - 1) + bonus + 14
           } else { neg
-        dp.(qi).(pi) <- max from_gap from_consecutive
-}
+        dp[qi].(pi) <- max from_gap from_consecutive
+
     }
   };
   let mut best = ref neg;
   for pi = qn to pn {
-    if dp.(qn).(pi) > *best { best = dp.(qn).(pi)
+    if dp[qn].(pi) > *best { best = dp[qn].(pi)
   };
-  match if qn = 0 { Some 0 } else { if *best <= neg / 2 { None } else { Some *best {
+  match if qn = 0 { Some(0) } else { if *best <= neg / 2 { None } else { Some *best {
   None => 
       /* fff native picker matches loosely: a query whose characters
          mostly appear in order still ranks (typo tolerance, e.g.
@@ -189,13 +205,13 @@ pub fn fff_score(query: _, path: _) {
       for qi = 0 to qn - 1 {
         let mut cur = array::make (pn + 1) 0;
         for pi = 0 to pn - 1 {
-          cur.(pi + 1) <-
-            if q[qi] = p[pi] { prev.(pi) + 1
-            } else { max prev.(pi + 1) cur.(pi)
+          cur[pi + 1] <-
+            if q[qi] = p[pi] { prev[pi] + 1
+            } else { max prev[pi + 1] cur[pi]
         };
         array::blit cur 0 prev 0 (pn + 1)
       };
-      let mut matched = prev.(pn);
+      let mut matched = prev[pn];
       let mut qchars = 
         String::fold_left
           (fun acc c -> if u8::code c & 0xC0 != 0x80 { acc + 1 } else { acc)
@@ -205,10 +221,10 @@ pub fn fff_score(query: _, path: _) {
       if qchars = 3 && matched >= 1 { Some (matched * 2 - 50)
       } else { if qn >= 3 && matched * 2 >= qn { Some (matched * 2 - 50)
       } else { None
-  Some score => 
+  Some(score) => 
       let mut basename = 
         match String::rindex_opt p b'/' {
-        Some slash if slash + 1 < pn => 
+        Some(slash) if slash + 1 < pn => 
             String::sub p (slash + 1) (pn - slash - 1)
         _ => p
       let contains = |hay, needle| {  };
@@ -218,7 +234,7 @@ pub fn fff_score(query: _, path: _) {
         nn > 0 && go 0
       let mut stem = 
         match String::rindex_opt basename b'.' {
-        Some dot if dot > 0 => String::sub basename 0 dot
+        Some(dot) if dot > 0 => String::sub basename 0 dot
         _ => basename
       let starts = |hay| {  };
         String::length hay >= qn && String::sub hay 0 qn = q
@@ -230,13 +246,15 @@ pub fn fff_score(query: _, path: _) {
       let mut score = if contains p q { score + 25 } else { score;
       Some (score - (depth * 4) - min (pn / 8) 12)
 
-pub fn find(directory: _, query: _, kind: _, limit: _) {
+
+}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn find(directory: RtAny, query: RtAny, kind: RtAny, limit: RtAny) {
   let mut files = index directory;
   let mut directories = directories_of files;
   let mut items = 
     match kind {
-    Some "file" => list::map (fun path -> { path; kind = "file" }) files
-    Some "directory" => 
+    Some("file") => list::map (|path| { path; kind = "file" }) files
+    Some("directory") => 
         list::map (|path| { path; kind = "directory" }) directories
     _ => 
         list::map (|path| { path; kind = "file" }) files
@@ -252,7 +270,7 @@ pub fn find(directory: _, query: _, kind: _, limit: _) {
     if query = "" {
       let mut root = 
         match kind {
-        Some "file" => []
+        Some("file") => []
         _ => [ { path = "/"; kind = "directory" } ]
       /* fff empty query: directories first, then files, each
          sorted by path (dual-serve vs v2.5.1). */
@@ -276,14 +294,14 @@ pub fn find(directory: _, query: _, kind: _, limit: _) {
       let mut items = 
         if char_len <= 2 {
           match kind {
-          Some "file" => items
+          Some("file") => items
           _ => { path = "/"; kind = "directory" } /*RT-TODO: cons ::*/ , items
         } else { items
       items
       /*RT-TODO: pipe |>*/ list::filter_map (|entry|
              match fff_score query entry.path {
-             Some score => Some (score, entry)
-             None => if char_len <= 2 { Some (0, entry) } else { None)
+             Some(score) => Some (score, Entry)
+             None => if char_len <= 2 { Some (0, Entry) } else { None)
       /*RT-TODO: pipe |>*/ list::sort (fun (score_a, a) (score_b, b) ->
              match compare score_b score_a {
              0 => (
@@ -299,9 +317,11 @@ pub fn find(directory: _, query: _, kind: _, limit: _) {
     let mut paths = list::map (|entry| entry.path) items;
     let mut arr = array::of_list items;
     crate::fuzzy::go limit
-      /*~*/keys: (|item| [ Some item ])
+      /*~*/keys: (|item| [ Some(item) ])
       /*~*/score_fn: (fun _scores combined _index -> combined)
       query paths
-    /*RT-TODO: pipe |>*/ list::map (|i| arr.(i))
+    /*RT-TODO: pipe |>*/ list::map (|i| arr[i])
 
-}
+
+
+}}}}}}}}}}}}}}}}

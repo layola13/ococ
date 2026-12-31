@@ -492,7 +492,7 @@ pub fn move_find(state: State, delta: i64) -> State {
         [] => state,
         _ => {
             let mut index = find_index_of(state);
-            let mut next = list_nth(matches, (((((index + delta) + list_length(matches))))(mod, |__a0| list_length(__a0), matches)));
+            let mut next = list_nth(matches, ((index + delta + list_length(matches)) % list_length(matches)));
             reveal_find({ let mut __r = state; __r.find_selected = Some(next); __r })
         },
     }

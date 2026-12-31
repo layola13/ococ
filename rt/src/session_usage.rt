@@ -182,29 +182,34 @@ pub fn calculate_cost<Arg0, Arg2>(costs: Arg0, usage: crate::message::Tokens, co
     }
 }
 
-pub fn round_half_up<Arg0>(value: Arg0) {
-    Float::floor (value + 0.5)
+pub fn round_half_up(value: f64) -> f64 {
+    (value + 0.5).floor()
 }
 
-pub fn context_sized_tokens<Arg1>(billed: crate::message::Tokens, context_tokens: Arg1) {
-    let prompt = billed.input + billed.cache_read + billed.cache_write ;
-      match context_tokens {
-       None => billed
-      , Some context if context == prompt => billed
-      , Some context if context > prompt =>
-          { billed { input : billed.input + (context - prompt) }
-      , Some context =>
-          let ratio = context / prompt ;
-          let read = round_half_up (billed.cache_read * ratio) ;
-          let write =
-            min (context - read) (round_half_up (billed.cache_write * ratio))
-          ;
-          {
-            billed {
-            input : max 0.0 (context - read - write),
-            cache_read : read,
-            cache_write : write,
-          }
+pub fn context_sized_tokens(
+    billed: crate::message::Tokens,
+    context_tokens: Option<f64>,
+) -> crate::message::Tokens {
+    let prompt = billed.input + billed.cache_read + billed.cache_write;
+    match context_tokens {
+        None => billed,
+        Some(context) if context == prompt => billed,
+        Some(context) if context > prompt => crate::message::Tokens {
+            input: billed.input + (context - prompt),
+            ..billed
+        },
+        Some(context) => {
+            let ratio = context / prompt;
+            let read = round_half_up(billed.cache_read * ratio);
+            let write =
+                (context - read).min(round_half_up(billed.cache_write * ratio));
+            crate::message::Tokens {
+                input: 0.0_f64.max(context - read - write),
+                cache_read: read,
+                cache_write: write,
+                ..billed
+            }
+        }
     }
 }
 

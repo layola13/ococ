@@ -211,13 +211,13 @@ pub fn hosted_tool_type(tool: HostedTool) -> &'static str {
 pub fn hosted_tool_description(tool: HostedTool) -> &'static str {
     match tool {
         HostedTool::Web_search => {
-            "Search the web with Alibaba's hosted search tool."
+            "Search the web with AlibabaRtAny hosted search tool."
         }
         HostedTool::Web_extractor => {
-            "Extract web page content with Alibaba's hosted tool."
+            "Extract web page content with AlibabaRtAny hosted tool."
         }
         HostedTool::Code_interpreter => {
-            "Execute code with Alibaba's hosted interpreter."
+            "Execute code with AlibabaRtAny hosted interpreter."
         }
     }
 }
@@ -272,7 +272,7 @@ pub fn opt_bool(native: &Json, name: &str) -> Result<Option<bool>, Error> {
     match field(name, native) {
         None => Ok(None),
         Some(Json::Bool(value)) => Ok(Some(value)),
-        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+        Some(_) => Err(invalid_request(format!("Option<Invalid>: {}", name))),
     }
 }
 
@@ -280,7 +280,7 @@ pub fn opt_int(native: &Json, name: &str) -> Result<Option<i64>, Error> {
     match field(name, native) {
         None => Ok(None),
         Some(Json::Int(value)) => Ok(Some(value)),
-        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+        Some(_) => Err(invalid_request(format!("Option<Invalid>: {}", name))),
     }
 }
 
@@ -289,7 +289,7 @@ pub fn opt_float(native: &Json, name: &str) -> Result<Option<f64>, Error> {
         None => Ok(None),
         Some(Json::Int(value)) => Ok(Some(value as f64)),
         Some(Json::Float(value)) => Ok(Some(value)),
-        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+        Some(_) => Err(invalid_request(format!("Option<Invalid>: {}", name))),
     }
 }
 
@@ -297,7 +297,7 @@ pub fn opt_string(native: &Json, name: &str) -> Result<Option<String>, Error> {
     match field(name, native) {
         None => Ok(None),
         Some(Json::String(value)) => Ok(Some(value)),
-        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+        Some(_) => Err(invalid_request(format!("Option<Invalid>: {}", name))),
     }
 }
 
@@ -305,7 +305,7 @@ pub fn opt_object(native: &Json, name: &str) -> Result<Option<Json>, Error> {
     match field(name, native) {
         None => Ok(None),
         Some(value @ Json::Object(_)) => Ok(Some(value)),
-        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+        Some(_) => Err(invalid_request(format!("Option<Invalid>: {}", name))),
     }
 }
 
@@ -428,7 +428,7 @@ pub fn audio_format(media_type: &str) -> String {
 // ?groq): assumed positional (custom, groq, message) in OCaml
 // declaration order at every call site in this module.
 pub fn lower_chat_message(
-    custom: &[(String, crate::ai_freeform::Custom)],
+    custom: &[(String, crate_::ai_freeform::Custom)],
     message: &ChatMessage,
 ) -> Json {
     use provider_openai::Message as M;
@@ -537,7 +537,7 @@ pub fn lower_chat_message(
 }
 
 pub fn lower_chat_message_cached(
-    custom: &[(String, crate::ai_freeform::Custom)],
+    custom: &[(String, crate_::ai_freeform::Custom)],
     marker: Option<&Json>,
     message: &ChatMessage,
 ) -> Json {
@@ -643,7 +643,7 @@ pub fn lower_chat_message_cached(
 
 // Tool media hoists into a following user message, as OpenAI Chat.
 pub fn lower_chat_messages_cached(
-    custom: &[(String, crate::ai_freeform::Custom)],
+    custom: &[(String, crate_::ai_freeform::Custom)],
     marker: Option<&Json>,
     message: &ChatMessage,
 ) -> Vec<Json> {

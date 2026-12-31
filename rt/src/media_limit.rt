@@ -20,7 +20,7 @@ pub fn kinds() {
     vec![Image, Pdf, Video, Audio]
 }
 
-pub fn kind_name(__arg: _) {
+pub fn kind_name<Tg0>(__arg: Tg0) {
     match __arg {
         Image => "image",
         Pdf => "pdf",
@@ -41,7 +41,7 @@ pub fn zero_counts() {
     Counts { image: 0, pdf: 0, video: 0, audio: 0 }
 }
 
-pub fn count_of(counts: _, __arg: _) {
+pub fn count_of<Tg0, Tg1>(counts: Tg0, __arg: Tg1) {
     match __arg {
         Image => counts.image,
         Pdf => counts.pdf,
@@ -69,15 +69,15 @@ pub struct Bounds {
    can reach.  */
 pub type Matcher = fn(String, i64) -> Vec<(i64, Option<String>)>;
 
-pub fn is_word_char(c: _) {
+pub fn is_word_char<Tg0>(c: Tg0) {
     (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'_'))
 }
 
-pub fn is_space(c: _) {
+pub fn is_space<Tg0>(c: Tg0) {
     ((((((c == b' ') || (c == b'\t')) || (c == b'\n')) || (c == b'\r')) || (c == b'\x0b')) || (c == b'\x0c'))
 }
 
-pub fn lit(text: _) -> Matcher {
+pub fn lit<Tg0>(text: Tg0) -> Matcher {
     |input, pos| {
         let len = (text.len() as i64);
         if (((pos + len) <= (input.len() as i64)) && (input[(pos) as usize..((pos) + (len)) as usize].to_string().to_ascii_lowercase() == text.to_ascii_lowercase())) {
@@ -88,7 +88,7 @@ pub fn lit(text: _) -> Matcher {
     }
 }
 
-pub fn boundary(input: _, pos: _) -> Matcher {
+pub fn boundary<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
     {
         let before = ((pos > 0) && (is_word_char)(input[((pos - 1)) as usize]));
         {
@@ -102,7 +102,7 @@ pub fn boundary(input: _, pos: _) -> Matcher {
     }
 }
 
-pub fn seq(matchers: _) -> Matcher {
+pub fn seq<Tg0>(matchers: Tg0) -> Matcher {
     |input, pos| matchers.iter().cloned().fold(vec![(pos, None)], |acc, x| (|states, matcher| states.iter().cloned().flat_map(|__p0| {
         let (pos, capture) = __p0;
         (matcher)(input, pos).iter().cloned().map(|__p0| {
@@ -115,17 +115,17 @@ pub fn seq(matchers: _) -> Matcher {
     }).collect::<Vec<_>>())(acc, x))
 }
 
-pub fn alt(matchers: _) -> Matcher {
+pub fn alt<Tg0>(matchers: Tg0) -> Matcher {
     |input, pos| matchers.iter().cloned().flat_map(|matcher| (matcher)(input, pos)).collect::<Vec<_>>()
 }
 
-pub fn opt(matcher: _) -> Matcher {
+pub fn opt<Tg0>(matcher: Tg0) -> Matcher {
     |input, pos| { let mut v = vec![(pos, None)]; v.extend((matcher)(input, pos)); v }
 }
 
-pub fn plus(predicate: _) -> Matcher {
+pub fn plus<Tg0>(predicate: Tg0) -> Matcher {
     |input, pos| {
-        fn go(pos: _, acc: _) {
+        fn go<Tg0, Tg1>(pos: Tg0, acc: Tg1) {
             if ((pos < (input.len() as i64)) && (predicate)(input[(pos) as usize])) {
                 (go)((pos + 1), { let mut v = vec![((pos + 1), None)]; v.extend(acc); v })
             } else {
@@ -141,7 +141,7 @@ pub fn ws_plus() {
     (plus)(is_space)
 }
 
-pub fn ws_star(input: _, pos: _) -> Matcher {
+pub fn ws_star<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
     { let mut v = vec![(pos, None)]; v.extend((plus)(is_space, input, pos)); v }
 }
 
@@ -149,23 +149,23 @@ pub fn non_ws_plus() {
     (plus)(|c| (!(is_space)(c)))
 }
 
-pub fn capture_digits(input: _, pos: _) -> Matcher {
+pub fn capture_digits<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
     (plus)(|c| ((c >= b'0') && (c <= b'9')), input, pos).iter().cloned().map(|__p0| {
         let (next, _) = __p0;
         (next, Some(input[(pos) as usize..((pos) + ((next - pos))) as usize].to_string()))
     }).collect::<Vec<_>>()
 }
 
-pub fn capture_word(word: _) -> Matcher {
+pub fn capture_word<Tg0>(word: Tg0) -> Matcher {
     |input, pos| (lit)(word, input, pos).iter().cloned().map(|__p0| {
         let (next, _) = __p0;
         (next, Some(word))
     }).collect::<Vec<_>>()
 }
 
-pub fn search(matcher: _, input: _) {
+pub fn search<Tg0, Tg1>(matcher: Tg0, input: Tg1) {
     {
-        fn go(pos: _) {
+        fn go<Tg0>(pos: Tg0) {
             if (pos > (input.len() as i64)) {
                 None
             } else {
@@ -197,7 +197,7 @@ pub fn scoped_cap_pattern() {
 
 /** Extracts which media kind(s) and optional numeric cap a
     provider media-limit error reported.  */
-pub fn parse_media_count_limit(message: _) {
+pub fn parse_media_count_limit<Tg0>(message: Tg0) {
     {
         let matched = kind_patterns.iter().cloned().filter_map(|__p0| {
             let (kind, pattern) = __p0;
@@ -258,9 +258,9 @@ pub struct Message {
     pub content: Vec<Part>,
 }
 
-pub fn mime_to_modality(mime: _) {
+pub fn mime_to_modality<Tg0>(mime: Tg0) {
     {
-        fn starts(prefix: _) {
+        fn starts<Tg0>(prefix: Tg0) {
             (((mime.len() as i64) >= (prefix.len() as i64)) && (mime[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix))
         }
         if (starts)("image/") {
@@ -283,13 +283,13 @@ pub fn mime_to_modality(mime: _) {
     }
 }
 
-pub fn media_kind(mime: _) {
+pub fn media_kind<Tg0>(mime: Tg0) {
     (mime_to_modality)(crate::mime::essence(mime))
 }
 
 pub const image_removed: &str = "[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]";
 
-pub fn removed_note(mime: _, name: _) {
+pub fn removed_note<Tg0, Tg1>(mime: Tg0, name: Tg1) {
     match (media_kind)(mime) {
         Some(Image) => image_removed,
         kind => {
@@ -307,7 +307,7 @@ pub fn removed_note(mime: _, name: _) {
    a string's length is its size without scanning it. Remote and
    provider-referenced media carry no local payload and never
    count toward the inline budget.  */
-pub fn media_bytes(__arg: _) {
+pub fn media_bytes<Tg0>(__arg: Tg0) {
     match __arg {
         Base64(data) => (data.len() as i64),
         Bytes(data) => ((((data.len() as i64) + 2) / 3) * 4),
@@ -315,7 +315,7 @@ pub fn media_bytes(__arg: _) {
     }
 }
 
-pub fn for_each_media(messages: _, visit: _) {
+pub fn for_each_media<Tg0, Tg1>(messages: Tg0, visit: Tg1) {
     { for x in messages.iter().cloned() { (|message| { for x in message.content.iter().cloned() { (|__arg| match __arg {
         Media { mime, source, .. } => (visit)(mime, (media_bytes)(source)),
         Tool_result(content) => { for x in content.iter().cloned() { (|__arg| match __arg {
@@ -332,7 +332,7 @@ pub fn for_each_media(messages: _, visit: _) {
 
 /** Counts sendable media parts per kind and sums their inline
     byte size in [bound_media] units.  */
-pub fn measure_media(messages: _) {
+pub fn measure_media<Tg0>(messages: Tg0) {
     {
         let mut counts = Box::new(zero_counts);
         let mut bytes = Box::new(0);
@@ -357,7 +357,7 @@ pub fn measure_media(messages: _) {
 /* Replaces media with a note; system messages are left alone,
    matching replaceMedia. [replace] receives mime/name/size and
    returns the note text, or None to keep the part.  */
-pub fn replace_media(messages: _, replace: _) {
+pub fn replace_media<Tg0, Tg1>(messages: Tg0, replace: Tg1) {
     messages.iter().cloned().map(|message| if (message.role == "system") {
         message
     } else {
@@ -391,7 +391,7 @@ pub struct Budget {
     pub count: Option<i64>,
 }
 
-pub fn bound(messages: _, matches: _, trigger: _, target: _) {
+pub fn bound<Tg0, Tg1, Tg2, Tg3>(messages: Tg0, matches: Tg1, trigger: Tg2, target: Tg3) {
     {
         let mut sizes = Box::new(Vec::new());
         {
@@ -413,7 +413,7 @@ pub fn bound(messages: _, matches: _, trigger: _, target: _) {
                         let mut cut = Box::new(0);
                         let mut kept = Box::new(0);
                         {
-                            fn over(budget: _, index: _) {
+                            fn over<Tg0, Tg1>(budget: Tg0, index: Tg1) {
                                 (((*kept) > budget.bytes) || match budget.count {
                                     Some(count) => (((index + 1) - (*cut)) > count),
                                     None => false,
@@ -493,7 +493,7 @@ pub fn audio_video_target() {
 
 /** Keeps the newest media within default and learned budgets,
     replacing older items with a note to read them again.  */
-pub fn bound_media(messages: _, overrides: _) {
+pub fn bound_media<Tg0, Tg1>(messages: Tg0, overrides: Tg1) {
     {
         let base = (bound)((bound)(messages, |mime| ((media_kind)(mime) == Some(Image)), Budget { bytes: image_bytes_trigger, count: None }, Budget { bytes: image_bytes_target, count: None }), |mime| match (media_kind)(mime) {
             Some(Audio) | Some(Video) => true,
@@ -518,7 +518,7 @@ pub fn bound_media(messages: _, overrides: _) {
 // --- learned caps service (media-limit.ts layer) ---
 /* Leaves ~25% headroom below a learned count cap so following
    turns keep the provider's prompt cache warm.  */
-pub fn to_window(trigger: _) {
+pub fn to_window<Tg0>(trigger: Tg0) {
     Window { trigger, target: if (trigger <= 1) {
         trigger
     } else {
@@ -526,7 +526,7 @@ pub fn to_window(trigger: _) {
     } }
 }
 
-pub fn merge_counts(route: _, session: _) {
+pub fn merge_counts<Tg0, Tg1>(route: Tg0, session: Tg1) {
     match (route, session) {
         (None, session) => session,
         (route, None) => route,
@@ -550,7 +550,7 @@ pub enum CapUpdate {
     Halved(i64),
 }
 
-pub fn next_cap(count: _, max_cap: _, prev: _) {
+pub fn next_cap<Tg0, Tg1, Tg2>(count: Tg0, max_cap: Tg1, prev: Tg2) {
     if ((prev < count) && ((max_cap == None) || (max_cap.unwrap_or_else(|| panic!("Invalid_argument Option.get")) >= prev))) {
         Some(Reuse)
     } else {
@@ -599,18 +599,18 @@ pub fn make_service(_unit: ()) {
    (provider/model/baseURL). Fallback halving, per-turn/per-message
    caps, and payload byte caps stay scoped to (session, route) so
    model switches don't inherit another route's limit.  */
-pub fn route_key(provider_id: _, model_id: _, base_url: _) {
+pub fn route_key<Tg0, Tg1, Tg2>(provider_id: Tg0, model_id: Tg1, base_url: Tg2) {
     format!("{}{}", provider_id, format!("{}{}", "/", format!("{}{}", model_id, format!("{}{}", "/", base_url.unwrap_or("")))))
 }
 
-pub fn session_bounds(service: _, session_id: _, key: _) {
+pub fn session_bounds<Tg0, Tg1, Tg2>(service: Tg0, session_id: Tg1, key: Tg2) {
     match service.sessions.get(&session_id).cloned() {
         None => None,
         Some(by_route) => by_route.get(&key).cloned(),
     }
 }
 
-pub fn set_session(service: _, session_id: _, key: _, patch: _) {
+pub fn set_session<Tg0, Tg1, Tg2, Tg3>(service: Tg0, session_id: Tg1, key: Tg2, patch: Tg3) {
     {
         let by_route = match service.sessions.get(&session_id).cloned() {
             Some(by_route) => by_route,
@@ -644,7 +644,7 @@ pub fn set_session(service: _, session_id: _, key: _, patch: _) {
 
 /** Returns learned per-route and per-session media caps, or None
     when none apply.  */
-pub fn bounds(service: _, session_id: _, route: _) {
+pub fn bounds<Tg0, Tg1, Tg2>(service: Tg0, session_id: Tg1, route: Tg2) {
     {
         let session = (session_bounds)(service, session_id, route);
         {
@@ -666,7 +666,7 @@ pub fn bounds(service: _, session_id: _, route: _) {
 
 /** Records a provider media-count rejection; returns true when
     the retry will send fewer items.  */
-pub fn record_count_failure(service: _, session_id: _, route: _, message: _, sent: _) {
+pub fn record_count_failure<Tg0, Tg1, Tg2, Tg3, Tg4>(service: Tg0, session_id: Tg1, route: Tg2, message: Tg3, sent: Tg4) {
     {
         let (parsed_kinds, parsed_max) = (parse_media_count_limit)(message);
         {
@@ -682,7 +682,7 @@ pub fn record_count_failure(service: _, session_id: _, route: _, message: _, sen
                             {
                                 let mut will_shrink = Box::new(false);
                                 {
-                                    fn set_window(target: _, kind: _, cap: _) {
+                                    fn set_window<Tg0, Tg1, Tg2>(target: Tg0, kind: Tg1, cap: Tg2) {
                                         {
                                             let existing = (*target).unwrap_or(Vec::new());
                                             { *target = Some({ let mut v = vec![(kind, (to_window)(cap))]; v.extend(existing.iter().cloned().filter(|x| (|__p0| {
@@ -696,7 +696,7 @@ pub fn record_count_failure(service: _, session_id: _, route: _, message: _, sen
                                             let sent_count = (count_of)(sent, kind);
                                             if (sent_count != 0) {
                                                 {
-                                                    fn trigger_of(counts: _) {
+                                                    fn trigger_of<Tg0>(counts: Tg0) {
                                                         match counts {
                                                             None => i64::MAX,
                                                             Some(counts) => match counts.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
@@ -757,7 +757,7 @@ pub fn record_count_failure(service: _, session_id: _, route: _, message: _, sen
 
 /** Tightens the session's inline media byte budget for this route
     after a payload-too-large rejection.  */
-pub fn record_payload_failure(service: _, session_id: _, route: _, sent_bytes: _) {
+pub fn record_payload_failure<Tg0, Tg1, Tg2, Tg3>(service: Tg0, session_id: Tg1, route: Tg2, sent_bytes: Tg3) {
     if (sent_bytes <= 0) {
         false
     } else {
@@ -786,6 +786,6 @@ pub fn record_payload_failure(service: _, session_id: _, route: _, sent_bytes: _
 
 /** Clears a session's learned per-session media caps after
     compaction shrinks its history.  */
-pub fn clear_session(service: _, session_id: _) {
+pub fn clear_session<Tg0, Tg1>(service: Tg0, session_id: Tg1) {
     { service.sessions.remove(&session_id); }
 }

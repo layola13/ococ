@@ -6,17 +6,17 @@ pub type RtAny = String;
 // RT-TODO: continuation of stream_turn (scope fixed in compile loop)
 pub fn stream_turn_cont1() -> RtAny {
                | false -> Error ("Permission denied: " + request.action)
-               | exception Tool_loop.Blocked_call blocked ->
-                   Error (crate::permission::blocked_message blocked)
-               | exception Tool_loop.Corrected_call feedback -> Error feedback
-               | exception Tool_loop.Declined_call ->
+               | exception crate::tool_loop::Blocked_call blocked ->
+                   Error ( crate_::permission::blocked_message blocked)
+               | exception crate::tool_loop::Corrected_call feedback -> Error feedback
+               | exception crate::tool_loop::Declined_call ->
                    Error crate::permission::permission_rejected_feedback)
              cwd: (session_cwd_directory session) session_id: session.id
              codemode_timeout: (flag_of ctx "codemode_shell_timeout")
              subagent_join: (flag_of ctx "subagent_join")
              shell: 
-               (crate::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
-                  Platform.Shell.Compat)
+               ( crate_::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
+                  crate::platform::Shell.Compat)
              max_lines: 
                ctx.config_wire.crate::config_wire::tool_output.crate::tool_output::limits
                  .max_lines
@@ -33,16 +33,16 @@ pub fn stream_turn_cont1() -> RtAny {
           authorize: (fun ~url ~save ->
             match
               crate::tool_loop::authorize context
-                (crate::tool_loop::call id: "execute" name: "webfetch" Message.Null)
+                ( crate_::tool_loop::call id: "execute" name: "webfetch" crate::message::Null)
                 action: "webfetch" resources: [ url ] save: (Some save)
             with
             | true -> Ok ()
             | false -> Error ("Permission denied: webfetch")
-            | exception Tool_loop.Blocked_call blocked ->
-                Error (crate::permission::blocked_message blocked)
-            | exception Tool_loop.Corrected_call feedback ->
+            | exception crate::tool_loop::Blocked_call blocked ->
+                Error ( crate_::permission::blocked_message blocked)
+            | exception crate::tool_loop::Corrected_call feedback ->
                 Error ("The user rejected fetching " + url + ": " + feedback)
-            | exception Tool_loop.Declined_call ->
+            | exception crate::tool_loop::Declined_call ->
                 Error crate::permission::permission_rejected_feedback)
           assert_not_denied: (fun ~url redirected_from: _ ->
             let request =
@@ -55,15 +55,15 @@ pub fn stream_turn_cont1() -> RtAny {
                 policy: context.crate::tool_loop::policy
                 saved: !(context.crate::tool_loop::saved) request
             with
-            | Permission.Denied blocked ->
-                Error (crate::permission::blocked_message blocked)
-            | Permission.Allowed | Permission.Asking _ -> Ok ())
+            | crate::permission::Denied blocked ->
+                Error ( crate_::permission::blocked_message blocked)
+            | crate::permission::Allowed | crate::permission::Asking _ -> Ok ())
           api_authorize: (fun ~url ~method_ ~path ->
             /* fetch.ts fetchOpencode: shell rules for the equivalent
                `opencode api` command, saving what shell saves. */
             match
               crate::tool_loop::authorize context
-                (crate::tool_loop::call id: "execute" name: "shell" Message.Null)
+                ( crate_::tool_loop::call id: "execute" name: "shell" crate::message::Null)
                 action: "shell"
                 resources: 
                   [
@@ -73,14 +73,14 @@ pub fn stream_turn_cont1() -> RtAny {
             with
             | true -> Ok ()
             | false -> Error "Permission denied: shell"
-            | exception Tool_loop.Blocked_call blocked ->
-                Error (crate::permission::blocked_message blocked)
-            | exception Tool_loop.Corrected_call feedback ->
+            | exception crate::tool_loop::Blocked_call blocked ->
+                Error ( crate_::permission::blocked_message blocked)
+            | exception crate::tool_loop::Corrected_call feedback ->
                 Error ("The user rejected fetching " + url + ": " + feedback)
-            | exception Tool_loop.Declined_call ->
+            | exception crate::tool_loop::Declined_call ->
                 Error crate::permission::permission_rejected_feedback)
           ();
-        /* bun.ts: Bun.file/Bun.write/Glob through FileAccess +
+        /* bun.ts: crate::bun::File/Bun.write/Glob through FileAccess +
            permission, as the file tools ask. */
         crate::codemode_exec::set_file_authorize host (fun ~action ~path ->
             let cwd = session_directory session ;
@@ -90,14 +90,14 @@ pub fn stream_turn_cont1() -> RtAny {
                 /* Same internal boundary as the file tools: the cwd
                    or the project worktree, not the cwd alone. */
                 project_directory = crate::system_prompt::project_directory cwd;
-                home = (crate::platform::paths::current ()).home;
+                home = ( crate_::platform::paths::current ()).home;
                 environment_id = "local";
                 type_following =
                   (fun absolute ->
                     try
                       match (rt_unix_stat absolute).rt_unix_st_kind with
-                      | Unix.S_DIR -> Some File_access.Directory
-                      | _ -> Some File_access.File
+                      | crate::unix::S_DIR -> Some crate::file_access::Directory
+                      | _ -> Some crate::file_access::File
                     with _ -> None);
                 exists = rt_sys_file_exists;
                 ready = true;
@@ -107,17 +107,17 @@ pub fn stream_turn_cont1() -> RtAny {
             let ask ~action ~resources ~save =
               match
                 crate::tool_loop::authorize context
-                  (crate::tool_loop::call id: "execute"
+                  ( crate_::tool_loop::call id: "execute"
                      name: (if action = "edit" then "write" else "read")
-                     Message.Null)
+                     crate::message::Null)
                   ~action ~resources ~save
               with
               | true -> Ok ()
               | false -> Error ("Permission denied: " + action)
-              | exception Tool_loop.Blocked_call blocked ->
-                  Error (crate::permission::blocked_message blocked)
-              | exception Tool_loop.Corrected_call feedback -> Error feedback
-              | exception Tool_loop.Declined_call ->
+              | exception crate::tool_loop::Blocked_call blocked ->
+                  Error ( crate_::permission::blocked_message blocked)
+              | exception crate::tool_loop::Corrected_call feedback -> Error feedback
+              | exception crate::tool_loop::Declined_call ->
                   Error crate::permission::permission_rejected_feedback
             ;
             match crate::file_access::external_directory_request [ target ] with
@@ -133,7 +133,7 @@ pub fn stream_turn_cont1() -> RtAny {
         (match ctx.plugin_wiring with
          | Some wiring ->
              crate::codemode_exec::set_hooks host
-               (crate::plugin_wiring::codemode_hooks wiring session_id: session.id)
+               ( crate_::plugin_wiring::codemode_hooks wiring session_id: session.id)
          | None -> ());
         rt_hashtbl_replace codemode_hosts session.id host;
         rt_hashtbl_replace codemode_contexts session.id context;
@@ -144,8 +144,8 @@ pub fn stream_turn_cont1() -> RtAny {
         ~agent_id ~model ~emit =
       /* priten auto-follow-up: snapshot the driving prompt kind
          and, only while enabled for this session, tee the final
-         step's events. The tee lets the completion hook settle
-         this turn's final assistant into history before an auto
+         stepRtAny events. The tee lets the completion hook settle
+         this turnRtAny final assistant into history before an auto
          question is added (the caller settles only the last
          step of the whole transport, so recursing without
          settling would lose this answer -- content loss). */
@@ -167,10 +167,10 @@ pub fn stream_turn_cont1() -> RtAny {
         else
           fun event ->
             (match event with
-             | Turn.Step_start _ | Turn.Text_start _ | Turn.Text_delta _
-             | Turn.Text_end _ | Turn.Reasoning_start _
-             | Turn.Reasoning_delta _ | Turn.Reasoning_end _
-             | Turn.Step_finish _ | Turn.Finish _ ->
+             | crate::turn::Step_start _ | crate::turn::Text_start _ | crate::turn::Text_delta _
+             | crate::turn::Text_end _ | crate::turn::Reasoning_start _
+             | crate::turn::Reasoning_delta _ | crate::turn::Reasoning_end _
+             | crate::turn::Step_finish _ | crate::turn::Finish _ ->
                  priten_events = event :: *priten_events
              | _ -> ());
             emit event
@@ -230,8 +230,8 @@ pub fn stream_turn_cont1() -> RtAny {
           model: 
             (if model.crate::message::id = "" then None
              else
-               /* model-policy.ts usesPatch reads the catalog model's id
-                  and modelID; fall back to the selected ref's id. */
+               /* model-policy.ts usesPatch reads the catalog modelRtAny id
+                  and modelID; fall back to the RtRef<selected>RtAny id. */
                match
                  crate::models_catalog::find_model ctx.catalog model.providerID
                    model.id
@@ -243,34 +243,34 @@ pub fn stream_turn_cont1() -> RtAny {
           env_secrets: (flag "env_secrets")
           subagent_join: (flag "subagent_join")
           subagent_description: 
-            (crate::tool_task::subagent::available_description registry: ctx.agents
+            ( crate_::tool_task::subagent::available_description registry: ctx.agents
                selected: agent
-               (crate::tool_task::subagent::description ~wait
+               ( crate_::tool_task::subagent::description ~wait
                   join: (flag "subagent_join") ()))
           delegate: 
-            (not (crate::permission::is_action_denied policy "subagent")
+            (not ( crate_::permission::is_action_denied policy "subagent")
             && crate::tool_task::subagent::depth_reached store: ctx.store
                  limit: (subagent_depth_limit ctx) session
                = None)
           denied_actions: 
             (rt_list_filter
-               (crate::permission::is_action_denied policy)
+               ( crate_::permission::is_action_denied policy)
                (rt_list_map
                   (fun (d : crate::tool_loop::definition) -> d.permission_action)
-                  (crate::tool_loop::registry
+                  ( crate_::tool_loop::registry
                   @ rt_list_map fst (plugin_surface_tools ctx))))
           plugin_tools: (plugin_surface_tools ctx)
           structured_schema: 
             (if mode.agents then
                rt_option_map
                  (fun (output : crate::codemode_exec::output_schema) -> output.json)
-                 (crate::codemode_agents_wire::expected_output session)
+                 ( crate_::codemode_agents_wire::expected_output session)
              else None)
           gates: (namespace_gates session_id: session.crate::session::id ctx)
           artifact_description: 
             (artifact_description_of ctx)
           execute_denied: 
-            (crate::permission::is_action_denied
+            ( crate_::permission::is_action_denied
                (policy_of agent session)
                "execute")
           image: (media_available ctx "image")
@@ -279,9 +279,9 @@ pub fn stream_turn_cont1() -> RtAny {
           decision: (media_models ctx "decision" != [])
           codemode_shell_timeout: (flag "codemode_shell_timeout")
           shell_name: 
-            (crate::platform::shell::name
-               (crate::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
-                  Platform.Shell.Compat))
+            ( crate_::platform::shell::name
+               ( crate_::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
+                  crate::platform::Shell.Compat))
           /* environment.local / local id: a workspace sandbox session
              (workspaceID set) registers neither move/worktree/
              cross-session nor machine/automation. */
@@ -329,7 +329,7 @@ pub fn stream_turn_cont1() -> RtAny {
                    ctx.wired )
                with
                | Some host, Some wired ->
-                   crate::codemode_exec::repl_is_empty host (crate::store_wiring::db wired)
+                   crate::codemode_exec::repl_is_empty host ( crate_::store_wiring::db wired)
                      session_id: session.crate::session::id
                | Some host, None ->
                    /* No database: warm bindings are the whole state. */
@@ -339,9 +339,9 @@ pub fn stream_turn_cont1() -> RtAny {
              ;
              if empty then {
                ignore
-                 (crate::session::add_message session
-                    (crate::message::synthetic
-                       metadata: [ ("notice", Message.String "repl-reset") ]
+                 ( crate_::session::add_message session
+                    ( crate_::message::synthetic
+                       metadata: [ ("notice", crate::message::String "repl-reset") ]
                        description: "Code Mode REPL reset"
                        crate::codemode_exec::empty_notice));
                persist_session ctx session
@@ -350,7 +350,7 @@ pub fn stream_turn_cont1() -> RtAny {
            reminder into the full history put it before the
            compaction checkpoint, where the downstream window
            cut it -- after compaction the model forgot the goal. */
-        let windowed = crate::compaction::window_history (crate::session::history session) ;
+        let windowed = crate::compaction::window_history ( crate_::session::history session) ;
         ( (match goal_of ctx with
            | Some goal ->
                crate::goal_wire::context goal session_id: session.crate::session::id windowed
@@ -358,11 +358,11 @@ pub fn stream_turn_cont1() -> RtAny {
           promoted )
       ;
       let load_history () = fst (load_history_count ()) ;
-      /* Multi-step tool loop (runner/llm.ts): each provider step's
+      /* Multi-step tool loop (runner/llm.ts): each provider stepRtAny
          tool calls settle through Tool_loop (permission asks go to
          the surface [ask]: TUI footer, run noninteractive, serve
          pending reply), settled results emit as tool-result events
-         and feed the next step's history until no continuation.
+         and feed the next stepRtAny history until no continuation.
          Without this the turn ended at the first tool call and the
          UI sat on the running tool row forever. */
       let hooks =
@@ -401,11 +401,11 @@ pub fn stream_turn_cont1() -> RtAny {
            plus the same step again as the live tail -- the duplicate
            block that lingered for the whole next-step TTFT and then
            vanished (ghost duplicate, user screenshot 2026-12-24).
-           The original creates the next step's assistant message at
+           The original creates the next stepRtAny assistant message at
            step start, so the boundary is its step-start point; the
            first step stays lazy so a model-resolution failure prints
            no header. */
-        if boundary then emit (Turn.Step_start { index = step });
+        if boundary then emit (crate::turn::Step_start { index = step });
         /* Step boundary after the first: a compaction control
            admitted during the previous step, and the auto check,
            own this boundary before the model runs again. */
@@ -434,7 +434,7 @@ pub fn stream_turn_cont1() -> RtAny {
         match boundary_error with
         | Some error ->
             stash_turn_error session.crate::session::id error;
-            Error (crate::session_runner::provider_error error)
+            Error ( crate_::session_runner::provider_error error)
         | None ->
         /* runner/llm.ts recordStep: the session.experimental.step hook
            runs before each model step, ahead of the input that step
@@ -446,7 +446,7 @@ pub fn stream_turn_cont1() -> RtAny {
            started work after idle (step 1 of this turn; a steer batch
            resets the allowance below without making its step first, as
            in the original). The boundary auto-compaction above already
-           ran, so this also covers the original's repeat after an
+           ran, so this also covers the originalRtAny repeat after an
            in-step compaction. The goal reminder keeps riding
            session/context (Goal_wire.context in load_history_count);
            this hook is for external plugins. A hook failure keeps the
@@ -457,18 +457,18 @@ pub fn stream_turn_cont1() -> RtAny {
            when crate::plugin_wiring::has_hook_point wiring domain: "session"
                   name: "experimental.step" -> (
              let event =
-               Json.Object
+               crate::json::Object
                  ([
-                    ("sessionID", Json.String session.crate::session::id);
-                    ("first", Json.Bool (step = 1));
-                    ("messages", Json.Array []);
+                    ("sessionID", crate::json::String session.crate::session::id);
+                    ("first", crate::json::Bool (step = 1));
+                    ("messages", crate::json::Array []);
                   ]
                  /* generic: child sessions (subagent/swarm worker)
                     name their parent so per-conversation plugins
                     can tell a worker step from a main-session step */
                  @
                  match session.crate::session::parentID with
-                 | Some parent -> [ ("parentID", Json.String parent) ]
+                 | Some parent -> [ ("parentID", crate::json::String parent) ]
                  | None -> [])
              ;
              match
@@ -481,7 +481,7 @@ pub fn stream_turn_cont1() -> RtAny {
                  if recorded != [] then {
                    rt_list_iter
                      (fun message ->
-                       ignore (crate::session::add_message session message))
+                       ignore ( crate_::session::add_message session message))
                      recorded;
                    persist_session ctx session
                  })
@@ -538,14 +538,14 @@ pub fn stream_turn_cont1() -> RtAny {
         let output_started = ref false in
         let emit_step event =
           (match event with
-           | Turn.Text_start _ | Turn.Reasoning_start _
-           | Turn.Tool_input_start _ | Turn.Tool_input_error _
-           | Turn.Tool_call _ ->
+           | crate::turn::Text_start _ | crate::turn::Reasoning_start _
+           | crate::turn::Tool_input_start _ | crate::turn::Tool_input_error _
+           | crate::turn::Tool_call _ ->
                output_started = true
            | _ -> ());
           if not *step_started then {
             step_started = true;
-            emit (Turn.Step_start { index = step })
+            emit (crate::turn::Step_start { index = step })
           };
           events = event :: *events;
           emit event
@@ -574,9 +574,9 @@ pub fn stream_turn_cont1() -> RtAny {
                   crate::runner_routing::stream on_event: emit_step
                     (runner_config ~session ~tools ctx)
                     { request with attempt; history }
-                with Provider_transport.Interrupted_stream ->
+                with crate::provider_transport::Interrupted_stream ->
                   Error
-                    (crate::session_runner::provider_error
+                    ( crate_::session_runner::provider_error
                        {
                          crate::message::type_ = "aborted";
                          message = "Step interrupted";
@@ -592,19 +592,19 @@ pub fn stream_turn_cont1() -> RtAny {
                     retry loop, not a success the caller settles
                     unretried. Content-filter keeps its settle path
                     below. */
-                 match crate::turn::complete (crate::turn::fold (rt_list_rev *events)) with
+                 match crate::turn::complete ( crate_::turn::fold (rt_list_rev, events)) with
                  | Error message ->
                      Error
-                       (crate::session_runner::provider_error retryable: true
+                       ( crate_::session_runner::provider_error retryable: true
                           {
                             crate::message::type_ = "incomplete-stream";
                             message;
                             status = None;
                             retryAfterMs = None; response_body = None;
                           })
-                 | Ok turn when turn.finish.reason = Turn.Unknown ->
+                 | Ok turn when turn.finish.reason = crate::turn::Unknown ->
                      Error
-                       (crate::session_runner::provider_error retryable: true
+                       ( crate_::session_runner::provider_error retryable: true
                           {
                             crate::message::type_ = "incomplete-stream";
                             message =
@@ -652,7 +652,7 @@ pub fn stream_turn_cont1() -> RtAny {
                     with
                     | exception Retry_refresh_failed message ->
                         Error
-                          (crate::session_runner::provider_error
+                          ( crate_::session_runner::provider_error
                              {
                                crate::message::type_ = "provider.auth";
                                message;
@@ -669,22 +669,22 @@ pub fn stream_turn_cont1() -> RtAny {
                                Step_finish/Step_start pair below. */
                             let partial =
                               crate::message::assistant agent: agent_id ~model
-                                time_completed: (crate::message::now_ms ())
+                                time_completed: ( crate_::message::now_ms ())
                                 finish: "error"
                                 error: (session_error error.error)
-                                (crate::message::fail_unsettled_tools
-                                   (crate::turn::content
-                                      (crate::turn::fold (rt_list_rev *events))))
+                                ( crate_::message::fail_unsettled_tools
+                                   ( crate_::turn::content
+                                      ( crate_::turn::fold (rt_list_rev, events))))
                             in
-                            ignore (crate::session::add_message session partial);
+                            ignore ( crate_::session::add_message session partial);
                             persist_session ctx session;
                             emit
-                              (Turn.Step_finish
+                              (crate::turn::Step_finish
                                  {
                                    index = step;
                                    finish =
                                      {
-                                       crate::turn::reason = Turn.Error;
+                                       crate::turn::reason = crate::turn::Error;
                                        detail =
                                          Some error.crate::session_runner::error.message;
                                        raw = None;
@@ -709,7 +709,7 @@ pub fn stream_turn_cont1() -> RtAny {
                            the retry wait, instead of painting the
                            partial twice for the whole delay. */
                         if fresh_assistant then {
-                          emit (Turn.Step_start { index = step });
+                          emit (crate::turn::Step_start { index = step });
                           step_started = true
                         };
                         /* runner/llm.ts Retry wait: an interrupt during
@@ -730,7 +730,7 @@ pub fn stream_turn_cont1() -> RtAny {
                           attempt_loop (attempt + 1) history
                         else
                           Error
-                            (crate::session_runner::provider_error
+                            ( crate_::session_runner::provider_error
                                {
                                  crate::message::type_ = "aborted";
                                  message = "Step interrupted";
@@ -746,12 +746,12 @@ pub fn stream_turn_cont1() -> RtAny {
         match attempt_loop 1 history with
         | Error _ as error -> error
         | Ok _ -> (
-            match crate::turn::complete (crate::turn::fold (rt_list_rev *events)) with
+            match crate::turn::complete ( crate_::turn::fold (rt_list_rev, events)) with
             | Error message ->
                 /* step.ts: no terminal finish is an incomplete-stream
                    provider failure, never a silent success. */
                 Error
-                  (crate::session_runner::provider_error retryable: true
+                  ( crate_::session_runner::provider_error retryable: true
                      {
                        crate::message::type_ = "incomplete-stream";
                        message;
@@ -759,13 +759,13 @@ pub fn stream_turn_cont1() -> RtAny {
                        retryAfterMs = None; response_body = None;
                      })
             | Ok turn
-              when turn.finish.reason = Turn.Content_filter
-                   || turn.finish.reason = Turn.Unknown ->
+              when turn.finish.reason = crate::turn::Content_filter
+                   || turn.finish.reason = crate::turn::Unknown ->
                 /* step.ts: content-filter / unknown finish never run
                    tools; unsettled calls settle interrupted and the
                    step fails (unknown is incomplete-stream). */
                 let error : crate::message::error =
-                  if turn.finish.reason = Turn.Content_filter then
+                  if turn.finish.reason = crate::turn::Content_filter then
                     {
                       type_ = "provider.content-filter";
                       message =
@@ -789,11 +789,11 @@ pub fn stream_turn_cont1() -> RtAny {
                      (Message.assistant ~agent:agent_id ~model
                         ~time_completed:(Message.now_ms ()) ~finish:"error"
                         error: (session_error error)
-                        (crate::message::fail_unsettled_tools turn.content)));
+                        ( crate_::message::fail_unsettled_tools turn.content)));
                 persist_session ctx session;
                 Error
-                  (crate::session_runner::provider_error
-                     retryable: (turn.finish.reason = Turn.Unknown)
+                  ( crate_::session_runner::provider_error
+                     retryable: (turn.finish.reason = crate::turn::Unknown)
                      error)
             | Ok turn ->
                 let structured =
@@ -814,7 +814,7 @@ pub fn stream_turn_cont1() -> RtAny {
                     cwd: (session_cwd_directory session)
                     location: (session_directory session)
                     project_directory: 
-                      (crate::system_prompt::project_directory
+                      ( crate_::system_prompt::project_directory
                          (session_directory session))
                     subagent_join: (flag "subagent_join")
                     codemode_shell_timeout: (flag "codemode_shell_timeout")
@@ -831,7 +831,7 @@ pub fn stream_turn_cont1() -> RtAny {
                       rt_mutex_lock progress_mutex;
                       rt_hashtbl_replace progress_by_id id metadata;
                       rt_mutex_unlock progress_mutex;
-                      emit (Turn.Tool_progress { id; metadata }))
+                      emit (crate::turn::Tool_progress { id; metadata }))
                     question_ask: hooks.question_ask
                     subagent_handler: hooks.subagent_handler
                     websearch_handler: hooks.websearch_handler
@@ -850,7 +850,7 @@ pub fn stream_turn_cont1() -> RtAny {
                     tool_output: ctx.config_wire.crate::config_wire::tool_output
                     shell_select: ctx.config_wire.crate::config_wire::shell
                     agent_id: agent.crate::agent::id
-                    home: (crate::platform::paths::current ()).home
+                    home: ( crate_::platform::paths::current ()).home
                     simulated_tools: 
                       (simulated_permission_list simulated_tools)
                     simulated_handler: 

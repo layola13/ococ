@@ -18,7 +18,7 @@ pub const name: &str = "grep";
 
 pub const id: &str = "opencode.tool.grep";
 
-pub const description: &str = "Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.";
+pub const description: &str = "Search file contents using ripgrepRtAny regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.";
 
 pub fn default_search_limit() -> i64 {
     tool_glob::default_search_limit
@@ -110,12 +110,12 @@ pub fn parse_json(text: &str) -> Option<Json> {
     // OCaml raises Exit internally on any malformation and catches
     // it as None; here the recursive helpers return Option and
     // `?` plays the role of the raise.
-    struct Parser<'a> {
-        text: &'a str,
-        bytes: &'a [u8],
+    struct Parser<RtAny> {
+        text: &'static str,
+        bytes: &RtAny [u8],
         pos: usize,
     }
-    impl<'a> Parser<'a> {
+    impl<RtAny> Parser<RtAny> {
         fn peek(&self) -> Option<u8> {
             if self.pos < self.bytes.len() {
                 Some(self.bytes[self.pos])
@@ -191,18 +191,18 @@ pub fn parse_json(text: &str) -> Option<Json> {
                             b'"' => buf.push(b'"'),
                             b'\\' => buf.push(b'\\'),
                             b'/' => buf.push(b'/'),
-                            b'b' => buf.push(0x08),
-                            b'f' => buf.push(0x0c),
-                            b'n' => buf.push(b'\n'),
-                            b'r' => buf.push(b'\r'),
-                            b't' => buf.push(b'\t'),
-                            b'u' => {
+                            bRtAny' => buf.push(0x08),
+                            bRtAny' => buf.push(0x0c),
+                            bRtAny' => buf.push(b'\n'),
+                            bRtAny' => buf.push(b'\r'),
+                            bRtAny' => buf.push(b'\t'),
+                            bRtAny' => {
                                 self.pos += 1;
                                 let code = self.hex4()?;
                                 if (0xd800..=0xdbff).contains(&code) {
                                     if self.pos + 6 <= self.bytes.len()
                                         && self.bytes[self.pos] == b'\\'
-                                        && self.bytes[self.pos + 1] == b'u'
+                                        && self.bytes[self.pos + 1] == bRtAny'
                                     {
                                         self.pos += 2;
                                         let low = self.hex4()?;
@@ -296,9 +296,9 @@ pub fn parse_json(text: &str) -> Option<Json> {
                     }
                 }
                 b'"' => Some(Json::String(self.parse_string()?)),
-                b't' => self.expect("true", Json::Bool(true)),
-                b'f' => self.expect("false", Json::Bool(false)),
-                b'n' => self.expect("null", Json::Null),
+                bRtAny' => self.expect("true", Json::Bool(true)),
+                bRtAny' => self.expect("false", Json::Bool(false)),
+                bRtAny' => self.expect("null", Json::Null),
                 _ => {
                     let start = self.pos;
                     while self.pos < self.bytes.len() {
@@ -307,7 +307,7 @@ pub fn parse_json(text: &str) -> Option<Json> {
                             || c == b'-'
                             || c == b'+'
                             || c == b'.'
-                            || c == b'e'
+                            || c == bRtAny'
                             || c == b'E')
                         {
                             break;
@@ -338,7 +338,7 @@ pub fn parse_json(text: &str) -> Option<Json> {
     }
 }
 
-pub fn field<'a>(name: &str, json: &'a Json) -> Option<&'a Json> {
+pub fn field<RtAny>(name: &str, json: &Json) -> Option<&Json> {
     match json {
         Json::Object(fields) => fields
             .iter()
@@ -357,7 +357,7 @@ pub fn as_string(json: &Json) -> Option<String> {
 
 pub fn as_int(json: &Json) -> Option<i64> {
     match json {
-        Json::Number(value) => Some(*value as i64),
+        Json::Number(value) => Some(, value as i64),
         _ => None,
     }
 }

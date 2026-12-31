@@ -9,10 +9,10 @@ pub type RtAny = String;
    - packages/schema/src/config/plugin.ts: a configured plugin is a
      string or { package, options? } where options is a string-keyed
      record of unknown values.
-   - packages/schema/src/plugin.ts: Plugin.Info { id?, source,
+   - packages/schema/src/plugin.ts: crate::plugin::Info { id?, source,
      features, state }; source builtin/package/local/sdk; state
      active or failed { error, ref? }; event plugin.updated.
-   - packages/core/src/config/plugin/source.ts: string entries
+   - packages/core/src/config/plugin/source.ts: String entries
      starting with "-" are remove operations ("-" alone is an error),
      "./" "../" resolve against the config file directory, "file://"
      is unwrapped, discovered plugins come first and explicit config
@@ -51,7 +51,7 @@ pub type RtAny = String;
 
 pub enum Entry {
     Spec(String),
-    Entry({ package : String; options : (String * Json) list }),
+    Entry { package: String, options: Vec<(String, Json)> },
 }
 
 // RT-TODO: compile-loop fix: function pattern match
@@ -60,15 +60,15 @@ pub fn entry_target() -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: match arms/application, object
-pub fn decode_entry(value: Json) -> (entry, String) result {
+pub fn decode_entry(value: Json) -> Result<entry, String> {
       match value with
-      | Json.String s -> Ok (Spec s)
-      | Json.Object fields -> (
+      | crate::json::String s -> Ok (Spec s)
+      | crate::json::Object fields -> (
           match rt_list_assoc_opt "package" fields with
-          | Some (Json.String package) -> (
+          | Some (crate::json::String package) -> (
               match rt_list_assoc_opt "options" fields with
               | None -> Ok (Entry { package; options = [] })
-              | Some (Json.Object options) -> Ok (Entry { package; options })
+              | Some (crate::json::Object options) -> Ok (Entry { package; options })
               | Some _ -> Error "options must be an object")
           | _ -> Error "package must be a string")
       | _ -> Error "plugin entry must be a string or an object"
@@ -77,7 +77,7 @@ pub fn decode_entry(value: Json) -> (entry, String) result {
 /* Invalid entries are dropped with a diagnostic, matching how config
    decoding treats invalid fields elsewhere; valid ones keep order. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn decode_entries(values: Json.Vec<t>) -> Vec<entry> * Vec<String> {
+pub fn decode_entries(values: Vec<t>) -> (Vec<entry>, Vec<String>) {
       let entries, diagnostics =
         rt_list_fold_left
           (fun (entries, diagnostics) value ->
@@ -90,7 +90,7 @@ pub fn decode_entries(values: Json.Vec<t>) -> Vec<entry> * Vec<String> {
 }
 
 // RT-TODO: compile-loop fix: match arms/application
-pub fn entries_of_config(config: Config) -> Vec<entry> * Vec<String> {
+pub fn entries_of_config(config: Config) -> (Vec<entry>, Vec<String>) {
       match config.crate::config::plugins with
       | None -> ([], [])
       | Some values -> decode_entries values
@@ -99,22 +99,22 @@ pub fn entries_of_config(config: Config) -> Vec<entry> * Vec<String> {
 // RT-TODO: compile-loop fix: cons/list pattern, function pattern match
 pub fn entry_to_json() -> RtAny {
      function
-      | Spec s -> Json.String s
+      | Spec s -> crate::json::String s
       | Entry { package; options } ->
-          Json.Object
-            (("package", Json.String package)
-            :: (if options = [] then [] else [ ("options", Json.Object options) ]))
+          crate::json::Object
+            (("package", crate::json::String package)
+            :: (if options = [] then [] else [ ("options", crate::json::Object options) ]))
 }
 
 /* --- operations (core/config/plugin/source.ts parse) --- */
 
 pub enum Operation {
-    Add({ target : String; options : (String * Json) list }),
+    Add { target: String, options: Vec<(String, Json)> },
     Remove(String),
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn operation_of_entry(entry: entry) -> (operation, String) result {
+pub fn operation_of_entry(entry: entry) -> Result<operation, String> {
       match entry with
       | Entry { package; options } -> Ok (Add { target = package; options })
       | Spec s ->
@@ -167,9 +167,9 @@ pub fn apply_operations(operations: Vec<operation>) -> Vec<operation> {
       rt_list_rev kept
 }
 
-/* Entries that never name a loadable plugin in list/inventory:
+/* Entries that never name a loadable plugin Vec<in>/inventory:
    remove operations, "*", "<prefix>.*" wildcards and builtin
-   "opencode.*" ids are skipped (cli plugin list/inventory). */
+   "opencode.*" ids are skipped (cli Vec<plugin>/inventory). */
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn is_skipped_target(target: RtAny) -> RtAny {
       rt_string_starts_with prefix: "-" target
@@ -211,14 +211,14 @@ pub fn discover_in(directory: String) -> Vec<String> {
       rt_list_filter
         (fun target ->
           match rt_unix_lstat target with
-          | exception Unix.Unix_error _ -> false
-          | { rt_unix_st_kind = Unix.S_REG; _ } -> has_source_extension target
-          | { rt_unix_st_kind = Unix.S_DIR; _ } -> true
-          | { rt_unix_st_kind = Unix.S_LNK; _ } -> (
+          | exception crate::unix::Unix_error _ -> false
+          | { rt_unix_st_kind = crate::unix::S_REG; _ } -> has_source_extension target
+          | { rt_unix_st_kind = crate::unix::S_DIR; _ } -> true
+          | { rt_unix_st_kind = crate::unix::S_LNK; _ } -> (
               match rt_unix_stat target with
-              | exception Unix.Unix_error _ -> false
-              | { rt_unix_st_kind = Unix.S_REG; _ } -> has_source_extension target
-              | { rt_unix_st_kind = Unix.S_DIR; _ } -> true
+              | exception crate::unix::Unix_error _ -> false
+              | { rt_unix_st_kind = crate::unix::S_REG; _ } -> has_source_extension target
+              | { rt_unix_st_kind = crate::unix::S_DIR; _ } -> true
               | _ -> false)
           | _ -> false)
         children
@@ -301,7 +301,7 @@ pub fn resolve_file(path: RtAny) -> RtAny {
       else None
 }
 
-/* A file (above) or a directory's index file, as Bun.resolveSync
+/* A file (above) or a directoryRtAny index file, as Bun.resolveSync
    resolves directory specifiers. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn resolve_path(path: RtAny) -> RtAny {
@@ -328,12 +328,12 @@ pub fn package_manifest(directory: RtAny) -> RtAny {
               (fun () -> crate::in_channel::input_all channel)
           ;
           (match crate::json::parse text with
-          | Ok (Json.Object _ as value) -> Some value
+          | Ok (crate::json::Object _ as value) -> Some value
           | _ -> None)
 }
 
 /* Node/Bun exports-map resolution for a self-referencing package
-   (host.ts resolve via resolveModule: Bun.resolveSync / Node
+   (host.ts resolve via resolveModule: crate::bun::Resolvesync / Node
    import.meta.resolve from the package directory). Conditions the
    runtime offers, in the order the map lists them: bun, node,
    import, default. "types"/"require" never match an ESM import.
@@ -363,7 +363,7 @@ pub fn substitute_capture(capture: RtAny, target: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments
 pub fn resolve_export_target(directory: RtAny, capture: RtAny) -> RtAny {
      function
-      | Json.String target ->
+      | crate::json::String target ->
           if not (rt_string_starts_with prefix: "./" target) then None
           else
             let target = substitute_capture capture target ;
@@ -373,9 +373,9 @@ pub fn resolve_export_target(directory: RtAny, capture: RtAny) -> RtAny {
             ;
             if rt_sys_file_exists path && not (rt_sys_is_directory path) then Some path
             else None
-      | Json.Array targets ->
+      | crate::json::Array targets ->
           rt_list_find_map (resolve_export_target directory capture) targets
-      | Json.Object conditions ->
+      | crate::json::Object conditions ->
           rt_list_find_map
             (fun (condition, target) ->
               if rt_list_mem condition export_conditions then
@@ -437,9 +437,9 @@ pub fn match_map_key(fields: RtAny, key: RtAny) -> RtAny {
 pub fn resolve_exports(directory: RtAny, exports: RtAny, subpath: RtAny) -> RtAny {
       let key = if subpath = "" then "." else "./" + subpath ;
       match exports with
-      | Json.String _ | Json.Array _ ->
+      | crate::json::String _ | crate::json::Array _ ->
           if key = "." then resolve_export_target directory None exports else None
-      | Json.Object fields ->
+      | crate::json::Object fields ->
           if
             rt_list_exists
               (fun (name, _) -> rt_string_starts_with prefix: "./" name || name = ".")
@@ -455,9 +455,9 @@ pub fn resolve_exports(directory: RtAny, exports: RtAny, subpath: RtAny) -> RtAn
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn exports_declares(exports: RtAny, subpath: RtAny) -> RtAny {
       match exports with
-      | Json.Object fields ->
+      | crate::json::Object fields ->
           rt_list_exists
-            (fun (name, value) -> name = "./" + subpath && value != Json.Null)
+            (fun (name, value) -> name = "./" + subpath && value != crate::json::Null)
             fields
       | _ -> false
 }
@@ -476,7 +476,7 @@ pub fn exports_declares(exports: RtAny, subpath: RtAny) -> RtAny {
 
 /* The package scope of a directory: nearest ancestor holding a
    package.json, never escaping through a node_modules segment
-   (Node's package-scope lookup). */
+   (NodeRtAny package-scope lookup). */
 pub fn package_scope(directory: RtAny) -> RtAny {
       let go directory =
         if rt_filename_basename directory = "node_modules" then None
@@ -491,15 +491,15 @@ pub fn package_scope(directory: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn manifest_string(manifest: RtAny, key: RtAny) -> RtAny {
-      match rt_option_bind manifest (crate::json::find key) with
-      | Some (Json.String value) when value != "" -> Some value
+      match rt_option_bind manifest ( crate_::json::find key) with
+      | Some (crate::json::String value) when value != "" -> Some value
       | _ -> None
 }
 
 /* Root entry of a package without exports, as Bun.resolveSync
    (util/src/runtime/import.bun.ts, the resolveModule host.ts
    calls) reads the legacy fields at runtime: "main" first, then
-   an implicit index file, then "module" -- Bun's runtime resolver
+   an implicit index file, then "module" -- BunRtAny runtime resolver
    does not prefer the module field, it only falls back to it when
    neither main nor index is present. The "browser" field is a
    bundler/browser-target remap and is ignored at runtime, in both
@@ -532,7 +532,7 @@ pub fn main_entrypoint(directory: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn resolve_package_directory(directory: RtAny, subpath: RtAny) -> RtAny {
       let manifest = package_manifest directory ;
-      match rt_option_bind manifest (crate::json::find "exports") with
+      match rt_option_bind manifest ( crate_::json::find "exports") with
       | Some exports -> resolve_exports directory exports subpath
       | None ->
           if subpath = "" then main_entrypoint directory
@@ -555,7 +555,7 @@ pub fn split_bare_specifier(specifier: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
 pub fn resolve_import_target(package_directory: RtAny, capture: RtAny) -> RtAny {
      function
-      | Json.String target ->
+      | crate::json::String target ->
           let target = substitute_capture capture target ;
           if
             rt_string_starts_with prefix: "./" target
@@ -570,9 +570,9 @@ pub fn resolve_import_target(package_directory: RtAny, capture: RtAny) -> RtAny 
             /* An imports target may itself be a bare specifier, resolved
                from the package that declares it. */
             resolve_module from_directory: package_directory target
-      | Json.Array targets ->
+      | crate::json::Array targets ->
           rt_list_find_map (resolve_import_target ~package_directory capture) targets
-      | Json.Object conditions ->
+      | crate::json::Object conditions ->
           rt_list_find_map
             (fun (condition, target) ->
               if rt_list_mem condition export_conditions then
@@ -582,15 +582,15 @@ pub fn resolve_import_target(package_directory: RtAny, capture: RtAny) -> RtAny 
       | _ -> None
 
     /* "#imports" of the enclosing package.json: exact and pattern keys,
-       condition objects and array fallbacks, like exports; targets may
+       condition objects Vec<and> fallbacks, like exports; targets may
        be "./", "../", absolute or bare specifiers. */
     and resolve_imports ~from_directory specifier =
       match package_scope from_directory with
       | None -> None
       | Some package_directory -> (
           let manifest = package_manifest package_directory ;
-          match rt_option_bind manifest (crate::json::find "imports") with
-          | Some (Json.Object fields) ->
+          match rt_option_bind manifest ( crate_::json::find "imports") with
+          | Some (crate::json::Object fields) ->
               rt_option_bind (match_map_key fields specifier)
                 (fun (capture, target) ->
                   resolve_import_target ~package_directory capture target)
@@ -612,14 +612,14 @@ pub fn resolve_import_target(package_directory: RtAny, capture: RtAny) -> RtAny 
                 if manifest_string manifest "name" = Some package then
                   rt_option_map
                     (fun exports -> resolve_exports scope exports subpath)
-                    (rt_option_bind manifest (crate::json::find "exports"))
+                    (rt_option_bind manifest ( crate_::json::find "exports"))
                 else None
             | None -> None
           ;
           match self_reference with
           | Some resolved -> resolved
           | None ->
-              /* node_modules upward: each ancestor's node_modules, never
+              /* node_modules upward: each ancestorRtAny node_modules, never
                  node_modules/node_modules. The first package directory
                  found decides, even when the subpath is missing inside
                  it; lookup does not continue past it. */
@@ -727,11 +727,11 @@ pub fn resolve_entrypoints(name: RtAny, arg1: RtAny /* pattern: os_type = Sys.os
       ;
       let manifest = package_manifest directory ;
       let manifest_name =
-        match rt_option_bind manifest (crate::json::find "name") with
-        | Some (Json.String name) -> Some name
+        match rt_option_bind manifest ( crate_::json::find "name") with
+        | Some (crate::json::String name) -> Some name
         | _ -> None
       ;
-      let exports = rt_option_bind manifest (crate::json::find "exports") ;
+      let exports = rt_option_bind manifest ( crate_::json::find "exports") ;
       let package =
         match name with
         | Some _ as name -> name
@@ -827,7 +827,7 @@ pub fn package_name(directory: RtAny) -> RtAny {
           (match crate::json::parse text with
           | Ok value -> (
               match crate::json::find "name" value with
-              | Some (Json.String name) when name != "" -> Some name
+              | Some (crate::json::String name) when name != "" -> Some name
               | _ -> None)
           | Error _ -> None)
 }
@@ -848,12 +848,12 @@ pub fn package_id(name: RtAny, directory: RtAny) -> RtAny {
 
 pub enum Source {
     Builtin,
-    Package({
-      target : String;
-      version : Option<String>;
-      outdated : bool;
-      updating : bool;
-    }),
+    Package {
+      target: String,
+      version: Option<String>,
+      outdated: bool,
+      updating: bool,
+    },
     Local(String),
     Sdk,
 }
@@ -869,7 +869,7 @@ pub fn no_features() -> RtAny {
      { server = false; tui = false; rpc = false; gui = false }
 }
 
-/* Plugin.Info features from resolved entrypoints (host.ts):
+/* crate::plugin::Info features from resolved entrypoints (host.ts):
    a part exists iff its entrypoint resolved. */
 pub fn features_of_entrypoints(entrypoints: entrypoints) -> RtAny {
       {
@@ -882,7 +882,7 @@ pub fn features_of_entrypoints(entrypoints: entrypoints) -> RtAny {
 
 pub enum State {
     Active,
-    Failed({ error : String; ref_ : Option<String> }),
+    Failed { error: String, ref_: Option<String> },
 }
 
 pub struct Info {

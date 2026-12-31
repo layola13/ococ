@@ -195,7 +195,7 @@ pub fn split_elapsed(started_at: f64, now: f64) -> String {
         None => "".to_string(),
         Some(started) => {
             let mut secs = std::cmp::max(0, ((((now - started))) as i64));
-            if (secs < 60) { format!(" {}s", secs) } else { format!(" {}m{:02}s", ((secs / 60)), (secs(mod, 60))) }
+            if (secs < 60) { format!(" {}s", secs) } else { format!(" {}m{:02}s", ((secs / 60)), ((secs % 60))) }
         },
     }
 }

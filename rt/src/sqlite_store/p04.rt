@@ -9,25 +9,19 @@ use super::*;
 //   output text, a different uri, ...) replaced the old item;
 //   the old item's unknown fields are not its own. 
 pub fn replaced_item(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature types for replaced_item
-      match (old_json, new_json) /*record*/ {
-      crate::message::Message::Object(old_fields), crate::message::Message::Object(new_fields) => { 
-          rt_list_exists
-            (|(name, value)|
+      match (old_json, new_json) {
+      (crate::message::Message::Object(old_fields), crate::message::Message::Object(new_fields)) => {
+          rt_list_exists((|(name, value)|
               rt_list_mem(name, known_schema_keys)
-              && (!(rt_list_mem(name, container_schema_keys)))
-              && (!(rt_list_mem(name, opaque_record_keys)))
-              &&
-              match rt_list_assoc_opt(name, old_fields) {
-              Some(old_value) => { old_value != value
-              } /*close-arm*/
-              None => { false)
-              } /*close-arm*/
-              } /*close-match*/
-            new_fields
-      } /*close-arm*/
-      _ => { false
-      } /*close-arm*/
-      } /*close-match*/
+              && !(rt_list_mem(name, container_schema_keys))
+              && !(rt_list_mem(name, opaque_record_keys))
+              && match rt_list_assoc_opt(name, old_fields) {
+              Some(old_value) => { old_value != value }
+              None => { false }
+              }), new_fields)
+      }
+      _ => { false }
+      }
 }
 
 // The old array item a new item may merge unknown fields from:
@@ -35,74 +29,58 @@ pub fn replaced_item(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature
 //   fields), else the same-index item only when that item is
 //   also id-less and was not replaced. 
 pub fn array_old_match(old_items: RtTodo, index: i64, new_item: RtTodo) { // RT-TODO: signature types for array_old_match
-      match json_string_field("id", new_item) /*record*/ {
-      Some(id) => { 
-          rt_list_find_opt
-            (|old_item|
+      match json_string_field("id", new_item) {
+      Some(id) => {
+          rt_list_find_opt((|old_item|
               json_string_field("id", old_item) == Some(id)
-              && !(identity_mismatch(old_item, new_item)))
-            old_items
-      } /*close-arm*/
-      None => { (
+              && !(identity_mismatch(old_item, new_item))), old_items)
+      }
+      None => {
           match rt_list_nth_opt(old_items, index) {
           Some(old_item)
-            when json_string_field("id", old_item) == None
-                 && (!(identity_mismatch(old_item, new_item)))
-                 && !(replaced_item(old_item, new_item)) ->
+            if json_string_field("id", old_item) == None
+                 && !(identity_mismatch(old_item, new_item))
+                 && !(replaced_item(old_item, new_item)) => {
               Some(old_item)
-          } /*close-arm*/
-          _ => { None)
-          } /*close-arm*/
-          } /*close-match*/
-      } /*close-arm*/
-      } /*close-match*/
+          }
+          _ => { None }
+          }
+      }
+      }
 }
 
 pub fn merge_unknown(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature types for merge_unknown
-      match (old_json, new_json) /*record*/ {
-      crate::message::Message::Object(old_fields), crate::message::Message::Object(new_fields) => { 
+      match (old_json, new_json) {
+      (crate::message::Message::Object(old_fields), crate::message::Message::Object(new_fields)) => {
           if identity_mismatch(old_json, new_json) { new_json
           } else {
             let merged =
-              rt_list_map
-                (|(name, value)|
+              rt_list_map((|(name, value)|
                   match rt_list_assoc_opt(name, old_fields) {
                   Some(old_value)
-                    when rt_list_mem(name, known_schema_keys)
-                         && !(rt_list_mem(name, opaque_record_keys)) ->
+                    if rt_list_mem(name, known_schema_keys)
+                         && !(rt_list_mem(name, opaque_record_keys)) => {
                       (name, merge_unknown(old_value, value))
-                  } /*close-arm*/
-                  _ => { (name, value))
-                  } /*close-arm*/
-                  } /*close-match*/
-                new_fields
-    ;
+                  }
+                  _ => { (name, value) }
+                  }), new_fields);
             let carried =
-              rt_list_filter
-                (|(name, _)|
-                  (!(rt_list_mem_assoc(name, new_fields)))
-                  && !(rt_list_mem(name, known_schema_keys)))
-                old_fields
-    ;
-            crate::message::Message::Object((merged + /*@*/ carried))
-          } /*close-if*/
-      } /*close-arm*/
-      crate::message::Message::Array(old_items), crate::message::Message::Array(new_items)
-        when rt_list_length(new_items) >= rt_list_length(old_items) ->
-          crate::message::Message::Array
-            (rt_list_mapi
-               (|index, item|
+              rt_list_filter((|(name, _)|
+                  !(rt_list_mem_assoc(name, new_fields))
+                  && !(rt_list_mem(name, known_schema_keys))), old_fields);
+            crate::message::Message::Object({ let mut __v = merged; __v.extend(carried); __v })
+          }
+      }
+      (crate::message::Message::Array(old_items), crate::message::Message::Array(new_items))
+        if rt_list_length(new_items) >= rt_list_length(old_items) => {
+          crate::message::Message::Array(rt_list_mapi((|index, item|
                  match array_old_match(old_items, index, item) {
-                 Some(old_item) => { merge_unknown(old_item, item)
-                 } /*close-arm*/
-                 None => { item)
-                 } /*close-arm*/
-                 } /*close-match*/
-               new_items)
-      } /*close-arm*/
-      _, new_json => { new_json
-      } /*close-arm*/
-      } /*close-match*/
+                 Some(old_item) => { merge_unknown(old_item, item) }
+                 None => { item }
+                 }), new_items))
+      }
+      (_, new_json) => { new_json }
+      }
 }
 
 // Merge each new part with the old part that is the same
@@ -114,108 +92,91 @@ pub fn merge_unknown(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature
 //   matches nothing and inherits nothing. 
 pub fn merge_old_parts(old_parts: RtTodo, new_parts: RtTodo) { // RT-TODO: signature types for merge_old_parts
       let remaining =
-        Box::new(rt_list_mapi((|ordinal, part| (ordinal, part)), old_parts))
-    ;
-      let take = |predicate|
-        let go = |before| match __arg /*record*/ { /*function*/
-          [] => { None
-          } /*close-arm*/
-          ((_, part) as entry) /*::*/ + rest => { 
-              if predicate entry { {
-                *remaining = crate::list::rev_append(before, rest),
+        Box::new(rt_list_mapi((|ordinal, part| (ordinal, part)), old_parts));
+      let take = |predicate| {
+        fn go(before: Vec<String>, __arg: Vec<String>) {
+          match __arg {
+          [] => { None }
+          [((_, part) as entry), rest @ ..] => {
+              if predicate(entry) {
+                *remaining = crate::list::rev_append(before, rest);
                 Some(part)
-              }
-              } else { go((entry /*:: cons*/ + before), rest)
-              } /*close-if*/
-        } /*close-arm*/
-        } /*close-function*/
-    ;
-        go Vec::new() (*remaining)
-    ;
-      rt_list_mapi
-        (|ordinal, json|
+              } else { go({ let mut __v = vec![entry]; __v.extend(before); __v }, rest) }
+          }
+          }
+        }
+        go(Vec::new(), (*remaining).clone())
+      };
+      rt_list_mapi((|ordinal, json| {
           let matched =
-            match json_string_field("id", json) /*record*/ {
-            Some(id) => { 
-                take (|(_, old_part)|
+            match json_string_field("id", json) {
+            Some(id) => {
+                take((|(_, old_part)|
                     json_string_field("id", old_part) == Some(id)
-                    && !(identity_mismatch(old_part, json)))
-            } /*close-arm*/
-            None => { 
-                take (|(old_ordinal, old_part)|
-     old_ordinal: ordinal
+                    && !(identity_mismatch(old_part, json))))
+            }
+            None => {
+                take((|(old_ordinal, old_part)|
+                    old_ordinal == ordinal
                     && json_string_field("id", old_part) == None
-                    && (!(identity_mismatch(old_part, json)))
-                    && !(replaced_item(old_part, json)))
-            } /*close-arm*/
-            } /*close-match*/
-    ;
+                    && !(identity_mismatch(old_part, json))
+                    && !(replaced_item(old_part, json))))
+            }
+            };
           match matched {
-          Some(old_part) => { merge_unknown(old_part, json)
-          } /*close-arm*/
-          None => { json)
-          } /*close-arm*/
-          } /*close-match*/
-        new_parts
+          Some(old_part) => { merge_unknown(old_part, json) }
+          None => { json }
+          }
+        }), new_parts)
 }
 
 pub fn json_of_text_opt(__arg: RtTodo) { // RT-TODO: signature types for json_of_text_opt
-    match __arg { /*function*/
-      Some(text) => { (
+    match __arg {
+      Some(text) => {
           match crate::message_json::json_of_string(text) {
-          Ok(json) => { Some(json)
-          } /*close-arm*/
-          Err(_) => { None)
-          } /*close-arm*/
-          } /*close-match*/
-      } /*close-arm*/
-      None => { None
-    } /*close-arm*/
-    } /*close-function*/
+          Ok(json) => { Some(json) }
+          Err(_) => { None }
+          }
+      }
+      None => { None }
+    }
 }
 
 // The stored row being rewritten, for [merge_unknown]: envelope
 //   data plus part rows in ordinal order. 
 pub fn old_row_json(store: &mut SqliteStore, session_id: &str, message_id: &str) { // RT-TODO: signature types for old_row_json
-      let read = |session_id, message_id|
+      let read = |session_id, message_id| {
         let data =
-          match
-            query_one store vec![ "data" ]
-              ("FROM session_message WHERE id = " + /*^*/ sql_text(message_id)
-             + /*^*/ " AND session_id = " + /*^*/ sql_text(session_id))
-          with
-          | Ok (Some(vec)![ data ]) -> json_of_text_opt(data)
-          | _ -> None
-    ;
+          match query_one(store, vec![ "data" ],
+              ("FROM session_message WHERE id = ".to_string() + &sql_text(message_id)
+             + " AND session_id = " + &sql_text(session_id))) {
+          Ok(Some([ data ])) => { json_of_text_opt(data) }
+          _ => { None }
+          };
         let parts =
-          match
-            query store vec![ "data" ]
-              ("FROM session_part WHERE message_id = " + /*^*/ sql_text(message_id)
-             + /*^*/ " ORDER BY ordinal ASC")
-          with
-          | Ok(rows) ->
-              rt_list_filter_map
-                (match __arg { vec![ data ] => { json_of_text_opt(data) }, _ => { None) } }
-                rows
-          | Err(_) -> Vec::new()
-    ;
+          match query(store, vec![ "data" ],
+              ("FROM session_part WHERE message_id = ".to_string() + &sql_text(message_id)
+             + " ORDER BY ordinal ASC")) {
+          Ok(rows) => {
+              rt_list_filter_map((|__arg| match __arg { [ data ] => { json_of_text_opt(data) }, _ => { None } }), rows)
+          }
+          Err(_) => { Vec::new() }
+          };
         (data, parts)
-    ;
+      };
       match read(session_id, message_id) {
-      Some(_) as data, parts => { (data, parts)
-      } /*close-arm*/
-      None, _ => { (
+      (data @ Some(_), parts) => { (data, parts) }
+      (None, _) => {
           // a fork copy's first save merges its source row
           match rt_hashtbl_find_opt(store.fork_sources, message_id) {
-          Some(source_session_id, source_message_id) => { 
+          Some((source_session_id, source_message_id)) => {
               rt_hashtbl_remove(store.fork_sources, message_id);
               read(source_session_id, source_message_id)
-          } /*close-arm*/
-          None => { (None, Vec::new()))
-          } /*close-arm*/
-          } /*close-match*/
-      } /*close-arm*/
-      } /*close-match*/
+          }
+          None => { (None, Vec::new()) }
+          }
+      }
+      }
 }
 
 // Stored data: encoded message without id/type (columns carry them);
@@ -224,109 +185,81 @@ pub fn old_row_json(store: &mut SqliteStore, session_id: &str, message_id: &str)
 //   row being rewritten, merged under the new encoding so nested
 //   unknown fields survive. 
 pub fn message_data_sql(old: RtTodo, message: crate::message::Message) { // RT-TODO: signature types for message_data_sql
-      match crate::message_json::to_json(message) /*record*/ {
-      crate::message::Message::Object(fields) => { 
+      match crate::message_json::to_json(message) {
+      crate::message::Message::Object(fields) => {
           let fields =
-            rt_list_filter((|(name, _)| name != "id" && name != "type"), fields)
-    ;
+            rt_list_filter((|(name, _)| name != "id" && name != "type"), fields);
           let (old_data, old_parts) =
-            match old { Some(old) => { old }, None => { (None, Vec::new()) } }
-    ;
+            match old { Some(old) => { old }, None => { (None, Vec::new()) } };
           // a legacy row's inline content is its parts
           let old_parts =
             match (old_parts, old_data) {
-            [], Some(crate::message::Message::Object(fields)) => { (
+            ([], Some(crate::message::Message::Object(fields))) => {
                 match rt_list_assoc_opt("content", fields) {
-                Some(crate::message::Message::Array(items)) => { items
-                } /*close-arm*/
-                _ => { Vec::new())
-                } /*close-arm*/
-                } /*close-match*/
-            } /*close-arm*/
-            parts, _ => { parts
-            } /*close-arm*/
-            } /*close-match*/
-    ;
+                Some(crate::message::Message::Array(items)) => { items }
+                _ => { Vec::new() }
+                }
+            }
+            (parts, _) => { parts }
+            };
           let (fields, parts) =
             match message {
-            crate::message::Message::Assistant(m) if m.content <> [] => { 
-                ( rt_list_map
-                    (|(name, value)|
-                      if name == "content" { (name, crate::message::Message::Array Vec::new())
-                      } else { (name, value))
-                      } /*close-if*/
-                    fields,
-                  merge_old_parts(old_parts)
-                    (rt_list_map crate::message_json::assistant_content_to_json
-                       m.content) )
-            } /*close-arm*/
-            _ => { (fields, Vec::new())
-            } /*close-arm*/
-            } /*close-match*/
-    ;
+            crate::message::Message::Assistant(m) if !m.content.is_empty() => {
+                ( rt_list_map((|(name, value)|
+                      if name == "content" { (name, crate::message::Message::Array(Vec::new()))
+                      } else { (name, value) }), fields),
+                  merge_old_parts(old_parts,
+                    rt_list_map(crate::message_json::assistant_content_to_json, m.content)) )
+            }
+            _ => { (fields, Vec::new()) }
+            };
           let fields =
             match old_data {
-            Some(crate::message::Message::Object(_) as old_json) => { (
-                match merge_unknown(old_json, (crate::message::Message::Object(fields))) {
-                crate::message::Message::Object(merged) => { 
+            Some(old_json @ crate::message::Message::Object(_)) => {
+                match merge_unknown(old_json, crate::message::Message::Object(fields)) {
+                crate::message::Message::Object(merged) => {
                     // the envelope content split above stands: a
-//                   legacy inline content merged back in would
-//                   duplicate the part rows on the next read 
+                    // legacy inline content merged back in would
+                    // duplicate the part rows on the next read
                     if parts == Vec::new() { merged
                     } else {
-                      rt_list_map
-                        (|(name, value)|
+                      rt_list_map((|(name, value)|
                           if name == "content" {
-                            (name, crate::message::Message::Array Vec::new())
-                          } else { (name, value))
-                          } /*close-if*/
-                        merged
-                    } /*close-if*/
-                } /*close-arm*/
-                _ => { fields)
-                } /*close-arm*/
-                } /*close-match*/
-            } /*close-arm*/
-            _ => { fields
-            } /*close-arm*/
-            } /*close-match*/
-    ;
-          (crate::message_json::json_to_string((crate::message::Message::Object(fields))), parts)
-      } /*close-arm*/
-      _ => { assert false
-      } /*close-arm*/
-      } /*close-match*/
+                            (name, crate::message::Message::Array(Vec::new()))
+                          } else { (name, value) }), merged)
+                    }
+                }
+                _ => { fields }
+                }
+            }
+            _ => { fields }
+            };
+          (crate::message_json::json_to_string(crate::message::Message::Object(fields)), parts)
+      }
+      _ => { panic!("assert false") }
+      }
 }
 
 pub fn part_insert_sql(session_id: &str, message_id: &str, ordinal: i64, part_json: RtTodo, time_created: RtTodo, time_updated: RtTodo) { // RT-TODO: signature types for part_insert_sql
-      let field = |name|
-        match part_json /*record*/ {
-        crate::message::Message::Object(fields) => { rt_list_assoc_opt(name, fields)
-        } /*close-arm*/
-        _ => { None
-        } /*close-arm*/
-        } /*close-match*/
-    ;
+      let field = |name| {
+        match part_json {
+        crate::message::Message::Object(fields) => { rt_list_assoc_opt(name, fields) }
+        _ => { None }
+        }
+      };
       let type_ =
-        match field("type") /*record*/ {
-        Some(crate::message::Message::String(type_)) => { type_
-        } /*close-arm*/
-        _ => { "text"
-        } /*close-arm*/
-        } /*close-match*/
-    ;
+        match field("type") {
+        Some(crate::message::Message::String(type_)) => { type_ }
+        _ => { "text" }
+        };
       let call_id =
-        match (type_, field("id")) /*record*/ {
-        "tool", Some(crate::message::Message::String(id)) => { Some(id)
-        } /*close-arm*/
-        _ => { None
-        } /*close-arm*/
-        } /*close-match*/
-    ;
+        match (type_, field("id")) {
+        ("tool", Some(crate::message::Message::String(id))) => { Some(id) }
+        _ => { None }
+        };
       "INSERT INTO session_part (message_id, session_id, ordinal, type, \
    call_id, time_created, time_updated, data) VALUES ("
-      + /*^*/ rt_string_concat(", ")
-          vec![
+      + /*^*/ rt_string_concat(", ", vec![
             sql_text(message_id),
             sql_text(session_id),
             sql_int(ordinal),
@@ -334,8 +267,8 @@ pub fn part_insert_sql(session_id: &str, message_id: &str, ordinal: i64, part_js
             sql_text_opt(call_id),
             sql_int64(time_created),
             sql_int64(time_updated),
-            sql_text((crate::message_json::json_to_string(part_json))),
-          ]
+            sql_text(crate::message_json::json_to_string(part_json)),
+          ])
       + /*^*/ ");"
 }
 
@@ -344,23 +277,21 @@ pub fn message_insert_sql(old: RtTodo, session_id: &str, seq: i64, message: crat
       let time_created = crate::message::time_created(message);
       "INSERT INTO session_message (id, session_id, type, seq, \
    time_created, time_updated, data) VALUES ("
-      + /*^*/ rt_string_concat(", ")
-          vec![
-            sql_text((crate::message::id(message))),
+      + /*^*/ rt_string_concat(", ", vec![
+            sql_text(crate::message::id(message)),
             sql_text(session_id),
-            sql_text((crate::message::type_name(message))),
+            sql_text(crate::message::type_name(message)),
             sql_int(seq),
             sql_int64(time_created),
             sql_int64(time_created),
             sql_text(data),
-          ]
-      + /*^*/ ");\n"
-      + /*^*/ rt_string_concat("\n")
-          (rt_list_mapi
-             (|ordinal, part|
-               part_insert_sql(session_id, (crate::message::id(message)), ordinal, part)
-                 time_created(time_created))
-             parts)
+          ])
+      + /*^*/ ");
+"
+      + /*^*/ rt_string_concat("
+",
+          rt_list_mapi((|ordinal, part|
+               part_insert_sql(session_id, crate::message::id(message), ordinal, part, time_created, time_created)), parts))
 }
 
 // session/asset.ts assetRows: index what one message shows.
@@ -371,14 +302,13 @@ pub fn message_insert_sql(old: RtTodo, session_id: &str, seq: i64, message: crat
 //   file:<environmentID>:<path>; duplicates within the message
 //   show once. Blob columns resolve from blob_v2 by session+hash. 
 pub fn asset_basename(path: &str) { // RT-TODO: signature types for asset_basename
-      let go = |i|
+      fn go(path: &str, i: i64) {
         if i < 0 { path
-        } else { if path.as_bytes()[(i) as usize] == b'/' || path.as_bytes()[(i) as usize] == b'\\' {
+        } else if path.as_bytes()[(i) as usize] == b'/' || path.as_bytes()[(i) as usize] == b'\' {
           rt_string_sub(path, (i + 1), (rt_string_length(path) - i - 1))
-        } else { go((i - 1))
-        } /*close-if*/
-    ;
-      go((rt_string_length(path) - 1))
+        } else { go(path, (i - 1)) }
+      }
+      go(path, (rt_string_length(path) - 1))
 }
 
 // asset.ts CHECK_TIMEOUT ("10 seconds"): placement and each
@@ -388,26 +318,28 @@ pub fn asset_basename(path: &str) { // RT-TODO: signature types for asset_basena
 //   looping) names no file and the next candidate is tried. 
 pub const asset_check_timeout_ms: i64 = 10_000;
 
+pub enum AssetCheck {
+    Found((String, i64)),
+    Absent,
+    Failed,
+}
+pub use AssetCheck::*;
+
 pub fn asset_file_check(candidate: RtTodo) { // RT-TODO: signature types for asset_file_check
       // `Found (path,size) | `Absent | `Failed
-      match rt_unix_stat(candidate) /*record*/ {
-      stat if stat.crate::unix::st_kind == crate::unix::Unix::S_REG => { 
-          Found /*poly-variant*/ (candidate, stat.rt_unix_st_size)
-      } /*close-arm*/
-      _ => { Absent /*poly-variant*/
-      } /*close-arm*/
-      exception
-          Unix_Unix_error /* RT-TODO: Unix(ctor) */
-            ( ( Unix_ENOENT /* RT-TODO: Unix(ctor) */ | Unix_ENOTDIR /* RT-TODO: Unix(ctor) */ | Unix_EACCES /* RT-TODO: Unix(ctor) */ | Unix_EPERM /* RT-TODO: Unix(ctor) */
-              } /*close-arm*/
-              Unix_ELOOP /* RT-TODO: Unix(ctor) */ | Unix_ENAMETOOLONG /* RT-TODO: Unix(ctor) */ | Unix_EINVAL /* RT-TODO: Unix(ctor) */ ),
-              _,
-              _ ) ->
-          Absent /*poly-variant*/
-      } /*close-arm*/
-      exception crate::unix::Unix::Unix_error(_) => { Failed /*poly-variant*/
-      } /*close-arm*/
-      } /*close-match*/
+      match rt_try(|| { rt_unix_stat(candidate) }) {
+      Ok(stat) if stat.st_kind == crate::unix::Unix::S_REG => {
+          Found((candidate, stat.rt_unix_st_size))
+      }
+      Ok(_) => { Absent }
+      Err(Unix_Unix_error(
+            ( Unix_ENOENT | Unix_ENOTDIR | Unix_EACCES | Unix_EPERM
+              | Unix_ELOOP | Unix_ENAMETOOLONG | Unix_EINVAL ),
+              _, _ )) => {
+          Absent
+      }
+      Err(crate::unix::Unix::Unix_error(_)) => { Failed }
+      }
 }
 
 pub enum AssetFind {
@@ -422,217 +354,172 @@ pub enum AssetFind {
 pub fn find_asset_file_with(check: RtTodo, timeout_ms: RtTodo, candidates: RtTodo) { // RT-TODO: signature types for find_asset_file_with
       let result = Box::new(None);
       let _thread =
-        rt_thread_create
-          (|()|
-            let /*rec*/ go = match __arg /*record*/ { /*function*/
-              [] => { *result = Some(Asset_absent)
-              } /*close-arm*/
-              candidate /*::*/ + rest => { (
-                  match check candidate {
-                  Found /*poly-variant*/ found => { *result = Some (Asset_found found)
-                  } /*close-arm*/
-                  Absent /*poly-variant*/ => { go(rest)
-                  } /*close-arm*/
-                  Failed /*poly-variant*/ => { *result = Some(Asset_unchecked)
-                  } /*close-arm*/
-                  exception _ => { *result = Some(Asset_unchecked))
-                  } /*close-arm*/
-                  } /*close-match*/
-            } /*close-arm*/
-            } /*close-function*/
-    ;
-            go(candidates))
-          ()
-    ;
-      let deadline = rt_unix_gettimeofday(()) + (rt_float_of_int(timeout_ms) / 1000.);
-      let /*rec*/ wait() ==
-        match (*result) {
-        Some(found) => { found
-        } /*close-arm*/
-        None => { 
-            if rt_unix_gettimeofday(()) >= deadline { Asset_unchecked
-            } else { {
-              rt_thread_delay(0.005);
-              wait()
-            } /*close-if*/
+        rt_thread_create((|()| {
+            fn go(check: RtTodo, result: RtTodo, __arg: Vec<String>) {
+              match __arg {
+              [] => { *result = Some(Asset_absent) }
+              [candidate, rest @ ..] => {
+                  match rt_try(|| { check(candidate) }) {
+                  Ok(Found(found)) => { *result = Some(Asset_found(found)) }
+                  Ok(Absent) => { go(check, result, rest) }
+                  Ok(Failed) => { *result = Some(Asset_unchecked) }
+                  Err(_) => { *result = Some(Asset_unchecked) }
+                  }
+              }
+              }
             }
-        } /*close-arm*/
-        } /*close-match*/
-    ;
-      wait()
+            go(check, result, candidates)
+          }), ());
+      let deadline = rt_unix_gettimeofday(()) + (rt_float_of_int(timeout_ms) / 1000.);
+      fn wait(result: RtTodo, deadline: f64) {
+        match (*result) {
+        Some(found) => { found }
+        None => {
+            if rt_unix_gettimeofday(()) >= deadline { Asset_unchecked
+            } else {
+              rt_thread_delay(0.005);
+              wait(result, deadline)
+            }
+        }
+        }
+      }
+      wait(result, deadline)
 }
 
 pub fn find_asset_file(candidates: RtTodo) { // RT-TODO: signature types for find_asset_file
-      find_asset_file_with /*check*/ asset_file_check
-        /*timeout_ms*/ asset_check_timeout_ms(candidates)
+      find_asset_file_with(asset_file_check, asset_check_timeout_ms, candidates)
 }
 
 pub fn asset_rows_sql(store: &mut SqliteStore, session_id: &str, seq: i64, message: crate::message::Message) { // RT-TODO: signature types for asset_rows_sql
       let (directory, workspace_id) =
-        match
-          query_one store vec![ "directory", "workspace_id" ]
-            ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id))
-        with
-        | Ok (Some(vec)![ Some(directory), workspace_id ]) -> (directory, workspace_id)
-        | _ -> (rt_sys_getcwd(()), None)
-    ;
-      let environment_id = rt_option_value(workspace_id) /*default*/ "local";
+        match query_one(store, vec![ "directory", "workspace_id" ],
+            ("FROM session_v2 WHERE id = ".to_string() + &sql_text(session_id))) {
+        Ok(Some([ Some(directory), workspace_id ])) => { (directory, workspace_id) }
+        _ => { (rt_sys_getcwd(()), None) }
+        };
+      let environment_id = rt_option_value(workspace_id, "local");
       let local = workspace_id == None;
       let drafts =
-        crate::session_asset::extract /*home*/ (rt_sys_getenv_opt("HOME")) message(directory)
-    ;
+        crate::session_asset::extract(rt_sys_getenv_opt("HOME"), message, directory);
       let keys = rt_hashtbl_create(8);
-      let blob_column = |column, hash|
-        "(SELECT b." + /*^*/ column + /*^*/ " FROM blob_v2 b WHERE b.session_id = "
-        + /*^*/ sql_text(session_id) + /*^*/ " AND b.hash = " + /*^*/ sql_text(hash)
-        + /*^*/ " ORDER BY b.time_created ASC LIMIT 1)"
-    ;
-      drafts
-       /*|>*/  rt_list_filter_map (|(draft : crate::session_asset::draft)|
+      let blob_column = |column, hash| {
+        "(SELECT b.".to_string() + column + " FROM blob_v2 b WHERE b.session_id = "
+        + &sql_text(session_id) + " AND b.hash = " + &sql_text(hash)
+        + " ORDER BY b.time_created ASC LIMIT 1)"
+      };
+      rt_string_concat("
+", rt_list_filter_map((|draft: crate::session_asset::draft| {
              let file =
                match draft.candidates {
-               None => { Some(None)
-               } /*close-arm*/
-               Some(candidates) => { 
-                   if !local { None(// unchecked)
+               None => { Some(None) }
+               Some(candidates) => {
+                   if !local { None /* unchecked */
                    } else {
                      match find_asset_file(candidates) {
-                     Asset_found(found) => { Some (Some(found))
-                     } /*close-arm*/
-                     Asset_absent => { Some(None)
-                     } /*close-arm*/
-                     Asset_unchecked => { None
-                     } /*close-arm*/
-                     } /*close-match*/
-                   } /*close-if*/
-               } /*close-arm*/
-               } /*close-match*/
-    ;
+                     Asset_found(found) => { Some(Some(found)) }
+                     Asset_absent => { Some(None) }
+                     Asset_unchecked => { None }
+                     }
+                   }
+               }
+               };
              // asset.ts write: an unchecked draft keeps the existing
-//            path row; it never falls back to a bytes-only row.
-//            The row is captured now because every caller deletes
-//            before inserting in the same script. 
+             // path row; it never falls back to a bytes-only row.
+             // The row is captured now because every caller deletes
+             // before inserting in the same script.
              let preserved =
-               match file /*record*/ {
-               Some(_) => { None
-               } /*close-arm*/
-               None => { (
-                   match
-                     query_one(store)
-                       vec![
+               match file {
+               Some(_) => { None }
+               None => {
+                   match query_one(store, vec![
                          "id", "session_id", "message_id", "seq", "position",
                          "call_id", "source", "type", "mime", "name", "key",
                          "blob_id", "path", "environment_id", "bytes", "width",
                          "height", "duration_ms", "text", "time_created",
                          "time_updated",
-                       ]
-                       ("FROM session_asset WHERE id = "
-                       + /*^*/ sql_text((crate::message::id(message) + /*^*/ ":" + /*^*/ draft.slot))
-                       + /*^*/ " AND path IS NOT NULL")
-                   /*with*/ ..
-                   } /*close-arm*/
-                   Ok(Some(values)) => { 
-                       Some
-                         ("INSERT OR REPLACE INTO session_asset (id, \
+                       ], ("FROM session_asset WHERE id = ".to_string()
+                       + &sql_text(crate::message::id(message) + ":" + &draft.slot)
+                       + " AND path IS NOT NULL")) {
+                   Ok(Some(values)) => {
+                       Some("INSERT OR REPLACE INTO session_asset (id, \
                        session_id, message_id, seq, position, call_id, \
                        source, type, mime, name, key, blob_id, path, \
                        environment_id, bytes, width, height, \
                        duration_ms, text, time_created, time_updated) \
-                       VALUES ("
-                         + /*^*/ rt_string_concat(", ", (rt_list_map(sql_text_opt(values))))
-                         + /*^*/ ");")
-                   } /*close-arm*/
-                   _ => { None)
-               } /*close-arm*/
-               } /*close-match*/
-    ;
-             match (file, preserved) /*record*/ {
-             None, Some(preserved) => { Some(preserved)
-             } /*close-arm*/
-             None, None(if) draft.hash = None => { None
-             } /*close-arm*/
-             _ => { 
-                 let file = rt_option_value(file) /*default*/ None;
+                       VALUES (".to_string()
+                         + &rt_string_concat(", ", rt_list_map(sql_text_opt, values))
+                         + ");")
+                   }
+                   _ => { None }
+                   }
+               }
+               };
+             match (file, preserved) {
+             (None, Some(preserved)) => { Some(preserved) }
+             (None, None) if draft.hash == None => { None }
+             _ => {
+                 let file = rt_option_value(file, None);
                  let key =
                    match (file, draft.hash) {
-                   Some(path, _), _ => { 
-                       Some ("file:" + /*^*/ environment_id + /*^*/ ":" + /*^*/ path)
-                   } /*close-arm*/
-                   None, Some(hash) => { Some ("sha256:" + /*^*/ hash)
-                   } /*close-arm*/
-                   None, None => { None
-                   } /*close-arm*/
-                   } /*close-match*/
-    ;
-                 (match key {
-                  None => { None
-                  } /*close-arm*/
-                  Some(key) if crate::hashtbl::mem keys key => { None
-                  } /*close-arm*/
-                  Some(key) => { 
-                      rt_hashtbl_add(keys, key()),
+                   (Some((path, _)), _) => {
+                       Some("file:".to_string() + environment_id + ":" + &path)
+                   }
+                   (None, Some(hash)) => { Some("sha256:".to_string() + &hash) }
+                   (None, None) => { None }
+                   };
+                 match key {
+                  None => { None }
+                  Some(key) if rt_hashtbl_mem(keys, key) => { None }
+                  Some(key) => {
+                      rt_hashtbl_add(keys, key, ());
                       let name =
                         match draft.name {
-                        Some(name) if draft.source == "tool" => { 
-                            Some (asset_basename(name))
-                        } /*close-arm*/
-                        Some(_) as name => { name
-                        } /*close-arm*/
-                        None => { 
-                            rt_option_map
-                              (|(path, _)| asset_basename(path))
-                              file
-                        } /*close-arm*/
-                        } /*close-match*/
-    ;
+                        Some(name) if draft.source == "tool" => {
+                            Some(asset_basename(name))
+                        }
+                        name @ Some(_) => { name }
+                        None => {
+                            rt_option_map((|(path, _)| asset_basename(path)), file)
+                        }
+                        };
                       let (blob_id, bytes, width, height, duration) =
                         match draft.hash {
-                        Some(hash) => { 
+                        Some(hash) => {
                             ( blob_column("id", hash),
-                              "COALESCE(" + /*^*/ blob_column("bytes", hash) + /*^*/ ", "
-                              + /*^*/ (match draft.bytes {
-                                 Some(bytes) => { sql_int(bytes)
-                                 } /*close-arm*/
-                                 None => { "NULL")
-                              } /*close-arm*/
-                              } /*close-match*/
-                              + /*^*/ ", "
-                              + /*^*/ (match file {
-                                 Some(_, size) => { sql_int(size)
-                                 } /*close-arm*/
-                                 None => { "NULL")
-                              } /*close-arm*/
-                              } /*close-match*/
-                              + /*^*/ ")",
+                              "COALESCE(".to_string() + &blob_column("bytes", hash) + ", "
+                              + &(match draft.bytes {
+                                 Some(bytes) => { sql_int(bytes) }
+                                 None => { "NULL" }
+                              })
+                              + ", "
+                              + &(match file {
+                                 Some((_, size)) => { sql_int(size) }
+                                 None => { "NULL" }
+                              })
+                              + ")",
                               blob_column("width", hash),
                               blob_column("height", hash),
                               blob_column("duration_ms", hash) )
-                        } /*close-arm*/
-                        None => { 
+                        }
+                        None => {
                             ( "NULL",
                               (match (draft.bytes, file) {
-                               Some(bytes), _ => { sql_int(bytes)
-                               } /*close-arm*/
-                               None, Some(_, size) => { sql_int(size)
-                               } /*close-arm*/
-                               None, None => { "NULL"),
-                              } /*close-arm*/
-                              } /*close-match*/
+                               (Some(bytes), _) => { sql_int(bytes) }
+                               (None, Some((_, size))) => { sql_int(size) }
+                               (None, None) => { "NULL" }
+                              }),
                               "NULL", "NULL", "NULL" )
-                        } /*close-arm*/
-                        } /*close-match*/
-    ;
-                      Some
-                        ("INSERT OR REPLACE INTO session_asset (id, session_id, \
+                        }
+                        };
+                      Some("INSERT OR REPLACE INTO session_asset (id, session_id, \
                       message_id, seq, position, call_id, source, type, \
                       mime, name, key, blob_id, path, environment_id, bytes, \
                       width, height, duration_ms, text, time_created, \
-                      time_updated) VALUES ("
-                        + /*^*/ rt_string_concat(", ")
-                            vec![
-                              sql_text((crate::message::id(message) + /*^*/ ":" + /*^*/ draft.slot)),
+                      time_updated) VALUES (".to_string()
+                        + &rt_string_concat(", ", vec![
+                              sql_text(crate::message::id(message) + ":" + &draft.slot),
                               sql_text(session_id),
-                              sql_text((crate::message::id(message))),
+                              sql_text(crate::message::id(message)),
                               sql_int(seq),
                               sql_int(draft.position),
                               sql_text_opt(draft.call_id),
@@ -642,27 +529,25 @@ pub fn asset_rows_sql(store: &mut SqliteStore, session_id: &str, seq: i64, messa
                               sql_text_opt(name),
                               sql_text(key),
                               blob_id,
-                              sql_text_opt((rt_option_map(fst, file))),
+                              sql_text_opt(rt_option_map(fst, file)),
                               (match file {
-                               Some(_) => { sql_text(environment_id)
-                               } /*close-arm*/
-                               None => { "NULL"),
-                              } /*close-arm*/
-                              } /*close-match*/
+                               Some(_) => { sql_text(environment_id) }
+                               None => { "NULL" }
+                              }),
                               bytes,
                               width,
                               height,
                               duration,
                               sql_text_opt(draft.text),
-                              sql_int64((crate::message::time_created(message))),
-                              sql_int64((crate::message::time_created(message))),
-                            ]
-                        + /*^*/ ");")))
-                 } /*close-arm*/
-                 } /*close-match*/
-             } /*close-arm*/
-             } /*close-match*/
-       /*|>*/  rt_string_concat("\n")
+                              sql_int64(crate::message::time_created(message)),
+                              sql_int64(crate::message::time_created(message)),
+                            ])
+                        + ");")
+                 }
+                 }
+             }
+             }
+      }), drafts))
 }
 
 // Session asset query surface (session/asset.ts list/get): rows a
@@ -693,28 +578,24 @@ pub struct AssetRow {
 }
 
 pub fn asset_row_of_columns(__arg: RtTodo) { // RT-TODO: signature types for asset_row_of_columns
-    match __arg { /*function*/
-      vec![ Some(id), Some(session_id), Some(message_id), Some(seq), Some(position),
+    match __arg {
+      [ Some(id), Some(session_id), Some(message_id), Some(seq), Some(position),
           call_id, Some(source), Some(type_), Some(mime), name, Some(key), blob_id,
           path, environment_id, bytes, width, height, duration_ms, text,
-          Some(created), Some(updated) ] ->
+          Some(created), Some(updated) ] => {
           let int_opt = |v| rt_option_bind(v, rt_int_of_string_opt);
-          (match
-             ( rt_int_of_string_opt(seq),
+          match ( rt_int_of_string_opt(seq),
                rt_int_of_string_opt(position),
                rt_int64_of_string_opt(created),
-               rt_int64_of_string_opt(updated) )
-           with
-           } /*close-arm*/
-           Some(seq), Some(position), Some(created), Some(updated) => /*record*/ { 
-               Some
-                 {
+               rt_int64_of_string_opt(updated) ) {
+           (Some(seq), Some(position), Some(created), Some(updated)) => {
+               Some(AssetRow {
      asset_id: id, asset_session_id: session_id, asset_message_id: message_id, asset_seq: seq, asset_position: position, asset_call_id: call_id, asset_source: source, asset_type: type_, asset_mime: mime, asset_name: name, asset_key: key, asset_blob_id: blob_id, asset_path: path, asset_environment_id: environment_id, asset_bytes: int_opt(bytes), asset_width: int_opt(width), asset_height: int_opt(height), asset_duration_ms: int_opt(duration_ms), asset_text: text, asset_time_created: created, asset_time_updated: updated,
-                 }
-           } /*close-arm*/
-           _ => { None)
-      } /*close-arm*/
-      _ => { None
-    } /*close-arm*/
-    } /*close-function*/
+               })
+           }
+           _ => { None }
+          }
+      }
+      _ => { None }
+    }
 }

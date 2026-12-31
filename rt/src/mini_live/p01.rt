@@ -17,111 +17,108 @@
    with the blocker view. */
 pub struct Request {
     pub session_id: String,
-    /* RT-TODO: field /* The live session the prompt was admitted to. Transports must
+    /* RT-TODO: field / * The live session the prompt was admitted to. Transports must
      run against this object, never a startup-captured session:
      after /new the captured object is the old conversation. */
-  session : Session.t */
+  pub session: Session.t,
     pub prompt: String,
-    pub files: crate::tui_input::Vec<file_chip>,
+    pub files: Vec<crate::tui_input::FileChip>,
     pub shell: bool,
     pub agent: String,
-    pub model: crate::message::model_ref,
-    pub delivery: crate::mini_service::delivery,
+    pub model: crate::message::ModelRef,
+    pub delivery: crate::mini_service::Delivery,
 }
-pub type Ask = crate::permission::request -> crate::permission::reply , Option<String>;
-pub type Transport = request -> (crate::turn::event -> ()) -> ask -> Result<(), String,String>
+pub type Ask = Box<dyn Fn(crate::permission::request) -> crate::permission::reply , Option<String>>;
+pub type Transport = Box<dyn Fn(request, (crate::turn::event, ()), ask) -> Result<(), String,String>
 
 /* As Tui_live: the structured SessionError beside the bare
-   transport message, for the settled assistant message. */;
+   transport message, for the settled assistant message. */>;
 pub fn structured_error() {
-ref None
+std::sync::Arc::new(std::sync::Mutex::new(None))
 }
-pub fn set_structured_error(error: _) {
+pub fn set_structured_error<T0>(error: T0) {
 structured_error = error
 }
-pub fn take_structured_error(message: _) {
+pub fn take_structured_error<T0>(message: T0) {
 let error = structured_error;
   structured_error = None;
   match error { /* RT-TODO: match arms/close */
-  Some error when error.crate::message::message = message => Some error
+  Some(error) if error.crate::message::message = message => Some(error),
   _ => None
 
 /* One settled permission decision, kept for the transcript so
    plugin frontends can render approval history cells after the
    blocker footer is gone. */
-}
-pub type PermissionDecision = {
-  request_id : String;
-  action : String;
-  resources : Vec<String>;
-  /* once | always | reject | cancel (interrupt-cancelled
-     waiter; the reply itself is still Reject) */
-  decision : String;
-  actor : String; /* user | guardian */
-  message : Option<String>;
-}
-
-/* footer.prompt.tsx catalog + footer.command.tsx panel data,
+}}
+pub struct PermissionDecision {
+    pub request_id: String,
+    pub action: String,
+    pub resources: Vec<String>,
+    // RT-TODO: record field /* once | always | reject | cancel (interrupt-cancelled
+     waiter; the reply itself is still Reject) */   decision : String
+    pub actor: String,
+    // RT-TODO: record field /* user | guardian */   message : Option<String>
+}/* footer.prompt.tsx catalog + footer.command.tsx panel data,
    installed by the host (commands None = not loaded yet, a typed
    slash submit waits with "loading commands"; providers None =
-   models still loading). */;
+   models still loading). */
 pub struct Catalog {
-    pub commands: crate::mini_service::Vec<slash_command> option,
-    pub agents: crate::agent::Vec<info>,
-    pub references: crate::mini_service::Vec<reference>,
-    pub providers: crate::mini_service::Vec<catalog_provider> option,
+    pub commands: Option<Vec<crate::mini_service::SlashCommand>>,
+    pub agents: Vec<crate::agent::Info>,
+    pub references: Vec<crate::mini_service::Reference>,
+    pub providers: Option<Vec<crate::mini_service::CatalogProvider>>,
     pub variants: Vec<String>,
-    pub find_files: String -> Vec<String>,
+    pub find_files: Box<dyn Fn(String) -> Vec<String>>,
 }
 pub fn empty_catalog() {
 {
-    commands = Some Vec::new();
+    commands = Some(Vec)::new();
     agents = Vec::new();
     references = Vec::new();
     providers = None;
     variants = Vec::new();
     find_files = (|_| Vec::new());
-  }
+}
 
 /* the hook receives the current mini state (model/provider for
    variants); it runs under the engine lock, so it must not call
    back into the engine */
 }
-pub fn catalog_hook(ini: _, state: _, catalog: _, ref: _) {
+pub fn catalog_hook<T0, T1, T2, T3>(ini: T0, state: T1, catalog: T2, ref_arg3: T3) {
 ref (|_| empty_catalog)
 }
-pub fn set_catalog_hook(hook: _) {
+pub fn set_catalog_hook<T0>(hook: T0) {
 catalog_hook = hook
 
 /* variants.rs context_limit: the current model's context window
    from the catalog, for the statusline usage percent. Installed
    by the host beside the catalog hook. */
 }
-pub fn context_limit_hook(ini: _, state: _, int: _, option: _, ref: _) {
+pub fn context_limit_hook<T0, T1, T2, T3, T4>(ini: T0, state: T1, int: T2, option_arg3: T3, ref_arg4: T4) {
 ref (|_| None)
 }
-pub fn set_context_limit_hook(hook: _) {
+pub fn set_context_limit_hook<T0>(hook: T0) {
 context_limit_hook = hook
 
 /* plugin frontends own their composer/menu surface; the core
    completion/palette stays out of their way */
 }
 pub fn completion_enabled() {
-ref true
+std::sync::Arc::new(std::sync::Mutex::new(true))
 }
-pub fn set_completion_enabled(enabled: _) {
+pub fn set_completion_enabled<T0>(enabled: T0) {
 completion_enabled = enabled
 
 /* prompt autocomplete menu (footer.prompt.tsx mode/at/query +
    footer.menu.tsx selection) */
 }
 pub struct Completion {
-    pub completion_mode: [ `Slash | `Mention ],
+    pub completion_mode: String,
     pub at: i64,
-    /* RT-TODO: field /* byte offset of the / or @ trigger */
-  query : string */
-    pub options: crate::mini_service::Vec<completion_option>,
-    pub menu: crate::mini_service::menu_state,
+    /* RT-TODO: field / * byte offset of the / or @ trigger */
+  pub query: String,
+    pub options: Vec<crate::mini_service::CompletionOption>,
+    pub menu: crate::mini_service::MenuState,
 }
 pub enum PanelKind {
     Panel_command,
@@ -132,41 +129,41 @@ pub enum PanelKind {
     Panel_queued,
     /* RT-TODO: variant Panel_subagent
 
-/* footer.command.tsx searchable panel */ */
+/ * footer.command.tsx searchable panel */
 }
 pub struct Panel {
-    pub panel_kind: panel_kind,
+    pub panel_kind: PanelKind,
     pub panel_query: String,
-    pub panel_menu: crate::mini_service::menu_state,
-    /* RT-TODO: field /* footer.menu.tsx groupOffset state for the grouped window */
-  panel_group : Mini_service.group_state */
-    pub panel_entries: crate::mini_service::Vec<panel_entry>,
-    /* RT-TODO: field /* query-filtered */
-  panel_total : int */
+    pub panel_menu: crate::mini_service::MenuState,
+    /* RT-TODO: field / * footer.menu.tsx groupOffset state for the grouped window */
+  pub panel_group: Mini_service.group_state,
+    pub panel_entries: Vec<crate::mini_service::PanelEntry>,
+    /* RT-TODO: field / * query-filtered */
+  pub panel_total: i64,
 }
 pub struct State {
-    pub mini: crate::mini::state,
-    pub completion: Option<completion>,
-    pub panel: Option<panel>,
-    /* RT-TODO: field /* @mention parts selected from the completion menu, carried
+    pub mini: crate::mini::State,
+    pub completion: Option<Completion>,
+    pub panel: Option<Panel>,
+    /* RT-TODO: field / * @mention parts selected from the completion menu, carried
      into the next submit (footer.prompt.tsx draft parts) */
-  mentions : Tui_input.mention list */
-    pub permission_decisions: Vec<permission_decision>,
-    pub queue: crate::mini_service::queue_state,
-    /* RT-TODO: field /* Durable admitted prompts (runtime.queue Admit): shown in the
+  pub mentions: Tui_input.mention list,
+    pub permission_decisions: Vec<PermissionDecision>,
+    pub queue: crate::mini_service::QueueState,
+    /* RT-TODO: field / * Durable admitted prompts (runtime.queue Admit): shown in the
      footer as "N pending" until promoted after the active turn. */
-  pending : Mini_service.queued_prompt list */
-    pub turn: crate::turn::Option<state>,
-    pub permission: (crate::permission::request , crate::mini_service::permission_state) option,
-    pub form: (crate::mini_service::form , crate::mini_service::form_state) option,
-    /* RT-TODO: field /* Form_present view installed by the async engine's presenter
+  pub pending: Mini_service.queued_prompt list,
+    pub turn: Option<crate::turn::State>,
+    pub permission: Option<(crate::permission::request , crate::mini_service::permission_state)>,
+    pub form: Option<(crate::mini_service::form , crate::mini_service::form_state)>,
+    /* RT-TODO: field / * Form_present view installed by the async engine's presenter
      (question/form footer); permission still wins over it. */
-  form_view : Form_present.view option */
-    /* RT-TODO: field /* footer.form.tsx scrollbox offset over the form content
+  pub form_view: Form_present.view option,
+    /* RT-TODO: field / * footer.form.tsx scrollbox offset over the form content
      (pgup/pgdn page it, selection changes reveal the row) */
-  form_scroll : int */
+  pub form_scroll: i64,
     pub leader: bool,
-    /* RT-TODO: field /* ctrl+x pressed: leader+return queues,
+    /* RT-TODO: field / * ctrl+x pressed: leader+return queues,
                       leader+q opens the pending menu */
   /* Subagent tabs of the current session (footer.view.tsx
      subagent state), refreshed from the host hook on tick/key;
@@ -175,11 +172,11 @@ pub struct State {
      many detail lines are scrolled up from the sticky bottom;
      [subagent_active] is the select menu's active/inactive
      toggle (tab), reset to active on every open. */
-  subagent_tabs : (Mini_service.subagent_tab * M */
-    pub inspector: (String , i64) option,
+  pub subagent_tabs: (Mini_service.subagent_tab * M,
+    pub inspector: Option<(String , i64)>,
     pub subagent_active: bool,
-    /* RT-TODO: field /* statusline context/cost usage (replay.rs Usage tracker) */
-  usage : Mini.usage_tracker */
+    /* RT-TODO: field / * statusline context/cost usage (replay.rs Usage tracker) */
+  pub usage: Mini.usage_tracker,
     pub frame: i64,
     pub started_at: Option<f64>,
     pub last_error: Option<String>,
@@ -214,22 +211,22 @@ pub enum Action {
     Form_outcome(crate::form_present::outcome),
     /* RT-TODO: variant Form_cancelled
 
-/* A resumed session seeds the usage tracker from its last
+/ * A resumed session seeds the usage tracker from its last
    assistant measurement and stored cost (the hydration
    session.usage.updated); the percent waits for the next step,
-   whose limit lookup needs the catalog hook. */ */
+   whose limit lookup needs the catalog hook. */
 }
-pub fn seed_usage(session: _) {
+pub fn seed_usage<T0>(session: T0) {
 let tracker =
     crate::mini::usage_updated crate::mini::empty_usage_tracker
-      ~cost:(Some session.crate::session::cost);
+      (Some(session).crate::session::cost);
   match crate::context_usage::last_assistant_with_usage (crate::session::history session) { /* RT-TODO: match arms/close */
-  Some (tokens, _model) =>       crate::mini::usage_step tracker ~tokens ~cost:None ~limit:None
+  Some (tokens, _model) =>       crate::mini::usage_step tracker tokens None None,
   None => tracker
-}
-pub fn create(options: _, session: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn create<T0, T1>(options: T0, session: T1) /* RT-TODO: labelled/optional params */ {
 {
-    mini = crate::mini::create ?options session;
+    mini = crate::mini::create options session;
     usage = seed_usage session;
     completion = None;
     panel = None;
@@ -250,9 +247,8 @@ pub fn create(options: _, session: _) /* RT-TODO: labelled/optional params */ {
     started_at = None;
     last_error = None;
     next_id = 1;
-  }
-}
-pub fn of_mini(mini: _) {
+}}
+pub fn of_mini<T0>(mini: T0) {
 {
     mini;
     usage = seed_usage mini.crate::mini::session;
@@ -275,7 +271,7 @@ pub fn of_mini(mini: _) {
     started_at = None;
     last_error = None;
     next_id = 1;
-  }
+}
 
 /* Host inbox admission for mid-turn prompts (footer.prompt.tsx
    submitPrompt delivery -> session prompt/command admission):
@@ -288,13 +284,13 @@ pub fn of_mini(mini: _) {
    Update covers queued->steer (blank Enter / queued menu),
    steer->queue and cancel. */
 }
-pub fn pending_admit_hook(string: _, ini_service: _, queued_prompt: _, unit: _, ref: _) {
+pub fn pending_admit_hook<T0, T1, T2, T3, T4>(string_arg0: T0, ini_service: T1, queued_prompt: T2, unit: T3, ref_arg4: T4) {
 ref (|_ _| ())
 }
-pub fn pending_update_hook(string: _, teer: _, ueue: _, ancel: _, unit: _, ref: _) {
+pub fn pending_update_hook<T0, T1, T2, T3, T4, T5>(string_arg0: T0, teer: T1, ueue: T2, ancel: T3, unit: T4, ref_arg5: T5) {
 ref (|_ _ _| ())
 }
-pub fn set_pending_hooks(admit: _, update: _) /* RT-TODO: labelled/optional params */ {
+pub fn set_pending_hooks<T0, T1>(admit: T0, update: T1) /* RT-TODO: labelled/optional params */ {
 pending_admit_hook = admit;
   pending_update_hook = update
 
@@ -307,17 +303,17 @@ pending_admit_hook = admit;
    inspector/menu whose tab vanished closes, exactly like the
    footer.view.tsx route effects. */
 }
-pub fn subagent_tabs_hook(string: _, ini_service: _, subagent_tab: _, ini: _, entry: _, list: _, ref: _) {
+pub fn subagent_tabs_hook<T0, T1, T2, T3, T4, T5, T6>(string_arg0: T0, ini_service: T1, subagent_tab: T2, ini: T3, entry: T4, list: T5, ref_arg6: T6) {
 ref (|_| Vec::new())
 }
-pub fn subagent_interrupt_hook(string: _, unit: _, ref: _) {
+pub fn subagent_interrupt_hook<T0, T1, T2>(string_arg0: T0, unit: T1, ref_arg2: T2) {
 ref (|_| ())
 }
-pub fn set_subagent_hooks(tabs: _, interrupt: _) /* RT-TODO: labelled/optional params */ {
+pub fn set_subagent_hooks<T0, T1>(tabs: T0, interrupt: T1) /* RT-TODO: labelled/optional params */ {
 subagent_tabs_hook = tabs;
   subagent_interrupt_hook = interrupt
 }
-pub fn refresh_subagents(state: _) {
+pub fn refresh_subagents<T0>(state: T0) {
 let tabs =
     subagent_tabs_hook (crate::session::id state.mini.crate::mini::session);
   let inspector =
@@ -325,15 +321,15 @@ let tabs =
     Some (session_id, scroll)
       when list_exists
              (|(tab, _)|                tab.crate::mini_service::tab_session_id = session_id)
-             tabs =>         Some (session_id, scroll)
+             tabs =>         Some (session_id, scroll),
     _ => None;
   let panel =
     match state.panel { /* RT-TODO: match arms/close */
-    Some panel when panel.panel_kind = Panel_subagent && tabs = Vec::new() =>         None
+    Some(panel) if panel.panel_kind = Panel_subagent && tabs = Vec::new() =>         None,
     panel => panel;
   { state with subagent_tabs = tabs; inspector; panel }
-}
-pub fn subagent_tab_list(state: _) {
+}}}
+pub fn subagent_tab_list<T0>(state: T0) {
 list_map fst state.subagent_tabs
 
 /* Catalog slash commands (footer.prompt.tsx parseSlashCommand ->
@@ -350,57 +346,60 @@ list_map fst state.subagent_tabs
    and never reach the hook; a config command named goal does,
    replacing the goal plugin as in the main TUI. */
 }
-pub fn server_command_hook(session: _, ession: _, t: _, name: _, string: _, args: _, option: _, result: _, ref: _) {
-ref (|~session:_ ~name:_ ~args:_| None)
+pub fn server_command_hook<T0, T1, T2, T3, T4, T5, T6, T7, T8>(session: T0, ession: T1, t: T2, name: T3, string_arg4: T4, args: T5, option_arg6: T6, result: T7, ref_arg8: T8) {
+ref (|_ _ _| None)
 }
-pub fn set_server_command_hook(hook: _) {
+pub fn set_server_command_hook<T0>(hook: T0) {
 server_command_hook = hook
 
 /* prompt/parse.ts parseSlashHead: no trim, the name runs to the
    first space/tab/newline and arguments are verbatim after that
    one separator character. */
 }
-pub fn parse_slash_head(text: _) {
-if string_length text < 2 || text.[0] != '/' { None
+pub fn parse_slash_head<T0>(text: T0) {
+if string_length text < 2 || text[0] != '/' { None
   } else {
     let body = string_sub text 1 (string_length text - 1);
     let /* RT-TODO: local rec fn */ find i =
       if i >= string_length body { None
-      } } else { if body.[i] = ' ' || body.[i] = '\t' || body.[i] = '\n' { Some i
+      } else { if body[i] = ' ' || body[i] = '\t' || body[i] = '\n' { Some(i)
       } else { find (i + 1);
     match find 0 { /* RT-TODO: match arms/close */
-    Some 0 => None
-    Some i =>         Some
+    Some(0) => None,
+    Some(i) =>         Some
           ( string_sub body 0 i,
             string_sub body (i + 1) (string_length body - i - 1) )
     None => Some (body, "")
-}
-pub fn is_running(state: _) {
+}}}}}
+pub fn is_running<T0>(state: T0) {
 state.mini.crate::mini::phase = crate::mini::Running
 }
-pub fn pending_count(state: _) {
+pub fn pending_count<T0>(state: T0) {
 list_length state.pending
 
 /* footer three-way: prompt | permission | form, permission
    first (session-data.ts pickBlockerView). */
 }
-pub type Blocker = Prompt_blocker | Permission_blocker | Form_blocker;
-pub fn footer_view(state: _) {
-if state.permission != None { Permission_blocker
-  } } else { if state.form != None || state.form_view != None { Form_blocker
-  } else { Prompt_blocker
+pub enum Blocker {
+    Prompt_blocker,
+    Permission_blocker,
+    Form_blocker,
 }
-pub fn awaiting_blocker(state: _) {
+pub fn footer_view<T0>(state: T0) {
+if state.permission != None { Permission_blocker
+  } else { if state.form != None || state.form_view != None { Form_blocker
+  } else { Prompt_blocker
+}}}
+pub fn awaiting_blocker<T0>(state: T0) {
 footer_view state != Prompt_blocker
 }
-pub fn model_ref(state: _) {
+pub fn model_ref<T0>(state: T0) {
 {
     crate::message::id = state.mini.crate::mini::model;
     providerID = state.mini.crate::mini::provider;
     variant = state.mini.crate::mini::variant;
-  }
-}
-pub fn request_of_prompt(state: _, prompt: _) {
+}}
+pub fn request_of_prompt<T0, T1>(state: T0, prompt: T1) {
 {
     session_id = crate::session::id state.mini.crate::mini::session;
     session = state.mini.crate::mini::session;
@@ -409,32 +408,32 @@ pub fn request_of_prompt(state: _, prompt: _) {
     shell = prompt.shell;
     agent = state.mini.crate::mini::agent;
     model = model_ref state;
-    delivery = option_value prompt.delivery ~default:crate::mini_service::Steer;
-  }
+    delivery = option_value prompt.delivery crate::mini_service::Steer;
+}
 
 /* --- live scrollback entries from the in-progress turn --- */
 }
-pub fn tool_entry_text(name: _, state: _) {
+pub fn tool_entry_text<T0, T1>(name: T0, state: T1) {
 match state { /* RT-TODO: match arms/close */
-  crate::message::Streaming _ => name
-  crate::message::Running _ => name
+  crate::message::Streaming _ => name,
+  crate::message::Running(_) => name,
   crate::message::Completed { content; _ } =>       let text =
         content
-        > list_filter_map (match _arg { /* RT-TODO: function arms/close */
-             crate::message::ToolText { text } => Some text
-             crate::message::ToolFile { name; uri; _ } =>                  Some (option_value name ~default:uri))
-        > string_concat "\n";
-      if string_trim text = "" { name } else { name + "\n" + text
+        list_filter_map (match _arg { /* RT-TODO: function arms/close */
+             crate::message::ToolText { text } => Some(text),
+             crate::message::ToolFile { name; uri; _ } =>                  Some (option_value name uri))
+        string_concat "\n";
+      if string_trim text == "" { name } else { name + "\n" + text
   crate::message::Err { error; _ } => name + ": " + error.crate::message::message
-}
-pub fn entries_of_content(options: _, content: _) {
+}}}}
+pub fn entries_of_content<T0, T1>(options: T0, content: T1) {
 let has_tools =
     list_exists (match _arg { /* RT-TODO: function arms/close */ crate::message::Tool _ => true | _ => false) content;
   content
-  > list_filter_map (match _arg { /* RT-TODO: function arms/close */
-       crate::message::Text { text; _ } =>            if text = "" || (has_tools && not options.crate::mini::tools_show) { None
-           } else { Some { crate::mini::kind = crate::mini::Assistant; text; detail: "" }
-       crate::message::Reasoning { text; _ } =>            if string_trim text = "" || not options.crate::mini::thinking_show { None
+  list_filter_map (match _arg { /* RT-TODO: function arms/close */
+       crate::message::Text { text; _ } =>            if text = "" || (has_tools && !options.crate::mini::tools_show) { None
+           } else { Some { crate::mini::kind = crate::mini::Assistant, text, detail: "" }
+       crate::message::Reasoning { text; _ } =>            if string_trim text = "" || !options.crate::mini::thinking_show { None
            } else {
              Some
                {
@@ -443,35 +442,36 @@ let has_tools =
                    (if
                       string_length text >= 9
                       && string_sub text 0 9 = "Thinking:"
-                    then text
-                    } else { "Thinking: " + text);
+                    { text }
+                    else { "Thinking: " + text);
                  detail = "";
-               }
+}
        crate::message::Tool { name; state; _ } =>            if options.crate::mini::tools_show {
-             Some { crate::mini::kind = crate::mini::Tool; text: tool_entry_text name state; detail: crate::mini::tool_detail state }
-           } else { None
+             Some { crate::mini::kind = crate::mini::Tool, text: tool_entry_text name state, detail: crate::mini::tool_detail state }
+           else { None
        crate::message::Compaction_part _ => None)
-}
-pub fn live_entries(state: _) {
+}}}}}}
+}}
+pub fn live_entries<T0>(state: T0) {
 match state.turn { /* RT-TODO: match arms/close */
-  None => Vec::new()
-  Some turn => entries_of_content state.mini.crate::mini::options (crate::turn::content turn)
-}
-pub fn live_message(state: _) {
+  None => Vec::new(),
+  Some(turn) => entries_of_content state.mini.crate::mini::options (crate::turn::content turn)
+}}
+pub fn live_message<T0>(state: T0) {
 match state.turn { /* RT-TODO: match arms/close */
-  None => None
-  Some turn =>       Some
-        (crate::message::assistant ~agent:state.mini.crate::mini::agent
-           ~model:(model_ref state)
-           ~time_completed:(crate::message::now_ms ()) (crate::turn::content turn))
+  None => None,
+  Some(turn) =>       Some
+        (crate::message::assistant state.mini.crate::mini::agent
+           (model_ref state)
+           (crate::message::now_ms ()) (crate::turn::content turn))
 
 /* --- turn lifecycle --- */
 
 /* Start [prompt] as the active turn: the user entry lands in
    scrollback and in the session exactly once (Mini.submit), the
    footer status becomes the drain status, phase flips to Running. */
-}
-pub fn begin_prompt(now: _, nix: _, gettimeofday: _, state: _, prompt: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn begin_prompt<T0, T1, T2, T3, T4>(now: T0, nix: T1, gettimeofday: T2, state: T3, prompt: T4) /* RT-TODO: labelled/optional params */ {
 let mini =
     {
       state.mini with
@@ -482,9 +482,9 @@ let mini =
       mode = (if prompt.shell { crate::mini::Shell } else { crate::mini::Normal);
     };
   let mini, _ =
-    crate::mini::submit ?message_id:prompt.crate::mini_service::message_id
-      ?admitted_at:prompt.crate::mini_service::admitted_at
-      ~mentions:prompt.crate::mini_service::mentions mini;
+    crate::mini::submit prompt.crate::mini_service::message_id
+      prompt.crate::mini_service::admitted_at
+      prompt.crate::mini_service::mentions mini;
   let mini =
     {
       mini with
@@ -496,73 +496,72 @@ let mini =
   {
     state with
     mini;
-    queue = { state.queue with active = Some prompt };
+    queue = { state.queue with active = Some(prompt) };
     turn = Some (crate::turn::empty ());
     frame = 0;
-    started_at = Some now;
+    started_at = Some(now);
     last_error = None;
-  }
-}
-pub fn on_turn_event(state: _, event: _) {
+}}}
+pub fn on_turn_event<T0, T1>(state: T0, event: T1) {
 (match state.turn { /* RT-TODO: match arms/close */
-   None => ()
-   Some turn => let _ = (crate::turn::reduce turn event));
+   None => (),
+   Some(turn) => let _ = (crate::turn::reduce turn event));
   state
 
 /* runtime.queue.ts: Locale.duration(Math.max(0, Date.now() - start))
    -- util/duration.ts tiers (850ms / 12.4s / 3m 5s / 2h 10m / 1d 4h,
    toFixed(1) tie up), shared with Tui_message.duration_ms. */
-}
-pub fn format_duration(seconds: _) {
+}}
+pub fn format_duration<T0>(seconds: T0) {
 crate::tui_message::duration_ms (int_of_float (seconds * 1000.))
 
 /* turn_summary (default show): "agent \xc2\xb7 model \xc2\xb7 duration"
    appended after a model turn settles; shell turns never get one. */
 }
-pub fn format_tokens(t: _) {
+pub fn format_tokens<T0>(t: T0) {
 printf_sprintf "in %d · out %d · reasoning %d · cache %d/%d"
     (int_of_float t.input) (int_of_float t.output)
     (int_of_float t.reasoning) (int_of_float t.cache_read)
     (int_of_float t.cache_write)
 }
-pub fn turn_summary_entry(tokens: _, state: _, now: _) /* RT-TODO: labelled/optional params */ {
+pub fn turn_summary_entry<T0, T1, T2>(tokens: T0, state: T1, now: T2) /* RT-TODO: labelled/optional params */ {
 let shell =
     match state.queue.active { /* RT-TODO: match arms/close */
-    Some prompt => prompt.crate::mini_service::shell
+    Some(prompt) => prompt.crate::mini_service::shell,
     None => false;
-  if shell || not state.mini.crate::mini::options.crate::mini::turn_summary_show { Vec::new()
+  if shell || !state.mini.crate::mini::options.crate::mini::turn_summary_show { Vec::new()
   } else {
     let separator =
       if state.mini.crate::mini::options.crate::mini::mono { " - " } else { " \xc2\xb7 ";
     let duration =
       match state.started_at { /* RT-TODO: match arms/close */
-      Some started => format_duration (max 0. (now - started))
+      Some(started) => format_duration (max 0. (now - started)),
       None => format_duration 0.;
     let parts =
       [ crate::mini::display_label state.mini.crate::mini::agent ]
       + (if state.mini.crate::mini::model = "" { Vec::new()
-         } else { [ crate::mini::display_label state.mini.crate::mini::model ])
+         } else { [ crate::mini::display_label state.mini.crate::mini::model ] }
       + [ duration ]
       + (match tokens { /* RT-TODO: match arms/close */
-         Some t when state.mini.crate::mini::options.crate::mini::show_tokens =>              [ format_tokens t ]
+         Some(t) if state.mini.crate::mini::options.crate::mini::show_tokens =>              [ format_tokens t ],
          _ => Vec::new());
-    [ { crate::mini::kind = crate::mini::Summary; text: string_concat separator parts; detail: "" } ]
-}
-pub fn settle(now: _, nix: _, gettimeofday: _, state: _, error: _, tokens: _, cost: _) /* RT-TODO: labelled/optional params */ {
+    [ { crate::mini::kind = crate::mini::Summary, text: string_concat separator parts, detail: "" } ]
+}}}}}}
+pub fn settle<T0, T1, T2, T3, T4, T5, T6>(now: T0, nix: T1, gettimeofday: T2, state: T3, error: T4, tokens: T5, cost: T6) /* RT-TODO: labelled/optional params */ {
 /* session.step.ended: the settled measurement replaces the
      statusline usage, percent against the current model's
      context limit (shell.rs apply_usage_percent) */
   let state =
     match tokens { /* RT-TODO: match arms/close */
-    None => state
-    Some tokens =>         {
+    None => state,
+    Some(tokens) =>         {
           state with
           usage =
-            crate::mini::usage_step state.usage ~tokens ~cost
-              ~limit:(context_limit_hook state.mini);
+            crate::mini::usage_step state.usage tokens cost
+              (context_limit_hook state.mini);
         };
   let structured =
-    match error { /* RT-TODO: match arms/close */ Some text => take_structured_error text | None => None;
+    match error { /* RT-TODO: match arms/close */ Some(text) => take_structured_error text | None => None;
   /* Steers promoted at a step boundary are already history
      rows: their user entry lands ahead of the settled assistant
      entries and they leave the pending list, so promote_next
@@ -571,38 +570,38 @@ pub fn settle(now: _, nix: _, gettimeofday: _, state: _, error: _, tokens: _, co
   let promoted, pending =
     list_partition
       (|(queued : crate::mini_service::queued_prompt)|         crate::session::history state.mini.crate::mini::session
-        > list_exists (|message|                crate::message::id message = queued.message_id))
+        list_exists (|message|                crate::message::id message = queued.message_id))
       state.pending;
   let state = { state with pending };
   let entries =
     list_map
-      (|(queued : crate::mini_service::queued_prompt)|         { crate::mini::kind = crate::mini::User; text: queued.text; detail: "" })
+      (|(queued : crate::mini_service::queued_prompt)|         { crate::mini::kind = crate::mini::User, text: queued.text, detail: "" })
       promoted
     + live_entries state;
   let entries =
     match (entries, error) { /* RT-TODO: match arms/close */
-    Vec::new(), Some message => [ { crate::mini::kind = crate::mini::Error_entry; text: message; detail: "" } ]
+    Vec::new(), Some(message) => [ { crate::mini::kind = crate::mini::Error_entry, text: message, detail: "" } ],
     _ => entries;
   (match live_message state { /* RT-TODO: match arms/close */
-   Some message =>        let message =
+   Some(message) =>        let message =
          let message =
            match (message, tokens) { /* RT-TODO: match arms/close */
-           crate::message::Assistant m, Some t =>                crate::message::Assistant { m with tokens = Some t }
+           crate::message::Assistant(m), Some(t) =>                crate::message::Assistant { m with tokens = Some(t) },
            message, _ => message;
          match error { /* RT-TODO: match arms/close */
-         None => message
-         Some text => (
+         None => message,
+         Some(text) => (
              match message { /* RT-TODO: match arms/close */
-             crate::message::Assistant m =>                  crate::message::Assistant
+             crate::message::Assistant(m) =>                  crate::message::Assistant
                    {
                      m with
                      error =
                        Some
                          (match structured { /* RT-TODO: match arms/close */
-                          Some error => error
+                          Some(error) => error,
                           None => crate::message::error_of_message text);
                      content = crate::message::fail_unsettled_tools m.content;
-                   }
+}
              other => other);
        let _ = (crate::session::add_message state.mini.crate::mini::session message)
    None => ());
@@ -621,39 +620,39 @@ pub fn settle(now: _, nix: _, gettimeofday: _, state: _, error: _, tokens: _, co
         interrupt_armed = false;
         entries =
           state.mini.crate::mini::entries + entries
-          + turn_summary_entry ?tokens state ~now;
+          + turn_summary_entry tokens state now;
       };
     queue = crate::mini_service::finish_active state.queue;
     turn = None;
     permission = None;
     started_at = None;
     last_error = error;
-  }
+}
 
 /* After a turn settles, promote the next work: durable admitted
    prompts first (they were admitted ahead of local FIFO items),
    then the local queue (shell/new/compact). Returns the prompt the
    caller should run next, if any. Local commands (/new, /compact)
    are applied in place and draining continues past them. */
-}
-pub fn promote_next_locals(state: _) {
+}}}}}}}}}}
+pub fn promote_next_locals<T0>(state: T0) {
 match state.pending { /* RT-TODO: match arms/close */
   next  /* RT-TODO: cons */ +  rest =>       let prompt =
-        crate::mini_service::prompt ~delivery:next.crate::mini_service::delivery
-          ~files:next.crate::mini_service::files
-          ~mentions:next.crate::mini_service::mentions
-          ~message_id:next.crate::mini_service::message_id
-          ~admitted_at:next.crate::mini_service::admitted_at next.text;
+        crate::mini_service::prompt next.crate::mini_service::delivery
+          next.crate::mini_service::files
+          next.crate::mini_service::mentions
+          next.crate::mini_service::message_id
+          next.crate::mini_service::admitted_at next.text;
       let state = { state with pending = rest };
-      (begin_prompt state prompt, Some prompt, Vec::new())
+      (begin_prompt state prompt, Some(prompt), Vec::new())
   Vec::new() => (
       let queue, drained = crate::mini_service::drain_next state.queue;
       match drained { /* RT-TODO: match arms/close */
-      None => ({ state with queue }, None, Vec::new())
+      None => ({ state with queue }, None, Vec::new()),
       Some (prompt, _status) =>           let state = { state with queue };
-          if (not prompt.shell) && crate::mini_service::is_local_command prompt.text {
+          if (!prompt.shell) && crate::mini_service::is_local_command prompt.text {
             let mini =
-              { state.mini with crate::mini::input = prompt.text; cursor: 0 };
+              { state.mini with crate::mini::input = prompt.text, cursor: 0 };
             let mini, _ = crate::mini::submit mini;
             let state =
               {
@@ -663,66 +662,66 @@ match state.pending { /* RT-TODO: match arms/close */
               };
             let state, next, locals = promote_next_locals state;
             (state, next, prompt.text  /* RT-TODO: cons */ +  locals)
-          } else { (begin_prompt state prompt, Some prompt, Vec::new()))
-}
-pub fn promote_next(state: _) {
+          } else { (begin_prompt state prompt, Some(prompt), Vec::new()) }
+}}}
+pub fn promote_next<T0>(state: T0) {
 let state, next, _locals = promote_next_locals state;
   (state, next)
 
 /* Stream ended: the fold must carry a terminal finish, exactly as
    the runner requires; a finish error settles with that error. */
 }
-pub fn finish_turn(state: _) {
+pub fn finish_turn<T0>(state: T0) {
 match state.turn { /* RT-TODO: match arms/close */
-  None => (state, None, None)
-  Some turn => (
+  None => (state, None, None),
+  Some(turn) => (
       match crate::turn::complete turn { /* RT-TODO: match arms/close */
-      Err message =>           let state = settle state ~error:message ();
+      Err(message) =>           let state = settle state message ();
           let state, next = promote_next state;
-          (state, next, Some message)
-      Ok result =>           let error =
-            if result.crate::turn::finish.reason = crate::turn::Err {
+          (state, next, Some(message))
+      Ok(result) =>           let error =
+            if result.crate::turn::finish.reason == crate::turn::Err {
               Some
                 (option_value result.crate::turn::finish.detail
-                   ~default:"The model returned an error.")
+                   "The model returned an error.")
             } else { None;
           let state =
-            settle state ?error ~tokens:result.crate::turn::tokens
-              ?cost:
+            settle state error result.crate::turn::tokens
+              
                 (option_bind result.crate::turn::usage (|usage|                      usage.crate::turn::cost_usd))
               ();
           let state, next = promote_next state;
           (state, next, error))
-}
-pub fn fail_turn(state: _, message: _) {
-if state.turn = None {
-    ({ state with last_error = Some message }, None, Some message)
+}}}}
+pub fn fail_turn<T0, T1>(state: T0, message: T1) {
+if state.turn == None {
+    ({ state with last_error = Some(message) }, None, Some(message))
   } else {
-    let state = settle state ~error:message ();
+    let state = settle state message ();
     let state, next = promote_next state;
-    (state, next, Some message)
+    (state, next, Some(message))
 
 /* session.interrupt: partial content settles with the original
    "Step interrupted" error entry. */
-}
-pub fn interrupt_turn(state: _) {
-if state.turn = None { (state, None)
+}}
+pub fn interrupt_turn<T0>(state: T0) {
+if state.turn == None { (state, None)
   } else {
-    let state = settle state ~error:"Step interrupted" ();
+    let state = settle state "Step interrupted" ();
     promote_next state
 
 /* --- submit / queue --- */
 
 /* settings panel opener, installed below once the panel state
    machine is defined (submit_text precedes it) */
-}
-pub fn open_settings_panel(state: _, ref: _) {
+}}
+pub fn open_settings_panel<T0, T1>(state: T0, ref_arg1: T1) {
 ref (|state| state)
 }
-pub fn submit_text(state: _, delivery: _, shell: _, false: _, files: _, text: _) /* RT-TODO: labelled/optional params */ {
+pub fn submit_text<T0, T1, T2, T3, T4, T5>(state: T0, delivery: T1, shell: T2, false_arg3: T3, files: T4, text: T5) /* RT-TODO: labelled/optional params */ {
 let files =
     match files { /* RT-TODO: match arms/close */
-    Some files => files
+    Some(files) => files,
     None =>         if shell { Vec::new()
         } else { crate::mini::sync_attachments text state.mini.crate::mini::attachments;
   let mentions = if shell { Vec::new() } else { state.mentions;
@@ -732,37 +731,37 @@ let files =
       mentions = Vec::new();
       completion = None;
       mini =
-        { state.mini with crate::mini::attachments = Vec::new(); draft_mentions: Vec::new() };
+        { state.mini with crate::mini::attachments = Vec::new(), draft_mentions: Vec::new() };
     };
   /* /settings and /editor are local footer actions, never model
      prompts (footer.prompt.tsx slash actions). */
   if
-    (not shell)
+    (!shell)
     && (crate::mini::is_settings_command text || crate::mini::is_editor_command text)
-  then
+  {
     let mini =
-      { state.mini with crate::mini::input = text; cursor: 0; mode: crate::mini::Normal };
+      { state.mini with crate::mini::input = text, cursor: 0, mode: crate::mini::Normal };
     let mini, _ = crate::mini::submit mini;
     let state = { state with mini };
     if crate::mini::is_settings_command text {
       (open_settings_panel state, Settings)
-    } else { (state, Editor)
-  } else {
+    } else { (state, Editor }
+  else {
   /* Catalog slash execution happens at admission, before the
      queue decision, so a mid-turn command admits its expanded
      prompt text to the inbox (session.command delivery), never
      the literal "/name args". */
   let expansion =
     if
-      (not shell)
+      (!shell)
       && (catalog_hook state.mini).commands = None
       && (match parse_slash_head text { /* RT-TODO: match arms/close */
           Some (name, _) =>               not
                 (list_mem name
-                   [ "editor"; "settings"; "new"; "compact"; "exit";
-                     "quit"; "q"; "memory"; "fps" ])
+                   [ "editor", "settings", "new", "compact", "exit",
+                     "quit", "q", "memory", "fps" ])
           None => false)
-    then
+    {
       /* parseSlashCommand pending: catalog not loaded yet */
       `Handled
         ( {
@@ -776,42 +775,42 @@ let files =
               };
           },
           Status "loading commands" )
-    } } else { if
+    } else { if
       shell || crate::mini::is_new_command text || crate::mini::is_compact_command text
       || crate::mini::is_exit_command text
       || crate::mini::memory_command_args text != None
       || crate::mini::fps_command_args text != None
-    then `Text (state, text)
-    } else {
+    { `Text (state, text) }
+    else {
       match parse_slash_head text { /* RT-TODO: match arms/close */
-      None => `Text (state, text)
+      None => `Text (state, text),
       Some (name, args) => (
           let session = state.mini.crate::mini::session;
           let before_agent = session.crate::session::agent;
           let before_model = session.crate::session::model;
-          match server_command_hook ~session ~name ~args { /* RT-TODO: match arms/close */
-          None => `Text (state, text)
-          Some (Ok (Some expanded)) =>               /* command agent/model override (config command
+          match server_command_hook session name args { /* RT-TODO: match arms/close */
+          None => `Text (state, text),
+          Some (Ok (Some(expanded))) =>               /* command agent/model override (config command
                  agent/model): execution stamps it on the session;
                  sync the footer selection so the transport does
                  not switch back to the pre-command choice */
               let mini = state.mini;
               let mini =
                 match session.crate::session::agent { /* RT-TODO: match arms/close */
-                Some agent when session.crate::session::agent != before_agent =>                     { mini with crate::mini::agent }
+                Some(agent) if session.crate::session::agent != before_agent =>                     { mini with crate::mini::agent },
                 _ => mini;
               let mini =
                 match session.crate::session::model { /* RT-TODO: match arms/close */
-                Some model when session.crate::session::model != before_model =>                     {
+                Some(model) if session.crate::session::model != before_model =>                     {
                       mini with
                       crate::mini::provider = model.crate::message::providerID;
                       model = model.crate::message::id;
                       variant = model.crate::message::variant;
-                    }
+}
                 _ => mini;
               `Text ({ state with mini }, expanded)
-          Some (Ok None) => `Handled (state, Continue)
-          Some (Err message) =>               /* submitPrompt onSubmit false restores the draft;
+          Some (Ok(None)) => `Handled (state, Continue),
+          Some (Err(message)) =>               /* submitPrompt onSubmit false restores the draft;
                  the failure lands as an error row, never as a
                  model prompt */
               let mini =
@@ -824,25 +823,25 @@ let files =
                     state.mini.crate::mini::entries
                     + [
                         {
-                          crate::mini::kind = crate::mini::Error_entry;
-                          text = message;
-                          detail = "";
-                        };
+                          crate::mini::kind = crate::mini::Error_entry,
+                          text = message,
+                          detail = "",
+                        },
                       ];
                 };
-              `Handled ({ state with mini }, Status message));
+              `Handled ({ state with mini }, Status(message)));
   match expansion { /* RT-TODO: match arms/close */
-  `Handled result => result
-  `Text (state, text) =>   let prompt = crate::mini_service::prompt ~shell ~files ~mentions ?delivery text;
+  `Handled result => result,
+  `Text (state, text) =>   let prompt = crate::mini_service::prompt shell files mentions delivery text;
   match crate::mini_service::submit_decision state.queue prompt { /* RT-TODO: match arms/close */
   crate::mini_service::Ignore =>       let message =
         if state.queue.closed { "session closed"
-        } } else { if is_running state { "waiting for current response"
+        } else { if is_running state { "waiting for current response"
         } else { "empty prompt ignored";
       ( { state with mini = { state.mini with crate::mini::notice = message } },
-        Status message )
+        Status(message) )
   crate::mini_service::Close =>       let queue, _abort_shell = crate::mini_service::close_queue state.queue;
-      ({ state with queue; pending: Vec::new() }, Exit)
+      ({ state with queue, pending: Vec::new() }, Exit)
   crate::mini_service::Admit delivery =>       let queued =
         {
           crate::mini_service::message_id = crate::message::create_id ();
@@ -860,7 +859,7 @@ let files =
           pending = state.pending + [ queued ];
           next_id = state.next_id + 1;
         },
-        Queued delivery )
+        Queued(delivery) )
   crate::mini_service::Enqueue =>       let queue, _ = crate::mini_service::submit state.queue prompt;
       let state = { state with queue };
       if is_running state {
@@ -872,11 +871,14 @@ let files =
       } else {
         let state, next = promote_next state;
         (match next { /* RT-TODO: match arms/close */
-         Some started =>              ( state,
-               if started.shell { Shell_submit started.text
-               } else { Submit started.text )
+         Some(started) =>              ( state,
+               if started.shell { Shell_submit(started).text
+               } else { Submit(started).text  }
          None =>              /* Only local commands were queued and applied. */
              if crate::mini::is_new_command text { (state, New_session)
-             } } else { if crate::mini::is_compact_command text { (state, Compact)
-             } else { (state, Continue))
+             } else { if crate::mini::is_compact_command text { (state, Compact)
+             } else { (state, Continue) }
 }
+
+}}}}}}}}}}}}}}}}}}
+}}

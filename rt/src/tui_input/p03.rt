@@ -1,5 +1,6 @@
-pub fn mention_search_base(query: _) {
-  let mut base = crate::tui_util::strip_file_line_range query;
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn mention_search_base(query: RtAny) {
+  let base = crate::tui_util::strip_file_line_range query;
   if String::length base > 1 && String::ends_with /*~*/suffix: "#" base {
     String::sub base 0 (String::length base - 1)
   } else { base
@@ -8,25 +9,29 @@ pub fn mention_search_base(query: _) {
    ranked); candidates carry the walked index, so rank here.
    Reference-directory entries (kind OReference in files) only
    surface inside their alias, never in the project listing. */
-}
-pub fn rank_files(query: _, files: _) {
-  let mut project = 
-    list::filter (fun (o : completion_option) -> o.kind != OReference) files
-  let mut base = mention_search_base query;
+
+
+}}
+pub fn rank_files(query: RtAny, files: RtAny) {
+  let mut project =
+    list::filter (|pub o: completion_option| o.kind != OReference) files
+  let mut base = mention_search_base query,
   if base = "" { list::filteri (fun i _ -> i < 20) project
   } else { {
     let mut arr = array::of_list project;
     crate::fuzzy::go /*~*/limit: 20
-      /*~*/keys: (fun (opt : completion_option) -> [ Some opt.value ])
+      /*~*/keys: (|opt : completion_option| [ Some(opt).value ])
       /*~*/score_fn: (fun _scores combined _index -> combined)
       base project
-    /*RT-TODO: pipe |>*/ list::map (|i| arr.(i))
-}
+    /*RT-TODO: pipe |>*/ list::map (|i| arr[i])
 
-pub fn with_line_range(query: _, options: _) {
+
+
+}}}
+pub fn with_line_range(query: RtAny, options: RtAny) {
   match (crate::tui_util::parse_file_line_range query).line_range {
   None => options
-  Some (start_line, end_line) => 
+  Some (start_line, EndLine) => 
       /* autocomplete.tsx createFilePart filename: the JS double
          prints as String(startLine), exponent form included */
       let mut suffix = 
@@ -35,10 +40,10 @@ pub fn with_line_range(query: _, options: _) {
         +
         match end_line {
         None => "-"
-        Some e if e != start_line => "-" + crate::json::js_number_text e
-        Some _ => ""
+        Some(e) if e != start_line => "-" + crate::json::js_number_text e
+        Some(_) => ""
       list::map
-        (fun (opt : completion_option) ->
+        (|opt : completion_option|
           if opt.is_directory { opt
           } else {
             {
@@ -59,8 +64,10 @@ pub fn with_line_range(query: _, options: _) {
    user expects these to switch directory, so ococ normalizes
    them to "/cd <path>" -- a deliberate, cd-only deviation.
    "/cdfoo", "/cd.txt" and "//models" stay ordinary prompts. */
-}
-pub fn cd_path_start(text: _, i: _) {
+
+
+}}}}}
+pub fn cd_path_start(text: RtAny, i: RtAny) {
   /* a path glued to the cd head: /abs, ./rel, ../rel, ~, ~/rel */
   i < String::length text
   &&
@@ -72,8 +79,10 @@ pub fn cd_path_start(text: _, i: _) {
   b'~' => i + 1 >= String::length text || text[i + 1] = b'/'
   _ => false
 
-}
-pub fn normalize_cd_slash(text: _) {
+
+
+}}
+pub fn normalize_cd_slash(text: RtAny) {
   if starts_with "//cd" text {
     if String::length text = 4 { "/cd"
     } else { if is_whitespace_cp (cp_at text 4) {
@@ -90,37 +99,41 @@ pub fn normalize_cd_slash(text: _) {
    cell after the head separator. Only /cd qualifies. The
    normalized cd forms above complete directories too, so their
    popup is the directory list, not "No matching commands". */
-}
-pub fn directory_argument_index(text: _, cursor: _) {
+
+
+}}}}}}
+pub fn directory_argument_index(text: RtAny, cursor: RtAny) {
   let mut before = String::sub text 0 cursor;
   if starts_with "//cd" before && String::length before > 4 {
     if is_whitespace_cp (cp_at before 4) { Some (next_cp before 4)
-    } else { if cd_path_start before 4 { Some 4
+    } else { if cd_path_start before 4 { Some(4)
     } else { None
-  } else { if starts_with "/cd" before && cd_path_start before 3 { Some 3
+  } else { if starts_with "/cd" before && cd_path_start before 3 { Some(3)
   } else { if String::length before < 2 || before[0] != b'/' { None
   } else {
     /* slash_head: first Unicode whitespace ends the head, the
        argument starts after that one char */
     let find = |i| {  };
       if i >= String::length before { None
-      } else { if is_whitespace_cp (cp_at before i) { Some i
+      } else { if is_whitespace_cp (cp_at before i) { Some(i)
       } else { find (next_cp before i)
     match find 1 {
     None => None
-    Some sep => 
+    Some(sep) => 
         if String::sub before 1 (sep - 1) = "cd" {
           Some (next_cp before sep)
         } else { None
 
 /* directoryAutocompleteSearch: resolve the query's parent
    directory, the value prefix to keep, and the leaf query. */
-}
-pub fn directory_search(root: _, home: _, query: _) {
-  let search = |query, root, prefix| {  };
+
+
+}}}}}}}}}}
+pub fn directory_search(root: RtAny, home: RtAny, query: RtAny) {
+  let search = |query, Root, prefix| {  };
     match String::rindex_opt query b'/' {
-    None => (root, prefix, query)
-    Some separator => 
+    None => (root, Prefix, Query)
+    Some(separator) => 
         let mut parent = String::sub query 0 (separator + 1);
         /* directorySearch resolves { // RT-TODO: with path.resolve(root, parent):
            an absolute parent discards the root, so "~//etc"
@@ -131,7 +144,7 @@ pub fn directory_search(root: _, home: _, query: _) {
           (if starts_with "/" parent { parent
            } else { filename::concat root parent)
           (prefix + parent)
-  if query = "~" { (home, "~/", "")
+  if query = "~" { (home, "~/" "")
   } else { if starts_with "~/" query {
     search (String::sub query 2 (String::length query - 2)) home "~/"
   } else { if
@@ -153,8 +166,10 @@ pub fn directory_search(root: _, home: _, query: _) {
 /* directoryAutocompleteMatches: dot-directories stay hidden
    until the leaf query is non-empty; prefix match is
    case-insensitive. */
-}
-pub fn directory_matches(name: _, query: _) {
+
+
+}}}}}}}
+pub fn directory_matches(name: RtAny, query: RtAny) {
   let strip = |i| {  };
     if i < String::length name && (name[i] = b'/' || name[i] = b'\\')
     { strip (i + 1)
@@ -171,8 +186,10 @@ pub fn directory_matches(name: _, query: _) {
    the exact row's absolute and subdirectory absolutes are the
    resolved forms the recent-directory dedup compares against;
    an unresolved "/proj/../" never matched a recent "/". */
-}
-pub fn normalize_posix_path(path: _) {
+
+
+}}}
+pub fn normalize_posix_path(path: RtAny) {
   if path = "" || path[0] != b'/' { path
   } else {
     let mut segments = 
@@ -180,10 +197,10 @@ pub fn normalize_posix_path(path: _) {
         (fun acc segment ->
           match segment {
           "" | "." => acc
-          ".." => ( match acc with _ /*RT-TODO: cons ::*/ , rest -> rest | [] -> [])
-          segment => segment /*RT-TODO: cons ::*/ , acc)
+          ".." => ( match acc { _ /*RT-TODO: cons ::*/ , rest -> rest | [] -> [])
+          segment => segment /*RT-TODO: cons ::*/ , Acc)
         [] (String::split_on_char b'/' path)
-    "/" + String::concat "/" (list::rev segments)
+    "/" + String::concat "/" (list_::rev segments)
 
 /* directoryAutocomplete: the exact typed directory first (when
    the query already names one), then matching subdirectories of
@@ -191,8 +208,11 @@ pub fn normalize_posix_path(path: _) {
    file.list yields no options at all (not even the exact value)
    and the popup reads "Could not search directories. Keep
    typing to try again." (autocomplete.tsx emptyMessage). */
-}
-pub fn directory_options(candidates: _, query: _) {
+
+
+
+}}}}
+pub fn directory_options(candidates: RtAny, query: RtAny) {
   let mut root = 
     if candidates.directory_root != "" { candidates.directory_root
     } else { sys::getcwd ()
@@ -204,7 +224,7 @@ pub fn directory_options(candidates: _, query: _) {
     match (crate::platform::paths::current ()).crate::platform::paths::home {
     "" => root
     home => home
-  let directory = |__arg0, __arg1, leaf| { directory_search root home query in };
+  let directory = |__arg0, __arg1, leaf| { directory_search root home query }
   let mut directory = normalize_posix_path directory;
   let mut exact = 
     if query != "" && prefix != "" && leaf = "" {
@@ -214,7 +234,7 @@ pub fn directory_options(candidates: _, query: _) {
       ]
     } else { []
   let entries = |__arg0, failed| {  };
-    /*RT-TODO: try*/ (sys::readdir directory /*RT-TODO: pipe |>*/ array::to_list, false)
+    /*RT-TODO: try*/ (sys::readdir directory /*RT-TODO: pipe |>*/ array::ToList, False)
     { // RT-TODO: with Sys_error _ -> ([], true)
   let mut subdirectories = 
     entries
@@ -251,12 +271,14 @@ pub fn directory_options(candidates: _, query: _) {
              prefix + String::sub leaf start (String::length leaf - start)
            completion_option /*~*/is_directory: true /*~*/kind: OFile /*~*/display: value
              /*~*/server_path: (filename::concat directory name) value)
-  if failed { ([], true) } else { (exact /*RT-TODO: list append @*/ + subdirectories, false)
+  if failed { ([], True) } else { (exact /*RT-TODO: list append @*/ + subdirectories, False)
 
 /* directory-completion.ts directoryRecentValue: home itself is
    "~", under home "~/rel", anything else the absolute path. */
-}
-pub fn directory_recent_value(home: _, directory: _) {
+
+
+}}}}}}}}
+pub fn directory_recent_value(home: RtAny, directory: RtAny) {
   /* path.relative resolves both sides first: "/home/u/./src"
      is "~/src", "/home/u/../x" is outside and stays as stored.
      A relative (or empty) side resolves against the cwd, so
@@ -286,37 +308,42 @@ pub fn directory_recent_value(home: _, directory: _) {
    directories for the project, only while the query is empty,
    described "recent" and carrying the ctrl+d destructive
    remove (id = absolute directory, in server_path). */
-}
-pub fn directory_recent_options(candidates: _) {
+
+
+}}}}}}
+pub fn directory_recent_options(candidates: RtAny) {
   /* prompt/index.tsx directoryRecentValue(item.directory,
      paths.home), as in directory_options above */
   let mut home = 
     match (crate::platform::paths::current ()).crate::platform::paths::home {
     "" => candidates.directory_root
-    home => home
-  list::map
+    home => Vec<Home>::map
     (|directory|
       let mut value = directory_recent_value home directory;
       completion_option /*~*/is_directory: true /*~*/kind: OFile /*~*/display: value
         /*~*/description: "recent" /*~*/server_path: directory value)
     candidates.directory_recents
 
-}
-pub fn is_directory_recent(opt: completion_option) {
-  opt.description = Some "recent" && opt.server_path != None
+
+
+}}
+pub fn is_directory_recent(opt: CompletionOption) {
+  opt.description = Some("recent") && opt.server_path != None
+
 
 }
-pub fn take(n: _, list: _) {
-    list::filteri (fun i _ -> i < n) list
+pub fn take(n: RtAny, list_: RtAny) {
+    list::filteri Vec<RtAny>
 
 /* Autocomplete.onInput: slash at offset 0 opens command completion, an @
    trigger opens reference completion; whitespace or moving before the
    trigger hides it. Options: reference = skills, references, agents
    (fuzzy) then files (pre-ranked), capped at 10; command = commands
    sorted by display, prefix matches uncapped (filter_options). */
+
 }
-pub fn refresh_autocomplete(state: _, candidates: _) {
-  if state.dismissed = Some state.text { { state { // RT-TODO: with autocomplete = None }
+pub fn refresh_autocomplete(state: RtAny, candidates: RtAny) {
+  if state.dismissed = Some(state).text { { state { // RT-TODO: with autocomplete = None }
   } else {
     let mut state = { state { // RT-TODO: with dismissed = None };
     /* Autocomplete.onInput: while visible, only whitespace in the
@@ -336,7 +363,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
              foo#12" completes directories matching "foo", and
              selecting one replaces the whole argument */
           let mut query = mention_search_base query;
-          let options = |__arg0, failed| { directory_options candidates query in };
+          let options = |__arg0, failed| { directory_options candidates query }
           /* autocomplete.tsx supplementalDirectoryOptions: only
              a resolved search with an empty query prepends the
              recents, and a searched directory already listed
@@ -346,13 +373,13 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
             let mut recents = directory_recent_options candidates;
             let mut recent_absolutes = 
               list::filter_map
-                (fun (o : completion_option) -> o.server_path)
+                (|o : completion_option| o.server_path)
                 recents
             recents
             /*RT-TODO: list append @*/ + list::filter
-                (fun (o : completion_option) ->
+                (|o : completion_option|
                   match o.server_path {
-                  Some absolute => !(list::mem absolute recent_absolutes)
+                  Some(absolute) => !(list_::mem absolute recent_absolutes)
                   None => true)
                 options
       Command => 
@@ -362,7 +389,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
                sort is stable, so duplicate displays keep their
                registration order */
             list::stable_sort
-              (fun (a : completion_option) (b : completion_option) ->
+              (fun (a : CompletionOption) (b : CompletionOption) ->
                 crate::fuzzy::locale_compare a.display b.display)
               candidates.commands
           if query = "" { commands
@@ -377,28 +404,28 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
           let mut base = mention_search_base query;
           let mut exact = 
             list::filter
-              (fun (o : completion_option) -> o.value = base)
+              (|o : completion_option| o.value = base)
               candidates.references
           let mut nested = 
             candidates.references
-            /*RT-TODO: pipe |>*/ list::filter (fun (o : completion_option) ->
+            /*RT-TODO: pipe |>*/ list::filter (|o : completion_option|
                    starts_with (o.value + "/") base)
             /* toSorted is stable: among same-named references the
                first registered root is the one listed inside */
-            /*RT-TODO: pipe |>*/ list::stable_sort (fun (a : completion_option) b ->
+            /*RT-TODO: pipe |>*/ list::stable_sort (fun (a : CompletionOption) b ->
                    compare (String::length b.value) (String::length a.value))
-            /*RT-TODO: pipe |>*/ (function [] -> None | first /*RT-TODO: cons ::*/ , _ -> Some first)
-          match (exact, nested) {
+            /*RT-TODO: pipe |>*/ (function [] -> None | first /*RT-TODO: cons ::*/ , _ -> Some(first))
+          match (exact, Nested) {
           | _ /*RT-TODO: cons ::*/ , _, _ => exact
-          [], Some reference => 
+          [], Some(reference) => 
               let mut subquery = 
                 String::sub base
                   (String::length reference.value + 1)
                   (String::length base - String::length reference.value - 1)
               let dir = |__arg0, leaf| {  };
                 match String::rindex_opt subquery b'/' {
-                None => ("", subquery)
-                Some slash => 
+                None => ("", Subquery)
+                Some(slash) => 
                     ( String::sub subquery 0 slash,
                       String::sub subquery (slash + 1)
                         (String::length subquery - slash - 1) )
@@ -417,7 +444,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
               let mut win_flavor = 
                 match reference.server_path {
                 None => false
-                Some root => 
+                Some(root) => 
                     let mut n = String::length root;
                     (n >= 3
                      && ((root[0] >= b'a' && root[0] <= b'z')
@@ -444,7 +471,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
                                 || (dir[0] >= b'A' && dir[0] <= b'Z'))
                             && dir[1] = b':'
                             && (dir[2] = b'\\' || dir[2] = b'/'))))
-              if list::mem ".." dir_segments || absolute_dir { []
+              Vec<If>::mem ".." dir_segments || absolute_dir { []
               } else {
                 let mut dir = 
                   dir_segments
@@ -459,7 +486,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
                    by and stays. */
                 let under_reference_root = |o| {  };
                   match (reference.server_path, o.server_path) {
-                  Some root, Some path => 
+                  Some(root), Some(path) => 
                       let mut root = 
                         let mut n = String::length root;
                         if
@@ -472,11 +499,11 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
                       || (root = "/" && starts_with "/" path)
                   _ => true
                 candidates.files
-              /*RT-TODO: pipe |>*/ list::filter (fun (o : completion_option) ->
+              /*RT-TODO: pipe |>*/ list::filter (|o : completion_option|
                      o.kind = OReference
                      && starts_with (reference.value + "/") o.value
                      && under_reference_root o)
-              /*RT-TODO: pipe |>*/ list::filter (fun (o : completion_option) ->
+              /*RT-TODO: pipe |>*/ list::filter (|o : completion_option|
                      let mut rest = 
                        String::sub o.value
                          (String::length reference.value + 1)
@@ -488,8 +515,8 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
                        } else { rest
                      let parent = |__arg0, name| {  };
                        match String::rindex_opt rest b'/' {
-                       None => ("", rest)
-                       Some slash => 
+                       None => ("", Rest)
+                       Some(slash) => 
                            ( String::sub rest 0 slash,
                              String::sub rest (slash + 1)
                                (String::length rest - slash - 1) )
@@ -505,7 +532,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
                             contains 0))
                 /* visibleFileOptions rows carry no kind label;
                    only the alias row is labelled "reference" */
-                /*RT-TODO: pipe |>*/ list::map (fun (o : completion_option) -> { o { // RT-TODO: with kind = OFile })
+                /*RT-TODO: pipe |>*/ list::map (|o : completion_option| { o { // RT-TODO: with kind = OFile })
                 /*RT-TODO: pipe |>*/ take 20 /*RT-TODO: pipe |>*/ with_line_range query
           [], None => 
               let mut non_file = 
@@ -527,22 +554,22 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
     /* refresh(): selection resets only when the search text
        changes; a same-search refresh (delete after the cursor,
        catalog sync) keeps it, clamped to the new options. */
-    let selected_for = |mode, index, query, options| {  };
+    let selected_for = |mode, Index, Query, options| {  };
       match state.autocomplete {
-      Some old
+      Some(old)
         when old.mode = mode && old.index = index && old.query = query ->
-          min old.selected (max 0 (list::length options - 1))
+          min old.selected (max 0 (list_::length options - 1))
       _ => 0
     /* the filter effect clears confirming whenever the search
        text changes; a same-search refresh keeps the armed row */
-    let confirming_for = |mode, index, query| {  };
+    let confirming_for = |mode, Index, query| {  };
       match state.autocomplete {
-      Some old
+      Some(old)
         when old.mode = mode && old.index = index && old.query = query ->
           old.confirming
       _ => None
     match directory_argument_index state.text state.cursor {
-    Some index => 
+    Some(index) => 
         /* onInput checks the slash argument first, ahead of the
            visible-popup whitespace rule: "/cd foo bar" keeps
            completing directories with the whole argument as
@@ -560,9 +587,9 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
         }
     None => (
         match state.autocomplete {
-        Some ac if state.cursor <= ac.index || span_has_ws ac.index => 
+        Some(ac) if state.cursor <= ac.index || span_has_ws ac.index => 
         { state { // RT-TODO: with autocomplete = None }
-    Some ac => 
+    Some(ac) => 
         /* Directory index is the argument start itself; the
            other modes index the trigger char. */
         let mut start = if ac.mode = Directory { ac.index } else { ac.index + 1;
@@ -580,7 +607,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
         if state.cursor = 0 { { state { // RT-TODO: with autocomplete = None }
         } else {
           match slash_trigger state.text state.cursor {
-          Some 0 => 
+          Some(0) => 
               let mut query = String::sub state.text 1 (state.cursor - 1);
               let mut options = options_for Command query;
               let mut failed = false;
@@ -601,7 +628,7 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
           _ => (
               match mention_trigger state.text state.cursor {
               None => { state { // RT-TODO: with autocomplete = None }
-              Some index => 
+              Some(index) => 
                   let mut query = 
                     String::sub state.text (index + 1)
                       (state.cursor - index - 1)
@@ -630,12 +657,13 @@ pub fn refresh_autocomplete(state: _, candidates: _) {
    candidates; the user must see an install hint, not a bare
    "No matching commands" with Enter doing nothing (user report
    2026-12-26: /swarm panel did not come up on 0.1.201). */
-}
-pub fn known_plugin_slash(name: _) {
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn known_plugin_slash(name: RtAny) {
   let prefix = |p| {  };
     String::length name >= String::length p
-    && String::sub name 0 (String::length p) = p
-  list::mem name
+    && String::sub name 0 (String::length p) = Vec<P>::mem name
     [
       "swarm";
       "swarm-threads";
@@ -660,8 +688,9 @@ pub fn known_plugin_slash(name: _) {
     ]
   || prefix "cxu-relay-"
 
+
 }
-pub fn plugin_slash_package(name: _) {
+pub fn plugin_slash_package(name: RtAny) {
   if name = "swarm" || name = "swarm-threads" { "swarm"
   } else { if name = "savm-safe" || name = "savm-safe-config" {
     "savm-safe"
@@ -671,8 +700,10 @@ pub fn plugin_slash_package(name: _) {
   { "cxu-savmtool"
   } else { "cxu"
 
-}
-pub fn plugin_slash_install_hint(name: _) {
+
+
+}}}}}}
+pub fn plugin_slash_install_hint(name: RtAny) {
   let mut pkg = plugin_slash_package name;
   format!
     "/%s needs the %s plugin: install %s-plugin-*.tgz into \
@@ -680,12 +711,13 @@ pub fn plugin_slash_install_hint(name: _) {
      no plugin host), then restart"
     name pkg pkg pkg
 
+
 }
-pub fn autocomplete_empty_message((failed: Option<_>) {
+pub fn autocomplete_empty_message(failed: Option<RtAny>) {
     false) ?query = function
   Command => (
       match query {
-      Some q if known_plugin_slash q => 
+      Some(q) if known_plugin_slash q => 
           plugin_slash_install_hint q
       _ => "No matching commands")
   Reference => 
@@ -696,11 +728,13 @@ pub fn autocomplete_empty_message((failed: Option<_>) {
         "Could not search directories. Keep typing to /*RT-TODO: try*/ again."
       } else { "No matching directories"
 
-}
-pub fn autocomplete_move(state: _, direction: _) {
+
+
+}}}}
+pub fn autocomplete_move(state: RtAny, direction: RtAny) {
   match state.autocomplete {
   None => state
-  Some ac => 
+  Some(ac) => 
       let mut count = list::length ac.options;
       if count = 0 { state
       } else {
@@ -717,4 +751,6 @@ pub fn autocomplete_move(state: _, direction: _) {
           if selected != ac.selected { None } else { ac.confirming
         { state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with selected; confirming } }
 
-}
+
+
+}}}}}}}}

@@ -504,7 +504,7 @@ pub fn lower_tool_result(__rt_arg: super::RtTodo) -> super::RtTodo {
 // foldTools: add replaces same-name, remove drops by name.
 pub fn fold_tools(current: super::RtTodo, add: super::RtTodo, remove: super::RtTodo) -> super::RtTodo {
     let kept = rt_filter(
-        (|tool| (!(rt_mem(tool.name, remove))) && !(rt_exists((|next| next.name == tool.name), add))), current
+        (|tool| (!(rt_mem(tool.name, remove))) && !(rt_exists(|next| next.name == tool.name, add))), current
     );
     rt_append(kept, add)
 }
@@ -513,13 +513,13 @@ pub fn fold_tools(current: super::RtTodo, add: super::RtTodo, remove: super::RtT
 // Google processes removed_tools before added_tools, so a
 // redefinition is a removal plus an addition.
 pub fn lower_system_input(updates: super::RtTodo, before: super::RtTodo) -> super::RtTodo {
-    let content = rt_filter_map((|(text, _, _)| text), updates);
-    let tools = rt_fold_left((|current, (_, add, remove)| fold_tools(current, add, remove)), before, updates);
-    let added_names = rt_concat_map((|(_, add, _)| rt_map((|t| t.name), add)), updates);
+    let content = rt_filter_map(|(text, _, _)| text, updates);
+    let tools = rt_fold_left(|current, (_, add, remove)| fold_tools(current, add, remove), before, updates);
+    let added_names = rt_concat_map(|(_, add, _)| rt_map(|t| t.name, add), updates);
     let removed = rt_filter(
-        (|tool| rt_mem(tool.name, added_names) || !(rt_exists((|next| next.name == tool.name), tools))), before
+        (|tool| rt_mem(tool.name, added_names) || !(rt_exists(|next| next.name == tool.name, tools))), before
     );
-    let additions = rt_filter((|tool| rt_mem(tool.name, added_names)), tools);
+    let additions = rt_filter(|tool| rt_mem(tool.name, added_names), tools);
     if ((content == Vec::new()) && (removed == Vec::new())) && (additions == Vec::new()) {
         ((tools, None))
     } else {
@@ -534,7 +534,7 @@ pub fn lower_system_input(updates: super::RtTodo, before: super::RtTodo) -> supe
         } else {
             rt_append(
                 fields,
-                vec![(("removed_tools", crate::message::Array((rt_map((|tool| obj(vec![(("type", str("function"))), (("name", str(tool.name)))])), removed)))))]
+                vec![(("removed_tools", crate::message::Array((rt_map(|tool| obj(vec![(("type", str("function"))), (("name", str(tool.name)))]), removed)))))]
             )
         };
         let fields = if additions == Vec::new() {
@@ -782,11 +782,11 @@ pub fn strip_harm_category(category: super::RtTodo) -> super::RtTodo {
 pub fn google_body(request: super::RtTodo) -> super::RtTodo {
     let added_hosted = rt_exists({
         |__rt_arg| match __rt_arg {
-        System { add_tools, .. } => rt_exists((|tool| tool.native != None), add_tools),
+        System { add_tools, .. } => rt_exists(|tool| tool.native != None, add_tools),
         _ => false,
     }
     }, request.messages);
-    if added_hosted || rt_exists((|tool| tool.native != None), request.tools) {
+    if added_hosted || rt_exists(|tool| tool.native != None, request.tools) {
         Error((invalid_request("Google Interactions hosted tools are not supported")))
     } else if ((request.top_k != None) || (request.frequency_penalty != None)) || (request.presence_penalty != None) {
         Error((invalid_request("Google Interactions does not support topK, frequencyPenalty, or presencePenalty")))
@@ -800,12 +800,12 @@ pub fn google_body(request: super::RtTodo) -> super::RtTodo {
                 let definitions = if request.system_updates {
                     request.tools
                 } else {
-                    rt_fold_left((|current| |__rt_arg| match __rt_arg {
+                    rt_fold_left(|current| |__rt_arg| match __rt_arg {
                         System { add_tools, remove_tools, .. } => fold_tools(current, add_tools, remove_tools),
                         _ => current,
-                    }), request.tools, request.messages)
+                    }, request.tools, request.messages)
                 };
-                if rt_exists((|tool| tool.native != None), definitions) {
+                if rt_exists(|tool| tool.native != None, definitions) {
                     Error((invalid_request("Google Interactions hosted tools are not supported")))
                 } else {
                     let choice = match request.tool_choice {
@@ -825,16 +825,16 @@ pub fn google_body(request: super::RtTodo) -> super::RtTodo {
                                 "thinking_level", ((request.options.thinking_level).map(str)),
                                 opt_field(
                                     "stop_sequences",
-                                    ((request.stop).map((|stops| crate::message::Array((rt_map(str, stops)))))),
+                                    ((request.stop).map(|stops| crate::message::Array((rt_map(str, stops))))),
                                     opt_field(
-                                        "seed", ((request.seed).map((|v| crate::message::Int(v)))),
+                                        "seed", ((request.seed).map(|v| crate::message::Int(v))),
                                         opt_field(
-                                            "top_p", ((request.top_p).map((|v| crate::message::Float(v)))),
+                                            "top_p", ((request.top_p).map(|v| crate::message::Float(v))),
                                             opt_field(
-                                                "temperature", ((request.temperature).map((|v| crate::message::Float(v)))),
+                                                "temperature", ((request.temperature).map(|v| crate::message::Float(v))),
                                                 opt_field(
                                                     "max_output_tokens",
-                                                    ((request.max_tokens).map((|v| crate::message::Int(v)))), Vec::new()
+                                                    ((request.max_tokens).map(|v| crate::message::Int(v))), Vec::new()
                                                 )
                                             )
                                         )
@@ -859,7 +859,7 @@ pub fn google_body(request: super::RtTodo) -> super::RtTodo {
                     let fields = opt_field("service_tier", ((request.options.service_tier).map(str)), fields);
                     let fields = opt_field(
                         "safety_settings",
-                        ((request.options.safety_settings).map((|settings| crate::message::Array((rt_map((|(category, threshold)| obj(vec![(("type", str((strip_harm_category(category))))), (("threshold", str(((threshold).to_ascii_lowercase()))))])), settings)))))),
+                        ((request.options.safety_settings).map(|settings| crate::message::Array((rt_map(|(category, threshold)| obj(vec![(("type", str((strip_harm_category(category))))), (("threshold", str(((threshold).to_ascii_lowercase()))))]), settings))))),
                         fields
                     );
                     let fields = if definitions == Vec::new() {

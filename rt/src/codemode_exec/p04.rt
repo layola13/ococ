@@ -1,12 +1,15 @@
-pub fn set_offered(host: _, names: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn set_offered(host: RtAny, names: RtAny) {
     host.offered <- names
 
-}
-pub fn set_entries(host: _, entries: _) {
-    host.entries <- entries
 
 }
-pub fn entries(host: _) {
+pub fn set_entries(host: RtAny, entries: RtAny) {
+    host.entries <- entries
+
+
+}
+pub fn entries(host: RtAny) {
     host.entries
 
 /* unlisted(inventory): the path's id (dots to underscores) must be
@@ -14,23 +17,22 @@ pub fn entries(host: _) {
    its qualified path, and offered direct this request; otherwise
    the call misses exactly like an unknown tool (the gated failure
    is the miss error, tool-runtime.ts). */
+
 }
-pub fn resolve_unlisted(host: _, path: _) {
-  let mut id = String::map (|c| if c = b'.' { b'_' } else { c) path;
-  match
-    list::find_opt
-      (fun (d : crate::tool_loop::definition) -> d.name = id)
+pub fn resolve_unlisted(host: RtAny, path: RtAny) {
+  let id = String::map (|c| if c = b'.' { b'_' } else { c) path;
+  Vec<Match>::find_opt
+      (|d : crate::tool_loop::definition| d.name = id)
       crate::tool_loop::registry
   { // RT-TODO: with
   None => None
-  Some definition => 
-      if
-        list::exists (|e| e.path = path) host.entries
+  Some(definition) => 
+      Vec<If>::exists (|e| e.path = path) host.entries
         || list::exists
              (|e| e.path = crate::tool_loop::qualified_path definition)
              host.entries
         || (path != id && path != crate::tool_loop::qualified_path definition)
-        || !(list::mem id host.offered)
+        || !(list_::mem id host.offered)
       { None
       } else {
         Some
@@ -39,15 +41,20 @@ pub fn resolve_unlisted(host: _, path: _) {
              /*~*/freeform: (definition.name = "patch") ())
 
 /* Inventory first, then the unlisted resolver. */
-}
-pub fn resolve_tool(host: _, path: _) {
-  match list::find_opt (|e| e.path = path) host.entries {
-  Some _ as found => found
+
+
+}}}}
+pub fn resolve_tool(host: RtAny, path: RtAny) {
+  Vec<Match>::find_opt (|e| e.path = path) host.entries {
+  Some(_) as found => found
   None => resolve_unlisted host path
 
-}
+
+
+}}
 pub fn warmed_up() {
     ref false
+
 
 }
 pub fn warmup() {
@@ -72,11 +79,12 @@ pub fn warmup() {
         (crate::codemode_ocaml::run ctx
            "let xs : int list = [1; 2; 3] in let total = List.fold_left             (fun acc x -> acc + x) 0 xs in let label = \"sum=\" ^             string_of_json { total = total } in return { label = label;             ok = total > 0 }")
     { // RT-TODO: with _ -> ()
-}
 
 /* tools["a-b"].work display for a dotted path. */
-pub fn tool_display(path: _) {
-  let ident = |segment| {  };
+
+}}}}
+pub fn tool_display(path: RtAny) {
+  pub fn ident(segment: RtAny) {  };
     segment != ""
     && (let c = segment[0] in
         (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c = b'_' || c = b'$')
@@ -89,81 +97,94 @@ pub fn tool_display(path: _) {
          segment
   "tools"
   + String::concat ""
-      (list::map
+      (list_::map
          (|segment|
            if ident segment { "." + segment
            } else { "[\"" + String::escaped segment + "\"]")
          (String::split_on_char b'.' path))
 
-}
-pub fn field_of(params: _, name: _) {
+
+
+}}
+pub fn field_of(params: RtAny, name: RtAny) {
   match params {
-  crate::message::Object fields => list::assoc_opt name fields
+  crate::message::Object(fields) => list::assoc_opt name fields
   _ => None
 
-}
-pub fn string_field(params: _, name: _) {
-  match field_of params name with Some (crate::message::String s) -> s | _ -> ""
+
+
+}}
+pub fn string_field(params: RtAny, name: RtAny) {
+  match field_of params name { Some (crate::message::String(s)) -> s | _ -> ""
 
 /* Classify a reverse call: display, name, counted, initial phase
    kind. Fetch is journaled at fetch_begin; fetch_end settles it. */
-}
-pub fn classify(host: _, method_name: _, params: _) {
+
+
+}}
+pub fn classify(host: RtAny, method_name: RtAny, params: RtAny) {
   match method_name {
   "tool" => 
       let mut path = string_field params "path";
-      (tool_display path, path, true, tool_kind host path)
-  "search" => ("search", "search", true, Plain)
-  "llm" => ("llm", "llm", false, Idempotent)
-  "agent" => ("agent", "agent", false, Plain)
-  "agent_start" => ("agent.start", "agent.start", false, Plain)
-  "worker" => ("agent.start", "agent.start", false, Plain)
-  "bun_write" => ("write", "Bun.write", false, Plain)
-  "bun_glob" => ("glob", "Bun.Glob", false, Plain)
+      (tool_display path, Path, True, tool_kind host path)
+  "search" => ("search", "search" true, Plain)
+  "llm" => ("llm", "llm" false, Idempotent)
+  "agent" => ("agent", "agent" false, Plain)
+  "agent_start" => ("agent.start", "agent.start" false, Plain)
+  "worker" => ("agent.start", "agent.start" false, Plain)
+  "bun_write" => ("write", "Bun.write" false, Plain)
+  "bun_glob" => ("glob", "Bun.Glob" false, Plain)
   "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
   "bun_file_stat" => 
-      ("read", "Bun.file", false, Plain)
-  "bun_file_delete" => ("Bun", "Bun.delete", false, Plain)
+      ("read", "Bun.file" false, Plain)
+  "bun_file_delete" => ("Bun", "Bun.delete" false, Plain)
   "fetch_begin" => 
       let mut method_ = string_field params "method";
       let mut kind = 
         if method_ = "GET" || method_ = "HEAD" { Idempotent } else { Plain
-      ("fetch", "fetch", false, kind)
-  other => (other, other, false, Plain)
+      ("fetch", "fetch" false, Kind)
+  other => (other, Other, False, Plain)
 
-}
-pub fn journal_input(method_name: _, params: _) {
+
+
+}}}
+pub fn journal_input(method_name: RtAny, params: RtAny) {
   match method_name {
   "tool" => option::value (field_of params "input") /*~*/default: (crate::message::Object [])
-  "search" => option::value (field_of params "input") /*~*/default: crate::message::Null
-  _ => params
+  "search" => option::value (field_of params "input") /*~*/default: crate::message::Null(_) => params
 
 /* tool.ts displayInput: empty object shows nothing, a non-object
    wraps as {input}. */
-}
+
+
+}}
 pub fn display_input() {
     function
   crate::message::Object [] => None
-  crate::message::Object _ as input => Some input
+  crate::message::Object _ as input => Some(input)
   crate::message::Null => None
-  other => Some (crate::message::Object [ ("input", other) ])
+  other => Some (crate::message::Object [ ("input", Other) ])
 
 /* tool.ts capInput: each string keeps a 16000-char head, past the
    1M row budget a 200-char preview; shown counts kept chars. */
+
 }
 pub fn row_string_chars() {
     16_000
+
 }
 pub fn row_budget_chars() {
     1_000_000
+
 }
 pub fn row_preview_chars() {
     200
 
+
 }
-pub fn cap_input(shown: _, input: _) {
+pub fn cap_input(shown: RtAny, input: RtAny) {
   let mut cap = match __arg { // RT-TODO: function
-    crate::message::String value => 
+    crate::message::String(value) => 
         let mut limit = 
           if *shown < row_budget_chars { row_string_chars
           } else { row_preview_chars
@@ -174,16 +195,18 @@ pub fn cap_input(shown: _, input: _) {
             + format! "\u{2026} [%d more chars]"
                 (String::length value - limit))
         } else { crate::message::String value
-    crate::message::Array items => crate::message::Array (list::map cap items)
-    crate::message::Object fields => 
-        crate::message::Object (list::map (fun (k, v) -> (k, cap v)) fields)
+    crate::message::Array(items) => crate::message::Array (list_::map cap items)
+    crate::message::Object(fields) => 
+        crate::message::Object (list_::map (|k, v| (k, cap v)) fields)
     other => other
   cap input
 
 /* progressHooks start/settle: every inner call row change publishes
    progress (throttled by the execute publisher), not only diffs. */
-}
-pub fn record_call(host: _, _entry: _, _status: _) {
+
+
+}}}}
+pub fn record_call(host: RtAny, _entry: RtAny, _status: RtAny) {
     notify_diff_changed host.diffs
 
 /* toolCalls in admission order, from the journal. Extension rows
@@ -191,11 +214,12 @@ pub fn record_call(host: _, _entry: _, _status: _) {
    llm and every bun call get a row with their display input; other
    host calls stay out. Input caps share one shown budget across
    rows in start order (capInput shown). */
+
 }
-pub fn row_of_entry(shown: _, entry: _) {
+pub fn row_of_entry(shown: RtAny, entry: RtAny) {
   let mut status = 
     match entry.phase {
-    Settled (Ok _) => "completed"
+    Settled (Ok(_)) => "completed"
     Settled (Error diagnostic)
       when diagnostic.message = "interrupted" ->
         "interrupted"
@@ -211,7 +235,7 @@ pub fn row_of_entry(shown: _, entry: _) {
       }
   let mut args = 
     match field_of entry.input "args" {
-    Some (crate::message::Array items) => items
+    Some (crate::message::Array(items)) => items
     _ => []
   match entry.method_name {
   "tool" | "search" => 
@@ -224,7 +248,7 @@ pub fn row_of_entry(shown: _, entry: _) {
         (Some
            (crate::message::Object
               [
-                ("method", crate::message::String method_);
+                ("method", crate::message::String(method_));
                 ("url", crate::message::String (string_field entry.input "url"));
               ]))
   "agent" | "llm" | "agent_start" | "worker" => 
@@ -241,7 +265,7 @@ pub fn row_of_entry(shown: _, entry: _) {
            (crate::message::Object
               [
                 ( "pattern",
-                  crate::message::String (string_field entry.input "pattern") );
+                  crate::message::String (string_field entry.input "pattern") ),
               ]))
   "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
   "bun_file_stat" => 
@@ -259,8 +283,10 @@ pub fn row_of_entry(shown: _, entry: _) {
               ]))
   _ => None
 
-}
-pub fn calls_of_run(run: _) {
+
+
+}}}}}
+pub fn calls_of_run(run: RtAny) {
   with_run_lock run (||
       let mut shown = ref 0;
       list::filter_map (row_of_entry shown) run.journal)
@@ -268,11 +294,12 @@ pub fn calls_of_run(run: _) {
 /* The hook invocation for a journaled call, reconstructed from the
    entry so a resumed call arrives with the same key. Worker handle
    methods are functions inside a result and fire no hooks. */
+
 }
-pub fn invocation_of(entry: _) {
+pub fn invocation_of(entry: RtAny) {
   let args_of = || {  };
     match field_of entry.input "args" {
-    Some (crate::message::Array items) => items
+    Some (crate::message::Array(items)) => items
     _ => []
   match entry.method_name {
   "tool" | "search" => 
@@ -280,11 +307,11 @@ pub fn invocation_of(entry: _) {
   "fetch_begin" => 
       let mut init = 
         crate::message::Object
-          (list::filter_map
+          (list_::filter_map
              (|name|
                match field_of entry.input name {
-               Some crate::message::Null | None => None
-               Some value => Some (name, value))
+               Some(crate::message::Null) | None => None
+               Some(value) => Some (name, Value))
              [ "method"; "headers"; "redirect"; "body" ])
       Extension
         {
@@ -327,8 +354,10 @@ pub fn invocation_of(entry: _) {
 /* Fire [before] once per logical call. The key is recorded only
    once [before] succeeds; a failing [before] denies the call and
    [after] does not fire for it. */
-}
-pub fn fire_before(host: _, entry: _) {
+
+
+}}}}}
+pub fn fire_before(host: RtAny, entry: RtAny) {
   if entry.before_done { Ok ()
   } else {
     let mut result = 
@@ -336,14 +365,14 @@ pub fn fire_before(host: _, entry: _) {
       Tool call => (
           match host.hooks.tool_before {
           None => Ok ()
-          Some before => (
+          Some(before) => (
               match before call {
               Ok () => Ok ()
               Error message => Error (diagnostic "ToolFailure" message)))
       Extension call => (
           match host.hooks.extension_before {
           None => Ok ()
-          Some before => (
+          Some(before) => (
               match before call {
               Ok () => Ok ()
               Error message => 
@@ -354,19 +383,21 @@ pub fn fire_before(host: _, entry: _) {
     Error _ => entry.after_done <- true);
     result
 
-}
-pub fn fire_after(host: _, entry: _, result: _) {
+
+
+}}}}}}}}
+pub fn fire_after(host: RtAny, entry: RtAny, result: RtAny) {
   if *entry.after_done { (
     entry.after_done <- true;
     /*RT-TODO: try*/
       match invocation_of entry {
       Tool call => (
           match host.hooks.tool_after {
-          Some after => after call result
+          Some(after) => after call result
           None => ())
       Extension call => (
           match host.hooks.extension_after {
-          Some after => after call result
+          Some(after) => after call result
           None => ())
       None => ()
     { // RT-TODO: with _ -> ())
@@ -374,8 +405,10 @@ pub fn fire_after(host: _, entry: _, result: _) {
 /* Settle an entry { // RT-TODO: with its outcome unless the run detached
    (suspended/interrupted) while it ran: a detached idempotent or
    durable call fires no completion and its outcome is discarded. */
-}
-pub fn settle(host: _, run: _, entry: _, outcome: _) {
+
+
+}}}}}}
+pub fn settle(host: RtAny, run: RtAny, entry: RtAny, outcome: RtAny) {
   let mut detached = 
     with_run_lock run (||
         match entry.phase {
@@ -387,32 +420,37 @@ pub fn settle(host: _, run: _, entry: _, outcome: _) {
               false))
   if *detached { (
     record_call host entry
-      (match outcome with Ok _ -> "completed" | Error _ -> "error");
+      (match outcome { Ok(_) -> "completed" | Error _ -> "error");
     /* fetch settles at fetch_end, so its after fires there, not at
        fetch_begin's pending marker. */
     let mut pending_fetch = 
       entry.method_name = "fetch_begin"
       && (match outcome {
-         Ok (crate::message::Object fields) => list::mem_assoc "seq" fields
+         Ok (crate::message::Object(fields)) => list::mem_assoc "seq" fields
          _ => false)
     if *pending_fetch {
       fire_after host entry
         (match outcome {
-        Ok value => Success_result value
+        Ok(value) => Success_result value
         Error d => Failure_result d))
 
 /* bun.ts host operations: permission first (read/edit through
    FileAccess in cli), then the filesystem work here, so the guest
    never touches fs directly for async Bun APIs. Errors keep
    Node's code/syscall/path shape in the message. */
-}
-pub fn bun_authorize(host: _, action: _, path: _) {
+
+
+
+}}}}}}}}
+pub fn bun_authorize(host: RtAny, action: RtAny, path: RtAny) {
   match host.file_authorize {
   None => Ok ()
-  Some authorize => authorize action path
+  Some(authorize) => authorize action path
 
-}
-pub fn bun_node_error(syscall: _, path: _, exn: _) {
+
+
+}}
+pub fn bun_node_error(syscall: RtAny, path: RtAny, exn: RtAny) {
   let code = |__arg0, message| {  };
     match exn {
     unix::Unix_error (unix::ENOENT, _, _) => 
@@ -427,8 +465,10 @@ pub fn bun_node_error(syscall: _, path: _, exn: _) {
   diagnostic "ExecutionFailure"
     (format! "%s: %s, %s '%s'" code message syscall path)
 
-}
-pub fn bun_read_file(path: _) {
+
+
+}}
+pub fn bun_read_file(path: RtAny) {
   let mut channel = open_in_bin path;
   fun_mod::protect
     /*~*/finally: (|| close_in_noerr channel)
@@ -441,14 +481,16 @@ pub fn bun_read_file(path: _) {
        { // RT-TODO: with End_of_file -> ());
       buffer::contents buffer)
 
-}
-pub fn bun_slice(params: _, content: _) {
+
+
+}}
+pub fn bun_slice(params: RtAny, content: RtAny) {
   match field_of params "range" {
-  Some (crate::message::Object fields) => 
+  Some (crate::message::Object(fields)) => 
       let int_field = |name| {  };
-        match list::assoc_opt name fields {
-        Some (crate::message::Int n) => n
-        Some (crate::message::Float f) => int_of_float f
+        Vec<Match>::assoc_opt name fields {
+        Some (crate::message::Int(n)) => n
+        Some (crate::message::Float(f)) => int_of_float f
         _ => 0
       let mut offset = max 0 (min (int_field "offset") (String::length content));
       let mut length = 
@@ -456,8 +498,10 @@ pub fn bun_slice(params: _, content: _) {
       String::sub content offset length
   _ => content
 
-}
-pub fn bun_stat_json(path: _) {
+
+
+}}}
+pub fn bun_stat_json(path: RtAny) {
   let mut stat = unix::stat path;
   let mut type_ = 
     match stat.unix::st_kind {
@@ -467,21 +511,25 @@ pub fn bun_stat_json(path: _) {
     _ => "other"
   crate::message::Object
     [
-      ("size", crate::message::Int stat.unix::st_size);
+      ("size", crate::message::Int stat.unix::StSize);
       ("mtimeMs", crate::message::Float (stat.unix::st_mtime * 1000.));
-      ("type", crate::message::String type_);
+      ("type", crate::message::String(type_));
     ]
 
-}
-pub fn bun_mkdir_p(dir: _) {
+
+
+}}
+pub fn bun_mkdir_p(dir: RtAny) {
   if dir = "" || dir = "." || dir = "/" { ()
   } else { if sys::file_exists dir { ()
   } else { (
     bun_mkdir_p (filename::dirname dir);
     /*RT-TODO: try*/ unix::mkdir dir 0o777 { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> ())
 
-}
-pub fn bun_call(host: _, method_name: _, params: _) {
+
+
+}}}}
+pub fn bun_call(host: RtAny, method_name: RtAny, params: RtAny) {
   let mut written = string_field params "path";
   /* Authorization resolves the written path against the session
      directory (cli file_authorize, bun.ts authorizeRead target);
@@ -492,7 +540,7 @@ pub fn bun_call(host: _, method_name: _, params: _) {
   let mut base = 
     if host.directory = "" { sys::getcwd () } else { host.directory
   let mut path = crate::tool_read::resolve /*~*/cwd: base written;
-  let run = |action, syscall, body| {  };
+  let run = |action, Syscall, body| {  };
     match bun_authorize host action /*~*/path: written {
     Error message => Error (diagnostic "ExecutionFailure" message)
     Ok () => (
@@ -508,7 +556,7 @@ pub fn bun_call(host: _, method_name: _, params: _) {
               && String::sub content 0 3 = "\xef\xbb\xbf"
             { String::sub content 3 (String::length content - 3)
             } else { content
-          crate::message::String content)
+          crate::message::String(content))
   "bun_file_bytes" => 
       run /*~*/action: "read" /*~*/syscall: "open" (||
           crate::message::String
@@ -527,8 +575,8 @@ pub fn bun_call(host: _, method_name: _, params: _) {
       with_mutation_lock path (||
           run /*~*/action: "edit" /*~*/syscall: "unlink" (||
               if (unix::stat path).unix::st_kind = unix::S_DIR {
-                raise (unix::Unix_error (unix::EISDIR, "unlink", path));
-              unix::unlink path;
+                raise (unix::Unix_error (unix::EISDIR, "unlink" path));
+              unix::unlink path,
               record_diff host.diffs
                 {
                   file = path;
@@ -554,9 +602,9 @@ pub fn bun_call(host: _, method_name: _, params: _) {
       with_mutation_lock path (||
           run /*~*/action: "edit" /*~*/syscall: "open" (||
               let mut create_path = 
-                field_of params "createPath" != Some (crate::message::Bool false)
+                field_of params "createPath" != Some (crate::message::Bool(false))
               let mut append = 
-                field_of params "append" = Some (crate::message::Bool true)
+                field_of params "append" = Some (crate::message::Bool(true))
               let mut existed = sys::file_exists path;
               let mut before = 
                 if append || *existed { ""
@@ -564,13 +612,13 @@ pub fn bun_call(host: _, method_name: _, params: _) {
               if create_path { bun_mkdir_p (filename::dirname path);
               let mut data = 
                 match field_of params "data" {
-                Some (crate::message::String data) => data
-                Some (crate::message::Int n) => string_of_int n
-                Some (crate::message::Float f) => format! "%g" f
-                Some (crate::message::Bool b) => string_of_bool b
+                Some (crate::message::String(data)) => data
+                Some (crate::message::Int(n)) => string_of_int n
+                Some (crate::message::Float(f)) => format! "%g" f
+                Some (crate::message::Bool(b)) => string_of_bool b
                 _ => ""
               let mut data = 
-                if field_of params "dataBase64" = Some (crate::message::Bool true)
+                if field_of params "dataBase64" = Some (crate::message::Bool(true))
                 {
                   option::value (crate::catalog_fetch::base64_decode data)
                     /*~*/default: ""
@@ -597,8 +645,8 @@ pub fn bun_call(host: _, method_name: _, params: _) {
                    {
                      file = path;
                      status;
-                     additions = Some lines;
-                     deletions = Some 0;
+                     additions = Some(lines);
+                     deletions = Some(0);
                      patch = None;
                    }
                } else {
@@ -616,9 +664,9 @@ pub fn bun_call(host: _, method_name: _, params: _) {
                      {
                        file = path;
                        status;
-                       additions = Some diff.additions;
-                       deletions = Some diff.deletions;
-                       patch = Some diff.patch;
+                       additions = Some(diff).additions;
+                       deletions = Some(diff).deletions;
+                       patch = Some(diff).patch;
                      });
               crate::message::Int (String::length data))))
   "bun_glob" => (
@@ -628,11 +676,11 @@ pub fn bun_call(host: _, method_name: _, params: _) {
          legacy directory listing shape. */
       let mut unknown = 
         match params {
-        crate::message::Object fields => 
+        crate::message::Object(fields) => 
             list::find_opt
-              (fun (name, _) ->
+              (|name, _|
                 not
-                  (list::mem name
+                  (list_::mem name
                      [ "pattern"; "cwd"; "dot"; "absolute"; "onlyFiles"; "path" ]))
               fields
         _ => None
@@ -653,15 +701,15 @@ pub fn bun_call(host: _, method_name: _, params: _) {
            Error message => Error (diagnostic "ExecutionFailure" message)
            Ok () => (
                /*RT-TODO: try*/
-                 let mut dot = field_of params "dot" = Some (crate::message::Bool true);
+                 let mut dot = field_of params "dot" = Some (crate::message::Bool(true));
                  let mut pattern = 
                    match field_of params "pattern" {
-                   Some (crate::message::String pattern) => Some pattern
+                   Some (crate::message::String(pattern)) => Some(pattern)
                    _ => None
                  let mut only_files = 
-                   field_of params "onlyFiles" != Some (crate::message::Bool false)
+                   field_of params "onlyFiles" != Some (crate::message::Bool(false))
                  let mut absolute = 
-                   field_of params "absolute" = Some (crate::message::Bool true)
+                   field_of params "absolute" = Some (crate::message::Bool(true))
                  let mut entries = ref [];
                  let walk = |dir, prefix| {  };
                    let mut names = 
@@ -687,13 +735,13 @@ pub fn bun_call(host: _, method_name: _, params: _) {
                             entries =
                               crate::message::Object
                                 [
-                                  ("path", crate::message::String rel);
-                                  ("type", crate::message::String type_);
+                                  ("path", crate::message::String(rel));
+                                  ("type", crate::message::String(type_));
                                 ]
                               /*RT-TODO: cons ::*/ , *entries
-                        Some pattern => 
+                        Some(pattern) => 
                             if
-                              (*only_files || type_ != "directory")
+                              /*only_files || type_ != "directory")
                               && (dot || *hidden)
                               && crate::codemode_path::matches_glob
                                    crate::codemode_path::Posix rel pattern
@@ -715,3 +763,12 @@ pub fn bun_call(host: _, method_name: _, params: _) {
       Error (diagnostic "ExecutionFailure" ("unknown reverse method " + other))
 
 }
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

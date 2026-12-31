@@ -1,47 +1,47 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn list_item_full(line: _) {
+pub fn list_item_full<T0>(line: T0) {
 let indent = leading_spaces line;
   let rest = string_sub line indent (string_length line - indent);
-  let after_marker marker_len =
+  let after_marker = |marker_len|
     /* marker at [0..marker_len): EOL (empty item) or
        spaces/tabs then content */
     let n = string_length rest;
     if marker_len >= n { Some ("", indent + marker_len + 1, "")
-    } } else { if rest.[marker_len] = ' ' || rest.[marker_len] = '\t' {
+    } else { if rest[marker_len] = ' ' || rest[marker_len] = '\t' {
       let /* RT-TODO: local rec fn */ skip j col =
-        if j < n && rest.[j] = ' ' { skip (j + 1) (col + 1)
-        } } else { if j < n && rest.[j] = '\t' {
+        if j < n && rest[j] == ' ' { skip (j + 1) (col + 1)
+        } else { if j < n && rest[j] = '\t' {
           skip (j + 1) (col + (4 - (col % 4)))
         } else { (j, col);
       let j, content_col = skip marker_len (indent + marker_len);
       let item = string_sub rest j (n - j);
-      if item = "" { Some (item, indent + marker_len + 1, item)
-      } } else { if content_col - (indent + marker_len) >= 5 {
+      if item == "" { Some (item, indent + marker_len + 1, item)
+      } else { if content_col - (indent + marker_len) >= 5 {
         let content_indent = indent + marker_len + 1;
         Some
           ( item,
             content_indent,
             string_make (content_col - content_indent) ' ' + item )
-      } else { Some (item, content_col, item)
-    } else { None;
+      } else { Some (item, content_col, item }
+    else { None;
   if
     string_length rest >= 1
-    && (rest.[0] = '-' || rest.[0] = '*' || rest.[0] = '+')
-  then
+    && (rest[0] = '-' || rest[0] = '*' || rest[0] = '+')
+  {
     match after_marker 1 { /* RT-TODO: match arms/close */
-    Some (item, content_indent, inner) =>         Some (indent, `Bullet rest.[0], item, content_indent, inner)
+    Some (item, content_indent, inner) =>         Some (indent, `Bullet rest[0], item, content_indent, inner),
     None => None
   } else {
     let /* RT-TODO: local rec fn */ digits i =
-      if i < string_length rest && rest.[i] >= '0' && rest.[i] <= '9' {
+      if i < string_length rest && rest[i] >= '0' && rest[i] <= '9' {
         digits (i + 1)
       } else { i;
     let d = digits 0;
     if
       d > 0 && d <= 9 && d < string_length rest
-      && (rest.[d] = '.' || rest.[d] = ')')
-    then
+      && (rest[d] = '.' || rest[d] = ')')
+    {
       match after_marker (d + 1) { /* RT-TODO: match arms/close */
       Some (item, content_indent, inner) =>           Some
             ( indent,
@@ -51,105 +51,110 @@ let indent = leading_spaces line;
               inner )
       None => None
     } else { None
+}}}}}}}}}}}
 }
-pub fn list_item(line: _) {
+pub fn list_item<T0>(line: T0) {
 match list_item_full line { /* RT-TODO: match arms/close */
-  Some (indent, kind, item, _, _) => Some (indent, kind, item)
+  Some (indent, kind, item, _, _) => Some (indent, kind, item),
   None => None
 
 /* --- GFM table (tableOptions style:"grid", cellPaddingX:1,
    borderColor: theme.border.base) --- */
+}}
+pub enum TableAlign {
+    Align_left,
+    Align_center,
+    Align_right,
 }
-pub type TableAlign = Align_left | Align_center | Align_right
-
 /* split a table row into cells on unescaped pipes outside code
    spans; leading/trailing pipe optional.  A code span protects
    its pipes only when a closing run of the opening run's length
    exists later in the row (a double-backtick span holding a pipe
    is one cell, an unmatched backtick protects nothing), and
    "\\|" is an escaped backslash followed by a separator, not an
-   escaped pipe. */;
-pub fn split_table_row(line: _) {
+   escaped pipe. */
+pub fn split_table_row<T0>(line: T0) {
 let t = trim line;
   let n = string_length t;
-  let mut cells = Vec::new();
+  let mut = |cells| Vec::new();
   let buf = buffer_create 32;
-  let mut ended_sep = false;
-  let tick_run i =
-    let /* RT-TODO: local rec fn */ go j = if j < n && t.[j] = '`' { go (j + 1) } else { j;
+  let mut = |ended_sep| false;
+  let tick_run = |i|
+    let /* RT-TODO: local rec fn */ go j = if j < n && t[j] = '`' { go (j + 1) } else { j;
     go i - i;
-  let has_close i count =
+  let has_close = |i, count|
     let /* RT-TODO: local rec fn */ go j =
       if j >= n { false
-      } } else { if t.[j] = '`' {
+      } else { if t[j] = '`' {
         let run = tick_run j;
         run = count || go (j + run)
       } else { go (j + 1);
     go i;
   let /* RT-TODO: local rec fn */ go i code =
     if i >= n { cells: buffer_contents buf  /* RT-TODO: cons */ +  cells
-    } } else { if code = 0 && t.[i] = '\\' && i + 1 < n
-            && (t.[i + 1] = '|' || t.[i + 1] = '\\' || t.[i + 1] = '`')
-    then {
+    } else { if code = 0 && t[i] = '\\' && i + 1 < n
+            && (t[i + 1] = '|' || t[i + 1] = '\\' || t[i + 1] = '`')
+    { { }
       buffer_add_substring buf t i 2;
       go (i + 2) code
-    }
-    } } else { if t.[i] = '`' { {
+}
+    else { if t[i] = '`' { {
       let run = tick_run i;
       buffer_add_substring buf t i run;
-      if code = 0 {
-        go (i + run) (if has_close (i + run) run { run } else { 0)
-      } else { go (i + run) (if run = code { 0 } else { code)
-    }
-    } } else { if t.[i] = '|' && code = 0 { {
+      if code == 0 {
+        go (i + run) (if has_close (i + run) run { run } else { 0 }
+      else { go (i + run) (if run = code { 0 } else { code }
+}
+    else { if t[i] = '|' && code = 0 { {
       cells = buffer_contents buf  /* RT-TODO: cons */ +  cells;
       buffer_clear buf;
       ended_sep = i = n - 1;
       go (i + 1) code
-    }
-    } else { {
-      buffer_add_char buf t.[i];
+}
+    else { {
+      buffer_add_char buf t[i];
       go (i + 1) code
     };
   go 0 0;
   let cells = list_rev cells;
   let cells =
     match cells { /* RT-TODO: match arms/close */
-    first  /* RT-TODO: cons */ +  rest when trim first = "" && starts_with "|" t => rest
+    first  /* RT-TODO: cons */ +  rest if trim first = "" && starts_with "|" t => rest,
     _ => cells;
   let cells =
     match list_rev cells { /* RT-TODO: match arms/close */
-    _last  /* RT-TODO: cons */ +  rest when ended_sep => list_rev rest
+    _last  /* RT-TODO: cons */ +  rest if ended_sep => list_rev rest,
     _ => cells;
   map_tail trim cells
 
 /* delimiter row | --- | :---: | ---: | -> alignments */
-}
-pub fn table_delimiter(line: _) {
-if not (contains line "-") { None
+}}}}}}}}}}
+}}}}
+pub fn table_delimiter<T0>(line: T0) {
+if !(contains line "-") { None
   } else {
     let cells = split_table_row line;
-    let parse cell =
+    let parse = |cell|
       let c = trim cell;
       let len = string_length c;
-      if len = 0 { None
+      if len == 0 { None
       } else {
-        let left = c.[0] = ':';
-        let right = len > 1 && c.[len - 1] = ':';
+        let left = c[0] = ':';
+        let right = len > 1 && c[len - 1] = ':';
         let core =
-          string_sub c (if left { 1 } else { 0)
+          string_sub c (if left { 1 } else { 0 }
             (len - (if left { 1 } else { 0) - if right { 1 } else { 0);
-        if core != "" && string_for_all (|ch| ch = '-') core {
+        if core != "" && string_for_all (|ch| ch == '-') core {
           Some
             (if left && right { Align_center
-             } } else { if right { Align_right
-             } else { Align_left)
-        } else { None;
+             } else { if right { Align_right
+             } else { Align_left }
+        else { None;
     let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => Some (list_rev acc)
+      Vec::new() => Some (list_rev acc),
       cell  /* RT-TODO: cons */ +  rest => (
           match parse cell { /* RT-TODO: match arms/close */
-          Some a => go (a  /* RT-TODO: cons */ +  acc) rest
+          Some(a) => go (a  /* RT-TODO: cons */ +  acc) rest,
           None => None);
     match cells { /* RT-TODO: match arms/close */ Vec::new() => None | _ => go Vec::new() cells
 
@@ -158,45 +163,47 @@ if not (contains line "-") { None
    cells sharing the visual row, so clicks there would resolve
    to this cell's file: close it at each line end and reopen
    it on the next line of the same cell. */
+}}}}}}}}}}
 }
-pub fn balance_link_markers(lines: _) {
-let mut open_marker = None;
+pub fn balance_link_markers<T0>(lines: T0) {
+let mut = |open_marker| None;
   map_tail
     (|line|       let prefix =
-        match open_marker { /* RT-TODO: match arms/close */ Some marker => marker | None => "";
+        match open_marker { /* RT-TODO: match arms/close */ Some(marker) => marker | None => "";
       let n = string_length line;
       let /* RT-TODO: local rec fn */ scan i =
         if i < n {
-          if line.[i] = '\002' || line.[i] = '\005' {
+          if line[i] == '\002' || line[i] = '\005' {
             match
               string_index_from_opt line (i + 1)
-                (if line.[i] = '\002' { '\003' } else { '\006')
+                (if line[i] = '\002' { '\003' } else { '\006' }
             with
-            Some stop =>                 open_marker = Some (string_sub line i (stop + 1 - i));
+            Some(stop) =>                 open_marker = Some (string_sub line i (stop + 1 - i));
                 scan (stop + 1)
             None => scan (i + 1)
-          } } else { if line.[i] = '\004' { {
+          } else { if line[i] = '\004' { {
             open_marker = None;
             scan (i + 1)
-          }
-          } else { scan (i + 1);
+}
+          else { scan (i + 1);
       scan 0;
       prefix + line
-      + (match open_marker { /* RT-TODO: match arms/close */ Some _ => "\004" | None => ""))
+      + (match open_marker { /* RT-TODO: match arms/close */ Some(_) => "\004" | None => ""))
     lines
+}}}}}}
 }
-pub fn render_table(file_link: _, file_link_targets: _, false: _, refs: _, color: _, theme: _, mode: _, base_fg: _, width: _, header: _, aligns: _, rows: _) /* RT-TODO: labelled/optional params */ {
+pub fn render_table<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(file_link: T0, file_link_targets: T1, false_arg2: T2, refs: T3, color: T4, theme: T5, mode: T6, base_fg: T7, width: T8, header: T9, aligns: T10, rows: T11) /* RT-TODO: labelled/optional params */ {
 let md = theme.crate::tui_theme::markdown;
   let cols = list_length aligns;
-  let normalize cells =
+  let normalize = |cells|
     let /* RT-TODO: local rec fn */ go i acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => if i >= cols { list_rev acc } else { go (i + 1) (""  /* RT-TODO: cons */ +  acc) Vec::new()
+      Vec::new() => if i >= cols { list_rev acc } else { go (i + 1) (""  /* RT-TODO: cons */ +  acc) Vec::new(),
       cell  /* RT-TODO: cons */ +  rest =>           if i >= cols { list_rev acc } else { go (i + 1) (cell  /* RT-TODO: cons */ +  acc) rest;
     go 0 Vec::new() cells;
   let header = normalize header;
   let rows = map_tail normalize rows;
-  let plain cell =
-    inline_markdown ~color:false ~theme ~mode ~base_fg cell;
+  let plain = |cell|
+    inline_markdown false theme mode base_fg cell;
   let natural =
     array_init cols (|i|         list_fold_left
           (|acc row| max acc (crate::tui::text_width (plain (list_nth row i))))
@@ -215,46 +222,46 @@ let md = theme.crate::tui_theme::markdown;
   let inner =
     if natural_total <= inner_total { {
       let extra = inner_total - natural_total;
-      let share = extra / cols and rem = extra % cols;
+      let share = extra / cols; let rem = extra % cols;
       array_mapi
-        (|i w| w + share + if i < rem { 1 } else { 0)
+        (|i w| w + share + if i < rem { 1 } else { 0 }
         natural_inner
-    }
-    } else { {
+}
+    else { {
       let scaled =
         array_map
           (|w| max 3 (w * inner_total / natural_total))
           natural_inner;
       /* fix rounding drift on the widest columns */
-      let mut total = (array_fold_left ( + ) 0 scaled);
-      let mut guard = 0;
+      let mut = |total| (array_fold_left ( + ) 0 scaled);
+      let mut = |guard| 0;
       while total > inner_total && guard < 10000 {
         guard += 1;
-        let mut widest = 0;
+        let mut = |widest| 0;
         array_iteri
-          (|i w| if w > scaled.(widest) { widest: i)
+          (|i w| if w > scaled[widest] { widest: i)
           scaled;
-        if scaled.(widest) > 3 { {
-          scaled.(widest) = scaled.(widest) - 1;
+        if scaled[widest] > 3 { {
+          scaled[widest] = scaled[widest] - 1;
           total -= 1
-        }
-        } else { total: inner_total
+}
+        else { total: inner_total
       };
-      let mut guard = 0;
+      let mut = |guard| 0;
       while total < inner_total && guard < 10000 {
         guard += 1;
-        let mut widest = 0;
+        let mut = |widest| 0;
         array_iteri
-          (|i w| if w > scaled.(widest) { widest: i)
+          (|i w| if w > scaled[widest] { widest: i)
           scaled;
-        scaled.(widest) = scaled.(widest) + 1;
+        scaled[widest] = scaled[widest] + 1;
         total += 1
       };
       scaled
     };
   let border_fg = theme.crate::tui_theme::border_base;
-  let border_line left mid right =
-    styled ~color border_fg
+  let border_line = |left, mid, right|
+    styled color border_fg
       (left
       + string_concat mid
           (array_to_list
@@ -262,48 +269,48 @@ let md = theme.crate::tui_theme::markdown;
                 (|w| string_concat "" (list_init w (|_| "─")))
                 inner))
       + right);
-  let render_row ~header_row cells =
+  let render_row = |header_row, cells|
     let wrapped_cells =
       mapi_tail
-        (|i cell|           let content_w = max 1 (inner.(i) - 2);
+        (|i cell|           let content_w = max 1 (inner[i] - 2);
           let rendered =
             if header_row {
-              inline_markdown ~bold_base:true ~refs ?file_link
-                ~file_link_targets ~color ~theme ~mode
-                ~base_fg:md.heading cell
+              inline_markdown true refs file_link
+                file_link_targets color theme mode
+                md.heading cell
             } else {
-              inline_markdown ~refs ?file_link ~file_link_targets
-                ~color ~theme ~mode ~base_fg cell;
+              inline_markdown refs file_link file_link_targets
+                color theme mode base_fg cell;
           balance_link_markers (wrap_styled content_w rendered))
         cells;
     let height =
       list_fold_left (|acc l| max acc (list_length l)) 1 wrapped_cells;
     list_init height (|r|         let parts =
           mapi_tail
-            (|i lines|               let content_w = max 1 (inner.(i) - 2);
+            (|i lines|               let content_w = max 1 (inner[i] - 2);
               let text =
                 if r < list_length lines { list_nth lines r } else { "";
               let visible = visible_width text;
               let pad = max 0 (content_w - visible);
               let left_pad, right_pad =
                 match list_nth aligns i { /* RT-TODO: match arms/close */
-                Align_left => (0, pad)
-                Align_right => (pad, 0)
+                Align_left => (0, pad),
+                Align_right => (pad, 0),
                 Align_center => (pad / 2, pad - pad / 2);
               " " + string_make left_pad ' ' + text
               + string_make right_pad ' ' + " ")
             wrapped_cells;
-        styled ~color border_fg "│"
-        + string_concat (styled ~color border_fg "│") parts
-        + styled ~color border_fg "│");
+        styled color border_fg "│"
+        + string_concat (styled color border_fg "│") parts
+        + styled color border_fg "│");
   let separator = border_line "├" "┼" "┤";
   [ border_line "┌" "┬" "┐" ]
-  + render_row ~header_row:true header
+  + render_row true header
   /* the grid separator under the header shows even with no body
      rows; with rows it is the separator before the first row */
   + (match rows { /* RT-TODO: match arms/close */ Vec::new() => [ separator ] | _ => Vec::new())
   + concat_map_tail
-      (|row| separator  /* RT-TODO: cons */ +  render_row ~header_row:false row)
+      (|row| separator  /* RT-TODO: cons */ +  render_row false row)
       rows
   + [ border_line "└" "┴" "┘" ]
 
@@ -314,44 +321,43 @@ let md = theme.crate::tui_theme::markdown;
    apart from fence state, so a streaming reply reuses every
    completed line and only re-renders the growing tail line.
    Bounded: LRU eviction past 16384 entries / 8MB. */
-}
-pub type MarkdownLineEntry = {
-  ml_theme : crate::tui_theme::TuiTheme;
-  ml_lines : Vec<String>;
-  ml_fence : bool;
-}
-
-/* Bounded caches evict least-recently-used first.
+}}}}}}}}}}}}
+}}
+pub struct MarkdownLineEntry {
+    pub ml_theme: crate::tui_theme::TuiTheme,
+    pub ml_lines: Vec<String>,
+    pub ml_fence: bool,
+}/* Bounded caches evict least-recently-used first.
    Clearing the whole table past a bound (the old behavior)
    cliffs long sessions: once history exceeds the bound every
    frame misses everywhere and re-renders all markdown.
    Bounds are in BYTES as well as entries: entry-count caps
    alone let a few huge tool results pin hundreds of MB of
    rendered lines (memory red line: RSS must stay far under
-   1G on low-spec machines). */;
+   1G on low-spec machines). */
 pub struct CacheNode<A> {
     pub cn_key: String,
-    pub cn_value: _,
+    pub cn_value: String,
     pub cn_size: i64,
-    pub cn_prev: _ Option<cache_node>,
-    pub cn_next: _ Option<cache_node>,
+    pub cn_prev: _ Option<CacheNode>,
+    pub cn_next: _ Option<CacheNode>,
     pub cn_ref: bool,
 }
 pub struct BoundedCache<A> {
-    pub bc_table: (String, _ cache_node) hashtbl_t,
-    pub bc_head: _ Option<cache_node>,
-    /* RT-TODO: field /* most recent */
-  mutable bc_tail : 'a cache_node option */
-    /* RT-TODO: field /* eviction end */
-  bc_entry_cap : int */
+    pub bc_table: std::collections::HashMap<String, _ cache_node>,
+    pub bc_head: _ Option<CacheNode>,
+    /* RT-TODO: field / * most recent */
+  pub bc_tail: 'a cache_node option,
+    /* RT-TODO: field / * eviction end */
+  pub bc_entry_cap: i64,
     pub bc_byte_cap: i64,
-    pub bc_size_of: _ -> i64,
+    pub bc_size_of: Box<dyn Fn(_) -> i64>,
     pub bc_bytes: i64,
 }
-pub fn lines_bytes(lines: _) {
+pub fn lines_bytes<T0>(lines: T0) {
 list_fold_left (|acc line| acc + string_length line + 32) 64 lines
 }
-pub fn bounded_cache(entry_cap: _, byte_cap: _, size_of: _) /* RT-TODO: labelled/optional params */ {
+pub fn bounded_cache<T0, T1, T2>(entry_cap: T0, byte_cap: T1, size_of: T2) /* RT-TODO: labelled/optional params */ {
 {
     bc_table = hashtbl_create 256;
     bc_head = None;
@@ -360,25 +366,24 @@ pub fn bounded_cache(entry_cap: _, byte_cap: _, size_of: _) /* RT-TODO: labelled
     bc_byte_cap = byte_cap;
     bc_size_of = size_of;
     bc_bytes = 0;
-  }
-}
-pub fn cache_unlink(cache: _, node: _) {
+}}
+pub fn cache_unlink<T0, T1>(cache: T0, node: T1) {
 (match node.cn_prev { /* RT-TODO: match arms/close */
-   Some prev => prev.cn_next = node.cn_next
+   Some(prev) => prev.cn_next = node.cn_next,
    None => cache.bc_head = node.cn_next);
   (match node.cn_next { /* RT-TODO: match arms/close */
-   Some next => next.cn_prev = node.cn_prev
+   Some(next) => next.cn_prev = node.cn_prev,
    None => cache.bc_tail = node.cn_prev);
   node.cn_prev = None;
   node.cn_next = None
-}
-pub fn cache_push_head(cache: _, node: _) {
+}}}
+pub fn cache_push_head<T0, T1>(cache: T0, node: T1) {
 node.cn_prev = None;
   node.cn_next = cache.bc_head;
   (match cache.bc_head { /* RT-TODO: match arms/close */
-   Some head => head.cn_prev = Some node
-   None => cache.bc_tail = Some node);
-  cache.bc_head = Some node
+   Some(head) => head.cn_prev = Some(node),
+   None => cache.bc_tail = Some(node));
+  cache.bc_head = Some(node)
 
 /* Clock/second-chance LRU: a hit only sets the referenced
    flag (no relink, no allocation -- promoting on every hit
@@ -387,14 +392,14 @@ node.cn_prev = None;
    a second chance by moving them to the head and clearing the
    flag, so the visible/recent transcript window survives and
    only cold history re-renders. */
-}
-pub fn cache_find(cache: _, key: _) {
+}}
+pub fn cache_find<T0, T1>(cache: T0, key: T1) {
 match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */
-  None => None
-  Some node =>       node.cn_ref = true;
-      Some node.cn_value
-}
-pub fn cache_put(cache: _, key: _, value: _) {
+  None => None,
+  Some(node) =>       node.cn_ref = true;
+      Some(node).cn_value
+}}
+pub fn cache_put<T0, T1, T2>(cache: T0, key: T1, value: T2) {
 let size = cache.bc_size_of value + string_length key + 64;
   /* A single huge entry (2MB assistant text renders to many MB
      of ANSI lines) must not flush the whole cache and then pin
@@ -402,14 +407,14 @@ let size = cache.bc_size_of value + string_length key + 64;
      re-renders on demand; everything else stays cached. */
   if size > cache.bc_byte_cap / 4 { {
     match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */
-    Some node =>         cache_unlink cache node;
+    Some(node) =>         cache_unlink cache node;
         hashtbl_remove cache.bc_table key;
         cache.bc_bytes = cache.bc_bytes - node.cn_size
     None => ()
-  }
-  } else { {
+}
+  else { {
     (match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */
-     Some node =>          cache.bc_bytes = cache.bc_bytes - node.cn_size + size;
+     Some(node) =>          cache.bc_bytes = cache.bc_bytes - node.cn_size + size;
          node.cn_value = value;
          node.cn_size = size;
          node.cn_ref = true
@@ -429,26 +434,25 @@ let size = cache.bc_size_of value + string_length key + 64;
       (hashtbl_length cache.bc_table > cache.bc_entry_cap
       || cache.bc_bytes > cache.bc_byte_cap)
       && cache.bc_tail != None
-    do
+    {
       match cache.bc_tail { /* RT-TODO: match arms/close */
-      Some node when node.cn_ref && cache.bc_head != Some node =>           /* second chance: referenced since last sweep */
+      Some(node) if node.cn_ref && cache.bc_head != Some(node) =>           /* second chance: referenced since last sweep */
           node.cn_ref = false;
           cache_unlink cache node;
           cache_push_head cache node
-      Some node =>           cache_unlink cache node;
+      Some(node) =>           cache_unlink cache node;
           hashtbl_remove cache.bc_table node.cn_key;
           cache.bc_bytes = cache.bc_bytes - node.cn_size
       None => ()
-    }
-  }
-}
-pub fn cache_stats(cache: _) {
+}}}}}}
+}}
+pub fn cache_stats<T0>(cache: T0) {
 (hashtbl_length cache.bc_table, cache.bc_bytes, cache.bc_byte_cap)
 }
 pub fn markdown_line_cache() {
-bounded_cache ~entry_cap:16384
-    ~byte_cap:
-      (crate::gc_policy::by_tier ~full:8192 ~t128:3072 ~t64:1024 ~t32:384 ()
+bounded_cache 16384
+    
+      (crate::gc_policy::by_tier 8192 3072 1024 384 ()
       * 1024)
-    ~size_of:(|entry| lines_bytes entry.ml_lines)
+    (|entry| lines_bytes entry.ml_lines)
 }

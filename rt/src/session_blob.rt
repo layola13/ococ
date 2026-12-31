@@ -1,270 +1,364 @@
-// Ported from lib/session_blob.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-/* Session media blob externalization, aligned with opencode
-   packages/core/src/session/blob.ts (externalize/externalizePayload/
-   externalizePart/split/recordRefs/syncRefs/release) and
-   blob-store.ts (stage: bytes under <data>/blobs/<sha256>,
-   read-only). With experimental.media_blob on, inline user files
-   (except text/plain and application/x-directory, kept inline) and
-   tool data: files move into the blob store; the stored row keeps
-   a media:<hash> ref and blob_ref_v2 links the owning message.
-   Existing refs pass through. */
+// Ported from lib/session_blob.ml (ococ 0.1.249).
+//
+// Session media blob externalization, aligned with opencode
+// packages/core/src/session/blob.ts (externalize/externalizePayload/
+// externalizePart/split/recordRefs/syncRefs/release) and
+// blob-store.ts (stage: bytes under <data>/blobs/<sha256>,
+// read-only). With experimental.media_blob on, inline user files
+// (except text/plain and application/x-directory, kept inline) and
+// tool data: files move into the blob store; the stored row keeps
+// a media:<hash> ref and blob_ref_v2 links the owning message.
+// Existing refs pass through.
+//
+// OCaml string bytes become Vec<u8>; labelled args become plain
+// positional args in the same order; Unix/Sys errors become
+// Err(message) with the OS error text, as the original returned
+// Error message. In-place mutation of the owned Message replaces
+// OCaml record-update copies (same stored result).
+//
+// RT-TODO: cross-module shapes assumed from lib/message.ml,
+// lib/mime.ml, lib/provider_bedrock.ml until those modules land:
+// crate::message::{Message, Json, AssistantContent, ToolContent,
+// ToolState} with inline variant fields (Message::User { files, .. },
+// Message::Assistant { content, .. },
+// AssistantContent::Tool { state, .. },
+// ToolState::Completed { content, .. },
+// ToolState::Error { content: Option<..>, .. },
+// ToolContent::ToolFile { uri, mime, name },
+// Json::Object(Vec<(String, Json)>), Json::String(String));
+// crate::mime::base64_decode(&str) -> Vec<u8>;
+// crate::provider_bedrock::sha256_hex(&[u8]) -> String;
+// crate::message::identifier::descending() -> String.
 
+use std::fs::{DirBuilder, OpenOptions, Permissions};
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::Path;
+
+use crate::message::{AssistantContent, Json, Message, ToolContent, ToolState};
+
+#[derive(Clone, Drop)]
 pub struct Blob {
     pub hash: String,
-    pub bytes: String,
+    pub bytes: Vec<u8>,
     pub mime: String,
     pub name: Option<String>,
 }
-pub fn kept_inline() {
- [ "text/plain"; "application/x-directory" ]
-}
-pub fn is_hash(value: _) {
-  string_length value = 64
-  && string_for_all
-       (|c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
-       value
-}
-pub fn ref_of_hash(hash: _) {
- "media:" + hash
-}
-pub fn hash_of_ref(uri: _) {
-  if string_length uri > 6 && string_sub uri 0 6 = "media:" {
-    let hash = string_sub uri 6 (string_length uri - 6) ;
-    if is_hash hash { Some hash } else { None
-  } else { None
-}
-pub fn hash_of_bytes(bytes: _) {
- crate::provider_bedrock::sha256_hex bytes
-}
-pub fn mkdir_p(dir: _) {
-  let rec go path =
-    if path != "/" && path != "." && path != "" && not (sys_file_exists path)
-    { {
-      go (filename_dirname path);
-      /* RT-TODO: try -> Result match */ ( unix_mkdir path 0o700 { /* RT-TODO: match arms close */ unix_Unix_error (unix_EEXIST, _, _) -> ()
-    }
-  ;
-  go dir
 
-/* BlobStore.stage: publish bytes under their hash, read-only;
-   an existing file already holds the same bytes and is made
-   read-only again. The .part write is exclusive, fsynced, and
-   renamed over nothing: losing a race drops the .part. */
+pub const KEPT_INLINE: [&str; 2] = ["text/plain", "application/x-directory"];
+
+pub fn is_hash(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|c| (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f'))
 }
-pub fn stage(blob_dir: _, blob: _) /* RT-TODO: labelled/optional params */ {
-  /* RT-TODO: try -> Result match */ (
-    mkdir_p blob_dir;
-    let target = filename_concat blob_dir blob.hash ;
-    if sys_file_exists target { {
-      (/* RT-TODO: try -> Result match */ ( unix_chmod target 0o400 { /* RT-TODO: match arms close */ _ -> ());
-      Ok ()
-    }
-    } else { {
-      let part =
-        filename_concat blob_dir
-          (crate::message::identifier::descending () + ".part")
-      ;
-      let cleanup () =
-        (/* RT-TODO: try -> Result match */ ( unix_chmod part 0o600 { /* RT-TODO: match arms close */ _ -> ());
-        /* RT-TODO: try -> Result match */ ( sys_remove part { /* RT-TODO: match arms close */ _ -> ()
-      ;
-      match
-        /* RT-TODO: try -> Result match */ (
-          let fd =
-            unix_openfile part
-              [ unix_O_WRONLY; unix_O_CREAT; unix_O_EXCL ] 0o600
-          ;
-          crate::fun::protect
-            ~finally:(|() -> /* RT-TODO: try -> Result match */ ( unix_close fd { /* RT-TODO: match arms close */ _ -> ())
-            (|() ->
-              let rec loop offset =
-                if offset < string_length blob.bytes {
-                  loop
-                    (offset
-                    + unix_write_substring fd blob.bytes offset
-                        (string_length blob.bytes - offset))
-              ;
-              loop 0;
-              unix_fsync fd);
-          if sys_file_exists target { {
-            cleanup ();
-            Ok ()
-          }
-          } else { {
-            (/* RT-TODO: try -> Result match */ ( unix_chmod part 0o400 { /* RT-TODO: match arms close */ _ -> ());
-            /* RT-TODO: try -> Result match */ (
-              unix_rename part target;
-              Ok ()
-            { /* RT-TODO: match arms close */ unix_Unix_error (_, message, _) ->
-              if sys_file_exists target { {
-                cleanup ();
-                Ok ()
-              }
-              } else { Error message
-          }
-        { /* RT-TODO: match arms close */
-        | unix_Unix_error (_, message, _) -> Error message
-        | Sys_error message -> Error message
-      { /* RT-TODO: match arms close */
-      | Ok () -> Ok ()
-      | Error message ->
-          cleanup ();
-          Error message
-    }
-  { /* RT-TODO: match arms close */ Sys_error message | unix_Unix_error (_, message, _) -> Error message
+
+pub fn ref_of_hash(hash: &str) -> String {
+    format!("media:{}", hash)
 }
-pub fn stage_all(blob_dir: _, blobs: _) /* RT-TODO: labelled/optional params */ {
-  list_fold_left
-    (|acc blob ->
-      match acc { /* RT-TODO: match arms close */ Error _ as e -> e | Ok () -> stage ~blob_dir blob)
-    (Ok ()) blobs
+
+pub fn hash_of_ref(uri: &str) -> Option<String> {
+    if uri.len() > 6 && &uri[0..6] == "media:" {
+        let hash = &uri[6..];
+        if is_hash(hash) {
+            return Some(hash.to_string());
+        }
+    }
+    None
+}
+
+pub fn hash_of_bytes(bytes: &[u8]) -> String {
+    crate::provider_bedrock::sha256_hex(bytes)
+}
+
+fn concat(dir: &str, name: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+fn chmod(path: &str, mode: u32) -> Result<(), String> {
+    std::fs::set_permissions(path, Permissions::from_mode(mode))
+        .map_err(|e| e.to_string())
+}
+
+pub fn mkdir_p(dir: &str) -> Result<(), String> {
+    if dir == "/" || dir == "." || dir.is_empty() || Path::new(dir).exists() {
+        return Ok(());
+    }
+    if let Some(parent) = Path::new(dir).parent() {
+        if let Some(parent) = parent.to_str() {
+            mkdir_p(parent)?;
+        }
+    }
+    let mut builder = DirBuilder::new();
+    builder.mode(0o700);
+    match builder.create(dir) {
+        Ok(()) => Ok(()),
+        // Unix.mkdir EEXIST was swallowed in the original.
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+// BlobStore.stage: publish bytes under their hash, read-only;
+// an existing file already holds the same bytes and is made
+// read-only again. The .part write is exclusive, fsynced, and
+// renamed over nothing: losing a race drops the .part.
+pub fn stage(blob_dir: &str, blob: &Blob) -> Result<(), String> {
+    mkdir_p(blob_dir)?;
+    let target = concat(blob_dir, &blob.hash);
+    if Path::new(&target).exists() {
+        let _ = chmod(&target, 0o400);
+        return Ok(());
+    }
+    let part_name = format!("{}.part", crate::message::identifier::descending());
+    let part = concat(blob_dir, &part_name);
+    let cleanup = |part: &str| {
+        let _ = chmod(part, 0o600);
+        let _ = std::fs::remove_file(part);
+    };
+    let staged: Result<(), String> = (|| {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true).mode(0o600);
+        let mut file = options.open(&part).map_err(|e| e.to_string())?;
+        file.write_all(&blob.bytes).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        if Path::new(&target).exists() {
+            cleanup(&part);
+            return Ok(());
+        }
+        let _ = chmod(&part, 0o400);
+        match std::fs::rename(&part, &target) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                if Path::new(&target).exists() {
+                    cleanup(&part);
+                    Ok(())
+                } else {
+                    Err(e.to_string())
+                }
+            }
+        }
+    })();
+    match staged {
+        Ok(()) => Ok(()),
+        Err(message) => {
+            cleanup(&part);
+            Err(message)
+        }
+    }
+}
+
+pub fn stage_all(blob_dir: &str, blobs: &[Blob]) -> Result<(), String> {
+    for blob in blobs.iter() {
+        stage(blob_dir, blob)?;
+    }
+    Ok(())
+}
 
 /* ---------- externalize (pure split) ---------- */
-}
-pub fn take(pending: _, bytes: _, mime: _, name: _) {
-  let hash = hash_of_bytes bytes ;
-  if not (list_exists (|(b : blob) -> b.hash = hash) *pending) {
-    pending = { hash; bytes; mime; name } :: *pending;
-  ref_of_hash hash
-}
-pub fn string_field(name: _, fields: _) {
-  match list_assoc_opt name fields { /* RT-TODO: match arms close */
-  | Some (crate::message::String value) -> Some value
-  | _ -> None
-}
-pub fn file_ref(pending: _) {
-match _arg { /* RT-TODO: function arms/close */
-  | crate::message::Object fields as file -> (
-      match (string_field "mime" fields, string_field "data" fields) { /* RT-TODO: match arms close */
-      | Some mime, Some data when not (list_mem mime kept_inline) ->
-          let uri =
-            take pending (crate::mime::base64_decode data) mime
-              (string_field "name" fields)
-          ;
-          crate::message::Object
-            (("uri", crate::message::String uri)
-            :: list_filter (|(name, _) -> name != "data" && name != "uri")
-                 fields)
-      | _ -> file)
-  | file -> file
-}
-pub fn data_uri_payload(uri: _) {
-  /* /^data:[^,]*;base64,.../s */
-  if string_length uri > 5 && string_sub uri 0 5 = "data:" {
-    match string_index_opt uri ',' { /* RT-TODO: match arms close */
-    | Some comma ->
-        let header = string_sub uri 5 (comma - 5) ;
-        let suffix = ";base64" ;
-        let n = string_length header and m = string_length suffix ;
-        if n >= m && string_sub header (n - m) m = suffix {
-          Some (string_sub uri (comma + 1) (string_length uri - comma - 1))
-        } else { None
-    | None -> None
-  } else { None
-}
-pub fn tool_ref(pending: _) {
-match _arg { /* RT-TODO: function arms/close */
-  | crate::message::ToolFile { uri; mime; name } -> (
-      match data_uri_payload uri { /* RT-TODO: match arms close */
-      | Some data ->
-          crate::message::ToolFile
-            { uri: take pending (crate::mime::base64_decode data) mime name; mime; name }
-      | None -> crate::message::ToolFile { uri; mime; name })
-  | item -> item
-}
-pub fn part_refs(pending: _) {
-match _arg { /* RT-TODO: function arms/close */
-  | crate::message::Tool tool -> (
-      let content =
-        match tool.state { /* RT-TODO: match arms close */
-        | crate::message::Completed s -> Some s.content
-        | crate::message::Error s -> s.content
-        | crate::message::Streaming _ | crate::message::Running _ -> None
-      ;
-      match content { /* RT-TODO: match arms close */
-      | None -> crate::message::Tool tool
-      | Some items ->
-          let items = list_map (tool_ref pending) items ;
-          let state =
-            match tool.state { /* RT-TODO: match arms close */
-            | crate::message::Completed s -> crate::message::Completed { s { /* RT-TODO: match arms close */ content = items }
-            | crate::message::Error s -> crate::message::Error { s { /* RT-TODO: match arms close */ content = Some items }
-            | other -> other
-          ;
-          crate::message::Tool { tool { /* RT-TODO: match arms close */ state })
-  | part -> part
 
-/* split: moves inline media whatever the flag says (offline
-   backfill / fork copy); returns stored message + staged blobs. */
-}
-pub fn split(message: _) {
-  let pending = ref [] ;
-  let stored =
-    match message { /* RT-TODO: match arms close */
-    | crate::message::User m ->
-        crate::message::User
-          { m { /* RT-TODO: match arms close */ files = option_map (list_map (file_ref pending)) m.files }
-    | crate::message::Assistant m ->
-        crate::message::Assistant { m { /* RT-TODO: match arms close */ content = list_map (part_refs pending) m.content }
-    | other -> other
-  ;
-  if *pending = [] { (message, []) } else { (stored, list_rev *pending)
-
-/* externalize: only while media_blob is on; stages bytes before
-   the row transaction, as save() in the original. */
-}
-pub fn externalize(enabled: _, blob_dir: _, message: _) /* RT-TODO: labelled/optional params */ {
-  if not enabled { Ok (message, [])
-  } else {
-    let stored, blobs = split message ;
-    match stage_all ~blob_dir blobs { /* RT-TODO: match arms close */
-    | Ok () -> Ok (stored, blobs)
-    | Error message -> Error message
-
-/* Refs a stored message names: (hash, mime, name). */
-}
-pub fn refs_of(message: _) {
-  let refs = ref [] ;
-  let add uri mime name =
-    match hash_of_ref uri { /* RT-TODO: match arms close */
-    | Some hash ->
-        if not (list_exists (|(h, _, _) -> h = hash) *refs) {
-          refs = (hash, mime, name) :: *refs
-    | None -> ()
-  ;
-  (match message { /* RT-TODO: match arms close */
-   | crate::message::User m ->
-       list_iter
-         (function
-           | crate::message::Object fields -> (
-               match (string_field "uri" fields, string_field "mime" fields) { /* RT-TODO: match arms close */
-               | Some uri, Some mime -> add uri mime (string_field "name" fields)
-               | _ -> ())
-           | _ -> ())
-         (option_value m.files ~default:[])
-   | crate::message::Assistant m ->
-       list_iter
-         (function
-           | crate::message::Tool tool ->
-               let items =
-                 match tool.state { /* RT-TODO: match arms close */
-                 | crate::message::Completed s -> s.content
-                 | crate::message::Error s -> option_value s.content ~default:[]
-                 | _ -> []
-               ;
-               list_iter
-                 (function
-                   | crate::message::ToolFile { uri; mime; name } -> add uri mime name
-                   | crate::message::ToolText _ -> ())
-                 items
-           | _ -> ())
-         m.content
-   | _ -> ());
-  list_rev *refs
+pub fn take(
+    pending: &mut Vec<Blob>,
+    bytes: Vec<u8>,
+    mime: String,
+    name: Option<String>,
+) -> String {
+    let hash = hash_of_bytes(&bytes);
+    if !pending.iter().any(|b| b.hash == hash) {
+        // OCaml consed then List.rev at the end; push keeps the
+        // same insertion order directly.
+        pending.push(Blob {
+            hash: hash.clone(),
+            bytes,
+            mime,
+            name,
+        });
+    }
+    ref_of_hash(&hash)
 }
 
-// RT-STUB: Unix.openfile O_EXCL / Unix.fsync / Unix.chmod mode bits (std::fs + OpenOptionsExt in compile loop)
-pub fn rt_open_excl(_path: &str, _mode: i64) -> i64 { panic!("RT-STUB: Unix.openfile O_EXCL") }
-pub fn rt_fsync(_fd: i64) { panic!("RT-STUB: Unix.fsync") }
-pub fn rt_chmod(_path: &str, _mode: i64) { panic!("RT-STUB: Unix.chmod") }
+pub fn string_field(name: &str, fields: &[(String, Json)]) -> Option<String> {
+    for (field_name, value) in fields.iter() {
+        if field_name == name {
+            match value {
+                Json::String(value) => return Some(value.clone()),
+                _ => return None,
+            }
+        }
+    }
+    None
+}
+
+pub fn file_ref(pending: &mut Vec<Blob>, file: &mut Json) {
+    let fields = match file {
+        Json::Object(fields) => fields,
+        _ => return,
+    };
+    let mime = string_field("mime", fields);
+    let data = string_field("data", fields);
+    if let (Some(mime), Some(data)) = (mime, data) {
+        if !KEPT_INLINE.contains(&mime.as_str()) {
+            let name = string_field("name", fields);
+            let uri = take(pending, crate::mime::base64_decode(&data), mime, name);
+            let mut stored: Vec<(String, Json)> =
+                vec![("uri".to_string(), Json::String(uri))];
+            for (field_name, value) in fields.drain(..) {
+                if field_name != "data" && field_name != "uri" {
+                    stored.push((field_name, value));
+                }
+            }
+            *fields = stored;
+        }
+    }
+}
+
+pub fn data_uri_payload(uri: &str) -> Option<String> {
+    // /^data:[^,]*;base64,.../s
+    if uri.len() > 5 && &uri[0..5] == "data:" {
+        if let Some(comma) = uri.find(',') {
+            let header = &uri[5..comma];
+            let suffix = ";base64";
+            if header.len() >= suffix.len()
+                && &header[header.len() - suffix.len()..] == suffix
+            {
+                return Some(uri[comma + 1..].to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn tool_ref(pending: &mut Vec<Blob>, item: &mut ToolContent) {
+    if let ToolContent::ToolFile { uri, mime, name } = item {
+        if let Some(data) = data_uri_payload(uri) {
+            *uri = take(
+                pending,
+                crate::mime::base64_decode(&data),
+                mime.clone(),
+                name.clone(),
+            );
+        }
+    }
+}
+
+pub fn part_refs(pending: &mut Vec<Blob>, part: &mut AssistantContent) {
+    if let AssistantContent::Tool { state, .. } = part {
+        match state {
+            ToolState::Completed { content, .. } => {
+                for item in content.iter_mut() {
+                    tool_ref(pending, item);
+                }
+            }
+            ToolState::Error { content, .. } => {
+                if let Some(items) = content {
+                    for item in items.iter_mut() {
+                        tool_ref(pending, item);
+                    }
+                }
+            }
+            ToolState::Streaming { .. } | ToolState::Running { .. } => {}
+        }
+    }
+}
+
+// split: moves inline media whatever the flag says (offline
+// backfill / fork copy); returns stored message + staged blobs.
+pub fn split(mut message: Message) -> (Message, Vec<Blob>) {
+    let mut pending: Vec<Blob> = Vec::new();
+    match &mut message {
+        Message::User { files, .. } => {
+            if let Some(files) = files {
+                for file in files.iter_mut() {
+                    file_ref(&mut pending, file);
+                }
+            }
+        }
+        Message::Assistant { content, .. } => {
+            for part in content.iter_mut() {
+                part_refs(&mut pending, part);
+            }
+        }
+        _ => {}
+    }
+    // Mutation above only happens through take(), which records a
+    // pending blob, so an empty pending means the message is the
+    // untouched original, as in the OCaml `if !pending = []`.
+    (message, pending)
+}
+
+// externalize: only while media_blob is on; stages bytes before
+// the row transaction, as save() in the original.
+pub fn externalize(
+    enabled: bool,
+    blob_dir: &str,
+    message: Message,
+) -> Result<(Message, Vec<Blob>), String> {
+    if !enabled {
+        return Ok((message, Vec::new()));
+    }
+    let (stored, blobs) = split(message);
+    stage_all(blob_dir, &blobs)?;
+    Ok((stored, blobs))
+}
+
+// Refs a stored message names: (hash, mime, name).
+pub fn refs_of(message: &Message) -> Vec<(String, String, Option<String>)> {
+    let mut refs: Vec<(String, String, Option<String>)> = Vec::new();
+    let mut add = |refs: &mut Vec<(String, String, Option<String>)>,
+                   uri: &str,
+                   mime: String,
+                   name: Option<String>| {
+        if let Some(hash) = hash_of_ref(uri) {
+            if !refs.iter().any(|(h, _, _)| *h == hash) {
+                refs.push((hash, mime, name));
+            }
+        }
+    };
+    match message {
+        Message::User { files, .. } => {
+            if let Some(files) = files {
+                for file in files.iter() {
+                    if let Json::Object(fields) = file {
+                        if let (Some(uri), Some(mime)) = (
+                            string_field("uri", fields),
+                            string_field("mime", fields),
+                        ) {
+                            let name = string_field("name", fields);
+                            add(&mut refs, &uri, mime, name);
+                        }
+                    }
+                }
+            }
+        }
+        Message::Assistant { content, .. } => {
+            for part in content.iter() {
+                if let AssistantContent::Tool { state, .. } = part {
+                    let items: &[ToolContent] = match state {
+                        ToolState::Completed { content, .. } => content,
+                        ToolState::Error { content, .. } => match content {
+                            Some(items) => items,
+                            None => &[],
+                        },
+                        _ => &[],
+                    };
+                    for item in items.iter() {
+                        if let ToolContent::ToolFile { uri, mime, name } = item {
+                            add(&mut refs, uri, mime.clone(), name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    refs
+}

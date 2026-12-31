@@ -5,15 +5,15 @@ pub type RtAny = String;
 
 /* Decode a finished/failed job document. [id] is the provider job
    id, used in incomplete/cancelled wording. [base_url] is the
-   route base the job was read from; Meta's result URL is built
+   route base the job was read from; MetaRtAny result URL is built
    from it ({base}/videos/{id}/content). */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) -> (video_result, ai_error) result {
+pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) -> Result<video_result, ai_error> {
       let name = video_name provider ;
       let doc =
         if provider = "minimax" then
           match crate::json::find "task" json with
-          | Some (Json.Object _ as task) -> task
+          | Some (crate::json::Object _ as task) -> task
           | _ -> json
         else json
       ;
@@ -27,29 +27,29 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
         &&
         let opt_string key =
           match crate::json::find key doc with
-          | None | Some Json.Null | Some (Json.String _) -> true
+          | None | Some crate::json::Null | Some (crate::json::String _) -> true
           | Some _ -> false
         ;
         let opt_number key =
           match crate::json::find key doc with
-          | None | Some Json.Null | Some (Json.Number _) -> true
+          | None | Some crate::json::Null | Some (crate::json::Number _) -> true
           | Some _ -> false
         ;
         not
           (opt_string "id" && opt_string "model" && opt_string "size"
           && (match crate::json::find "seconds" doc with
-              | None | Some Json.Null | Some (Json.String _)
-              | Some (Json.Number _) ->
+              | None | Some crate::json::Null | Some (crate::json::String _)
+              | Some (crate::json::Number _) ->
                   true
               | Some _ -> false)
           && opt_number "completed_at"
           &&
           match crate::json::find "error" doc with
-          | None | Some Json.Null -> true
-          | Some (Json.Object _ as error) ->
+          | None | Some crate::json::Null -> true
+          | Some (crate::json::Object _ as error) ->
               let opt_error_string key =
                 match crate::json::find key error with
-                | None | Some Json.Null | Some (Json.String _) -> true
+                | None | Some crate::json::Null | Some (crate::json::String _) -> true
                 | Some _ -> false
               ;
               opt_error_string "code" && opt_error_string "message"
@@ -73,13 +73,13 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
       | None ->
           job_error "InvalidOutput"
             (format! "%s reported an unknown job status: %s" name
-               (crate::json::to_string (Json.String raw_status)))
+               ( crate_::json::to_string (crate::json::String raw_status)))
       | Some "running" ->
           /* unfinishedDetail: meta error.message, openrouter error. */
           let detail =
             match provider with
             | "meta" ->
-                rt_option_bind (crate::json::find "error" doc) (fun error ->
+                rt_option_bind ( crate_::json::find "error" doc) (fun error ->
                     vstr error "message")
             | "openrouter" -> (
                 match vstr doc "error" with
@@ -119,7 +119,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
           match provider with
           | "google" -> (
               match Json.find "errors" doc with
-              | Some (Json.Array (first :: _)) ->
+              | Some (crate::json::Array (first :: _)) ->
                   let code = Option.value (vstr first "code") ~default:"" in
                   let message =
                     Option.value (vstr first "message") ~default:""
@@ -164,8 +164,8 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
               | Some error ->
                   let code =
                     match crate::json::find "code" error with
-                    | Some (Json.String s) -> s
-                    | Some (Json.Number n) -> n
+                    | Some (crate::json::String s) -> s
+                    | Some (crate::json::Number n) -> n
                     | _ -> ""
                   in
                   let message =
@@ -211,12 +211,12 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
           | "google" -> (
               let parts =
                 match crate::json::find "steps" doc with
-                | Some (Json.Array steps) ->
+                | Some (crate::json::Array steps) ->
                     rt_list_concat_map
                       (fun step ->
                         if vstr step "type" = Some "model_output" then
                           match crate::json::find "content" step with
-                          | Some (Json.Array parts) -> parts
+                          | Some (crate::json::Array parts) -> parts
                           | _ -> []
                         else [])
                       steps
@@ -228,7 +228,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
               match video with
               | None -> (
                   match crate::json::find "errors" doc with
-                  | Some (Json.Array (first :: _)) ->
+                  | Some (crate::json::Array (first :: _)) ->
                       let code =
                         rt_option_value (vstr first "code") default: ""
                       in
@@ -251,7 +251,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                         let total = vnum usage "total_tokens" in
                         let video_tokens =
                           match crate::json::find "output_tokens_by_modality" usage with
-                          | Some (Json.Array items) ->
+                          | Some (crate::json::Array items) ->
                               rt_list_find_map
                                 (fun item ->
                                   if vstr item "modality" = Some "video" then
@@ -261,7 +261,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                           | _ -> None
                         in
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              (num_field "inputTokens" input
                              @ num_field "outputTokens"
                                  (match (output, thought) with
@@ -274,10 +274,10 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                                 | Some tokens ->
                                     [
                                       ( "video",
-                                        Json.Object
+                                        crate::json::Object
                                           [
                                             ( "output",
-                                              Json.Object
+                                              crate::json::Object
                                                 [ ("tokens", num_json tokens) ]
                                             );
                                           ] );
@@ -299,17 +299,17 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                       usage;
                       native =
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              [
                                ( "google",
-                                 Json.Object
+                                 crate::json::Object
                                    (str_field "interactionId" (vstr doc "id")
                                    @ str_field "model" (vstr doc "model")
-                                   @ [ ("status", Json.String raw_status) ]) );
+                                   @ [ ("status", crate::json::String raw_status) ]) );
                              ]);
                     })
           | "byteplus" | "volcengine" -> (
-              let content = rt_option_value (crate::json::find "content" doc) default: Json.Null in
+              let content = rt_option_value ( crate_::json::find "content" doc) default: crate::json::Null in
               match vstr content "video_url" with
               | None ->
                   job_error "InvalidOutput"
@@ -338,17 +338,17 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                     | Some usage ->
                         let completion = vnum usage "completion_tokens" in
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              (num_field "outputTokens" completion
                              @ num_field "totalTokens" (vnum usage "total_tokens")
                              @ (match completion with
                                 | Some tokens ->
                                     [
                                       ( "video",
-                                        Json.Object
+                                        crate::json::Object
                                           [
                                             ( "output",
-                                              Json.Object
+                                              crate::json::Object
                                                 [ ("tokens", num_json tokens) ]
                                             );
                                           ] );
@@ -368,10 +368,10 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                       usage;
                       native =
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              [
                                ( provider,
-                                 Json.Object
+                                 crate::json::Object
                                    (str_field "taskId" (vstr doc "id")
                                    @ str_field "model" (vstr doc "model")
                                    @ num_field "seed" (vnum doc "seed")
@@ -382,8 +382,8 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                                    @ num_field "framesPerSecond"
                                        (vnum doc "framespersecond")
                                    @ opt_field "generateAudio"
-                                       (crate::json::find "generate_audio" doc)
-                                   @ opt_field "draft" (crate::json::find "draft" doc)
+                                       ( crate_::json::find "generate_audio" doc)
+                                   @ opt_field "draft" ( crate_::json::find "draft" doc)
                                    @ str_field "serviceTier"
                                        (vstr doc "service_tier")
                                    @ num_field "frames" (vnum doc "frames")
@@ -393,7 +393,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                              ]);
                     })
           | "minimax" -> (
-              let content = rt_option_value (crate::json::find "content" doc) default: Json.Null in
+              let content = rt_option_value ( crate_::json::find "content" doc) default: crate::json::Null in
               match vstr content "url" with
               | None ->
                   job_error "InvalidOutput"
@@ -426,7 +426,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                     then None
                     else
                       Some
-                        (Json.Object
+                        (crate::json::Object
                            (num_field "inputTokens" (usage_num "prompt_tokens")
                            @ num_field "outputTokens"
                                (usage_num "completion_tokens")
@@ -438,12 +438,12 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                               else
                                 [
                                   ( "video",
-                                    Json.Object
+                                    crate::json::Object
                                       ((match input_seconds with
                                         | Some seconds ->
                                             [
                                               ( "input",
-                                                Json.Object
+                                                crate::json::Object
                                                   [
                                                     ( "seconds",
                                                       num_json seconds );
@@ -457,7 +457,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                                       else
                                         [
                                           ( "output",
-                                            Json.Object
+                                            crate::json::Object
                                               (num_field "seconds" output_seconds
                                               @ num_field "tokens" video_tokens)
                                           );
@@ -467,10 +467,10 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                               | Some images ->
                                   [
                                     ( "image",
-                                      Json.Object
+                                      crate::json::Object
                                         [
                                           ( "input",
-                                            Json.Object
+                                            crate::json::Object
                                               [ ("images", num_json images) ] );
                                         ] );
                                   ]
@@ -488,10 +488,10 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                       usage;
                       native =
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              [
                                ( "minimax",
-                                 Json.Object
+                                 crate::json::Object
                                    (str_field "taskId" (vstr doc "id")
                                    @ str_field "model" (vstr doc "model")
                                    @ str_field "resolution"
@@ -503,7 +503,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
           | "openrouter" -> (
               let url =
                 match crate::json::find "unsigned_urls" doc with
-                | Some (Json.Array (Json.String url :: _)) -> Some url
+                | Some (crate::json::Array (crate::json::String url :: _)) -> Some url
                 | _ -> None
               in
               match url with
@@ -529,22 +529,22 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                         (match cost with
                          | Some cost ->
                              Some
-                               (Json.Object
+                               (crate::json::Object
                                   [
                                     ( "cost",
-                                      Json.Object
+                                      crate::json::Object
                                         [
                                           ("usd", num_json cost);
-                                          ("source", Json.String "provider");
+                                          ("source", crate::json::String "provider");
                                         ] );
                                   ])
                          | None -> None);
                       native =
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              [
                                ( "openrouter",
-                                 Json.Object
+                                 crate::json::Object
                                    (str_field "id" (vstr doc "id")
                                    @ str_field "generationId"
                                        (vstr doc "generation_id")
@@ -581,7 +581,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                 in
                 match size with
                 | Some size -> (
-                    match rt_string_split_on_char 'x' size with
+                    match rt_string_split_on_char RtAny' size with
                     | [ w; h ] when digits w && digits h ->
                         (int_of_string_opt w, int_of_string_opt h)
                     | _ -> (None, None))
@@ -589,8 +589,8 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
               in
               let seconds =
                 match crate::json::find "seconds" doc with
-                | Some (Json.Number _) -> vnum doc "seconds"
-                | Some (Json.String s) -> (
+                | Some (crate::json::Number _) -> vnum doc "seconds"
+                | Some (crate::json::String s) -> (
                     match float_of_string_opt (rt_string_trim s) with
                     | Some _ as value -> value
                     | None when rt_string_trim s = "" -> Some 0.
@@ -604,7 +604,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
               in
               let usage_doc =
                 match crate::json::find "usage" doc with
-                | Some (Json.Object _ as usage) -> Some usage
+                | Some (crate::json::Object _ as usage) -> Some usage
                 | _ -> None
               in
               let usage =
@@ -632,19 +632,19 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                     then None
                     else
                       Some
-                        (Json.Object
+                        (crate::json::Object
                            ((if
                                input_seconds = None && output_seconds = None
                              then []
                              else
                                [
                                  ( "video",
-                                   Json.Object
+                                   crate::json::Object
                                      ((match input_seconds with
                                        | Some seconds ->
                                            [
                                              ( "input",
-                                               Json.Object
+                                               crate::json::Object
                                                  [
                                                    ( "seconds",
                                                      num_json seconds );
@@ -656,7 +656,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                                      | Some seconds ->
                                          [
                                            ( "output",
-                                             Json.Object
+                                             crate::json::Object
                                                [
                                                  ( "seconds",
                                                    num_json seconds );
@@ -668,10 +668,10 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                               | Some images ->
                                   [
                                     ( "image",
-                                      Json.Object
+                                      crate::json::Object
                                         [
                                           ( "input",
-                                            Json.Object
+                                            crate::json::Object
                                               [ ("images", num_json images) ] );
                                         ] );
                                   ]
@@ -681,10 +681,10 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                            | Some cost ->
                                [
                                  ( "cost",
-                                   Json.Object
+                                   crate::json::Object
                                      [
                                        ("usd", num_json cost);
-                                       ("source", Json.String "provider");
+                                       ("source", crate::json::String "provider");
                                      ] );
                                ]
                            | None -> []))
@@ -706,11 +706,11 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                   usage;
                   native =
                     Some
-                      (Json.Object
+                      (crate::json::Object
                          [
                            ( "meta",
-                             Json.Object
-                               ([ ("id", Json.String id) ]
+                             crate::json::Object
+                               ([ ("id", crate::json::String id) ]
                                @ str_field "model" (vstr doc "model")
                                @ str_field "size" size
                                @ num_field "seconds" seconds
@@ -728,7 +728,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
               in
               let moderated =
                 match rt_option_bind video (fun v -> crate::json::find "respect_moderation" v) with
-                | Some (Json.Bool false) -> true
+                | Some (crate::json::Bool false) -> true
                 | _ -> false
               in
               match url with
@@ -761,24 +761,24 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
                         (match ticks with
                          | Some ticks ->
                              Some
-                               (Json.Object
+                               (crate::json::Object
                                   [
                                     ( "cost",
-                                      Json.Object
+                                      crate::json::Object
                                         [
                                           ( "usd",
                                             num_json (ticks / 10000000000.) );
-                                          ("source", Json.String "provider");
+                                          ("source", crate::json::String "provider");
                                         ] );
                                   ])
                          | None -> None);
                       native =
                         Some
-                          (Json.Object
+                          (crate::json::Object
                              [
                                ( "xai",
-                                 Json.Object
-                                   ([ ("requestId", Json.String id) ]
+                                 crate::json::Object
+                                   ([ ("requestId", crate::json::String id) ]
                                    @ str_field "model" (vstr doc "model")
                                    @ opt_field "respectModeration"
                                        (rt_option_bind video
@@ -794,7 +794,7 @@ pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) 
    host names itself in the Unsupported wording:
    media-client.ts `${model.provider}/${model.api.name}`). */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn video_cancel_spec_host(host: RtAny, provider: RtAny, id: RtAny, arg3: RtAny /* pattern: string * string, ai_error */, result: RtAny) -> RtAny {
+pub fn video_cancel_spec_host(host: RtAny, provider: RtAny, id: RtAny, arg3: RtAny /* pattern: String * string, ai_error */, result_: RtAny) -> RtAny {
       match provider with
       | "google" -> Ok ("POST", "/interactions/" + encode_job_id id + "/cancel")
       | "byteplus" | "volcengine" ->
@@ -881,7 +881,7 @@ pub fn promise_dispose(client: RtAny) -> RtAny {
       }
 }
 
-pub fn promise_check(arg0: RtAny /* pattern: aborted = false */, arg1: RtAny /* pattern: abort_reason = "aborted" */, client: RtAny, arg3: RtAny /* pattern: unit, ai_error */, result: RtAny) -> RtAny {
+pub fn promise_check(arg0: RtAny /* pattern: aborted = false */, arg1: RtAny /* pattern: abort_reason = "aborted" */, client: RtAny, arg3: RtAny /* pattern: (), ai_error */, result_: RtAny) -> RtAny {
       if client.disposed then
         invalid "this AI client has been disposed"
       else if aborted then
@@ -891,7 +891,7 @@ pub fn promise_check(arg0: RtAny /* pattern: aborted = false */, arg1: RtAny /* 
 
 /* ai.text rejects built requests / tools without sending. */
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn promise_text_input(built_request: RtAny, has_tools: RtAny, has_tool_choice: RtAny, arg3: RtAny /* pattern: unit, ai_error */, result: RtAny) -> RtAny {
+pub fn promise_text_input(built_request: RtAny, has_tools: RtAny, has_tool_choice: RtAny, arg3: RtAny /* pattern: (), ai_error */, result_: RtAny) -> RtAny {
       if built_request || has_tools || has_tool_choice then
         invalid "ai.text takes a plain prompt; use ai.generate for tools or built requests"
       else Ok ()

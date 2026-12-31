@@ -115,19 +115,19 @@ pub fn mouse_capture<T0>(original: T0) {
 
 
 pub fn windows_input_mode<T0, T1>(mode: T0, original: T1) {
-  match mode /*RT-TODO with*/
+  match mode {
   Raw_no_isig =>
       mouse_capture
         ((original
           & lnot
                  (enable_line_input | enable_echo_input
                 | enable_processed_input))
-         | enable_virtual_terminal_input)
+         | enable_virtual_terminal_input),
   Raw_isig =>
       mouse_capture
         ((original & lnot (enable_line_input | enable_echo_input))
-         | enable_virtual_terminal_input)
-  Echo_off => original & lnot enable_echo_input
+         | enable_virtual_terminal_input),
+  Echo_off => original & lnot enable_echo_input,
   No_cr_translation =>
       mouse_capture (original | enable_virtual_terminal_input)
 
@@ -136,7 +136,7 @@ pub fn windows_input_mode<T0, T1>(mode: T0, original: T1) {
 // (print_endline scrollback), unlike the notty frame, which
 // positions every row absolutely and disables auto-return in
 // the vendored notty setup.
-}
+}}
 
 
 pub fn windows_output_mode<T0>(original: T0) {
@@ -166,8 +166,8 @@ pub fn console_set_cp() { panic!("RT-STUB console_set_cp") } // RT-TODO: signatu
 
 pub struct Platform {
     pub fd: crate::unix::FileDescr,
-    pub saved_tc: crate::unix::Option<terminal_io>,
-    pub applied_tc: crate::unix::Option<terminal_io>,
+    pub saved_tc: Option<crate::unix::TerminalIo>,
+    pub applied_tc: Option<crate::unix::TerminalIo>,
     pub saved_in_mode: i64,
     pub applied_in_mode: i64,
     pub saved_out_mode: i64,
@@ -181,7 +181,7 @@ pub const CP_UTF8: i64 = 65001; // RT-TODO: value cp_utf8
 
 
 pub fn create<T0, T1, T2>(fd: T0, windows: T1, transform: T2) {
-  if is_windows { /*RT-TODO if-then*/ {
+  if is_windows { {
     let saved_in_mode = console_get_mode fd ;
     {
       fd;
@@ -189,69 +189,69 @@ pub fn create<T0, T1, T2>(fd: T0, windows: T1, transform: T2) {
       applied_tc:  None;
       saved_in_mode;
       applied_in_mode: 
-        (if saved_in_mode < 0 { /*RT-TODO if-then*/ -1
-         } else { /*RT-TODO else*/ windows_input_mode windows saved_in_mode);
+        (if saved_in_mode < 0 { -1
+         } else { windows_input_mode windows saved_in_mode);
       saved_out_mode:  console_get_mode crate::unix::stdout;
       saved_err_mode:  console_get_mode crate::unix::stderr;
       saved_cp:  console_get_cp false;
       saved_out_cp:  console_get_cp true;
-    }
-  }
-  } else { /*RT-TODO else*/ {
-    let saved = crate::unix::tcgetattr fd ;
+}}
+  } else { {
+    let saved = crate::unix::tcgetattr(fd) ;
     {
       fd;
-      saved_tc:  Some saved;
-      applied_tc:  Some (transform saved);
+      saved_tc:  Some(saved);
+      applied_tc:  Some(transform saved);
       saved_in_mode:  -1;
       applied_in_mode:  -1;
       saved_out_mode:  -1;
       saved_err_mode:  -1;
       saved_cp:  -1;
       saved_out_cp:  -1;
-    }
-  }
-}
+}}}
 
 
+}}
 pub fn apply<T0>(t: T0) {
-  match t.applied_tc /*RT-TODO with*/
-  Some tc => crate::unix::tcsetattr t.fd crate::unix::t_c_s_a_n_o_w tc
+  match t.applied_tc {
+  Some(tc) => crate::unix::tcsetattr(t.fd, crate)::unix::t_c_s_a_n_o_w tc,
   None =>
-      if t.applied_in_mode >= 0 { /*RT-TODO if-then*/
+      if t.applied_in_mode >= 0 {
         let _ = (console_set_mode t.fd t.applied_in_mode);
-      if t.saved_out_mode >= 0 { /*RT-TODO if-then*/
+      if t.saved_out_mode >= 0 {
         let _ = (console_set_mode crate::unix::stdout
              (windows_output_mode t.saved_out_mode));
-      if t.saved_err_mode >= 0 { /*RT-TODO if-then*/
+      if t.saved_err_mode >= 0 {
         let _ = (console_set_mode crate::unix::stderr
              (windows_output_mode t.saved_err_mode));
-      if t.saved_cp > 0 { /*RT-TODO if-then*/ let _ = (console_set_cp false cp_utf8);
-      if t.saved_out_cp > 0 { /*RT-TODO if-then*/ let _ = (console_set_cp true cp_utf8)
-}
+      if t.saved_cp > 0 { let _ = (console_set_cp false cp_utf8);
+      if t.saved_out_cp > 0 { let _ = (console_set_cp true cp_utf8),
+}}
 
 
+}}}}}
 pub fn restore<T0>(t: T0) {
-  match t.saved_tc /*RT-TODO with*/
-  Some tc => crate::unix::tcsetattr t.fd crate::unix::t_c_s_a_n_o_w tc
+  match t.saved_tc {
+  Some(tc) => crate::unix::tcsetattr(t.fd, crate)::unix::t_c_s_a_n_o_w tc,
   None =>
-      if t.saved_in_mode >= 0 { /*RT-TODO if-then*/
+      if t.saved_in_mode >= 0 {
         let _ = (console_set_mode t.fd t.saved_in_mode);
-      if t.saved_out_mode >= 0 { /*RT-TODO if-then*/
-        let _ = (console_set_mode crate::unix::stdout t.saved_out_mode);
-      if t.saved_err_mode >= 0 { /*RT-TODO if-then*/
-        let _ = (console_set_mode crate::unix::stderr t.saved_err_mode);
-      if t.saved_cp > 0 { /*RT-TODO if-then*/ let _ = (console_set_cp false t.saved_cp);
-      if t.saved_out_cp > 0 { /*RT-TODO if-then*/
+      if t.saved_out_mode >= 0 {
+        let _ = (console_set_mode crate::unix::stdout(t.saved_out_mode));
+      if t.saved_err_mode >= 0 {
+        let _ = (console_set_mode crate::unix::stderr(t.saved_err_mode));
+      if t.saved_cp > 0 { let _ = (console_set_cp false t.saved_cp);
+      if t.saved_out_cp > 0 {
         let _ = (console_set_cp true t.saved_out_cp)
 
 // Controlling-terminal device for input when stdin is piped:
 // /dev/tty on POSIX, CONIN$ on Windows.
-}
+}}
 
 
+}}}}}
 pub fn controlling_terminal_path() {
-  if is_windows { /*RT-TODO if-then*/ "CONIN$" } else { /*RT-TODO else*/ "/dev/tty"
+  if is_windows { "CONIN$" } else { "/dev/tty"
 
 // Strip the CR a Windows console line leaves behind
 // (input_line removes only LF).  Identity on POSIX, where a
@@ -259,15 +259,15 @@ pub fn controlling_terminal_path() {
 } // RT-TODO: value binding, call-site shape
 
 
+}
 pub fn strip_line_cr<T0>(line: T0) {
   if
-    is_windows && crate::string::length line > 0
-    && line.[crate::string::length line - 1] = '\r'
-  { /*RT-TODO if-then*/ crate::string::sub line 0 (crate::string::length line - 1)
-  } else { /*RT-TODO else*/ line
+    is_windows && crate::string::length(line) > 0
+    && line.[crate::string::length(line) - 1] = '\r'
+  { crate::string::sub(line, 0, (crate::string::length(line) - 1))
+  } else { line
 
-}
-}
+}}
 
 
 pub mod shell {
@@ -286,7 +286,7 @@ pub enum Platform {
 
 
 pub fn platform() {
-  match os /*RT-TODO with*/ Windows | Cygwin -> Win32 | Darwin -> Darwin | Linux | Other_unix -> Unix
+  match os { Cygwin => Win32, Darwin => Darwin, Other_unix => Unix }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -299,32 +299,33 @@ pub struct Meta {
 
 pub fn meta_table() {
   [
-    ("bash", { deny:  false; login:  true; ps:  false });
-    ("dash", { deny:  false; login:  true; ps:  false });
-    ("fish", { deny:  true; login:  true; ps:  false });
-    ("ksh", { deny:  false; login:  true; ps:  false });
-    ("nu", { deny:  true; login:  false; ps:  false });
-    ("powershell", { deny:  false; login:  false; ps:  true });
-    ("pwsh", { deny:  false; login:  false; ps:  true });
-    ("sh", { deny:  false; login:  true; ps:  false });
-    ("zsh", { deny:  false; login:  true; ps:  false });
+    ("bash", { deny:  false, login:  true, ps:  false }),
+    ("dash", { deny:  false, login:  true, ps:  false }),
+    ("fish", { deny:  true, login:  true, ps:  false }),
+    ("ksh", { deny:  false, login:  true, ps:  false }),
+    ("nu", { deny:  true, login:  false, ps:  false }),
+    ("powershell", { deny:  false, login:  false, ps:  true }),
+    ("pwsh", { deny:  false, login:  false, ps:  true }),
+    ("sh", { deny:  false, login:  true, ps:  false }),
+    ("zsh", { deny:  false, login:  true, ps:  false }),
   ]
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn windows_path<T0>(file: T0) {
- crate::string::map (|c| if c = '\\' { /*RT-TODO if-then*/ '/' } else { /*RT-TODO else*/ c) file
+ crate::string::map((|c| if c = '\\' { '/' } else { c), file)
 }
 
 
+}
 pub fn is_windows_named<T0>(file: T0) {
   platform = Win32
   ||
-  let lower = crate::string::lowercase_ascii file ;
-  crate::string::contains file '\\'
-  || (crate::string::length lower >= 4
-     && crate::string::sub lower (crate::string::length lower - 4) 4 = ".exe")
-  || (crate::string::length file >= 3
+  let lower = crate::string::lowercase_ascii(file) ;
+  crate::string::contains(file, '\\')
+  || (crate::string::length(lower) >= 4
+     && crate::string::sub(lower, (crate::string::length(lower) - 4), 4) = ".exe")
+  || (crate::string::length(file) >= 3
      && (match file.[0] /*RT-TODO with*/ 'A' .. 'Z' | 'a' .. 'z' -> true | _ -> false)
      && file.[1] = ':'
      && (file.[2] = '\\' || file.[2] = '/'))
@@ -333,47 +334,48 @@ pub fn is_windows_named<T0>(file: T0) {
 
 pub fn name<T0>(file: T0) {
   let base =
-    if is_windows_named file { /*RT-TODO if-then*/ crate::filename::basename (windows_path file)
-    } else { /*RT-TODO else*/ crate::filename::basename file
+    if is_windows_named file { crate::filename::basename((windows_path file))
+    } else { crate::filename::basename(file)
   ;
-  let lower = crate::string::lowercase_ascii base ;
+  let lower = crate::string::lowercase_ascii(base) ;
   if
     is_windows_named file
-    && crate::string::length lower > 4
-    && crate::string::sub lower (crate::string::length lower - 4) 4 = ".exe"
-  { /*RT-TODO if-then*/ crate::string::sub lower 0 (crate::string::length lower - 4)
-  } else { /*RT-TODO else*/ lower
+    && crate::string::length(lower) > 4
+    && crate::string::sub(lower, (crate::string::length(lower) - 4), 4) = ".exe"
+  { crate::string::sub(lower, 0, (crate::string::length(lower) - 4))
+  } else { lower
 }
 
 
+}}
 pub fn meta<T0>(file: T0) {
- crate::list::assoc_opt (name file) meta_table
+ crate::list::assoc_opt((name file), meta_table)
 }
 
 
 pub fn compatible<T0>(file: T0) {
- match meta file /*RT-TODO with*/ Some m -> !m.deny | None -> true
+ match meta file { Some(m) => not m.deny, None => true }
 }
 
 
 pub fn login<T0>(file: T0) {
- match meta file /*RT-TODO with*/ Some m -> m.login | None -> false
+ match meta file { Some(m) => m.login, None => false }
 }
 
 
 pub fn ps<T0>(file: T0) {
- match meta file /*RT-TODO with*/ Some m -> m.ps | None -> false
+ match meta file { Some(m) => m.ps, None => false }
 }
 
 
 pub fn args<T0, T1>(file: T0, command: T1) {
-  match name file /*RT-TODO with*/
-  "cmd" => [ "/c"; command ]
-  _ if /*RT-TODO guard*/ ps file =>
-      [ "-NoLogo"; "-NoProfile"; "-NonInteractive"; "-Command"; command ]
-  "zsh" => [ "+o"; "nomatch"; "-c"; command ]
-  _: > [ "-c"; command ]
-}
+  match name file {
+  "cmd" => [ "/c", command ],
+  _ if ps file =>
+      [ "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command ],
+  "zsh" => [ "+o", "nomatch", "-c", command ],
+  _ => [ "-c", command ],
+}}
 
 
 pub fn find_executable<T0, T1>(bin: T0, name: T1) {
@@ -384,135 +386,145 @@ pub fn find_executable<T0, T1>(bin: T0, name: T1) {
 pub fn is_file<T0>(path: T0) {
   // select.ts executable: check the app execution alias first,
 // stat throws EACCES for it (Store pwsh.exe).
-  crate::which::is_app_execution_alias path
-  || /*RT-TODO try*/ (crate::unix::stat path).crate::unix::st_kind = crate::unix::s__r_e_g
-     /*RT-TODO with*/ crate::unix::unix_error _ -> false
+  crate::which::is_app_execution_alias(path)
+  || /*RT-TODO try*/ (crate::unix::stat(path)).crate::unix::st_kind = crate::unix::s__r_e_g
+     /*RT-TODO with*/ crate::unix::unix_error(_) -> false
 }
 
 
 pub fn rooted<T0>(file: T0) {
   let path = windows_path file ;
-  crate::filename::is_relative path = false
-  || (crate::string::length path >= 3 && path.[1] = ':' && path.[2] = '/')
+  crate::filename::is_relative(path) = false
+  || (crate::string::length(path) >= 3 && path.[1] = ':' && path.[2] = '/')
 }
 
 
 pub fn gitbash<T0, T1>(options_gitbash: T0, bin: T1) {
-  if platform != Win32 { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
-    match options_gitbash /*RT-TODO with*/
-    Some file => Some file
+  if platform != Win32 { None
+  } else {
+    match options_gitbash {
+    Some(file) => Some(file),
     None => (
-        match find_executable ?bin "git" /*RT-TODO with*/
-        None => None
-        Some git =>
+        match find_executable ?bin "git" {
+        None => None,
+        Some(git) =>
             let file =
               crate::filename::concat
-                (crate::filename::dirname (crate::filename::dirname git))
-                (crate::filename::concat "bin" "bash.exe")
+                (crate::filename::dirname((crate::filename::dirname(git))))
+                (crate::filename::concat("bin", "bash.exe"))
             ;
             /*RT-TODO try*/
-              if (crate::unix::stat file).crate::unix::st_size > 0 { /*RT-TODO if-then*/ Some file } else { /*RT-TODO else*/ None
-            /*RT-TODO with*/ crate::unix::unix_error _ -> None)
-}
+              if (crate::unix::stat(file)).crate::unix::st_size > 0 { Some file } else { None
+            /*RT-TODO with*/ crate::unix::unix_error(_) -> None),
+        },
+}}
 
 
+}}
 pub fn full<T0, T1, T2>(options_gitbash: T0, bin: T1, file: T2) {
-  if platform != Win32 { /*RT-TODO if-then*/ file
-  } else { /*RT-TODO else*/
+  if platform != Win32 { file
+  } else {
     let shell = windows_path file ;
-    if crate::filename::dirname shell != "." { /*RT-TODO if-then*/
-      if crate::string::length shell > 0 && shell.[0] = '/' && name shell = "bash"
-      { /*RT-TODO if-then*/ crate::option::value (gitbash ?options_gitbash ?bin ()) /*RT-TODO label*/ default: shell
-      } else { /*RT-TODO else*/ shell
-    } else { /*RT-TODO else*/ if name shell = "bash" { /*RT-TODO if-then*/
-      match gitbash ?options_gitbash ?bin () /*RT-TODO with*/
-      Some file => file
-      None => crate::option::value (find_executable ?bin shell) /*RT-TODO label*/ default: shell
-    } else { /*RT-TODO else*/ crate::option::value (find_executable ?bin shell) /*RT-TODO label*/ default: shell
+    if crate::filename::dirname(shell) != "." {
+      if crate::string::length(shell) > 0 && shell.[0] = '/' && name shell = "bash"
+      { crate::option::value((gitbash ?options_gitbash ?bin ())) , shell
+      } else { shell
+    } else { if name shell = "bash" {
+      match gitbash ?options_gitbash ?bin () {
+      Some(file) => file,
+      None => crate::option::value((find_executable ?bin shell)) , shell,
+      }
+    } else { crate::option::value((find_executable ?bin shell)) , shell
 }
 
 
+}}}}
 pub fn executable<T0, T1, T2>(options_gitbash: T0, bin: T1, file: T2) {
   let shell = full ?options_gitbash ?bin file ;
-  if rooted shell { /*RT-TODO if-then*/
+  if rooted shell {
     // select.ts executable: rooted shell returned as given, no
 // realpath (/bin/bash stays /bin/bash).
-    if is_file shell { /*RT-TODO if-then*/ Some shell } else { /*RT-TODO else*/ None
-  } else { /*RT-TODO else*/ find_executable ?bin shell
+    if is_file shell { Some shell } else { None
+  } else { find_executable ?bin shell
 }
 
 
+}}
 pub fn win<T0, T1>(options_gitbash: T0, bin: T1) {
   let candidates =
     [
-      find_executable ?bin "pwsh";
-      find_executable ?bin "powershell";
-      gitbash ?options_gitbash ?bin ();
+      find_executable ?bin "pwsh",
+      find_executable ?bin "powershell",
+      gitbash ?options_gitbash ?bin (),
       Some
-        (match crate::sys::getenv_opt "COMSPEC" /*RT-TODO with*/
-         Some comspec if /*RT-TODO guard*/ comspec != "" => comspec
-         _: > "cmd.exe");
+        (match crate::sys::getenv_opt("COMSPEC") {
+         Some(comspec) if comspec != "" => comspec,
+         _ => "cmd.exe"),
+        }
     ]
-    |> crate::list::filter_map crate::fun::id
-    |> crate::list::map (full ?options_gitbash ?bin)
+    |> crate::list::filter_map(crate)::fun::id
+    |> crate::list::map((full ?options_gitbash ?bin))
   ;
   crate::list::fold_left
-    (|acc, item| if crate::list::mem item acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ item ])
+    (|acc, item| if crate::list::mem(item, acc) { acc } else { acc /*RT-TODO append*/ + [ item ])
     Vec::new() candidates
 }
 
 
+}
 pub fn unix_shells() {
   let text =
     /*RT-TODO try*/
       let channel = open_in "/etc/shells" ;
-      let buffer = crate::buffer::create 256 ;
+      let buffer = crate::buffer::create(256) ;
       (/*RT-TODO try*/
          while true { /*RT-TODO do*/
-           crate::buffer::add_channel buffer channel 256
+           crate::buffer::add_channel(buffer, channel, 256)
          }
        /*RT-TODO with*/ End_of_file -> ());
       close_in channel;
-      crate::buffer::contents buffer
+      crate::buffer::contents(buffer)
     /*RT-TODO with*/ Sys_error _ -> ""
   ;
-  if text != "" { /*RT-TODO if-then*/
-    text |> crate::string::split_on_char '\n'
-    |> crate::list::filter (|line|
-           crate::string::trim line != ""
-           && !(crate::string::length line > 0 && line.[0] = '#'))
+  if text != "" {
+    text |> crate::string::split_on_char('\n')
+    |> crate::list::filter((|line|)
+           crate::string::trim(line) != ""
+           && !(crate::string::length(line) > 0 && line.[0] = '#'))
     |> crate::list::fold_left
-         (|acc, item| if crate::list::mem item acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ item ])
+         (|acc, item| if crate::list::mem(item, acc) { acc } else { acc /*RT-TODO append*/ + [ item ])
          Vec::new()
-  } else { /*RT-TODO else*/ [ "/bin/bash"; "/bin/zsh"; "/bin/sh" ]
+  } else { [ "/bin/bash", "/bin/zsh", "/bin/sh" ]
 }
 
 
+}}
 pub fn fallback<T0>(bin: T0) {
-  if platform = Darwin { /*RT-TODO if-then*/ "/bin/zsh"
-  } else { /*RT-TODO else*/
-    match find_executable ?bin "bash" /*RT-TODO with*/
-    Some bash => bash
-    None => "/bin/sh"
+  if platform == Darwin { "/bin/zsh"
+  } else {
+    match find_executable ?bin "bash" {
+    Some(bash) => bash,
+    None => "/bin/sh",
+}}
+
+
 }
-
-
 pub fn select<T0, T1, T2, T3>(options_gitbash: T0, bin: T1, compatible_only: T2, file: T3) {
   let from file =
     if
-      crate::option::value compatible_only /*RT-TODO label*/ default: false && !(compatible file)
-    { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/ executable ?options_gitbash ?bin file
+      crate::option::value(compatible_only) , false && !(compatible file)
+    { None
+    } else { executable ?options_gitbash ?bin file
   ;
-  match crate::option::bind file from /*RT-TODO with*/
-  Some shell => shell
-  None => if platform = Win32 { /*RT-TODO if-then*/ crate::list::hd (win ?options_gitbash ?bin ()) } else { /*RT-TODO else*/ fallback ?bin ()
-}
+  match crate::option::bind(file, from) {
+  Some(shell) => shell,
+  None => if platform = Win32 { crate::list::hd((win ?options_gitbash ?bin ())) } else { fallback ?bin (),
+}}
 
 
+}}
 pub fn environment<T0, T1>(bin: T0, compatible_only: T1) {
-  select ?bin ?compatible_only (crate::sys::getenv_opt "SHELL")
+  select ?bin ?compatible_only (crate::sys::getenv_opt("SHELL"))
 }
 
 
@@ -522,12 +534,12 @@ pub enum Priority {
 }
 
 
-pub fn default_configured<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string option * string)*/, option: T2, ref: T3) {
+pub fn default_configured<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (Option<String> * string_)*/, option_: T2, ref_: T3) {
  None
 }
 
 
-pub fn default_compatible<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string option * string)*/, option: T2, ref: T3) {
+pub fn default_compatible<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (Option<String> * string_)*/, option_: T2, ref_: T3) {
  None
 }
 
@@ -540,24 +552,26 @@ pub fn resolve_reset() {
 
 pub fn resolve<T0, T1, T2, T3>(options_gitbash: T0, bin: T1, priority: T2, config_shell: T3) {
   let compatible_only = priority = Compat ;
-  match config_shell /*RT-TODO with*/
-  Some shell => select ?options_gitbash ?bin compatible_only (Some shell)
+  match config_shell {
+  Some(shell) => select ?options_gitbash ?bin compatible_only (Some(shell)),
   None =>
-      if options_gitbash != None { /*RT-TODO if-then*/
-        select ?options_gitbash ?bin compatible_only (crate::sys::getenv_opt "SHELL")
-      } else { /*RT-TODO else*/
+      if options_gitbash != None {
+        select ?options_gitbash ?bin compatible_only (crate::sys::getenv_opt("SHELL"))
+      } else {
         let cache =
-          if priority = Compat { /*RT-TODO if-then*/ default_compatible } else { /*RT-TODO else*/ default_configured
+          if priority == Compat { default_compatible } else { default_configured
         ;
-        match cache /*RT-TODO with*/
-        Some (cached_bin, value) if /*RT-TODO guard*/ cached_bin = bin => value
-        _: >
+        match cache {
+        Some((cached_bin, value)) if cached_bin = bin => value,
+        _ =>
             let value = environment ?bin compatible_only () ;
-            cache:  Some (bin, value);
-            value
-}
+            cache:  Some((bin, value));
+            value,
+        },
+}}
 
 
+}}
 pub struct Item {
     pub path: String,
     pub name: String,
@@ -569,51 +583,53 @@ pub fn info<T0, T1, T2>(options_gitbash: T0, bin: T1, file: T2) {
   let item = full ?options_gitbash ?bin file ;
   let n = name item ;
   {
-    path:  item;
-    name:  (if executable ?options_gitbash ?bin n != None { /*RT-TODO if-then*/ n } else { /*RT-TODO else*/ item);
-    acceptable:  compatible item;
-  }
+    path:  item,
+    name:  (if executable ?options_gitbash ?bin n != None { n } else { item),
+    acceptable:  compatible item,
+}}
+
+
 }
-
-
-pub fn list<T0, T1>(options_gitbash: T0, bin: T1) {
+pub fn list_<T0, T1>(options_gitbash: T0, bin: T1) {
   let shells =
-    if platform = Win32 { /*RT-TODO if-then*/ win ?options_gitbash ?bin () } else { /*RT-TODO else*/ unix_shells ()
+    if platform == Win32 { win ?options_gitbash ?bin () } else { unix_shells ()
   ;
   shells
-  |> crate::list::filter (|shell| executable ?options_gitbash ?bin shell != None)
-  |> crate::list::map (info ?options_gitbash ?bin)
+  |> crate::list::filter((|shell| executable ?options_gitbash ?bin shell != None))
+  |> crate::list::map((info ?options_gitbash ?bin))
 
 // Service state: configured shell via transform editors, reload
 // replays them; resolve reads the current value afresh.
 }
 
 
+}
 pub struct Platform {
     pub shell: Option<String>,
-    pub transforms: Option<Vec<String> ref -> ()>,
+    pub transforms: Box<dyn Fn(Option<Vec<String> ref_) -> ()>>,
     pub bin: Option<String>,
     pub options_gitbash: Option<String>,
-    pub on_updated: () -> (),
+    pub on_updated: Box<dyn Fn(()) -> ()>,
 }
 
 
 pub fn create<T0, T1, T2>(bin: T0, options_gitbash: T1, arg2: T2 /*RT-TODO pattern ?(on_updated = fun () -> ())*/) {
-  { shell:  None; transforms:  Vec::new(); bin; options_gitbash; on_updated }
+  { shell:  None, transforms:  Vec::new(), bin, options_gitbash, on_updated }
 }
 
 
 pub fn reload<T0>(t: T0) {
   let before = t.shell ;
   let editor = None ;
-  crate::list::iter (|transform| transform editor) t.transforms;
+  crate::list::iter((|transform| transform editor), t.transforms);
   t.shell = editor;
-  if t.shell != before { /*RT-TODO if-then*/ t.on_updated ()
+  if t.shell != before { t.on_updated ()
 }
 
 
+}
 pub fn transform<T0, T1>(t: T0, editor: T1) {
-  t.transforms = t.transforms /*RT-TODO append*/ + [ (|cell| editor (|shell| cell = Some shell)) ];
+  t.transforms = t.transforms /*RT-TODO append*/ + [ (|cell| editor (|shell| cell = Some(shell))) ];
   reload t
 }
 
@@ -624,10 +640,9 @@ pub fn resolve_service<T0, T1>(t: T0, priority: T1) {
 
 
 pub fn list_service<T0>(t: T0) {
- list /*RT-TODO opt-label*/ options_gitbash: t.options_gitbash /*RT-TODO opt-label*/ bin: t.bin ()
+ list_ /*RT-TODO opt-label*/ options_gitbash: t.options_gitbash /*RT-TODO opt-label*/ bin: t.bin ()
 
-}
-}
+}}
 
 
 pub mod deps {
@@ -659,20 +674,20 @@ pub struct Dep {
 
 pub fn required_deps() {
   [
-    { name:  "sqlite3"; purpose:  "session and credential database"; required:  true };
+    { name:  "sqlite3", purpose:  "session and credential database", required:  true },
   ]
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn optional_deps() {
   [
-    { name:  "curl"; purpose:  "HTTP fallback if sqrequest is missing"; required:  false };
-    { name:  "zstd"; purpose:  "request compression (falls back to plain)"; required:  false };
-    { name:  "gzip"; purpose:  "request compression (falls back to plain)"; required:  false };
-    { name:  "ffmpeg"; purpose:  "image resizing"; required:  false };
-    { name:  "git"; purpose:  "project, worktree and snapshot features"; required:  false };
-    { name:  "openssl"; purpose:  "cloud credential signing"; required:  false };
-    { name:  "rg"; purpose:  "fast grep tool"; required:  false };
+    { name:  "curl", purpose:  "HTTP fallback if sqrequest is missing", required:  false },
+    { name:  "zstd", purpose:  "request compression (falls back to plain)", required:  false },
+    { name:  "gzip", purpose:  "request compression (falls back to plain)", required:  false },
+    { name:  "ffmpeg", purpose:  "image resizing", required:  false },
+    { name:  "git", purpose:  "project, worktree and snapshot features", required:  false },
+    { name:  "openssl", purpose:  "cloud credential signing", required:  false },
+    { name:  "rg", purpose:  "fast grep tool", required:  false },
   ]
 
 // Detection mirrors runtime resolution, which mirrors the
@@ -689,76 +704,85 @@ pub fn optional_deps() {
 
 
 pub fn env_override<T0>(name: T0) {
-  match name /*RT-TODO with*/
-  "rg" => Some "OPENCODE_RIPGREP_PATH"
-  "ffmpeg" => Some "OPENCODE_FFMPEG_PATH"
-  _: > None
-}
+  match name {
+  "rg" => Some "OPENCODE_RIPGREP_PATH",
+  "ffmpeg" => Some "OPENCODE_FFMPEG_PATH",
+  _ => None,
+}}
 
 
 pub fn downloaded_rg<T0>(bin: T0) {
-  let root = crate::filename::concat bin "ripgrep" ;
-  let candidate dir = crate::filename::concat (crate::filename::concat root dir) "rg" ;
-  if crate::which::is_executable (candidate "16.0.0") { /*RT-TODO if-then*/
-    Some (candidate "16.0.0")
-  } else { /*RT-TODO else*/
-    match crate::sys::readdir root /*RT-TODO with*/
-    exception Sys_error _ => None
+  let root = crate::filename::concat(bin, "ripgrep") ;
+  let candidate = |dir| crate::filename::concat((crate::filename::concat(root, dir)), "rg") ;
+  if crate::which::is_executable((candidate "16.0.0")) {
+    Some(candidate "16.0.0")
+  } else {
+    match crate::sys::readdir(root) {
+    exception Sys_error _ => None,
+    }
     entries: >
-        crate::array::to_list entries |> crate::list::sort crate::string::compare
-        |> crate::list::find_map (|dir|
+        crate::array::to_list(entries) |> crate::list::sort(crate)::string::compare
+        |> crate::list::find_map((|dir|)
                let path = candidate dir ;
-               if crate::which::is_executable path { /*RT-TODO if-then*/ Some path } else { /*RT-TODO else*/ None)
+               if crate::which::is_executable(path) { Some path } else { None)
 }
 
 
+}}
 pub fn find_tool<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, name: T3) {
   let getenv =
-    match getenv /*RT-TODO with*/
-    Some getenv => getenv
-    None => if path = None { /*RT-TODO if-then*/ crate::sys::getenv_opt } else { /*RT-TODO else*/ |_| None
+    match getenv {
+    Some(getenv) => getenv,
+    None => if path = None { crate::sys::getenv_opt } else { |_| None,
+    }
   ;
   let env =
-    match path /*RT-TODO with*/
-    Some path => Some [ ("PATH", path) ]
-    None => None
+    match path {
+    Some(path) => Some [ ("PATH", path) ],
+    None => None,
+    }
   ;
   // OPENCODE_FFMPEG_PATH is authoritative when set (a stale
 // override disables resizing, matching Image_resize), while
 // OPENCODE_RIPGREP_PATH falls through like the original.
-  match (name, getenv "OPENCODE_FFMPEG_PATH") /*RT-TODO with*/
-  "ffmpeg", Some override if /*RT-TODO guard*/ override != "" =>
-      if crate::which::is_executable override { /*RT-TODO if-then*/ Some override } else { /*RT-TODO else*/ None
-  _: > (
-      match crate::which::which ?env ?bin name /*RT-TODO with*/
-      Some _ as found => found
-      None => (
-      match env_override name /*RT-TODO with*/
-      Some var => (
-          match getenv var /*RT-TODO with*/
-          | Some override
-            if /*RT-TODO guard*/ override != "" && crate::which::is_executable override ->
-              Some override
-          _: > (
-              match (name, bin) /*RT-TODO with*/
-              "rg", Some bin => downloaded_rg bin
-              _: > None))
-          None => None))
-}
+  match (name, getenv "OPENCODE_FFMPEG_PATH") {
+  "ffmpeg", Some override if override != "" =>
+      if crate::which::is_executable(override) { Some override } else { None,
+  _ => (
+      match crate::which::which ?env ?bin name {
+      Some _ as found => found,
+      None => (,
+      }
+      match env_override name {
+      Some(var) => (
+          match getenv var {
+          | Some(override)
+            if /*RT-TODO guard*/ override != "" && crate::which::is_executable(override) ->
+              Some(override)
+          _ => (
+              match (name, bin) {
+              "rg", Some(bin) => downloaded_rg bin,
+              _ => None)),
+              },
+          None => None)),
+          },
+      },
+}}
 
 
+}}
 pub fn find_in_path<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, name: T3) {
  find_tool path bin getenv name
 }
 
 
 pub fn present<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, name: T3) {
-  crate::option::is_some (find_tool path bin getenv name)
+  crate::option::is_some((find_tool path bin getenv name))
 }
 
 
 pub fn missing<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, deps: T3) {
-  crate::list::filter (|dep| !(present path bin getenv dep.name)) deps
+  crate::list::filter((|dep| !(present path bin getenv dep.name)), deps)
 
 // Package managers we can drive for the install prompt. Detection
 // order matches the manual hint below.
@@ -774,18 +798,19 @@ pub enum Manager {
 
 
 pub fn detect_manager_for<T0, T1>(os: T0, arg1: T1 /*RT-TODO pattern ?(path = None)*/) {
-  match os /*RT-TODO with*/
-  Windows => None
-  Darwin => if present path "brew" { /*RT-TODO if-then*/ Some Brew } else { /*RT-TODO else*/ None
+  match os {
+  Windows => None,
+  Darwin => if present path "brew" { Some Brew } else { None,
   Linux | Cygwin | Other_unix =>
-      if present path "apt-get" { /*RT-TODO if-then*/ Some Apt
-      } else { /*RT-TODO else*/ if present path "brew" { /*RT-TODO if-then*/ Some Brew
-      } else { /*RT-TODO else*/ if present path "pacman" { /*RT-TODO if-then*/ Some Pacman
-      } else { /*RT-TODO else*/ if present path "dnf" { /*RT-TODO if-then*/ Some Dnf
-      } else { /*RT-TODO else*/ None
-}
+      if present path "apt-get" { Some Apt
+      } else { if present path "brew" { Some Brew
+      } else { if present path "pacman" { Some Pacman
+      } else { if present path "dnf" { Some Dnf
+      } else { None,
+}}
 
 
+}}}}}
 pub fn detect_manager<T0>(arg0: T0 /*RT-TODO pattern ?(path = None)*/) {
  detect_manager_for os path ()
 
@@ -794,123 +819,128 @@ pub fn detect_manager<T0>(arg0: T0 /*RT-TODO pattern ?(path = None)*/) {
 
 
 pub fn package_name<T0, T1>(manager: T0, name: T1) {
-  match (manager, name) /*RT-TODO with*/
-  _, "rg" => "ripgrep"
-  Apt, "sqlite3" => "sqlite3"
-  _, "sqlite3" => "sqlite"
-  _, name => name
-}
+  match (manager, name) {
+  _, "rg" => "ripgrep",
+  Apt, "sqlite3" => "sqlite3",
+  _, "sqlite3" => "sqlite",
+  _, name => name,
+}}
 
 
 pub fn install_hint<T0, T1>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, names: T1) {
-  match detect_manager path () /*RT-TODO with*/
-  Some manager =>
+  match detect_manager path () {
+  Some(manager) =>
       let pkgs =
-        crate::string::concat " " (crate::list::map (package_name manager) names)
+        crate::string::concat(" ", (crate::list::map((package_name manager), names)))
       ;
-      (match manager /*RT-TODO with*/
-       Apt => "sudo apt install "  /*RT-TODO concat*/ +  pkgs
-       Brew => "brew install "  /*RT-TODO concat*/ +  pkgs
-       Pacman => "sudo pacman -S "  /*RT-TODO concat*/ +  pkgs
-       Dnf => "sudo dnf install "  /*RT-TODO concat*/ +  pkgs)
+      (match manager {
+       Apt => "sudo apt install "  /*RT-TODO concat*/ +  pkgs,
+       Brew => "brew install "  /*RT-TODO concat*/ +  pkgs,
+       Pacman => "sudo pacman -S "  /*RT-TODO concat*/ +  pkgs,
+       Dnf => "sudo dnf install "  /*RT-TODO concat*/ +  pkgs),
+      },
   None =>
-      "install with your system package manager: "  /*RT-TODO concat*/ +  crate::string::concat " " names
+      "install with your system package manager: "  /*RT-TODO concat*/ +  crate::string::concat(" ", names)
 
 // Non-interactive install command for [names] (tool names). sudo
 // is prefixed when not root (never for brew); None when sudo would
 // be needed but is not available.
-}
+}}
 
 
 pub fn install_argv<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, euid: T1, manager: T2, names: T3) {
-  let pkgs = crate::list::map (package_name manager) names ;
+  let pkgs = crate::list::map((package_name manager), names) ;
   let base =
-    match manager /*RT-TODO with*/
-    Apt => "apt-get" /*RT-TODO cons*/ :: "install" /*RT-TODO cons*/ :: "-y" /*RT-TODO cons*/ :: pkgs
-    Brew => "brew" /*RT-TODO cons*/ :: "install" /*RT-TODO cons*/ :: pkgs
-    Pacman => "pacman" /*RT-TODO cons*/ :: "-S" /*RT-TODO cons*/ :: "--noconfirm" /*RT-TODO cons*/ :: pkgs
-    Dnf => "dnf" /*RT-TODO cons*/ :: "install" /*RT-TODO cons*/ :: "-y" /*RT-TODO cons*/ :: pkgs
+    match manager {
+    Apt => "apt-get" /*RT-TODO cons*/ :: "install" /*RT-TODO cons*/ :: "-y" /*RT-TODO cons*/ :: pkgs,
+    Brew => "brew" /*RT-TODO cons*/ :: "install" /*RT-TODO cons*/ :: pkgs,
+    Pacman => "pacman" /*RT-TODO cons*/ :: "-S" /*RT-TODO cons*/ :: "--noconfirm" /*RT-TODO cons*/ :: pkgs,
+    Dnf => "dnf" /*RT-TODO cons*/ :: "install" /*RT-TODO cons*/ :: "-y" /*RT-TODO cons*/ :: pkgs,
+    }
   ;
-  if manager = Brew || euid = 0 { /*RT-TODO if-then*/ Some base
-  } else { /*RT-TODO else*/ if present path "sudo" { /*RT-TODO if-then*/ Some ("sudo" /*RT-TODO cons*/ :: base)
-  } else { /*RT-TODO else*/ None
+  if manager == Brew || euid == 0 { Some(base)
+  } else { if present path "sudo" { Some("sudo" /*RT-TODO cons*/ :: base)
+  } else { None
 
-// Returns (exit_code option, message): Some code = do not start.
+// Returns (exit_code option_, message): Some code = do not start.
 }
 
 
+}}
 pub fn check<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/) {
   let missing_required = missing path bin getenv required_deps ;
   let missing_optional = missing path bin getenv optional_deps ;
-  let optional_names = crate::list::map (|d| d.name) missing_optional ;
-  if missing_required != Vec::new() { /*RT-TODO if-then*/
+  let optional_names = crate::list::map((|d| d.name), missing_optional) ;
+  if missing_required != Vec::new() {
     let lines =
       [ "opencode: missing required system dependencies:" ]
       /*RT-TODO append*/ + crate::list::map
-          (|d| crate::printf::sprintf "  {} - {}" d.name d.purpose)
+          (|d| crate::printf::sprintf("  {} - {}", d.name, d.purpose))
           missing_required
       /*RT-TODO append*/ + [
-          "Install them, then run opencode again:";
+          "Install them, then run opencode again:",
           "  "
-           /*RT-TODO concat*/ +  install_hint path (crate::list::map (|d| d.name) missing_required);
+           /*RT-TODO concat*/ +  install_hint path (crate::list::map((|d| d.name), missing_required)),
         ]
     ;
-    (Some 1, crate::string::concat "\n" lines)
-  } else { /*RT-TODO else*/ if optional_names != Vec::new() { /*RT-TODO if-then*/
+    (Some 1, crate::string::concat("\n", lines))
+  } else { if optional_names != Vec::new() {
     ( None,
       "opencode: optional tools not found (some features disabled): "
-       /*RT-TODO concat*/ +  crate::string::concat ", " optional_names )
-  } else { /*RT-TODO else*/ (None, "")
+       /*RT-TODO concat*/ +  crate::string::concat(", ", optional_names) )
+  } else { (None, "")
 
-// First run: full dependency list with installed status and one
+// First run: full dependency list_ with installed status and one
 // combined install command for whatever is missing. The marker
 // lives in the state directory; later runs only surface missing
 // required tools (check above).
 }
 
 
+}}
 pub fn marker_path<T0>(state_dir: T0) {
- crate::filename::concat state_dir "deps-checked"
+ crate::filename::concat(state_dir, "deps-checked")
 }
 
 
 pub fn first_run_message<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, arg3: T3 /*RT-TODO pattern ?(hint = true)*/) {
   let line dep =
-    crate::printf::sprintf "  [{}] {} ({}) - {}"
-      (if present path bin getenv dep.name { /*RT-TODO if-then*/ "installed" } else { /*RT-TODO else*/ "missing")
+    crate::printf::sprintf("  [{}] {} ({}) - {}")
+      (if present path bin getenv dep.name { "installed" } else { "missing")
       dep.name
-      (if dep.required { /*RT-TODO if-then*/ "required" } else { /*RT-TODO else*/ "optional")
+      (if dep.required { "required" } else { "optional")
       dep.purpose
   ;
   let missing_names =
-    crate::list::map (|d| d.name) (missing path bin getenv (required_deps /*RT-TODO append*/ + optional_deps))
+    crate::list::map((|d| d.name), (missing path bin getenv (required_deps /*RT-TODO append*/ + optional_deps)))
   ;
-  crate::string::concat "\n"
+  crate::string::concat("\n")
     ([
-       "opencode: first run - system dependencies:";
+       "opencode: first run - system dependencies:",
      ]
-    /*RT-TODO append*/ + crate::list::map line required_deps
-    /*RT-TODO append*/ + crate::list::map line optional_deps
-    /*RT-TODO append*/ +     if missing_names = Vec::new() { /*RT-TODO if-then*/ [ "All dependencies are installed." ]
-    } else { /*RT-TODO else*/ if !hint { /*RT-TODO if-then*/ Vec::new()
-    } else { /*RT-TODO else*/
+    /*RT-TODO append*/ + crate::list::map(line, required_deps)
+    /*RT-TODO append*/ + crate::list::map(line, optional_deps)
+    /*RT-TODO append*/ +     if missing_names = Vec::new() { [ "All dependencies are installed." ]
+    } else { if !hint { Vec::new()
+    } else {
       [
-        "Install the missing ones with:";
-        "  "  /*RT-TODO concat*/ +  install_hint path missing_names;
+        "Install the missing ones with:",
+        "  "  /*RT-TODO concat*/ +  install_hint path missing_names,
       ])
 }
 
 
+}}}}
 pub fn first_run<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, state_dir: T3) {
   let marker = marker_path state_dir ;
-  if crate::sys::file_exists marker { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/ {
+  if crate::sys::file_exists(marker) { None
+  } else { {
     (/*RT-TODO try*/
        let /*RT-TODO rec*/ mkdir_p dir =
-         if dir != "" && dir != "." && !(crate::sys::file_exists dir) { /*RT-TODO if-then*/ {
-           mkdir_p (crate::filename::dirname dir);
-           /*RT-TODO try*/ crate::unix::mkdir dir 0o755
-           /*RT-TODO with*/ crate::unix::unix_error (crate::unix::e_e_x_i_s_t, _, _) -> ()
+         if dir != "" && dir != "." && !(crate::sys::file_exists(dir)) { {
+           mkdir_p (crate::filename::dirname(dir));
+           /*RT-TODO try*/ crate::unix::mkdir(dir, 0)o755
+           /*RT-TODO with*/ crate::unix::unix_error((crate::unix::e_e_x_i_s_t, _, _)) -> ()
          }
        ;
        mkdir_p state_dir;
@@ -918,12 +948,12 @@ pub fn first_run<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, ar
        output_string oc "1\n";
        close_out oc
      /*RT-TODO with*/ _ -> ());
-    Some (first_run_message path bin getenv ())
+    Some(first_run_message path bin getenv ())
   }
 
 // ---------- install prompt (user-requested) ----------
 // On first run, and on later runs while required tools are
-// missing, list every missing dependency with its purpose, then
+// missing, list_ every missing dependency with its purpose, then
 // ask in English whether to install them now (y/n). Yes runs the
 // detected package manager (sudo when needed, command shown) and
 // re-checks; no (or EOF, or no package manager, or not a TTY)
@@ -932,6 +962,7 @@ pub fn first_run<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, ar
 }
 
 
+}}
 pub fn missing_all<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/) {
   missing path bin getenv (required_deps /*RT-TODO append*/ + optional_deps)
 }

@@ -1,5 +1,6 @@
+/* RT-TODO: continuation of previous part (split mid-declaration)
                           let _directory, text =
-                            Instructions.prepare skill
+                            crate::instructions::Prepare skill
                           in
                           go
                             (Json.Object
@@ -9,39 +10,41 @@
                                   ("text", Json.String text);
                                 ]
                                @ mention item)
-                            :: acc)
+                            :: Acc)
                             rest))))
       in
       go [] items
-  | _ -> Ok None
+*/
+pub type RtAny = String; // RT-TODO: placeholder type
+  _ => Ok(None)
 
 /* Prompt.AgentAttachment decodes to {name, mention?}: source and
    any other keys are dropped by the schema, whatever their type,
    and the mention keeps only {start, end, text} (dual-serve
    v2.5.1, par167/par178). */
-let normalize_agents_payload payload =
-  match payload with
-  | Json.Object fields -> (
-      match Json.find "agents" payload with
-      | Some (Json.Array items) ->
+pub fn normalize_agents_payload(payload: RtAny) {
+  match payload {
+  Json.Object fields => (
+      match crate::json::Find "agents" payload {
+      Some (Json.Array items) =>
           let items =
             List.map
-              (fun item ->
-                match Json.find "name" item with
-                | Some (Json.String _ as name) ->
+              (|item|
+                match crate::json::Find "name" item {
+                Some (Json.String _ as name) =>
                     let mention = prompt_mention_field item in
-                    Json.Object (("name", name) :: mention)
-                | _ -> item)
+                    Json.Object (("name", Name) :: Mention)
+                _ => item)
               items
           in
           Json.Object
             (List.map
-               (fun (key, value) ->
+               (|key, value|
                  if key = "agents" then (key, Json.Array items)
-                 else (key, value))
+                 else (key, Value))
                fields)
-      | _ -> payload)
-  | _ -> payload
+      _ => payload)
+  _ => payload
 
 let session_prompt ctx request params =
   with_session ctx params (fun session_id session ->
@@ -57,41 +60,41 @@ let session_prompt ctx request params =
              "delivery must be steer or queue")
       else
         let* () = require_open session in
-        match Some text with
-        | None -> Error (payload_missing [ "text" ])
-        | Some text -> (
+        match Some(text) {
+        None => Error (payload_missing [ "text" ])
+        Some(text) => (
             let pending =
-              match id with
-              | Some id -> Session_deep.find_inbox ctx.deep id
-              | None -> None
+              match id {
+              Some(id) => crate::session_deep::FindInbox ctx.deep id
+              None => None
             in
-            match pending with
-            | Some item
-              when item.Session_deep.session_id <> session_id || item.kind <> "user" ->
+            match pending {
+            | Some(item)
+              when item.crate::session_deep::SessionId <> session_id || item.kind <> "user" ->
                 let id = Option.get id in
                 Error
                   (error "ConflictError"
                      [ ("resource", Json.String id) ]
                      ("Prompt message ID conflicts with an existing durable \
                        record: " ^ id))
-            | Some item ->
+            Some(item) =>
                 /* Idempotent retry: first admission wins. */
-                Ok (data_response (Session_deep.inbox_item_json item))
-            | None -> (
+                Ok (data_response (crate::session_deep::InboxItemJson item))
+            None => (
             let existing =
-              match id with
-              | Some id -> find_message_owner ctx id
-              | None -> None
+              match id {
+              Some(id) => find_message_owner ctx id
+              None => None
             in
-            match existing with
-            | Some (owner, _) when owner <> session_id ->
+            match existing {
+            Some (owner, _) when owner <> session_id =>
                 let id = Option.get id in
                 Error
                   (error "ConflictError"
                      [ ("resource", Json.String id) ]
                      ("Prompt message ID conflicts with an existing durable \
                        record: " ^ id))
-            | Some (owner, Message.User m) when owner = session_id ->
+            Some (owner, Message.User m) when owner = session_id =>
                 /* Idempotent retry: first admission wins. */
                 Ok
                   (data_response
@@ -111,32 +114,32 @@ let session_prompt ctx request params =
                             Json.Object [ ("text", Json.String m.text) ] );
                           ("delivery", Json.String delivery);
                         ]))
-            | Some _ ->
+            Some(_) =>
                 let id = Option.get id in
                 Error
                   (error "ConflictError"
                      [ ("resource", Json.String id) ]
                      ("Prompt message ID conflicts with an existing durable \
                        record: " ^ id))
-            | None ->
+            None =>
                 let message_id =
-                  Option.value id ~default:(Message.create_id ())
+                  Option.value id ~default:(crate::message::CreateId ())
                 in
-                let text, delivery, payload =
-                  match ctx.prompt_hook with
-                  | None -> (text, delivery, payload)
-                  | Some hook ->
+                let text, Delivery, payload =
+                  match ctx.prompt_hook {
+                  None => (text, Delivery, Payload)
+                  Some(hook) =>
                       let prompt_fields =
                         [ ("text", Json.String text) ]
-                        @ (match Json.find "files" payload with
-                           | Some value -> [ ("files", value) ]
-                           | None -> [])
-                        @ (match Json.find "agents" payload with
-                           | Some value -> [ ("agents", value) ]
-                           | None -> [])
-                        @ (match Json.find "skills" payload with
-                           | Some value -> [ ("skills", value) ]
-                           | None -> [])
+                        @ (match crate::json::Find "files" payload {
+                           Some(value) => [ ("files", Value) ]
+                           None => [])
+                        @ (match crate::json::Find "agents" payload {
+                           Some(value) => [ ("agents", Value) ]
+                           None => [])
+                        @ (match crate::json::Find "skills" payload {
+                           Some(value) => [ ("skills", Value) ]
+                           None => [])
                       in
                       let event =
                         Json.Object
@@ -146,27 +149,27 @@ let session_prompt ctx request params =
                              ("prompt", Json.Object prompt_fields);
                              ("delivery", Json.String delivery);
                            ]
-                          @ (match Json.find "metadata" payload with
-                             | Some value -> [ ("metadata", value) ]
-                             | None -> []))
+                          @ (match crate::json::Find "metadata" payload {
+                             Some(value) => [ ("metadata", Value) ]
+                             None => []))
                       in
                       let edited =
                         hook ~session_id ~message_id ~event
                       in
                       let edited_prompt =
-                        Option.value (Json.find "prompt" edited)
+                        Option.value (crate::json::Find "prompt" edited)
                           ~default:(Json.Object prompt_fields)
                       in
                       let text =
-                        match Json.find "text" edited_prompt with
-                        | Some (Json.String value) -> value
-                        | _ -> text
+                        match crate::json::Find "text" edited_prompt {
+                        Some (Json.String value) => value
+                        _ => text
                       in
                       let delivery =
-                        match Json.find "delivery" edited with
-                        | Some (Json.String ("steer" | "queue" as value)) ->
+                        match crate::json::Find "delivery" edited {
+                        Some (Json.String ("steer" | "queue" as value)) =>
                             value
-                        | _ -> delivery
+                        _ => delivery
                       in
                       let payload =
                         Json.Object
@@ -174,67 +177,67 @@ let session_prompt ctx request params =
                              ("text", Json.String text);
                              ("delivery", Json.String delivery);
                            ]
-                          @ (match Json.find "files" edited_prompt with
-                             | Some value -> [ ("files", value) ]
-                             | None -> [])
-                          @ (match Json.find "agents" edited_prompt with
-                             | Some value -> [ ("agents", value) ]
-                             | None -> [])
-                          @ (match Json.find "skills" edited_prompt with
-                             | Some value -> [ ("skills", value) ]
-                             | None -> [])
-                          @ (match Json.find "metadata" edited with
-                             | Some value -> [ ("metadata", value) ]
-                             | None -> [])
-                          @ (match Json.find "resume" payload with
-                             | Some value -> [ ("resume", value) ]
-                             | None -> []))
+                          @ (match crate::json::Find "files" edited_prompt {
+                             Some(value) => [ ("files", Value) ]
+                             None => [])
+                          @ (match crate::json::Find "agents" edited_prompt {
+                             Some(value) => [ ("agents", Value) ]
+                             None => [])
+                          @ (match crate::json::Find "skills" edited_prompt {
+                             Some(value) => [ ("skills", Value) ]
+                             None => [])
+                          @ (match crate::json::Find "metadata" edited {
+                             Some(value) => [ ("metadata", Value) ]
+                             None => [])
+                          @ (match crate::json::Find "resume" payload {
+                             Some(value) => [ ("resume", Value) ]
+                             None => []))
                       in
-                      (text, delivery, payload)
+                      (text, Delivery, Payload)
                 in
-                match materialize_prompt_files payload with
-                | Error message ->
+                match materialize_prompt_files payload {
+                Error message =>
                     Error (invalid_request ~field:"files" message)
-                | Ok materialized_files -> (
-                match materialize_prompt_skills ctx session.Session.location.directory payload with
-                | Error _ as error -> error
-                | Ok materialized_skills ->
+                Ok(materialized_files) => (
+                match materialize_prompt_skills ctx session.crate::session::Location.directory payload {
+                Error _ as error => error
+                Ok(materialized_skills) =>
                 let files =
-                  match materialized_files with
-                  | Some (Json.Array items) ->
-                      Some (List.map Session_cmd.message_json_of_json items)
-                  | _ -> None
+                  match materialized_files {
+                  Some (Json.Array items) =>
+                      Some (List.map crate::session_cmd::MessageJsonOfJson items)
+                  _ => None
                 in
                 let agents =
-                  match Json.find "agents" payload with
-                  | Some (Json.Array items) ->
-                      Some (List.map Session_cmd.message_json_of_json items)
-                  | _ -> None
+                  match crate::json::Find "agents" payload {
+                  Some (Json.Array items) =>
+                      Some (List.map crate::session_cmd::MessageJsonOfJson items)
+                  _ => None
                 in
                 let skills =
-                  match materialized_skills with
-                  | Some (Json.Array items) ->
-                      Some (List.map Session_cmd.message_json_of_json items)
-                  | _ -> None
+                  match materialized_skills {
+                  Some (Json.Array items) =>
+                      Some (List.map crate::session_cmd::MessageJsonOfJson items)
+                  _ => None
                 in
                 let metadata =
-                  match Json.find "metadata" payload with
-                  | Some (Json.Object fields) ->
+                  match crate::json::Find "metadata" payload {
+                  Some (Json.Object fields) =>
                       Some
                         (List.map
-                           (fun (k, v) ->
-                             (k, Session_cmd.message_json_of_json v))
+                           (|k, v|
+                             (k, crate::session_cmd::MessageJsonOfJson v))
                            fields)
-                  | _ -> None
+                  _ => None
                 in
                 let message =
                   Message.User
                     {
                       base =
                         {
-                          Message.id = message_id;
+                          crate::message::Id = message_id;
                           metadata;
-                          time_created = Message.now_ms ();
+                          time_created = crate::message::NowMs ();
                           extra = [];
                         };
                       text;
@@ -246,23 +249,23 @@ let session_prompt ctx request params =
                 /* A staged revert commits before admitting new work
                    (session/session.ts prompt). */
                 ignore
-                  (Session_deep.commit_revert ctx.deep ctx.store
+                  (crate::session_deep::CommitRevert ctx.deep ctx.store
                      ~session_id);
                 let payload_fields =
                   [ ("text", Json.String text) ]
-                  @ (match materialized_files with
-                     | Some value -> [ ("files", value) ]
-                     | None -> [])
-                  @ (match Json.find "agents" payload with
-                     | Some value -> [ ("agents", value) ]
-                     | None -> [])
-                  @ (match materialized_skills with
-                     | Some value -> [ ("skills", value) ]
-                     | None -> [])
+                  @ (match materialized_files {
+                     Some(value) => [ ("files", Value) ]
+                     None => [])
+                  @ (match crate::json::Find "agents" payload {
+                     Some(value) => [ ("agents", Value) ]
+                     None => [])
+                  @ (match materialized_skills {
+                     Some(value) => [ ("skills", Value) ]
+                     None => [])
                   @
-                  match Json.find "metadata" payload with
-                  | Some value -> [ ("metadata", value) ]
-                  | None -> []
+                  match crate::json::Find "metadata" payload {
+                  Some(value) => [ ("metadata", Value) ]
+                  None => []
                 in
                 /* session.ts prompt: admission is always into the
                    inbox; delivery happens at execution boundaries
@@ -270,45 +273,45 @@ let session_prompt ctx request params =
                    a time after the current work finishes).
                    resume:false only skips the wake. */
                 let item =
-                  Session_deep.admit ctx.deep ~session_id
-                    ~id:(Message.id message) ~kind:"user"
+                  crate::session_deep::Admit ctx.deep ~session_id
+                    ~id:(crate::message::Id message) ~kind:"user"
                     ~payload:(Json.Object payload_fields) ~delivery
-                    ~admitted_after:(Session.count session)
+                    ~admitted_after:(crate::session::Count session)
                 in
-                (match ctx.on_inbox_enqueued with
-                 | Some publish ->
+                (match ctx.on_inbox_enqueued {
+                 Some(publish) =>
                      publish ~session_id
-                       ~inbox_id:(Message.id message)
-                       ~item:(Session_deep.inbox_item_json item)
+                       ~inbox_id:(crate::message::Id message)
+                       ~item:(crate::session_deep::InboxItemJson item)
                        ~location:true
-                 | None -> ());
-                if Json.find "resume" payload <> Some (Json.Bool false)
+                 None => ());
+                if crate::json::Find "resume" payload <> Some (Json.Bool false)
                 then
-                  (match ctx.prompt_wake_inbox with
-                   | Some wake ->
-                       wake ~session_id ~inbox_id:(Message.id message)
-                   | None -> (
-                       match ctx.prompt_wake with
-                       | Some wake -> wake session_id
-                       | None -> ()));
-                Ok (data_response (Session_deep.inbox_item_json item))))))
+                  (match ctx.prompt_wake_inbox {
+                   Some(wake) =>
+                       wake ~session_id ~inbox_id:(crate::message::Id message)
+                   None => (
+                       match ctx.prompt_wake {
+                       Some(wake) => wake session_id
+                       None => ()));
+                Ok (data_response (crate::session_deep::InboxItemJson item))))))
 
 /* --- messages --- */
 
 let message_cursor_encode message order direction =
   base64url_encode
-    (Json.to_string
+    (crate::json::ToString
        (Json.Object
           [
-            ("id", Json.String (Message.id message));
+            ("id", Json.String (crate::message::Id message));
             ("order", Json.String order);
             ("direction", Json.String direction);
           ]))
 
 let session_messages ctx request params =
-  match param params "sessionID" with
-  | None -> Error (invalid_request "sessionID is required")
-  | Some session_id ->
+  match param params "sessionID" {
+  None => Error (invalid_request "sessionID is required")
+  Some(session_id) =>
       /* SessionMessagesQuery decode (protocol/groups/message.ts)
          runs before the handler in schema field order -- limit
          (NumberFromString, int 1..200), order (asc|desc),
@@ -340,23 +343,23 @@ let session_messages ctx request params =
                    [\"limit\"]"))
         else Ok ()
       in
-      let order_raw = Http_server.query_param request "order" in
+      let order_raw = crate::http_server::QueryParam request "order" in
       let* () = q_scalar "order" "\"asc\" | \"desc\"" in
       let* () =
-        match order_raw with
-        | None | Some "asc" | Some "desc" -> Ok ()
-        | Some _ ->
+        match order_raw {
+        None | Some("asc") | Some("desc") => Ok ()
+        Some(_) =>
             Error
               (kind_error "Query"
                  "Expected \"asc\" | \"desc\"\n  at [\"order\"]")
       in
       let* () = q_scalar "cursor" "string" in
       let cursor_raw =
-        match Http_server.query_param request "cursor" with
-        | Some "" -> None
-        | other -> other
+        match crate::http_server::QueryParam request "cursor" {
+        Some("") => None
+        other => other
       in
-      let type_ = Http_server.query_param request "type" in
+      let type_ = crate::http_server::QueryParam request "type" in
       let type_expected =
         "\"agent-switched\" | \"model-switched\" | \
          \"location-switched\" | \"user\" | \"synthetic\" | \
@@ -365,16 +368,16 @@ let session_messages ctx request params =
       in
       let* () = q_scalar "type" type_expected in
       let* () =
-        match type_ with
-        | None -> Ok ()
-        | Some t
+        match type_ {
+        None => Ok ()
+        | Some(t)
           when List.mem t
                  [ "agent-switched"; "model-switched";
                    "location-switched"; "user"; "synthetic"; "system";
                    "skill"; "shell"; "assistant"; "compaction"; "idle" ]
           ->
             Ok ()
-        | Some _ ->
+        Some(_) =>
             Error
               (kind_error "Query"
                  (Printf.sprintf "Expected %s\n  at [\"type\"]"
@@ -384,33 +387,33 @@ let session_messages ctx request params =
         Error (invalid_cursor "Cursor cannot be combined with order")
       else
         let decoded =
-          match cursor_raw with
-          | None -> Ok None
-          | Some raw -> (
-              match base64url_decode raw with
-              | Some text -> (
-                  match Json.parse text with
-                  | Ok json -> (
+          match cursor_raw {
+          None => Ok(None)
+          Some(raw) => (
+              match base64url_decode raw {
+              Some(text) => (
+                  match crate::json::Parse text {
+                  Ok(json) => (
                       match
-                        ( Json.find "id" json,
-                          Json.find "order" json,
-                          Json.find "direction" json )
+                        ( crate::json::Find "id" json,
+                          crate::json::Find "order" json,
+                          crate::json::Find "direction" json )
                       with
                       | Some (Json.String id), Some (Json.String order),
                         Some (Json.String direction)
                         when (order = "asc" || order = "desc")
                              && (direction = "previous"
                                 || direction = "next") ->
-                          Ok (Some (id, order, direction))
-                      | _ -> Error (invalid_cursor "Invalid cursor"))
-                  | Error _ -> Error (invalid_cursor "Invalid cursor"))
-              | None -> Error (invalid_cursor "Invalid cursor"))
+                          Ok (Some (id, Order, Direction))
+                      _ => Error (invalid_cursor "Invalid cursor"))
+                  Error _ => Error (invalid_cursor "Invalid cursor"))
+              None => Error (invalid_cursor "Invalid cursor"))
         in
         let* decoded = decoded in
         let order_name =
-          match decoded with
-          | Some (_, order, _) -> order
-          | None -> Option.value order_raw ~default:"desc"
+          match decoded {
+          Some (_, Order, _) => order
+          None => Option.value order_raw ~default:"desc"
         in
         let order =
           if order_name = "asc" then Session_store.Asc
@@ -418,31 +421,31 @@ let session_messages ctx request params =
         in
         /* Anchor locates by seq in the unfiltered order;
            type filters after the boundary (store.ts). */
-            match Session_store.messages ctx.store session_id ~order () with
-            | Error (Session_store.Not_found id) ->
+            match crate::session_store::Messages ctx.store session_id ~order () {
+            Error (Session_store.Not_found id) =>
                 Error (session_not_found id)
-            | Ok all ->
+            Ok(all) =>
                 let window =
-                  match decoded with
-                  | None -> all
-                  | Some (id, _, direction) ->
-                      let rec drop = function
-                        | [] -> []
-                        | message :: rest ->
-                            if Message.id message = id then
+                  match decoded {
+                  None => all
+                  Some (id, _, Direction) =>
+                      let drop = function
+                        [] => []
+                        message :: rest =>
+                            if crate::message::Id message = id then
                               if direction = "next" then rest
                               else
                                 /* previous: page ending before anchor,
                                    returned in the same order */
                                 let before =
                                   List.filter
-                                    (fun m ->
-                                      Message.id m <> id
+                                    (|m|
+                                      crate::message::Id m <> id
                                       && not
                                            (List.exists
-                                              (fun later ->
-                                                Message.id later
-                                                = Message.id m)
+                                              (|later|
+                                                crate::message::Id later
+                                                = crate::message::Id m)
                                               rest))
                                     all
                                 in
@@ -452,50 +455,50 @@ let session_messages ctx request params =
                       drop all
                 in
                 let window =
-                  match type_ with
-                  | None -> window
-                  | Some wanted ->
+                  match type_ {
+                  None => window
+                  Some(wanted) =>
                       List.filter
-                        (fun m -> Message.type_name m = wanted)
+                        (|m| crate::message::TypeName m = wanted)
                         window
                 in
                 let page =
-                  match decoded with
-                  | Some (_, _, "previous") ->
+                  match decoded {
+                  Some (_, _, "previous") =>
                       let len = List.length window in
                       if len <= limit then window
                       else
                         List.filteri (fun i _ -> i >= len - limit) window
-                  | _ -> Session_store.take limit window
+                  _ => crate::session_store::Take limit window
                 in
                 let cursor_fields =
                   [
                     ( "previous",
-                      match page with
-                      | first :: _ ->
+                      match page {
+                      first :: RtAny =>
                           Json.String
                             (message_cursor_encode first order_name
                                "previous")
-                      | [] -> Json.Null );
+                      [] => Json.Null );
                     ( "next",
-                      match List.rev page with
-                      | last :: _ ->
+                      match List.rev page {
+                      last :: RtAny =>
                           Json.String
                             (message_cursor_encode last order_name "next")
-                      | [] -> Json.Null );
+                      [] => Json.Null );
                   ]
                 in
                 Ok
-                  (Http_server.json_response
+                  (crate::http_server::JsonResponse
                      (Json.Object
                         [
                           ( "data",
                             Json.Array
                               (List.map
-                                 (fun message ->
-                                   Session_cmd.public_message_json
-                                     (Live_overlay.Live_tool_metadata.overlay
-                                        (Live_overlay.Live_text.overlay
+                                 (|message|
+                                   crate::session_cmd::PublicMessageJson
+                                     (RtAny
+                                        (RtAny
                                            message)))
                                  page) );
                           ("cursor", Json.Object cursor_fields);
@@ -503,20 +506,20 @@ let session_messages ctx request params =
 
 let session_message ctx params =
   with_session ctx params (fun session_id session ->
-      match param params "messageID" with
-      | None -> Error (invalid_request "messageID is required")
-      | Some message_id -> (
+      match param params "messageID" {
+      None => Error (invalid_request "messageID is required")
+      Some(message_id) => (
           match
-            Session.history session
-            |> List.find_opt (fun message -> Message.id message = message_id)
+            crate::session::History session
+            |> List.find_opt (|message| crate::message::Id message = message_id)
           with
-          | Some message ->
+          Some(message) =>
               Ok
                 (data_response
-                   (Session_cmd.public_message_json
-                      (Live_overlay.Live_tool_metadata.overlay
-                         (Live_overlay.Live_text.overlay message))))
-          | None ->
+                   (crate::session_cmd::PublicMessageJson
+                      (RtAny
+                         (RtAny message))))
+          None =>
               Error
                 (error "MessageNotFoundError"
                    [
@@ -533,29 +536,29 @@ let server_info ctx =
       ("version", Json.String ctx.version);
       ("pid", Json.Number (string_of_int (Unix.getpid ())));
     ]
-    @ (match ctx.hostname with
-       | Some hostname -> [ ("hostname", Json.String hostname) ]
-       | None -> [])
+    @ (match ctx.hostname {
+       Some(hostname) => [ ("hostname", Json.String hostname) ]
+       None => [])
     @ [
-        ("urls", Json.Array (List.map (fun url -> Json.String url) ctx.urls));
+        ("urls", Json.Array (List.map (|url| Json.String url) ctx.urls));
         ("paths", Json.Object [ ("tmp", Json.String ctx.tmp) ]);
         ( "capabilities",
           Json.Object [ ("persistentPty", Json.Bool true) ] );
       ]
   in
-  Ok (Http_server.json_response (Json.Object fields))
+  Ok (crate::http_server::JsonResponse (Json.Object fields))
 
 let refresh_catalog_lists ctx =
-  match ctx.refresh_catalog_lists with
-  | None -> ()
-  | Some refresh -> (
+  match ctx.refresh_catalog_lists {
+  None => ()
+  Some(refresh) => (
       try
-        let models, providers, all_providers, default_model = refresh () in
+        let models, Providers, AllProviders, default_model = refresh () in
         ctx.models <- models;
         ctx.providers <- providers;
         ctx.all_providers <- all_providers;
         ctx.default_model <- default_model
-      with _ -> ())
+      with _ )
 
 /* model.list ListQuery (protocol/groups/model.ts): LocationQuery
    fields first, then types optional ArrayEnsure(Model.Type).
@@ -577,7 +580,7 @@ let model_types_key name =
     let inner = String.sub name 6 (String.length name - 7) in
     if
       inner = ""
-      || String.for_all (fun c -> c >= '0' && c <= '9') inner
+      || String.for_all (|c| c >= '0' && c <= '9') inner
     then `Value
     else `Object
   else `Ignore
@@ -587,39 +590,39 @@ let model_list ctx request =
   /* ArrayEnsure: each types value is one type, commas not split.
      Grouped in request order, deduped (core/model.ts). */
   let types =
-    request.Http_server.query
-    |> List.filter_map (fun (name, value) ->
-           if model_types_key name = `Value then Some value else None)
+    request.crate::http_server::Query
+    |> List.filter_map (|name, value|
+           if model_types_key name = `Value then Some(value) else None)
   in
   let type_of model =
-    match Json.find "type" model with
-    | Some (Json.String type_) -> Some type_
-    | _ -> None
+    match crate::json::Find "type" model {
+    Some (Json.String type_) => Some(type_)
+    _ => None
   in
   let models =
-    match types with
-    | [] ->
+    match types {
+    [] =>
         List.filter
-          (fun m -> type_of m = None || type_of m = Some "chat")
+          (|m| type_of m = None || type_of m = Some("chat"))
           ctx.models
-    | _ ->
+    _ =>
         let seen = ref [] in
         List.concat_map
-          (fun wanted ->
+          (|wanted|
             List.filter
-              (fun m ->
-                (type_of m = Some wanted
+              (|m|
+                (type_of m = Some(wanted)
                 || (wanted = "chat" && type_of m = None))
                 &&
                 let key =
-                  ( Json.find "providerID" m,
-                    Json.find "id" m )
+                  ( crate::json::Find "providerID" m,
+                    crate::json::Find "id" m )
                 in
                 if List.mem key !seen then false
-                else begin
-                  seen := key :: !seen;
+                else {
+                  pub seen: = key :: !seen,
                   true
-                end)
+                })
               ctx.models)
           types
   in
@@ -633,7 +636,7 @@ let model_default ctx request =
 
 let find_by_id items id =
   List.find_opt
-    (fun item -> Json.find "id" item = Some (Json.String id))
+    (|item| crate::json::Find "id" item = Some (Json.String id))
     items
 
 let provider_list ctx request =
@@ -642,12 +645,12 @@ let provider_list ctx request =
 
 let provider_get ctx request params =
   refresh_catalog_lists ctx;
-  match param params "providerID" with
-  | None -> Error (invalid_request "providerID is required")
-  | Some provider_id -> (
-      match find_by_id ctx.all_providers provider_id with
-      | Some provider -> Ok (location_response_for ctx request provider)
-      | None ->
+  match param params "providerID" {
+  None => Error (invalid_request "providerID is required")
+  Some(provider_id) => (
+      match find_by_id ctx.all_providers provider_id {
+      Some(provider) => Ok (location_response_for ctx request provider)
+      None =>
           Error
             (error "ProviderNotFoundError"
                [ ("providerID", Json.String provider_id) ]
@@ -657,40 +660,40 @@ let agent_list ctx request =
   Ok (location_response_for ctx request (Json.Array ctx.agents))
 
 let agent_get ctx request params =
-  match param params "agentID" with
-  | None -> Error (invalid_request "agentID is required")
-  | Some agent_id -> (
-      match find_by_id ctx.agents agent_id with
-      | Some agent -> Ok (location_response_for ctx request agent)
-      | None ->
+  match param params "agentID" {
+  None => Error (invalid_request "agentID is required")
+  Some(agent_id) => (
+      match find_by_id ctx.agents agent_id {
+      Some(agent) => Ok (location_response_for ctx request agent)
+      None =>
           Error
             (error "AgentNotFoundError"
                [ ("agentID", Json.String agent_id) ]
                ("Agent not found: " ^ agent_id)))
 
-let config_get (ctx : context) request =
+let config_get (ctx : Context) request =
   let directory =
-    match Http_server.query_param request "location[directory]" with
-    | Some directory when directory <> "" ->
-        Server_gap.normalize_directory directory
-    | _ -> (
-        match Http_server.header request "x-opencode-directory" with
-        | Some directory when directory <> "" ->
-            Server_gap.normalize_directory
-              (Http_server.percent_decode directory)
-        | _ -> ctx.directory)
+    match crate::http_server::QueryParam request "location[directory]" {
+    Some(directory) when directory <> "" =>
+        crate::server_gap::NormalizeDirectory directory
+    _ => (
+        match crate::http_server::Header request "x-opencode-directory" {
+        Some(directory) when directory <> "" =>
+            crate::server_gap::NormalizeDirectory
+              (crate::http_server::PercentDecode directory)
+        _ => ctx.directory)
   in
   let entries =
     if directory = ctx.directory then ctx.config_entries
     else
-      match ctx.config_entries_for with
-      | Some resolve -> (
-          match resolve directory with
-          | Some entries -> entries
-          | None -> ctx.config_entries)
-      | None -> ctx.config_entries
+      match ctx.config_entries_for {
+      Some(resolve) => (
+          match resolve directory {
+          Some(entries) => entries
+          None => ctx.config_entries)
+      None => ctx.config_entries
   in
-  Ok (Http_server.json_response (Json.Array entries))
+  Ok (crate::http_server::JsonResponse (Json.Array entries))
 
 /* A config reload (config.updated) replaces the entries config.get
    serves, as the original reads them fresh per request. */
@@ -714,10 +717,10 @@ let session_busy session_id =
     ("Session is busy: " ^ session_id)
 
 let delivery_field payload =
-  match Json.find "delivery" payload with
-  | None -> Ok "steer"
-  | Some (Json.String ("steer" | "queue" as delivery)) -> Ok delivery
-  | Some _ ->
+  match crate::json::Find "delivery" payload {
+  None => Ok("steer")
+  Some (Json.String ("steer" | "queue" as delivery)) => Ok(delivery)
+  Some(_) =>
       Error
         (invalid_request ~field:"delivery" "delivery must be steer or queue")
 
@@ -726,14 +729,14 @@ let session_fork ctx request params =
       let* payload = parse_body request in
       let* before = string_field payload "before" in
       match
-        Session_deep.fork ctx.deep ctx.store ~session_id ~before
+        crate::session_deep::Fork ctx.deep ctx.store ~session_id ~before
           ~default_location:(default_location ctx)
       with
-      | Ok forked -> Ok (data_response (info_json ctx forked))
-      | Error `Session_not_found -> Error (session_not_found session_id)
-      | Error (`Fork (Session_deep.Fork_message_not_found message_id)) ->
+      Ok(forked) => Ok (data_response (info_json ctx forked))
+      Error `Session_not_found => Error (session_not_found session_id)
+      Error (`Fork (Session_deep.Fork_message_not_found message_id)) =>
           Error (message_not_found session_id message_id)
-      | Error (`Fork Session_deep.Fork_empty) ->
+      Error (`Fork Session_deep.Fork_empty) =>
           Error
             (error "InvalidRequestError"
                [ ("kind", Json.String "empty_session") ]
@@ -744,71 +747,71 @@ let session_move ctx request params =
       let* payload = parse_body request in
       let* directory = string_field payload "directory" in
       let* delivery = delivery_field payload in
-      match directory with
-      | None ->
+      match directory {
+      None =>
           Error (invalid_request ~field:"directory" "directory is required")
-      | Some directory -> (
+      Some(directory) => (
           let current = location_of ctx session in
           /* session.move resolves ~ against Global.Path.home,
              not $HOME alone */
           let home =
-            match (Platform.Paths.current ()).Platform.Paths.home with
-            | "" -> current.directory
-            | home -> home
+            match (RtAny ()).RtAny {
+            "" => current.directory
+            home => home
           in
           match
-            Session_deep.resolve_destination
+            crate::session_deep::ResolveDestination
               ~session_directory:current.directory ~home directory
           with
-          | Error (Session_deep.Destination_not_found directory) ->
+          Error (Session_deep.Destination_not_found directory) =>
               Error
                 (invalid_request
                    ("Directory does not exist: " ^ directory))
-          | Error (Session_deep.Destination_not_directory directory) ->
+          Error (Session_deep.Destination_not_directory directory) =>
               Error (invalid_request ("Not a directory: " ^ directory))
-          | Ok destination ->
+          Ok(destination) =>
               /* Idle (or source-unavailable) sessions apply the move
                  directly; active executions take the inbox handoff.
                  Children in the same directory follow. */
-              let rec move_one id (sess : Session.t) =
+              let move_one id (sess : crate::session::T) =
                 let here = location_of ctx sess in
                 let source_unavailable =
                   not (Sys.file_exists here.directory)
                 in
                 if
                   source_unavailable
-                  || not (Session_deep.is_active ctx.deep id)
-                then begin
-                  Session_deep.apply_move ctx.deep ~session_id:id destination;
-                  sess.Session.projectID <- destination.project_id;
-                  sess.Session.location <-
+                  || not (crate::session_deep::IsActive ctx.deep id)
+                then {
+                  crate::session_deep::ApplyMove ctx.deep ~session_id:id destination;
+                  sess.crate::session::Projectid <- destination.project_id;
+                  sess.crate::session::Location <-
                     {
-                      Session.directory = destination.directory;
+                      crate::session::Directory = destination.directory;
                       workspaceID = destination.workspace_id;
                     };
-                  sess.Session.subpath <- destination.subpath
-                end
+                  sess.crate::session::Subpath <- destination.subpath
+                }
                 else
                   publish_enqueued ctx
-                    (Session_deep.admit ctx.deep ~session_id:id
-                       ~id:(Message.create_id ()) ~kind:"move"
-                       ~payload:(Session_deep.move_payload destination)
-                       ~delivery ~admitted_after:(Session.count sess));
-                Session_store.children ctx.store id
-                |> List.iter (fun listed ->
+                    (crate::session_deep::Admit ctx.deep ~session_id:id
+                       ~id:(crate::message::CreateId ()) ~kind:"move"
+                       ~payload:(crate::session_deep::MovePayload destination)
+                       ~delivery ~admitted_after:(crate::session::Count sess));
+                crate::session_store::Children ctx.store id
+                |> List.iter (|listed|
                        let child_location = location_of ctx listed in
                        if child_location.directory = here.directory then
                          /* move mutates the session; materialize the
                             live copy (listed may be metadata) */
                          let child =
                            Option.value
-                             (Session_store.get ctx.store (Session.id listed))
+                             (crate::session_store::Get ctx.store (crate::session::Id listed))
                              ~default:listed
                          in
-                         move_one (Session.id child) child)
+                         move_one (crate::session::Id child) child)
               in
               move_one session_id session;
-              Ok no_content))
+              Ok(no_content)))
 
 let session_compact ctx request params =
   with_session ctx params (fun session_id session ->
@@ -820,84 +823,84 @@ let session_compact ctx request params =
          (same id, or one already pending) with no new admission
          and no second session.inbox.enqueued. */
       let already_pending =
-        (match id with
-         | Some id -> (
-             match Session_deep.find_inbox ctx.deep id with
-             | Some item ->
-                 item.Session_deep.kind = "compaction"
-                 && item.Session_deep.session_id = session_id
-             | None -> false)
-         | None -> false)
+        (match id {
+         Some(id) => (
+             match crate::session_deep::FindInbox ctx.deep id {
+             Some(item) =>
+                 item.crate::session_deep::Kind = "compaction"
+                 && item.crate::session_deep::SessionId = session_id
+             None => false)
+         None => false)
         || List.exists
-             (fun (item : Session_deep.inbox_item) ->
+             (|pub item: crate::session_deep::InboxItem|
                item.kind = "compaction")
-             (Session_deep.inbox_list ctx.deep session_id)
+             (crate::session_deep::InboxList ctx.deep session_id)
       in
       match
-        Session_deep.admit_compaction ctx.deep ctx.store ~session_id ?id
+        crate::session_deep::AdmitCompaction ctx.deep ctx.store ~session_id ?id
           ~delivery ()
       with
-      | Session_deep.Compaction_admitted item ->
+      Session_deep.Compaction_admitted item =>
           /* Compaction admission publishes session.inbox.enqueued
              before execution wakes, like prompt/synthetic:
              enqueued -> execution.started -> inbox.delivered. */
-          if not already_pending then publish_enqueued ctx ~location:false item;
+          if not already_pending then publish_enqueued ctx ~location:false item,
           /* Session.compact wakes execution after admission; the
              drain consumes the control and runs the summary. */
-          (match ctx.compaction_wake with
-           | Some wake -> wake session_id
-           | None -> ());
-          Ok (data_response (Session_deep.inbox_item_json item))
-      | Session_deep.Compaction_conflict input_id ->
+          (match ctx.compaction_wake {
+           Some(wake) => wake session_id
+           None => ());
+          Ok (data_response (crate::session_deep::InboxItemJson item))
+      Session_deep.Compaction_conflict input_id =>
           Error
             (error "ConflictError"
                [ ("resource", Json.String input_id) ]
                ("Compaction input ID conflicts with an existing durable \
                  record: " ^ input_id))
-      | Session_deep.Compaction_session_not_found ->
+      Session_deep.Compaction_session_not_found =>
           Error (session_not_found session_id))
 
 let session_revert_stage ctx request params =
   with_session ctx params (fun session_id _ ->
       let* payload = parse_body request in
       let* message_id = string_field payload "messageID" in
-      match message_id with
-      | None ->
+      match message_id {
+      None =>
           Error (invalid_request ~field:"messageID" "messageID is required")
-      | Some message_id -> (
+      Some(message_id) => (
           match
-            Session_deep.stage_revert ctx.deep ctx.store ~session_id
+            crate::session_deep::StageRevert ctx.deep ctx.store ~session_id
               ~message_id
               ~files:
-                (match Json.find "files" payload with
-                | Some (Json.Bool value) -> value
-                | _ -> true)
+                (match crate::json::Find "files" payload {
+                Some (Json.Bool value) => value
+                _ => true)
               ()
           with
-          | Ok revert ->
-              Ok (data_response (Session_deep.revert_json revert))
-          | Error Session_deep.Revert_busy -> Error (session_busy session_id)
-          | Error (Session_deep.Revert_message_not_found message_id) ->
+          Ok(revert) =>
+              Ok (data_response (crate::session_deep::RevertJson revert))
+          Error Session_deep.Revert_busy => Error (session_busy session_id)
+          Error (Session_deep.Revert_message_not_found message_id) =>
               Error (message_not_found session_id message_id)))
 
 let session_revert_clear ctx params =
   with_session ctx params (fun session_id _ ->
-      match Session_deep.clear_revert ctx.deep ctx.store ~session_id with
-      | Ok () ->
+      match crate::session_deep::ClearRevert ctx.deep ctx.store ~session_id {
+      Ok () =>
           /* session.ts clear always wakes execution after
              (pending inbox work drains once unreverted). */
-          Option.iter (fun wake -> wake session_id) ctx.prompt_wake;
-          Ok no_content
-      | Error Session_deep.Revert_busy -> Error (session_busy session_id)
-      | Error (Session_deep.Revert_message_not_found message_id) ->
+          Option.iter (|wake| wake session_id) ctx.prompt_wake;
+          Ok(no_content)
+      Error Session_deep.Revert_busy => Error (session_busy session_id)
+      Error (Session_deep.Revert_message_not_found message_id) =>
           Error (message_not_found session_id message_id))
 
 let session_revert_commit ctx params =
   with_session ctx params (fun session_id _ ->
-      match Session_deep.commit_revert ctx.deep ctx.store ~session_id with
-      | Ok () -> Ok no_content
-      | Error Session_deep.Revert_busy -> Error (session_busy session_id)
-      | Error (Session_deep.Revert_message_not_found message_id) ->
+      match crate::session_deep::CommitRevert ctx.deep ctx.store ~session_id {
+      Ok () => Ok(no_content)
+      Error Session_deep.Revert_busy => Error (session_busy session_id)
+      Error (Session_deep.Revert_message_not_found message_id) =>
           Error (message_not_found session_id message_id))
 
 let session_inbox_list ctx params =
@@ -905,8 +908,8 @@ let session_inbox_list ctx params =
       Ok
         (data_response
            (Json.Array
-              (List.map Session_deep.public_inbox_item_json
-                 (Session_deep.inbox_list ctx.deep session_id)))))
+              (List.map crate::session_deep::PublicInboxItemJson
+                 (crate::session_deep::InboxList ctx.deep session_id)))))
 
 let session_inbox_cancel ctx params =
   with_session ctx params (fun session_id _ ->
@@ -915,36 +918,39 @@ let session_inbox_cancel ctx params =
          actually removed; unknown/delivered/wrong-session cancels
          are silent no-ops (dual-serve v2.5.1, par156). */
       let existed =
-        match Session_deep.find_inbox ctx.deep inbox_id with
-        | Some item -> item.session_id = session_id
-        | None -> false
+        match crate::session_deep::FindInbox ctx.deep inbox_id {
+        Some(item) => item.session_id = session_id
+        None => false
       in
-      Session_deep.cancel_inbox ctx.deep ~session_id ~inbox_id;
+      crate::session_deep::CancelInbox ctx.deep ~session_id ~inbox_id;
       if existed then
         Option.iter
-          (fun publish -> publish ~session_id ~inbox_id)
+          (|publish| publish ~session_id ~inbox_id)
           ctx.on_inbox_cancelled;
-      Ok no_content)
+      Ok(no_content))
 
 let session_inbox_update ctx request params =
   with_session ctx params (fun session_id _ ->
       let* payload = parse_body request in
       let* delivery = delivery_field payload in
-      if Json.find "delivery" payload = None then
+      if crate::json::Find "delivery" payload = None then
         Error (invalid_request ~field:"delivery" "delivery is required")
       else
         let inbox_id = Option.value (param params "inboxID") ~default:"" in
         match
-          Session_deep.change_delivery ctx.deep ~session_id ~inbox_id
+          crate::session_deep::ChangeDelivery ctx.deep ~session_id ~inbox_id
             ~delivery
         with
-        | Ok () ->
+        Ok () =>
             Option.iter
-              (fun publish -> publish ~session_id ~inbox_id ~delivery)
+              (|publish| publish ~session_id ~inbox_id ~delivery)
               ctx.on_inbox_delivery_changed;
             /* Changing a held queue item to steer wakes execution
                (the item delivers before the next model call);
                steer -> queue does not wake (dual-serve v2.5.1,
                par156). */
             if delivery = "steer" then
-              (match ctx.prompt_wake_inbox with
+              (match ctx.prompt_wake_inbox {
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

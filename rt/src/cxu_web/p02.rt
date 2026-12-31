@@ -1,63 +1,65 @@
+/* RT-TODO: comment continuation from previous part
    the cxu credential upstream. */
 
-let store_path () =
-  match Sys.getenv_opt "CXU_STORE" with
-  | Some path when path <> "" -> path
-  | _ -> Filename.concat (config_dir ()) "cxu.json"
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn store_path() {
+  match Sys.getenv_opt "CXU_STORE" {
+  Some(path) when path <> "" => path
+  _ => Filename.concat (config_dir ()) "cxu.json"
 
 let store_fields () =
-  match read_file (store_path ()) with
-  | Some text -> (
-      match Json.parse text with
-      | Ok (Json.Object fields) -> fields
-      | _ -> [])
-  | None -> []
+  match read_file (store_path ()) {
+  Some(text) => (
+      match crate::json::Parse text {
+      Ok (Json.Object fields) => fields
+      _ => [])
+  None => []
 
 let store_providers () =
-  match List.assoc_opt "providers" (store_fields ()) with
-  | Some (Json.Array providers) -> providers
-  | _ -> []
+  match List.assoc_opt "providers" (store_fields ()) {
+  Some (Json.Array providers) => providers
+  _ => []
 
 let write_store providers =
   let fields =
-    List.filter (fun (name, _) -> name <> "providers") (store_fields ())
+    List.filter (|name, _| name <> "providers") (store_fields ())
     @ [ ("providers", Json.Array providers) ]
   in
   let path = store_path () in
   let dir = Filename.dirname path in
-  (try Unix.mkdir dir 0o755 with _ -> ());
+  (try Unix.mkdir dir 0o755 with _ );
   let tmp = path ^ ".tmp" in
   let oc = open_out_bin tmp in
-  output_string oc (Json.to_string_pretty (Json.Object fields));
+  output_string oc (crate::json::ToStringPretty (Json.Object fields));
   output_string oc "\n";
   close_out oc;
-  (try Unix.chmod tmp 0o600 with _ -> ());
+  (try Unix.chmod tmp 0o600 with _ );
   Unix.rename tmp path
 
 let fld name json =
-  match Json.find name json with
-  | Some (Json.String value) -> Some value
-  | _ -> None
+  match crate::json::Find name json {
+  Some (Json.String value) => Some(value)
+  _ => None
 
 let fld_default name default json =
   Option.value (fld name json) ~default
 
 let fld_arr name json =
-  match Json.find name json with
-  | Some (Json.Array items) -> items
-  | _ -> []
+  match crate::json::Find name json {
+  Some (Json.Array items) => items
+  _ => []
 
 let set_fld name value = function
-  | Json.Object fields ->
+  Json.Object fields =>
       Json.Object
-        (List.filter (fun (key, _) -> key <> name) fields
-        @ [ (name, value) ])
-  | other -> other
+        (List.filter (|key, _| key <> name) fields
+        @ [ (name, Value) ])
+  other => other
 
 let remove_fld name = function
-  | Json.Object fields ->
-      Json.Object (List.filter (fun (key, _) -> key <> name) fields)
-  | other -> other
+  Json.Object fields =>
+      Json.Object (List.filter (|key, _| key <> name) fields)
+  other => other
 
 let now_ms () = Unix.gettimeofday () *. 1000.
 
@@ -69,90 +71,90 @@ let preview_secret secret =
 
 let provider_first_key provider =
   let direct = String.trim (fld_default "apiKey" "" provider) in
-  if direct <> "" then Some direct
+  if direct <> "" then Some(direct)
   else
     fld_arr "groups" provider
-    |> List.find_map (fun group ->
+    |> List.find_map (|group|
            fld_arr "keys" group
            |> List.find_map (function
-                | Json.String key when String.trim key <> "" ->
+                Json.String key when String.trim key <> "" =>
                     Some (String.trim key)
-                | _ -> None))
+                _ => None))
 
 let project_provider_public provider =
   let preview =
-    match provider_first_key provider with
-    | Some key -> Some (preview_secret key)
-    | None -> fld "apiKeyPreview" provider
+    match provider_first_key provider {
+    Some(key) => Some (preview_secret key)
+    None => fld "apiKeyPreview" provider
   in
-  match sanitize provider with
-  | Json.Object fields ->
+  match sanitize provider {
+  Json.Object fields =>
       let groups =
-        match List.assoc_opt "groups" fields with
-        | Some (Json.Array groups) ->
+        match List.assoc_opt "groups" fields {
+        Some (Json.Array groups) =>
             Json.Array
               (List.map
-                 (fun group ->
-                   match group with
-                   | Json.Object group_fields ->
+                 (|group|
+                   match group {
+                   Json.Object group_fields =>
                        Json.Object
                          (group_fields
                          @ List.filter
-                             (fun (name, _) ->
+                             (|name, _|
                                not (List.mem_assoc name group_fields))
                              [ ("keys", Json.Array []);
                                ("groupRatio", Json.Number "1");
                                ("models", Json.Array []) ])
-                   | other -> other)
+                   other => other)
                  groups)
-        | _ -> Json.Array []
+        _ => Json.Array []
       in
       let fields =
         List.filter
-          (fun (name, _) -> name <> "groups" && name <> "apiKeyPreview")
+          (|name, _| name <> "groups" && name <> "apiKeyPreview")
           fields
-        @ [ ("groups", groups) ]
-        @ (match preview with
-           | Some preview ->
+        @ [ ("groups", Groups) ]
+        @ (match preview {
+           Some(preview) =>
                [ ("apiKeyPreview", Json.String preview) ]
-           | None -> [])
+           None => [])
       in
       Json.Object
         (fields
         @ List.filter
-            (fun (name, _) -> not (List.mem_assoc name fields))
+            (|name, _| not (List.mem_assoc name fields))
             [ ("kind", Json.String "responsesRelay");
               ("nativeModels", Json.Array []);
               ("modelAliases", Json.Array []);
               ("createdAt", Json.Number "0");
               ("updatedAt", Json.Number "0") ])
-  | other -> other
+  other => other
 
 let relay_list_item provider =
   let groups = fld_arr "groups" provider in
-  let first = match groups with group :: _ -> Some group | [] -> None in
+  let first = match groups { group :: RtAny -> Some(group) | [] -> None in
   let opt_str name value =
     ( name,
-      match value with
-      | Some text when String.trim text <> "" -> Json.String text
-      | _ -> Json.Null )
+      match value {
+      Some(text) when String.trim text <> "" => Json.String text
+      _ => Json.Null )
   in
   let num_or_null name =
     ( name,
-      match Json.find name provider with
-      | Some (Json.Number _ as number) -> number
-      | _ -> Json.Null )
+      match crate::json::Find name provider {
+      Some (Json.Number _ as number) => number
+      _ => Json.Null )
   in
-  let quota = Json.find "quotaUsd" provider in
-  let used = Json.find "usedQuotaUsd" provider in
+  let quota = crate::json::Find "quotaUsd" provider in
+  let used = crate::json::Find "usedQuotaUsd" provider in
   let usage_rate =
-    match (quota, used) with
-    | Some q, Some u -> (
-        match (Json.as_float q, Json.as_float u) with
-        | Some q, Some u when q > 0. && u >= 0. ->
+    match (quota, Used) {
+    Some(q), Some(u) => (
+        match (crate::json::AsFloat q, crate::json::AsFloat u) {
+        Some(q), Some(u) when q > 0. && u >= 0. =>
             Json.Number (Printf.sprintf "%g" (u /. q))
-        | _ -> Json.Null)
-    | _ -> Json.Null
+        _ => Json.Null)
+    _ => Json.Null
   in
   Json.Object
     [ ("providerId", Json.String (fld_default "id" "" provider));
@@ -165,60 +167,60 @@ let relay_list_item provider =
       opt_str "stationType" (fld "stationType" provider);
       opt_str "remark" (fld "remark" provider);
       ( "serviceProvider",
-        Option.value (Json.find "serviceProvider" provider)
+        Option.value (crate::json::Find "serviceProvider" provider)
           ~default:Json.Null );
       ( "sharedImport",
-        Option.value (Json.find "sharedImport" provider)
+        Option.value (crate::json::Find "sharedImport" provider)
           ~default:Json.Null );
       num_or_null "quotaUsd";
       num_or_null "usedQuotaUsd";
-      ("quotaUsageRate", usage_rate);
+      ("quotaUsageRate", UsageRate);
       ("groupCount", Json.Number (string_of_int (List.length groups)));
       ( "enabled",
         Json.Bool
           (groups = []
           || List.exists
-               (fun group -> fld "status" group <> Some "disabled")
+               (|group| fld "status" group <> Some("disabled"))
                groups) );
       opt_str "firstGroupId"
-        (Option.bind first (fun group -> fld "id" group));
+        (Option.bind first (|group| fld "id" group));
       opt_str "firstGroupName"
-        (Option.bind first (fun group -> fld "name" group));
+        (Option.bind first (|group| fld "name" group));
       ( "firstGroupRatio",
-        match Option.bind first (fun group -> Json.find "groupRatio" group) with
-        | Some (Json.Number _ as number) -> number
-        | _ -> Json.Number "1" );
+        match Option.bind first (|group| crate::json::Find "groupRatio" group) {
+        Some (Json.Number _ as number) => number
+        _ => Json.Number "1" );
       opt_str "firstGroupProtocol"
-        (Option.bind first (fun group -> fld "responseProtocol" group));
+        (Option.bind first (|group| fld "responseProtocol" group));
       ( "apiKeyConfigured",
         Json.Bool (provider_first_key provider <> None) );
       ( "createdAt",
-        Option.value (Json.find "createdAt" provider)
+        Option.value (crate::json::Find "createdAt" provider)
           ~default:(Json.Number "0") );
       ( "updatedAt",
-        Option.value (Json.find "updatedAt" provider)
+        Option.value (crate::json::Find "updatedAt" provider)
           ~default:(Json.Number "0") ) ]
 
 let relay_settings_list ~trashed =
   store_providers ()
-  |> List.filter (fun provider ->
+  |> List.filter (|provider|
          let is_trashed =
-           match Json.find "trashedAt" provider with
-           | Some (Json.Number _) -> true
-           | _ -> false
+           match crate::json::Find "trashedAt" provider {
+           Some (Json.Number _) => true
+           _ => false
          in
          is_trashed = trashed)
   |> List.map relay_list_item
 
 let find_provider id =
   List.find_opt
-    (fun provider -> fld "id" provider = Some id)
+    (|provider| fld "id" provider = Some(id))
     (store_providers ())
 
 let slug_id name =
   let buf = Buffer.create (String.length name) in
   String.iter
-    (fun c ->
+    (|c|
       let c = Char.lowercase_ascii c in
       if
         (c >= 'a' && c <= 'z')
@@ -228,11 +230,11 @@ let slug_id name =
       else Buffer.add_char buf '-')
     (String.trim name);
   let slug = Buffer.contents buf in
-  let rec trim_left i =
+  let trim_left i =
     if i < String.length slug && slug.[i] = '-' then trim_left (i + 1)
     else i
   in
-  let rec trim_right i =
+  let trim_right i =
     if i > 0 && slug.[i - 1] = '-' then trim_right (i - 1) else i
   in
   let start = trim_left 0 in
@@ -251,43 +253,43 @@ let save_provider ~provider ~api_key ~merge_into =
   if name = "" then Error "providerName is required"
   else
     let merge_target =
-      match merge_into with
-      | Some id when String.trim id <> "" ->
+      match merge_into {
+      Some(id) when String.trim id <> "" =>
           List.find_opt
-            (fun entry -> fld "id" entry = Some (String.trim id))
+            (|entry| fld "id" entry = Some (String.trim id))
             providers
-      | _ ->
+      _ =>
           if requested_id <> "" then None
           else
             List.find_opt
-              (fun entry ->
+              (|entry|
                 String.lowercase_ascii
                   (String.trim (fld_default "name" "" entry))
                 = String.lowercase_ascii name)
               providers
     in
-    match (merge_into, merge_target) with
-    | Some id, None when String.trim id <> "" ->
+    match (merge_into, MergeTarget) {
+    Some(id), None when String.trim id <> "" =>
         Error ("Provider not found: " ^ String.trim id)
-    | _ ->
+    _ =>
         let id =
-          match merge_target with
-          | Some target -> fld_default "id" requested_id target
-          | None ->
+          match merge_target {
+          Some(target) => fld_default "id" requested_id target
+          None =>
               if requested_id <> "" then requested_id else slug_id name
         in
         let existing =
-          match merge_target with
-          | Some _ as target -> target
-          | None ->
+          match merge_target {
+          Some(_) as target => target
+          None =>
               List.find_opt
-                (fun entry -> fld "id" entry = Some id)
+                (|entry| fld "id" entry = Some(id))
                 providers
         in
         let existing_groups =
-          match existing with
-          | Some entry -> fld_arr "groups" entry
-          | None -> []
+          match existing {
+          Some(entry) => fld_arr "groups" entry
+          None => []
         in
         let incoming_groups = fld_arr "groups" provider in
         let groups =
@@ -295,7 +297,7 @@ let save_provider ~provider ~api_key ~merge_into =
             existing_groups
           else
             List.map
-              (fun group ->
+              (|group|
                 let keys =
                   fld_arr "keys" group
                   |> List.filter_map (function
@@ -303,51 +305,51 @@ let save_provider ~provider ~api_key ~merge_into =
                          when String.trim key <> ""
                               && not (contains_sub key "...") ->
                            Some (Json.String (String.trim key))
-                       | _ -> None)
+                       _ => None)
                 in
                 if keys <> [] then set_fld "keys" (Json.Array keys) group
                 else
                   let stored =
                     List.find_opt
-                      (fun entry ->
+                      (|entry|
                         fld "id" entry = fld "id" group
                         && fld "id" group <> None)
                       existing_groups
                   in
-                  match stored with
-                  | Some entry ->
+                  match stored {
+                  Some(entry) =>
                       set_fld "keys"
                         (Json.Array (fld_arr "keys" entry))
                         group
-                  | None -> set_fld "keys" (Json.Array []) group)
+                  None => set_fld "keys" (Json.Array []) group)
               incoming_groups
         in
         let provider = set_fld "id" (Json.String id) provider in
         let provider = set_fld "groups" (Json.Array groups) provider in
         let provider =
-          match api_key with
-          | Some key when String.trim key <> "" ->
+          match api_key {
+          Some(key) when String.trim key <> "" =>
               set_fld "apiKey" (Json.String (String.trim key)) provider
-          | _ -> (
-              match existing with
-              | Some entry -> (
-                  match fld "apiKey" entry with
-                  | Some key
+          _ => (
+              match existing {
+              Some(entry) => (
+                  match fld "apiKey" entry {
+                  | Some(key)
                     when fld_default "apiKey" "" provider = "" ->
                       set_fld "apiKey" (Json.String key) provider
-                  | _ -> provider)
-              | None -> provider)
+                  _ => provider)
+              None => provider)
         in
         let created =
-          match Json.find "createdAt" provider with
-          | Some (Json.Number text) when text <> "0" -> Json.Number text
-          | _ -> (
+          match crate::json::Find "createdAt" provider {
+          Some (Json.Number text) when text <> "0" => Json.Number text
+          _ => (
               match
-                Option.bind existing (fun entry ->
-                    Json.find "createdAt" entry)
+                Option.bind existing (|entry|
+                    crate::json::Find "createdAt" entry)
               with
-              | Some number -> number
-              | None -> Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+              Some(number) => number
+              None => Json.Number (Printf.sprintf "%.0f" (now_ms ())))
         in
         let provider = set_fld "createdAt" created provider in
         let provider =
@@ -356,33 +358,33 @@ let save_provider ~provider ~api_key ~merge_into =
             provider
         in
         let provider =
-          match provider_first_key provider with
-          | Some key ->
+          match provider_first_key provider {
+          Some(key) =>
               set_fld "apiKeyPreview"
                 (Json.String (preview_secret key))
                 provider
-          | None -> provider
+          None => provider
         in
         let next =
           List.filter
-            (fun entry -> fld "id" entry <> Some id)
+            (|entry| fld "id" entry <> Some(id))
             providers
           @ [ provider ]
         in
         write_store next;
-        Ok provider
+        Ok(provider)
 
 let delete_provider id =
   write_store
     (List.filter
-       (fun entry -> fld "id" entry <> Some id)
+       (|entry| fld "id" entry <> Some(id))
        (store_providers ()));
   Ok ()
 
 let trash_provider id =
-  match find_provider id with
-  | None -> Error ("Provider not found: " ^ id)
-  | Some provider ->
+  match find_provider id {
+  None => Error ("Provider not found: " ^ id)
+  Some(provider) =>
       let trashed =
         provider
         |> set_fld "trashedAt"
@@ -392,14 +394,14 @@ let trash_provider id =
       in
       write_store
         (List.map
-           (fun entry -> if fld "id" entry = Some id then trashed else entry)
+           (|entry| if fld "id" entry = Some(id) then trashed else entry)
            (store_providers ()));
-      Ok trashed
+      Ok(trashed)
 
 let restore_provider id =
-  match find_provider id with
-  | None -> Error ("Provider not found: " ^ id)
-  | Some provider ->
+  match find_provider id {
+  None => Error ("Provider not found: " ^ id)
+  Some(provider) =>
       let restored =
         provider |> remove_fld "trashedAt"
         |> set_fld "updatedAt"
@@ -407,10 +409,10 @@ let restore_provider id =
       in
       write_store
         (List.map
-           (fun entry ->
-             if fld "id" entry = Some id then restored else entry)
+           (|entry|
+             if fld "id" entry = Some(id) then restored else entry)
            (store_providers ()));
-      Ok restored
+      Ok(restored)
 
 /* Run the cxu plugin's own sync (same code path as the
    TUI panel) so web edits materialize into opencode
@@ -426,17 +428,17 @@ let sync_relays () =
   in
   match
     List.find_opt
-      (fun path ->
+      (|path|
         try Unix.access path [ Unix.X_OK ]; true
         with Unix.Unix_error _ -> false)
       candidates
   with
-  | None ->
+  None =>
       Error
         "relay saved to cxu.json but the cxu plugin binary was not found to sync into opencode config"
-  | Some binary -> (
+  Some(binary) => (
       try
-        let output = run_capture [| binary; "sync" |] in
+        let output = run_capture vec![ binary; "sync" ]; in
         if contains_sub output "cxu synced" then Ok ()
         else Error ("cxu sync failed: " ^ String.trim output)
       with exn ->
@@ -445,13 +447,13 @@ let sync_relays () =
 let relay_settings_view provider =
   let groups =
     fld_arr "groups" provider
-    |> List.map (fun group ->
+    |> List.map (|group|
            let opt name =
              ( name,
-               match fld name group with
-               | Some text when String.trim text <> "" ->
+               match fld name group {
+               Some(text) when String.trim text <> "" =>
                    Json.String text
-               | _ -> Json.Null )
+               _ => Json.Null )
            in
            Json.Object
              [ ("groupId", Json.String (fld_default "id" "" group));
@@ -460,32 +462,32 @@ let relay_settings_view provider =
                opt "baseUrl";
                ("kind", Json.String (fld_default "kind" "text" group));
                ( "enabled",
-                 Json.Bool (fld "status" group <> Some "disabled") );
+                 Json.Bool (fld "status" group <> Some("disabled")) );
                ( "groupRatio",
-                 Option.value (Json.find "groupRatio" group)
+                 Option.value (crate::json::Find "groupRatio" group)
                    ~default:(Json.Number "1") );
                ( "contextWindow",
-                 Option.value (Json.find "contextWindow" group)
+                 Option.value (crate::json::Find "contextWindow" group)
                    ~default:Json.Null );
                ( "models",
                  Json.Array
                    (fld_arr "models" group
                    |> List.filter (function
-                        | Json.String _ -> true
-                        | _ -> false)) );
+                        Json.String _ => true
+                        _ => false)) );
                ( "modelCapabilities",
-                 Option.value (Json.find "modelCapabilities" group)
+                 Option.value (crate::json::Find "modelCapabilities" group)
                    ~default:(Json.Object []) );
                opt "responseProtocol";
                opt "responseProtocolMode";
                ( "claudeCodeHeadersEnabled",
                  Json.Bool
-                   (Json.find "claudeCodeHeadersEnabled" group
+                   (crate::json::Find "claudeCodeHeadersEnabled" group
                    = Some (Json.Bool true)) );
                opt "claudeCodeVersion";
                ( "commandBlacklistEnabled",
                  Json.Bool
-                   (Json.find "commandBlacklistEnabled" group
+                   (crate::json::Find "commandBlacklistEnabled" group
                    <> Some (Json.Bool false)) );
                ( "commandBlacklist",
                  Json.Array (fld_arr "commandBlacklist" group) );
@@ -493,7 +495,7 @@ let relay_settings_view provider =
                  Json.Array (fld_arr "networkAllowlist" group) );
                ( "apiKeyConfigured",
                  Json.Bool
-                   (fld "authType" group = Some "none"
+                   (fld "authType" group = Some("none")
                    || provider_first_key
                         (Json.Object
                            [ ("groups", Json.Array [ group ]) ])
@@ -506,9 +508,9 @@ let relay_settings_view provider =
       ("kind", Json.String (fld_default "kind" "responsesRelay" provider));
       ("baseUrl", Json.String (fld_default "baseUrl" "" provider));
       ( "defaultModel",
-        match fld "defaultModel" provider with
-        | Some text when String.trim text <> "" -> Json.String text
-        | _ -> Json.Null );
+        match fld "defaultModel" provider {
+        Some(text) when String.trim text <> "" => Json.String text
+        _ => Json.Null );
       ( "models",
         Json.Array
           (fld_arr "nativeModels" provider
@@ -522,36 +524,36 @@ let relay_settings_view provider =
 let build_relay_provider ~body ~existing =
   let first_string names =
     List.find_map
-      (fun name ->
-        match fld name body with
-        | Some text when String.trim text <> "" -> Some (String.trim text)
-        | _ -> None)
+      (|name|
+        match fld name body {
+        Some(text) when String.trim text <> "" => Some (String.trim text)
+        _ => None)
       names
   in
   let name =
-    match first_string [ "providerName"; "channelName"; "name" ] with
-    | Some name -> Some name
-    | None -> Option.bind existing (fun entry -> fld "name" entry)
+    match first_string [ "providerName"; "channelName"; "name" ] {
+    Some(name) => Some(name)
+    None => Option.bind existing (|entry| fld "name" entry)
   in
   let base_url =
-    match first_string [ "baseUrl"; "baseURL" ] with
-    | Some url -> Some url
-    | None -> Option.bind existing (fun entry -> fld "baseUrl" entry)
+    match first_string [ "baseUrl"; "baseURL" ] {
+    Some(url) => Some(url)
+    None => Option.bind existing (|entry| fld "baseUrl" entry)
   in
-  match (name, base_url) with
-  | None, _ -> Error "providerName is required"
-  | _, None -> Error "baseUrl is required"
-  | Some name, Some base_url ->
+  match (name, BaseUrl) {
+  None, _ => Error "providerName is required"
+  _, None => Error "baseUrl is required"
+  Some(name), Some(base_url) =>
       let group_inputs =
-        match Json.find "groups" body with
-        | Some (Json.Array groups) -> groups
-        | _ -> (
-            match Json.find "group" body with
-            | Some (Json.Object _ as group) -> [ group ]
-            | _ ->
+        match crate::json::Find "groups" body {
+        Some (Json.Array groups) => groups
+        _ => (
+            match crate::json::Find "group" body {
+            Some (Json.Object _ as group) => [ group ]
+            _ =>
                 if
                   List.exists
-                    (fun key -> Json.find key body <> None)
+                    (|key| crate::json::Find key body <> None)
                     [ "groupId"; "groupName"; "apiKey"; "groupRatio" ]
                 then [ body ]
                 else [])
@@ -560,35 +562,35 @@ let build_relay_provider ~body ~existing =
         Error "At least one relay group is required"
       else
         let existing_groups =
-          match existing with
-          | Some entry -> fld_arr "groups" entry
-          | None -> []
+          match existing {
+          Some(entry) => fld_arr "groups" entry
+          None => []
         in
         let build_group input =
           let explicit_id =
-            match fld "groupId" input with
-            | Some _ as id -> id
-            | None -> fld "id" input
+            match fld "groupId" input {
+            Some(_) as id => id
+            None => fld "id" input
           in
           let requested_name =
-            match fld "groupName" input with
-            | Some _ as name -> name
-            | None -> fld "name" input
+            match fld "groupName" input {
+            Some(_) as name => name
+            None => fld "name" input
           in
           let previous =
-            match explicit_id with
-            | Some id ->
+            match explicit_id {
+            Some(id) =>
                 List.find_opt
-                  (fun group -> fld "id" group = Some id)
+                  (|group| fld "id" group = Some(id))
                   existing_groups
-            | None -> (
+            None => (
                 match
                   List.find_opt
-                    (fun group -> fld "name" group = requested_name)
+                    (|group| fld "name" group = requested_name)
                     existing_groups
                 with
-                | Some _ as found -> found
-                | None ->
+                Some(_) as found => found
+                None =>
                     if
                       List.length existing_groups = 1
                       && List.length group_inputs = 1
@@ -596,128 +598,128 @@ let build_relay_provider ~body ~existing =
                     else None)
           in
           let group_name =
-            match requested_name with
-            | Some name when String.trim name <> "" -> Some name
-            | _ -> Option.bind previous (fun group -> fld "name" group)
+            match requested_name {
+            Some(name) when String.trim name <> "" => Some(name)
+            _ => Option.bind previous (|group| fld "name" group)
           in
-          match group_name with
-          | None -> Error "groupName is required"
-          | Some group_name ->
+          match group_name {
+          None => Error "groupName is required"
+          Some(group_name) =>
               let id =
-                match explicit_id with
-                | Some id -> id
-                | None -> (
-                    match Option.bind previous (fun g -> fld "id" g) with
-                    | Some id -> id
-                    | None -> slug_id group_name)
+                match explicit_id {
+                Some(id) => id
+                None => (
+                    match Option.bind previous (|g| fld "id" g) {
+                    Some(id) => id
+                    None => slug_id group_name)
               in
               let base =
                 Option.value previous ~default:(Json.Object [])
               in
               let put name value json =
-                match value with
-                | Some value -> set_fld name value json
-                | None -> json
+                match value {
+                Some(value) => set_fld name value json
+                None => json
               in
               let group = base in
               let group = set_fld "id" (Json.String id) group in
               let group = set_fld "name" (Json.String group_name) group in
               let group =
                 put "baseUrl"
-                  (match fld "baseUrl" input with
-                   | Some _ as url -> Option.map (fun u -> Json.String u) url
-                   | None ->
+                  (match fld "baseUrl" input {
+                   Some(_) as url => Option.map (|u| Json.String u) url
+                   None =>
                        Option.map
-                         (fun u -> Json.String u)
+                         (|u| Json.String u)
                          (fld "baseURL" input))
                   group
               in
               let group =
                 put "kind"
-                  (Option.map (fun v -> Json.String v) (fld "kind" input))
+                  (Option.map (|v| Json.String v) (fld "kind" input))
                   group
               in
               let group =
-                match Json.find "enabled" input with
-                | Some (Json.Bool enabled) ->
+                match crate::json::Find "enabled" input {
+                Some (Json.Bool enabled) =>
                     set_fld "status"
                       (Json.String
                          (if enabled then "enabled" else "disabled"))
                       group
-                | _ ->
+                _ =>
                     put "status"
                       (Option.map
-                         (fun v -> Json.String v)
+                         (|v| Json.String v)
                          (fld "status" input))
                       group
               in
               let group =
                 put "groupRatio"
-                  (match Json.find "groupRatio" input with
-                   | Some _ as ratio -> ratio
-                   | None -> Json.find "ratio" input)
+                  (match crate::json::Find "groupRatio" input {
+                   Some(_) as ratio => ratio
+                   None => crate::json::Find "ratio" input)
                   group
               in
               let group =
-                put "models" (Json.find "models" input) group
+                put "models" (crate::json::Find "models" input) group
               in
               let group =
                 put "responseProtocol"
                   (Option.map
-                     (fun v -> Json.String v)
+                     (|v| Json.String v)
                      (fld "responseProtocol" input))
                   group
               in
               let group =
                 put "responseProtocolMode"
                   (Option.map
-                     (fun v -> Json.String v)
+                     (|v| Json.String v)
                      (fld "responseProtocolMode" input))
                   group
               in
               let group =
-                put "contextWindow" (Json.find "contextWindow" input)
+                put "contextWindow" (crate::json::Find "contextWindow" input)
                   group
               in
               let keys =
-                match fld "apiKey" input with
-                | Some key when String.trim key <> "" ->
+                match fld "apiKey" input {
+                Some(key) when String.trim key <> "" =>
                     Some (Json.Array [ Json.String (String.trim key) ])
-                | _ -> (
-                    match Json.find "keys" input with
-                    | Some (Json.Array (_ :: _) as keys) -> Some keys
-                    | _ -> None)
+                _ => (
+                    match crate::json::Find "keys" input {
+                    Some (Json.Array (_ :: RtAny) as keys) => Some(keys)
+                    _ => None)
               in
               let group = put "keys" keys group in
               let group =
-                if Json.find "keys" group = None then
+                if crate::json::Find "keys" group = None then
                   set_fld "keys" (Json.Array []) group
                 else group
               in
               let group =
-                if Json.find "groupRatio" group = None then
+                if crate::json::Find "groupRatio" group = None then
                   set_fld "groupRatio" (Json.Number "1") group
                 else group
               in
               let group =
-                if Json.find "models" group = None then
+                if crate::json::Find "models" group = None then
                   set_fld "models" (Json.Array []) group
                 else group
               in
-              Ok group
+              Ok(group)
         in
-        let rec build_all acc = function
-          | [] -> Ok (List.rev acc)
-          | input :: rest -> (
-              match build_group input with
-              | Ok group -> build_all (group :: acc) rest
-              | Error message -> Error message)
+        let build_all acc = function
+          [] => Ok (List.rev acc)
+          input :: rest => (
+              match build_group input {
+              Ok(group) => build_all (group :: Acc) rest
+              Error message => Error message)
         in
-        (match build_all [] group_inputs with
-         | Error message -> Error message
-         | Ok built ->
+        (match build_all [] group_inputs {
+         Error message => Error message
+         Ok(built) =>
              let groups =
-               if Json.find "replaceGroups" body = Some (Json.Bool true)
+               if crate::json::Find "replaceGroups" body = Some (Json.Bool true)
                then built
                else
                  let merged =
@@ -725,12 +727,12 @@ let build_relay_provider ~body ~existing =
                      (fun acc group ->
                        if
                          List.exists
-                           (fun entry ->
+                           (|entry|
                              fld "id" entry = fld "id" group)
                            acc
                        then
                          List.map
-                           (fun entry ->
+                           (|entry|
                              if fld "id" entry = fld "id" group then
                                group
                              else entry)
@@ -749,9 +751,9 @@ let build_relay_provider ~body ~existing =
                let provider =
                  set_fld "id"
                    (Json.String
-                      (match existing with
-                       | Some entry -> fld_default "id" "" entry
-                       | None ->
+                      (match existing {
+                       Some(entry) => fld_default "id" "" entry
+                       None =>
                            Option.value
                              (first_string [ "providerId"; "id" ])
                              ~default:""))
@@ -762,45 +764,45 @@ let build_relay_provider ~body ~existing =
                  set_fld "baseUrl" (Json.String base_url) provider
                in
                let provider =
-                 match fld "kind" body with
-                 | Some kind -> set_fld "kind" (Json.String kind) provider
-                 | None -> provider
+                 match fld "kind" body {
+                 Some(kind) => set_fld "kind" (Json.String kind) provider
+                 None => provider
                in
                let provider =
                  set_fld "groups" (Json.Array groups) provider
                in
                let models =
-                 match Json.find "models" body with
-                 | Some (Json.Array _ as models) -> Some models
-                 | _ -> (
-                     match Json.find "nativeModels" body with
-                     | Some (Json.Array _ as models) -> Some models
-                     | _ -> None)
+                 match crate::json::Find "models" body {
+                 Some (Json.Array _ as models) => Some(models)
+                 _ => (
+                     match crate::json::Find "nativeModels" body {
+                     Some (Json.Array _ as models) => Some(models)
+                     _ => None)
                in
                let provider =
-                 match models with
-                 | Some models -> set_fld "nativeModels" models provider
-                 | None -> provider
+                 match models {
+                 Some(models) => set_fld "nativeModels" models provider
+                 None => provider
                in
                let provider =
-                 match fld "defaultModel" body with
-                 | Some model ->
+                 match fld "defaultModel" body {
+                 Some(model) =>
                      set_fld "defaultModel" (Json.String model) provider
-                 | None -> provider
+                 None => provider
                in
-               Ok provider)
+               Ok(provider))
 
 let export_bundle ~schema ~includes_secrets ~profile =
   let providers =
     store_providers ()
-    |> List.map (fun provider ->
+    |> List.map (|provider|
            if profile then
              let provider = remove_fld "apiKey" provider in
              let provider = remove_fld "apiKeyPreview" provider in
              set_fld "groups"
                (Json.Array
                   (fld_arr "groups" provider
-                  |> List.map (fun group ->
+                  |> List.map (|group|
                          set_fld "keys" (Json.Array []) group)))
                provider
            else provider)
@@ -817,29 +819,29 @@ let export_bundle ~schema ~includes_secrets ~profile =
       [ ( "providerSecrets",
           Json.Array
             (store_providers ()
-            |> List.filter_map (fun provider ->
-                   match fld "apiKey" provider with
-                   | Some key when String.trim key <> "" ->
+            |> List.filter_map (|provider|
+                   match fld "apiKey" provider {
+                   Some(key) when String.trim key <> "" =>
                        Some
                          (Json.Object
                             [ ( "providerId",
                                 Json.String (fld_default "id" "" provider) );
                               ("apiKey", Json.String key) ])
-                   | _ -> None)) ) ]
+                   _ => None)) ) ]
     else [])
 
 let import_bundle ~schema ~require_secrets body =
-  match Json.parse body with
-  | Ok (Json.Object _ as json) ->
-      if fld "schema" json <> Some schema then
+  match crate::json::Parse body {
+  Ok (Json.Object _ as json) =>
+      if fld "schema" json <> Some(schema) then
         Error ("Unsupported schema: expected " ^ schema)
       else if
         require_secrets
-        && Json.find "includesSecrets" json <> Some (Json.Bool true)
+        && crate::json::Find "includesSecrets" json <> Some (Json.Bool true)
       then Error "Bundle must declare includesSecrets=true"
       else
-        (match Json.find "providers" json with
-         | Some (Json.Array imported) ->
+        (match crate::json::Find "providers" json {
+         Some (Json.Array imported) =>
              let providers = store_providers () in
              let merged =
                List.fold_left
@@ -849,43 +851,43 @@ let import_bundle ~schema ~require_secrets body =
                    else
                      let existing =
                        List.find_opt
-                         (fun existing -> fld "id" existing = Some id)
+                         (|existing| fld "id" existing = Some(id))
                          acc
                      in
                      let entry =
                        /* profile imports carry no keys: keep
                           stored keys for the same provider */
-                       match existing with
-                       | Some existing
+                       match existing {
+                       | Some(existing)
                          when provider_first_key entry = None ->
                            let entry =
-                             match fld "apiKey" existing with
-                             | Some key ->
+                             match fld "apiKey" existing {
+                             Some(key) =>
                                  set_fld "apiKey" (Json.String key) entry
-                             | None -> entry
+                             None => entry
                            in
                            set_fld "groups"
                              (Json.Array
                                 (fld_arr "groups" entry
-                                |> List.map (fun group ->
+                                |> List.map (|group|
                                        let stored =
                                          List.find_opt
-                                           (fun g ->
+                                           (|g|
                                              fld "id" g = fld "id" group)
                                            (fld_arr "groups" existing)
                                        in
-                                       match stored with
-                                       | Some stored ->
+                                       match stored {
+                                       Some(stored) =>
                                            set_fld "keys"
                                              (Json.Array
                                                 (fld_arr "keys" stored))
                                              group
-                                       | None -> group)))
+                                       None => group)))
                              entry
-                       | _ -> entry
+                       _ => entry
                      in
                      List.filter
-                       (fun existing -> fld "id" existing <> Some id)
+                       (|existing| fld "id" existing <> Some(id))
                        acc
                      @ [ entry ])
                  providers imported
@@ -896,17 +898,15 @@ let import_bundle ~schema ~require_secrets body =
                fld_arr "providerSecrets" json
                |> List.fold_left
                     (fun acc secret ->
-                      match
-                        (fld "providerId" secret, fld "apiKey" secret)
-                      with
-                      | Some provider_id, Some key ->
+                      match (fld "providerId" secret, fld "apiKey" secret) {
+                      Some(provider_id), Some(key) =>
                           List.map
-                            (fun entry ->
-                              if fld "id" entry = Some provider_id then
+                            (|entry|
+                              if fld "id" entry = Some(provider_id) then
                                 set_fld "apiKey" (Json.String key) entry
                               else entry)
                             acc
-                      | _ -> acc)
+                      _ => acc)
                     merged
              in
              write_store merged;
@@ -918,17 +918,17 @@ let import_bundle ~schema ~require_secrets body =
                     ( "providers",
                       Json.Array
                         (List.map project_provider_public merged) ) ])
-         | _ -> Error "Bundle is missing providers")
-  | _ -> Error "Bundle must be a JSON object"
+         _ => Error "Bundle is missing providers")
+  _ => Error "Bundle must be a JSON object"
 
 
 let providers_json_public () =
   Json.Array
     (store_providers ()
-    |> List.filter (fun provider ->
-           match Json.find "trashedAt" provider with
-           | Some (Json.Number _) -> false
-           | _ -> true)
+    |> List.filter (|provider|
+           match crate::json::Find "trashedAt" provider {
+           Some (Json.Number _) => false
+           _ => true)
     |> List.map project_provider_public)
 
 
@@ -944,7 +944,10 @@ let providers_json_public () =
    the log, reported 0 separate. */
 
 let stats_path () =
-  match Sys.getenv_opt "CXU_STATS" with
-  | Some path when path <> "" -> path
-  | _ -> Filename.concat (config_dir ()) "cxu-requests.jsonl"
+  match Sys.getenv_opt "CXU_STATS" {
+  Some(path) when path <> "" => path
+  _ => Filename.concat (config_dir ()) "cxu-requests.jsonl"
 
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

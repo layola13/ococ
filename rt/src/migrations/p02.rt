@@ -21,7 +21,7 @@ use super::*;
 
 pub fn blob_hash<Arg0>(ctx: Arg0) {
     let directory = Filename::concat ctx.data_dir "blobs" ;
-      let* () ==
+      let () =
         exec ctx
           r#"
         CREATE TABLE `__new_blob_v2` (
@@ -39,17 +39,17 @@ pub fn blob_hash<Arg0>(ctx: Arg0) {
           `time_updated` integer NOT NULL
         );
       "#
-      ;
-      let* rows == query ctx [ "id" ] "FROM blob_v2" ;
+      ?;
+      let rows = query ctx [ "id" ] "FROM blob_v2" ?;
       let ids = List::filter_map (match __arg { vec![ Some id ] => Some id , _ => None) rows ;
       // A lock or a full file table clears up on its own, so those fail
     //     the migration, which rolls back and runs again next start.
     //     Retrying can't fix any other error, so that row isn't carried
     //     over rather than keeping the server from starting.
-      let* hashed ==
+      let hashed =
         List::fold_left
           (|acc, id|
-            let* hashed == acc ;
+            let hashed = acc ?;
             match
               (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Ok (hash_file (Filename::concat directory id))
                {
@@ -62,12 +62,11 @@ pub fn blob_hash<Arg0>(ctx: Arg0) {
                   (crate::sqlite_store::Sqlite_error
                      ("blob hash: " + Unix::error_message error))
             , Err _ => Ok hashed)
-          (Ok []) ids
-      ;
-      let* () ==
+          (Ok(vec![]), ids)?;
+      let () =
         List::fold_left
           (|acc, id, hash|
-            let* () == acc ;
+            let () = acc ?;
             exec ctx
               ("INSERT INTO __new_blob_v2 (id, session_id, hash, mime, \
             bytes, name, width, height, duration_ms, metadata, \
@@ -78,8 +77,8 @@ pub fn blob_hash<Arg0>(ctx: Arg0) {
              id = "
               + crate::sqlite_store::sql_text id + ";"))
           (Ok ()) hashed
-      ;
-      let* () ==
+      ?;
+      let () =
         run_statements ctx
           [
             "DROP TABLE `blob_v2`;",
@@ -89,7 +88,7 @@ pub fn blob_hash<Arg0>(ctx: Arg0) {
          (`session_id`,`time_created`) WHERE \"blob_v2\".\"session_id\" \
          is not null;",
           ]
-      ;
+      ?;
       // Linked, not moved, so a rerun after a failed commit still finds
     //     every old file; the next migration removes them.
       List::iter
@@ -108,9 +107,10 @@ pub fn blob_hash<Arg0>(ctx: Arg0) {
 
 // Removes the files blob_hash linked to their hash, once that has
 //   committed. Safe to rerun.
+}
 pub fn blob_hash_cleanup<Arg0>(ctx: Arg0) {
     let directory = Filename::concat ctx.data_dir "blobs" ;
-      let* rows == query ctx [ "id" ] "FROM blob_v2" ;
+      let rows = query ctx [ "id" ] "FROM blob_v2" ?;
       let ids = List::filter_map (match __arg { vec![ Some id ] => Some id , _ => None) rows ;
       /*RT-TODO: local recursive fn*/ letgo == match __arg {
          [] => Ok ()
@@ -140,6 +140,7 @@ pub fn blob_hash_cleanup<Arg0>(ctx: Arg0) {
 // Defined after the registry data below, which carries its
 //   statements; the registry entry forwards through this reference.
 // RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+}
 pub fn session_asset_impl() {
     std::cell::RefCell::new (|_| Ok ())
 }

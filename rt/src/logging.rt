@@ -2,9 +2,10 @@
 /* Logging.file (util/src/observability/logging.ts): local installs
    log to a channel-specific file, others to opencode.log. */
 
-pub fn file((local: Option<_>) {
-    true) ?(channel = "local") () =
-  let mut log = (crate::platform::paths::current ()).log;
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn file(local: Option<RtAny>) {
+    true) channel: RtAny () =
+  let log = (crate::platform::paths::current ()).log;
   if *local { filename::concat log "opencode.log"
   } else {
     let mut sanitized = 
@@ -29,8 +30,15 @@ pub fn file((local: Option<_>) {
    overlay, seeding it with [recent] so lines logged before the
    TUI mounted still show. Without a sink (serve/run), entries
    still ring-buffer and also go to stderr, as before. */
+
+
+}}}
+pub enum Level {
+    Debug,
+    Info,
+    Warn,
+    Error,
 }
-pub type Level = Debug | Info | Warn | Error;
 
 pub fn level_name() {
     function
@@ -39,37 +47,44 @@ pub fn level_name() {
   Warn => "WARN"
   Error => "ERROR"
 
+
 }
 pub fn capacity() {
     200
+
 }
-pub fn entries(__arg0: _ /*RT-TODO: pattern :*/, string: _, list: _, ref: _) {
+pub fn entries(__arg0: RtAny /*RT-TODO: pattern :*/, string_: RtAny, list_: RtAny, ref_: RtAny) {
     ref []
+
 }
-pub fn sink(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string -> unit)*/, option: _, ref: _) {
+pub fn sink(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string -> unit)*/, option_: RtAny, ref_: RtAny) {
     ref None
+
 }
 pub fn mutex() {
     mutex::create ()
 
+
 }
-pub fn set_sink(value: _) {
+pub fn set_sink(value: RtAny) {
     mutex::lock mutex; sink = value; mutex::unlock mutex
+
 
 }
 pub fn recent() {
-  mutex::lock mutex;
-  let mut lines = *entries;
-  mutex::unlock mutex;
+  mutex::lock mutex,
+  let lines = *entries;
+  mutex::unlock mutex,
   lines
 
+
 }
-pub fn log(level: _, message: _) {
-  let mut lines = 
+pub fn log(level: RtAny, message: RtAny) {
+  let mut lines =
     String::split_on_char b'\n' message
     /*RT-TODO: pipe |>*/ list::filter (|line| line != "")
     /*RT-TODO: pipe |>*/ list::map (|line| level_name level + " " + line)
-  mutex::lock mutex;
+  mutex::lock mutex,
   let mut all = *entries /*RT-TODO: list append @*/ + lines;
   let mut excess = list::length all - capacity;
   entries =
@@ -81,53 +96,64 @@ pub fn log(level: _, message: _) {
          kept => kept
        drop excess all);
   let mut current_sink = *sink;
-  mutex::unlock mutex;
+  mutex::unlock mutex,
   match current_sink {
-  Some feed => list::iter feed lines
+  Some(feed) => list::iter feed lines
   None => 
       list::iter (|line| eprint! "%s\n%!" line) lines
 
-}
-pub fn debug(message: _) {
+
+
+
+}}}}}
+pub fn debug(message: RtAny) {
     log Debug message
+
 }
-pub fn info(message: _) {
+pub fn info(message: RtAny) {
     log Info message
+
 }
-pub fn warn(message: _) {
+pub fn warn(message: RtAny) {
     log Warn message
+
 }
-pub fn error(message: _) {
+pub fn error(message: RtAny) {
     log Error message
 
 /* Logging.trim (util observability/logging.ts): one shared log
    file, compacted in place once past 50MB keeping roughly the
    last 25MB from the next line boundary; mkdir lock so racing
    processes skip, stale lock (>5min) broken for next round. */
+
 }
 pub fn log_max_bytes() {
     50 * 1024 * 1024
+
 }
 pub fn log_keep_bytes() {
     25 * 1024 * 1024
 
 /* LOG_TRIM_INTERVAL: fileLogger forks trim immediately and repeats
    it spaced one hour for the life of the process. */
+
 }
 pub fn log_trim_interval_seconds() {
     3600.
 
-}
-pub fn trim_due(last: _, now: _) {
-    now - last >= log_trim_interval_seconds
 
 }
-pub fn trim((max: Option<_>) {
-    log_max_bytes) ?(keep = log_keep_bytes) target =
+pub fn trim_due(last: RtAny, now: RtAny) {
+    now - last >= log_trim_interval_seconds
+
+
+}
+pub fn trim(max: Option<RtAny>) {
+    log_max_bytes) keep: RtAny target =
   let mut lock = target + ".trim";
   let mut acquired = 
     /*RT-TODO: try*/
-      unix::mkdir lock 0o755;
+      unix::mkdir lock 0o755,
       true
     { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> (
       (/*RT-TODO: try*/
@@ -157,10 +183,10 @@ pub fn trim((max: Option<_>) {
                   n => (
                       let find = |i| {  };
                         if i >= n { None
-                        } else { if Vec<u8>::get chunk i = b'\n' { Some i
+                        } else { if Vec<u8>::get chunk i = b'\n' { Some(i)
                         } else { find (i + 1)
                       match find 0 {
-                      Some i => cursor + i + 1
+                      Some(i) => cursor + i + 1
                       None => line_start (cursor + n))
                 let mut start = line_start from;
                 let mut read_pos = ref start and write_pos = ref 0;
@@ -180,6 +206,9 @@ pub fn trim((max: Option<_>) {
                       copy ()
                 copy ();
                 unix::ftruncate fd *write_pos)
-}
+
         { // RT-TODO: with unix::Unix_error _ -> ())
 
+
+
+}}}}}}}}}}}}}}}}

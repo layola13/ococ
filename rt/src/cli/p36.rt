@@ -16,11 +16,11 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
       | Ok resolved -> (
           let file = crate::service::registration_file paths () ;
           let incumbent_found =
-            if resolved.crate::service::mode = Service.Service_mode then
+            if resolved.crate::service::mode = crate::service::Service_mode then
               match resolved.port with
               | Some port ->
                   crate::service::incumbent ~file
-                    url: (crate::service::service_url resolved.hostname port) ()
+                    url: ( crate_::service::service_url resolved.hostname port) ()
                   != None
               | None -> false
             else false
@@ -46,9 +46,9 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                 ;
                 let attempt () =
                   try crate::service::listen_serve resolved
-                  with Unix.Unix_error (Unix.EADDRINUSE, _, _) as error ->
+                  with crate::unix::Unix_error (crate::unix::EADDRINUSE, _, _) as error ->
                     if
-                      resolved.crate::service::mode != Service.Service_mode
+                      resolved.crate::service::mode != crate::service::Service_mode
                       || rt_unix_gettimeofday () >= deadline
                     then raise error
                     else {
@@ -57,7 +57,7 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                       | Some port
                         when crate::service::incumbent ~file
                                url: 
-                                 (crate::service::service_url resolved.hostname port)
+                                 ( crate_::service::service_url resolved.hostname port)
                                ()
                              != None ->
                           raise error
@@ -115,33 +115,33 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                 (try Some (rt_unix_gethostname ()) with _ -> None);
               let info =
                 {
-                  crate::service::id = Some (crate::service::random_uuid ());
+                  crate::service::id = Some ( crate_::service::random_uuid ());
                   version = Some version;
                   url;
                   pid = rt_unix_getpid ();
                   password = Some resolved.password;
                 }
               ;
-              if resolved.mode = Service.Service_mode then {
+              if resolved.mode = crate::service::Service_mode then {
                 (match crate::service::read_config paths () with
                  | Ok config when config.password = None ->
                      ignore
-                       (crate::service::config_password paths
+                       ( crate_::service::config_password paths
                           value: resolved.password ())
                  | _ -> ());
                 crate::service::write_info file info
               };
               crate::debug_log::log "serve stage: printing";
               (match resolved.mode with
-               | Service.Stdio_mode ->
-                   /* Readiness line for the parent's pipe: write the
+               | crate::service::Stdio_mode ->
+                   /* Readiness line for the parentRtAny pipe: write the
                       fd directly.  The stdout channel flush raises
                       Sys_error("Invalid argument") on Windows when
                       stdout is the standalone pipe (CI gate), which
                       killed serve before it could report readiness. */
                    let line =
                      crate::json::to_string
-                       (Json.Object [ ("url", Json.String url) ])
+                       (crate::json::Object [ ("url", crate::json::String url) ])
                      + "\n"
                    ;
                    let bytes = crate::bytes::unsafe_of_string line ;
@@ -150,19 +150,19 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                        write_all
                          (offset
                           + rt_unix_write rt_unix_stdout bytes offset
-                              (crate::bytes::length bytes - offset))
+                              ( crate_::bytes::length bytes - offset))
                    ;
                    write_all 0
-               | Service.Default | Service.Service_mode ->
+               | crate::service::Default | crate::service::Service_mode ->
                    print_endline ("server listening on " + url);
                    if
-                     resolved.mode = Service.Default
+                     resolved.mode = crate::service::Default
                      && not resolved.environment_password
                    then print_endline ("server password " + resolved.password);
                    flush stdout);
               crate::debug_log::log "serve stage: printed";
               let producer =
-                crate::server_events::of_context server_ctx (crate::server_sse::create_bus ())
+                crate::server_events::of_context server_ctx ( crate_::server_sse::create_bus ())
               ;
               goal_event_producer = Some producer;
               crate::browser_tools::publish_hook =
@@ -176,7 +176,7 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                 Some
                   (fun () ->
                     crate::server_events::publish producer
-                      type_: crate::reference::updated_event data: (Json.Object []));
+                      type_: crate::reference::updated_event data: (crate::json::Object []));
               instructions_publish_hook =
                 Some
                   (fun ~session_id ~delta ~text ~initial ->
@@ -202,7 +202,7 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                   ()
               ;
               crate::debug_log::log "serve stage: deadline installed";
-              if resolved.mode = Service.Stdio_mode then
+              if resolved.mode = crate::service::Stdio_mode then
                 ignore
                   (rt_thread_create
                      (fun () ->
@@ -237,7 +237,7 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                                   rt_unix_kill parent 0;
                                   true
                                 with
-                                | Unix.Unix_error (Unix.ESRCH, _, _) ->
+                                | crate::unix::Unix_error (crate::unix::ESRCH, _, _) ->
                                     false
                                 | _ -> true
                               ;
@@ -252,7 +252,7 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                 if *stdin_closed || *signal_stop || *parent_dead then true
                 else
                   {
-                    if resolved.mode = Service.Service_mode && not *replaced
+                    if resolved.mode = crate::service::Service_mode && not *replaced
                     then {
                       let now = rt_unix_gettimeofday () ;
                       if now - *last_check >= 5.0 then {
@@ -271,24 +271,24 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                 ctx: server_ctx producer fd;
               crate::debug_log::log "serve stage: serve_fd returned";
               rt_unix_close fd;
-              if resolved.mode = Service.Service_mode then
+              if resolved.mode = crate::service::Service_mode then
                 (match crate::service::read_info file with
                  | Some registered when crate::service::owns_info registered info ->
                      (try rt_sys_remove file with Sys_error _ -> ())
                  | _ -> ());
               Ok ()
             with
-            | Unix.Unix_error (Unix.EADDRINUSE, _, _) -> (
+            | crate::unix::Unix_error (crate::unix::EADDRINUSE, _, _) -> (
                 match resolved.port with
                 | Some port
-                  when resolved.crate::service::mode = Service.Service_mode ->
+                  when resolved.crate::service::mode = crate::service::Service_mode ->
                     /* port-owner.ts describe: name who holds the port
                        when lsof/ps can tell. */
                     Error
-                      (crate::port_owner::managed_message ~port
+                      ( crate_::port_owner::managed_message ~port
                          hostname: resolved.hostname
                          owner: 
-                           (crate::port_owner::describe hostname: resolved.hostname
+                           ( crate_::port_owner::describe hostname: resolved.hostname
                               port)
                          ())
                 | Some port ->
@@ -296,7 +296,7 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                       (format!
                          "Failed to start server. Is port %d in use?" port)
                 | None -> Error "Address already in use")
-            | Unix.Unix_error (error, _, _) ->
+            | crate::unix::Unix_error (error, _, _) ->
                 Error (rt_unix_error_message error))
 }
 
@@ -309,7 +309,7 @@ pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAn
       let text_generate ~prompt ~model =
         let model_ref =
           match model with
-          | Some (ref : crate::server_media::model_ref) ->
+          | Some ( ref_: crate::server_media::model_ref) ->
               Some
                 {
                   crate::message::id = ref.id;
@@ -321,7 +321,7 @@ pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAn
         match model_ref with
         | None ->
             Error
-              (Server_media.Unavailable
+              (crate::server_media::Unavailable
                  {
                    message =
                      "No model specified and no supported model is available";
@@ -349,7 +349,7 @@ pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAn
                    rt_buffer_clear text;
                    crate::runner_routing::stream
                      on_event: (function
-                       | Turn.Text_delta { text = delta; _ } ->
+                       | crate::turn::Text_delta { text = delta; _ } ->
                            rt_buffer_add_string text delta
                        | _ -> ())
                      (runner_config tools: [] kind: "generate" ctx) request)
@@ -359,7 +359,7 @@ pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAn
                  Error (gen_error_of_session_error model_ref error))
       ;
       crate::generate_ops::configure
-        (crate::generate_ops::make_env catalog: ctx.catalog
+        ( crate_::generate_ops::make_env catalog: ctx.catalog
            credentials: ctx.credentials connected_ids: ctx.connected_ids
            db: (rt_option_map crate::store_wiring::db ctx.wired)
            directory: (rt_sys_getcwd ())
@@ -374,17 +374,17 @@ pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAn
 }
 
 // RT-TODO: pattern binding
-let () = video_recovery_hook = Some (configure_generate_ops)
+// RT-TODO init: let () = video_recovery_hook = Some (configure_generate_ops)
 
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
 // RT-TODO: pattern binding
-let () =
-  catalog_loaded_hook =
-    Some (fun ctx -> configure_generate_ops sweep: false ctx)
+// RT-TODO init: let () =
+// RT-TODO init:   catalog_loaded_hook =
+// RT-TODO init:     Some (fun ctx -> configure_generate_ops sweep: false ctx)
 
 
-/* Seed the location list endpoints with real data (command /
+/* Seed the Vec<location> endpoints with real data (command /
    reference / skill / form / mcp / plugin / shell / pty /
    worktree / permission / integration, config policies and
    experimental flags) as the core services would hold them. */
@@ -455,7 +455,7 @@ pub fn server_catalog_lists(ctx: RtAny) -> RtAny {
           ctx.catalog
       ;
       let default_model =
-        rt_option_bind (default_model_ref ctx) (fun (ref : crate::message::model_ref) ->
+        rt_option_bind (default_model_ref ctx) (fun ( ref_: crate::message::model_ref) ->
             rt_list_find_map
               (fun (snapshot : crate::models_catalog::snapshot) ->
                 if snapshot.provider.id != ref.providerID then None
@@ -464,7 +464,7 @@ pub fn server_catalog_lists(ctx: RtAny) -> RtAny {
                     (fun (m : crate::models_catalog::model_info) ->
                       m.id = ref.id || m.model_id = ref.id)
                     snapshot.models
-                  |> rt_option_map (crate::models_catalog::snapshot_model_json snapshot.provider))
+                  |> rt_option_map ( crate_::models_catalog::snapshot_model_json snapshot.provider))
               available)
       ;
       (models, providers, all_providers, default_model)
@@ -477,79 +477,79 @@ pub fn server_agent_json(agent: AgentInfo) -> RtAny {
         | Some value -> (name, value) :: fields
         | None -> fields
       ;
-      Json.Object
+      crate::json::Object
         ([
-           ("id", Json.String agent.id);
-           ("name", Json.String agent.name);
+           ("id", crate::json::String agent.id);
+           ("name", crate::json::String agent.name);
          ]
         @ opt "model"
             (rt_option_map
-               (fun (ref : crate::model_ref::t) ->
-                 Json.Object
+               (fun ( ref_: crate::model_ref::t) ->
+                 crate::json::Object
                    ([
-                      ("id", Json.String ref.model_id);
-                      ("providerID", Json.String ref.provider_id);
+                      ("id", crate::json::RtRef<String>.model_id);
+                      ("providerID", crate::json::RtRef<String>.provider_id);
                     ]
                    @
-                   match ref.variant with
-                   | Some variant -> [ ("variant", Json.String variant) ]
+                   RtRef<match>.variant with
+                   | Some variant -> [ ("variant", crate::json::String variant) ]
                    | None -> []))
                agent.model)
             []
         @ [
            ( "request",
-             Json.Object
+             crate::json::Object
                [
                  ("settings", agent.request.settings);
                  ( "headers",
-                   Json.Object
+                   crate::json::Object
                      (rt_list_map
-                        (fun (key, value) -> (key, Json.String value))
+                        (fun (key, value) -> (key, crate::json::String value))
                         agent.request.headers) );
                  ("body", agent.request.body);
                ] );
          ]
         @ opt "system"
-            (rt_option_map (fun value -> Json.String value) agent.system)
+            (rt_option_map (fun value -> crate::json::String value) agent.system)
             []
         @ opt "instructions"
             (rt_option_map
                (function
-                 | Agent.Text text -> Json.String text
-                 | Agent.Selected_unselected { selected; unselected } ->
-                     Json.Object
+                 | crate::agent::Text text -> crate::json::String text
+                 | crate::agent::Selected_unselected { selected; unselected } ->
+                     crate::json::Object
                        [
-                         ("selected", Json.String selected);
-                         ("unselected", Json.String unselected);
+                         ("selected", crate::json::String selected);
+                         ("unselected", crate::json::String unselected);
                        ])
                agent.instructions)
             []
         @ opt "description"
-            (rt_option_map (fun value -> Json.String value) agent.description)
+            (rt_option_map (fun value -> crate::json::String value) agent.description)
             []
         @ [
-            ("mode", Json.String (crate::agent::mode_to_string agent.mode));
-            ("hidden", Json.Bool agent.hidden);
+            ("mode", crate::json::String ( crate_::agent::mode_to_string agent.mode));
+            ("hidden", crate::json::Bool agent.hidden);
           ]
         @ opt "color"
-            (rt_option_map (fun value -> Json.String value) agent.color)
+            (rt_option_map (fun value -> crate::json::String value) agent.color)
             []
         @ opt "steps"
             (rt_option_map
-               (fun value -> Json.Number (string_of_int value))
+               (fun value -> crate::json::Number (string_of_int value))
                agent.steps)
             []
         @ [
             ( "permissions",
-              Json.Array
+              crate::json::Array
                 (rt_list_map
                    (fun (rule : crate::permission::rule) ->
-                     Json.Object
+                     crate::json::Object
                        [
-                         ("action", Json.String rule.action);
-                         ("resource", Json.String rule.resource);
+                         ("action", crate::json::String rule.action);
+                         ("resource", crate::json::String rule.resource);
                          ( "effect",
-                           Json.String (crate::permission::effect_to_string rule.effect)
+                           crate::json::String ( crate_::permission::effect_to_string rule.effect)
                          );
                        ])
                    agent.permissions) );
@@ -557,40 +557,40 @@ pub fn server_agent_json(agent: AgentInfo) -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application
-pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) -> RtAny {
+pub fn seed_server_lists(ctx: RtAny, paths: crate::platform::Paths, directory: RtAny) -> RtAny {
       /* skill.list / skill.file are location-scoped: a request naming
-         another directory answers that location's registry, not the
+         another directory answers that locationRtAny registry, not the
          static seed for the serve directory. */
       crate::server_gap::set_skill_provider crate::server_gap::default_state (fun directory ->
           crate::server_seed::skills (skills_of ~directory ctx));
       let mcp_registry =
         crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
           ~directory ~version
-          managed: (crate::managed_policy::statements_of_entries ctx.config_entries)
+          managed: ( crate_::managed_policy::statements_of_entries ctx.config_entries)
           apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
           kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
           workspace_id: None /* local location: workspaceID undefined */
           credentials: ctx.credentials
           identity_service: (identity_service_of ctx)
           identities: 
-            (crate::identity_wire::configured
-               (crate::cli_wire::entries_configs ctx.config_entries))
+            ( crate_::identity_wire::configured
+               ( crate_::cli_wire::entries_configs ctx.config_entries))
           ctx.config
       ;
       /* Location load connects MCP servers; failures are statuses,
          prompts then feed command.list. */
-      ignore (crate::mcp_wiring::connect_all mcp_registry);
+      ignore ( crate_::mcp_wiring::connect_all mcp_registry);
       namespace_mcp_registry = Some mcp_registry;
       /* handlers/mcp.ts over the live registry: add/remove/connect/
          disconnect mutate it, the resource catalog and MCP Apps calls
          read it; mcp.list answers current statuses, name-sorted. */
-      /* handlers/mcp.ts reads the request location's MCP service:
-         each directory owns a registry built from that location's
+      /* handlers/mcp.ts reads the request locationRtAny MCP service:
+         each directory owns a registry built from that locationRtAny
          config, created on first use (dual-serve par151). */
       let mcp_registries = rt_hashtbl_create 4 ;
       let mcp_registries_mutex = rt_mutex_create () ;
       rt_hashtbl_replace mcp_registries
-        (crate::server_gap::normalize_directory directory) mcp_registry;
+        ( crate_::server_gap::normalize_directory directory) mcp_registry;
       let registry_for requested =
         let key = crate::server_gap::normalize_directory requested ;
         rt_mutex_lock mcp_registries_mutex;
@@ -611,17 +611,17 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
                 let registry =
                   crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
                     directory: requested ~version
-                    managed: (crate::managed_policy::statements_of_entries entries)
+                    managed: ( crate_::managed_policy::statements_of_entries entries)
                     apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
                     kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
                     workspace_id: None credentials: ctx.credentials
                     identity_service: (identity_service_of ctx)
                     identities: 
-                      (crate::identity_wire::configured
-                         (crate::cli_wire::entries_configs entries))
+                      ( crate_::identity_wire::configured
+                         ( crate_::cli_wire::entries_configs entries))
                     loaded.crate::config_load::config
                 ;
-                ignore (crate::mcp_wiring::connect_all registry);
+                ignore ( crate_::mcp_wiring::connect_all registry);
                 registry
               with _ ->
                 crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
@@ -664,7 +664,7 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
           mcp_catalog =
             (fun requested ->
               crate::mcp_wiring::catalog_json
-                (crate::mcp_wiring::resource_catalog (registry_for requested)));
+                ( crate_::mcp_wiring::resource_catalog (registry_for requested)));
           mcp_app_resource =
             (fun requested server uri ->
               crate::mcp_wiring::app_resource (registry_for requested)
@@ -704,8 +704,8 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
           operations
           |> crate::plugin::apply_operations
           |> rt_list_filter_map (function
-               | Plugin.Add { target; _ }
-                 when not (crate::plugin::is_skipped_target target) ->
+               | crate::plugin::Add { target; _ }
+                 when not ( crate_::plugin::is_skipped_target target) ->
                    Some target
                | _ -> None)
           |> dedup_targets
@@ -713,19 +713,19 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
         let info_of_local path =
           if is_directory path then
             {
-              crate::plugin::id = Some (crate::plugin::package_id path);
-              source = Plugin.Local (crate::plugin::normalize_path path);
+              crate::plugin::id = Some ( crate_::plugin::package_id path);
+              source = crate::plugin::Local ( crate_::plugin::normalize_path path);
               features =
                 crate::plugin::features_of_entrypoints
-                  (crate::plugin::resolve_entrypoints path);
-              state = Plugin.Active;
+                  ( crate_::plugin::resolve_entrypoints path);
+              state = crate::plugin::Active;
             }
           else
             {
               crate::plugin::id = None;
-              source = Plugin.Local (crate::plugin::normalize_path path);
+              source = crate::plugin::Local ( crate_::plugin::normalize_path path);
               features = { crate::plugin::no_features with server = true };
-              state = Plugin.Active;
+              state = crate::plugin::Active;
             }
         ;
         let info_of_target target =
@@ -738,10 +738,10 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
             {
               crate::plugin::id = Some target;
               source =
-                Plugin.Package
+                crate::plugin::Package
                   { target; version = None; outdated = false; updating = false };
               features = { crate::plugin::no_features with server = true };
-              state = Plugin.Active;
+              state = crate::plugin::Active;
             }
         ;
         /* same merge as plugins_of_ctx: config + discovery naming
@@ -751,7 +751,7 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
           crate::plugin::dedup_infos
             (rt_list_map info_of_target targets
             @ rt_list_map info_of_local
-                (crate::plugin::discover_in paths.config
+                ( crate_::plugin::discover_in paths.config
                 @ crate::plugin::discover_in (rt_filename_concat directory ".opencode")))
         ;
         /* supervisor.ts: pre builtins, package plugins, post builtins;
@@ -778,7 +778,7 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
               {
                 info with
                 crate::plugin::state =
-                  Plugin.Failed
+                  crate::plugin::Failed
                     {
                       error =
                         "Duplicate plugin ID: "
@@ -816,7 +816,7 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
                         experimental_status = None;
                         methods =
                           [
-                            Auth_login.OAuth_method
+                            crate::auth_login::OAuth_method
                               { id; label = server.name; form = None };
                           ];
                         connections =
@@ -838,7 +838,7 @@ pub fn seed_server_lists(ctx: RtAny, paths: Platform.Paths, directory: RtAny) ->
           shells = [];
           ptys = [];
         }
-        (crate::mcp_wiring::prompts mcp_registry);
+        ( crate_::mcp_wiring::prompts mcp_registry);
       crate::server_gap::set_migration_status crate::server_gap::default_state (fun () ->
           crate::cli_wire::v1_status_json db_path: paths.db);
       mcp_registry
@@ -859,7 +859,7 @@ pub fn command_review_template() -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_string_field(json: RtAny, key: RtAny) -> RtAny {
       match crate::json::find key json with
-      | Some (Json.String value) -> Some value
+      | Some (crate::json::String value) -> Some value
       | _ -> None
 }
 
@@ -887,13 +887,11 @@ pub fn replace_all_text(text: RtAny, needle: RtAny, replacement: RtAny) -> RtAny
 }
 
 pub enum ServerCommand {
-    Command_template({
-      template : String;
-      agent : Option<String>;
-      model : Message.Option<model_ref>;
-      subagent : Option<bool>;
-      description : Option<String>;
-    }),
+    Command_template { template: String,
+      agent: Option<String>,
+      model: Option<model_ref>,
+      subagent: Option<bool>,
+      description: Option<String>, },
     Command_mcp_prompt(McpPrompt),
     Command_plugin,
 }
@@ -901,9 +899,9 @@ pub enum ServerCommand {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn command_model_of_json(value: RtAny) -> RtAny {
       match value with
-      | Some (Json.String text) -> (
+      | Some (crate::json::String text) -> (
           match crate::model_ref::parse text with
-          | Ok ref ->
+          | RtRef<Ok> ->
               Some
                 {
                   crate::message::providerID = ref.provider_id;
@@ -911,7 +909,7 @@ pub fn command_model_of_json(value: RtAny) -> RtAny {
                   variant = ref.variant;
                 }
           | Error _ -> None)
-      | Some (Json.Object _ as object_) -> (
+      | Some (crate::json::Object _ as object_) -> (
           match (json_string_field object_ "providerID", json_string_field object_ "model") with
           | Some provider_id, Some model_id ->
               Some
@@ -926,5 +924,5 @@ pub fn command_model_of_json(value: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: closure
 pub fn command_model_of_string(text: RtAny) -> RtAny {
-      rt_option_bind text (fun text -> command_model_of_json (Some (Json.String text)))
+      rt_option_bind text (fun text -> command_model_of_json (Some (crate::json::String text)))
 }

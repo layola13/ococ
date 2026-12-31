@@ -7,6 +7,12 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p44_fragment() {
+match () {
+{
+{
+{
              Some((Image_preview, _)) => {
 /* media viewer zIndex 2500 < toast 2600 (ui/toast.tsx);
       pip zIndex 2000 draws under the viewer */
@@ -960,4 +966,5 @@ pub fn cursor_of_state(state: State) {
          ),
      )
  }
+}
 }

@@ -1,64 +1,64 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn markdown_lines(color: _, true: _, theme: _, ui_theme: _, default: _, mode: _, endered: _, fg: _, italic: _, false: _, at_eof: _, session_label: _, session_link_targets: _, file_link: _, file_link_targets: _, refs: _, link_refs: _, option: _, width: _, text: _) /* RT-TODO: labelled/optional params */ {
+pub fn markdown_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, mode: T5, endered: T6, fg: T7, italic: T8, false_arg9: T9, at_eof: T10, session_label: T11, session_link_targets: T12, file_link: T13, file_link_targets: T14, refs: T15, link_refs: T16, option_arg17: T17, width: T18, text: T19) /* RT-TODO: labelled/optional params */ {
 let md = theme.crate::tui_theme::markdown;
-  let base_fg = option_value fg ~default:md.text;
+  let base_fg = option_value fg md.text;
   let width = max 1 width;
   let key_prefix =
     printf_sprintf "%d|%b|%b|%s|%s|%b|" width color italic
       (match mode { /* RT-TODO: match arms/close */ Rendered => "r" | Source => "s")
       (match fg { /* RT-TODO: match arms/close */
-       Some c => printf_sprintf "%d,%d,%d" c.crate::tui_theme::r c.g c.b
+       Some(c) => printf_sprintf "%d,%d,%d" c.crate::tui_theme::r c.g c.b,
        None => "-")
       session_link_targets
-    + (if file_link_targets { "|ft" } else { "")
+    + (if file_link_targets { "|ft" } else { "" }
     + (if file_link = None { "" } else { "|fl");
   /* file-link fingerprint for one cache unit: resolved targets
      of its candidates, so a file appearing/disappearing
      re-renders exactly the blocks mentioning it */
-  let file_link_key s =
+  let file_link_key = |s|
     match file_link { /* RT-TODO: match arms/close */
-    None => ""
-    Some resolve =>         if not (contains s ".") { ""
+    None => "",
+    Some(resolve) =>         if !(contains s ".") { ""
         } else {
           crate::file_preview::candidates s
-          > list_map (|(_, _, cand)|                  cand + "="
-                 + option_value (resolve cand) ~default:"-")
-          > string_concat "\000"
-          > |joined| if joined = "" { "" } else { "|file:" + joined;
+          list_map (|(_, _, cand)|                  cand + "="
+                 + option_value (resolve cand) "-")
+          string_concat "\000"
+          |joined| if joined = "" { "" } else { "|file:" + joined;
   /* session-link label fingerprint for one cache unit (a
      paragraph or a source line): only units holding "ses_"
      carry it, so a label landing/changing re-renders exactly
      the blocks mentioning that session (rerunInlineHook),
      never the whole transcript. Resolving here also triggers
      the caller's deduped sync for unknown ids. */
-  let session_label_key s =
+  let session_label_key = |s|
     match session_label { /* RT-TODO: match arms/close */
-    None => ""
-    Some label_of =>         if not (contains s "ses_") { ""
+    None => "",
+    Some(label_of) =>         if !(contains s "ses_") { ""
         } else {
           crate::session_mention::mentions s
-          > list_map (|m|                  m.crate::session_mention::id + "="
-                 + option_value (label_of m.id) ~default:"-")
-          > string_concat "\000"
-          > |joined| if joined = "" { "" } else { "|ses:" + joined;
+          list_map (|m|                  m.crate::session_mention::id + "="
+                 + option_value (label_of m.id) "-")
+          string_concat "\000"
+          |joined| if joined = "" { "" } else { "|ses:" + joined;
   /* OpenTUI <code>/<text> wrap, never truncate: a code line
      longer than the column char-wraps (continuation rows keep
      no extra indent), verbatim text (HTML block, reference /
      footnote definition, source-mode fence markers) word-wraps
      preserving leading indentation.  Truncating here dropped
      the tail of long code lines from the transcript. */
-  let code_wrap_lines ?lang line =
+  let code_wrap_lines = |lang, line|
     char_wrap width line
-    > map_tail (|segment| syntax_line ?lang ~color ~theme segment);
+    map_tail (|segment| syntax_line lang color theme segment);
   let verbatim_wrap_lines ?(fg = base_fg) line =
     crate::tui_util::wrap_rows width line
-    > map_tail (|(start, stop)|            let segment = string_sub line start (stop - start);
-           let mut len = (string_length segment);
-           while len > 0 && segment.[len - 1] = ' ' {
+    map_tail (|(start, stop)|            let segment = string_sub line start (stop - start);
+           let mut = |len| (string_length segment);
+           while len > 0 && segment[len - 1] == ' ' {
              len -= 1
            };
-           styled ~color fg (string_sub segment 0 len));
+           styled color fg (string_sub segment 0 len));
   /* Line endings are \n, \r\n or a lone \r (CommonMark): a
      CR-only document is lines, not one line with embedded CRs.
      [at_eof] is false for a container chunk followed by more
@@ -71,33 +71,33 @@ let md = theme.crate::tui_theme::markdown;
      paragraph/heading/list, and a tab-indented ``` neither
      opens nor closes a fence; expand that run to spaces once
      here so every block check below reads plain indent. */
-  let expand_leading_tabs line =
+  let expand_leading_tabs = |line|
     let len = string_length line;
     let /* RT-TODO: local rec fn */ scan i col =
-      if i < len && line.[i] = ' ' { scan (i + 1) (col + 1)
-      } } else { if i < len && line.[i] = '\t' {
+      if i < len && line[i] == ' ' { scan (i + 1) (col + 1)
+      } else { if i < len && line[i] = '\t' {
         scan (i + 1) (col + (4 - (col % 4)))
       } else { (i, col);
     let stop, col = scan 0 0;
-    if stop = col { line
+    if stop == col { line
     } else { string_make col ' ' + string_sub line stop (len - stop);
   let text =
-    if not (contains text "\r") && not (contains text "\000") { text
+    if !(contains text "\r") && !(contains text "\000") { text
     } else {
       let buf = buffer_create (string_length text);
       let len = string_length text;
       let /* RT-TODO: local rec fn */ go i =
         if i < len {
-          if text.[i] = '\r' { (
+          if text[i] == '\r' { (
             buffer_add_char buf '\n';
-            go (if i + 1 < len && text.[i + 1] = '\n' { i + 2 } else { i + 1))
-          } } else { if text.[i] = '\000' { (
+            go (if i + 1 < len && text[i + 1] = '\n' { i + 2 } else { i + 1) }
+          else { if text[i] = '\000' { (
             /* CommonMark insecure characters: a literal NUL is
                U+FFFD, as the &#0; entity already decodes */
             buffer_add_string buf "\239\191\189";
             go (i + 1))
           } else { (
-            buffer_add_char buf text.[i];
+            buffer_add_char buf text[i];
             go (i + 1));
       go 0;
       buffer_contents buf;
@@ -106,33 +106,33 @@ let md = theme.crate::tui_theme::markdown;
   /* fence state: (marker char, opening run length, info-string
      language); the language selects the syntax grammar, as
      opentui markdown passes it to <code filetype> */
-  let fence_open line =
+  let fence_open = |line|
     let indent = leading_spaces line;
     let t = trim line;
     let n = string_length t;
-    if indent <= 3 && n >= 3 && (t.[0] = '`' || t.[0] = '~') {
+    if indent <= 3 && n >= 3 && (t[0] == '`' || t[0] = '~') {
       let /* RT-TODO: local rec fn */ run i =
-        if i < n && t.[i] = t.[0] { run (i + 1) } else { i;
+        if i < n && t[i] == t[0] { run (i + 1) } else { i;
       let count = run 0;
       /* a backtick fence's info string may not contain backticks */
-      if count >= 3 && not (t.[0] = '`' && contains (string_sub t count (n - count)) "`") {
+      if count >= 3 && !(t[0] == '`' && contains (string_sub t count (n - count)) "`") {
         let info = trim (string_sub t count (n - count));
-        Some (t.[0], count, (if info = "" { None } else { Some info), indent)
-      } else { None
+        Some (t[0], count, (if info = "" { None } else { Some(info)), indent }
+      else { None
     } else { None;
   let fence_close (marker, count, _lang, _indent) line =
     let t = trim line;
     let n = string_length t;
     leading_spaces line <= 3 && n >= count
     && string_for_all (|c| c = marker) t;
-  let heading_lines ?source_line ~refs level heading =
+  let heading_lines = |source_line, refs, level, heading|
     let shown =
       match mode { /* RT-TODO: match arms/close */
-      Rendered =>           inline_markdown ~bold_base:true ~italic_base:italic
-            ~underline_base:(level = 1) ~refs ?session_label
-            ~session_link_targets ?file_link ~file_link_targets ~color
-            ~theme ~mode
-            ~base_fg:md.heading heading
+      Rendered =>           inline_markdown true italic
+            (level = 1) refs session_label
+            session_link_targets file_link file_link_targets color
+            theme mode
+            md.heading heading
       Source =>           /* conceal=false: the ATX line as typed -- indent,
              spacing and closing sequence kept, not reconstructed
              as "# " ^ trimmed heading. A labelled session
@@ -140,24 +140,24 @@ let md = theme.crate::tui_theme::markdown;
              on heading blocks in raw mode too). */
           let line =
             option_value source_line
-              ~default:(string_make level '#' + " " + heading);
+              (string_make level '#' + " " + heading);
           (match session_label { /* RT-TODO: match arms/close */
-           Some label_of when contains line "ses_" =>                crate::session_mention::link_segments ~conceal:false
-                 ~table_cell:false ~is_link:false ~is_code:false
-                 ~label_of line
-               > list_map (match _arg { /* RT-TODO: function arms/close */
-                    crate::session_mention::Plain s =>                         crate::tui_theme::style ~enabled:color ~fg:md.heading
-                          ~bold:true ~underline:(level = 1) s
-                    crate::session_mention::Link { text; target } =>                         crate::tui_theme::style ~enabled:color ~fg:md.link
-                          ~bold:true ~underline:true
+           Some(label_of) if contains line "ses_" =>                crate::session_mention::link_segments false
+                 false false false
+                 label_of line
+               list_map (match _arg { /* RT-TODO: function arms/close */
+                    crate::session_mention::Plain s =>                         crate::tui_theme::style color md.heading
+                          true (level = 1) s
+                    crate::session_mention::Link { text; target } =>                         crate::tui_theme::style color md.link
+                          true true
                           (if session_link_targets {
                              "\002" + target + "\003" + text + "\004"
-                           } else { text))
-               > string_concat ""
-           _ =>                crate::tui_theme::style ~enabled:color ~fg:md.heading ~bold:true
-                 ~underline:(level = 1) line);
-    let shown = replace_all ~pattern:"\001" ~with_:" " shown;
-    if mode = Source && visible_width shown <= width { [ shown ]
+                           } else { text) }
+               string_concat ""
+           _ =>                crate::tui_theme::style color md.heading true
+                 (level = 1) line);
+    let shown = replace_all "\001" " " shown;
+    if mode == Source && visible_width shown <= width { [ shown ]
     } else { wrap_styled width shown;
   /* state: fence, previous line blank (indented code / setext),
      last paragraph (source, rendered line count) for setext */
@@ -165,73 +165,73 @@ let md = theme.crate::tui_theme::markdown;
      blank line (type 6) or closing marker (pre/script/style/
      textarea/comment); markdown inside is not parsed */
   let html_block_tags =
-    [ "address"; "article"; "aside"; "base"; "basefont"; "blockquote";
-      "body"; "caption"; "center"; "col"; "colgroup"; "dd"; "details";
-      "dialog"; "dir"; "div"; "dl"; "dt"; "fieldset"; "figcaption";
-      "figure"; "footer"; "form"; "frame"; "frameset"; "h1"; "h2"; "h3";
-      "h4"; "h5"; "h6"; "head"; "header"; "hr"; "html"; "iframe";
-      "legend"; "li"; "link"; "main"; "menu"; "menuitem"; "nav";
-      "noframes"; "ol"; "optgroup"; "option"; "p"; "param"; "search"; "section";
-      "source"; "summary"; "table"; "tbody"; "td"; "tfoot"; "th";
-      "thead"; "title"; "tr"; "track"; "ul" ];
-  let html_block_start line =
+    [ "address", "article", "aside", "base", "basefont", "blockquote",
+      "body", "caption", "center", "col", "colgroup", "dd", "details",
+      "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption",
+      "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3",
+      "h4", "h5", "h6", "head", "header", "hr", "html", "iframe",
+      "legend", "li", "link", "main", "menu", "menuitem", "nav",
+      "noframes", "ol", "optgroup", "option", "p", "param", "search", "section",
+      "source", "summary", "table", "tbody", "td", "tfoot", "th",
+      "thead", "title", "tr", "track", "ul" ];
+  let html_block_start = |line|
     let t = trim line;
     /* every HTML block opener starts with '<'; skip the
        lowercase copy + tag-table scan for plain lines. Like the
        other block openers an HTML block allows at most 3 spaces
        of indent: 4+ is indented code (after a blank line) or a
        lazy paragraph continuation, never an HTML block. */
-    if leading_spaces line > 3 || t = "" || t.[0] != '<' { None
+    if leading_spaces line > 3 || t == "" || t[0] != '<' { None
     } else {
     let lower = string_lowercase_ascii t;
     /* CommonMark HTML block types 1-6 here, type 7 in
        html_block_type7 below: a block that opens and closes on
        one line is still a block, so the next line is not folded
        into it as paragraph text */
-    if starts_with "<!--" t { Some "-->"
-    } } else { if starts_with "<?" t { Some "?>"
-    } } else { if starts_with "<![CDATA[" t { Some "]]>"
-    } } else { if
-      string_length t >= 3 && t.[1] = '!'
-      && t.[2] >= 'A' && t.[2] <= 'Z'
-    then Some ">"
-    } } else { if
+    if starts_with "<!--" t { Some("-->")
+    } else { if starts_with "<?" t { Some("?>")
+    } else { if starts_with "<![CDATA[" t { Some("]]>")
+    } else { if
+      string_length t >= 3 && t[1] = '!'
+      && t[2] >= 'A' && t[2] <= 'Z'
+    { Some(">") }
+    else { if
       /* CommonMark type 1: the tag name must be followed by
          whitespace, '>' or end of line, so <prefix>/<scriptx>
          (and </prex>) are not HTML blocks at all -- without the
          boundary they would swallow everything up to a closing
          tag that never comes */
       list_exists
-        (|tag|           let boundary prefix =
+        (|tag|           let boundary = |prefix|
             starts_with prefix lower
             && (string_length lower = string_length prefix
-               || string_contains " \t>" lower.[string_length prefix]);
+               || string_contains " \t>" lower[string_length prefix]);
           boundary ("<" + tag) || boundary ("</" + tag))
-        [ "pre"; "script"; "style"; "textarea" ]
-    then
+        [ "pre", "script", "style", "textarea" ]
+    {
       /* type 1 end condition: a line containing an end tag
          </pre>, </script>, </style> or </textarea>, which need
          not match the opener (see html_block_ends) */
-      Some "\000type1"
-    } } else { if
+      Some("\000type1")
+    } else { if
       /* CommonMark type 6: an opening tag is followed by
          whitespace, '>', "/>" or end of line, a closing tag by
          whitespace, '>' or end of line -- <div/foo> and </div/>
          are paragraph text, not blocks */
       list_exists
-        (|tag|           let open_ = "<" + tag and close = "</" + tag;
-          let boundary prefix self_closing =
+        (|tag|           let open_ = "<" + tag; let close = "</" + tag;
+          let boundary = |prefix, self_closing|
             starts_with prefix lower
             && (string_length lower = string_length prefix
-               || string_contains " \t>" lower.[string_length prefix]
+               || string_contains " \t>" lower[string_length prefix]
                || (self_closing
                   && string_length lower > string_length prefix + 1
-                  && lower.[string_length prefix] = '/'
-                  && lower.[string_length prefix + 1] = '>'));
+                  && lower[string_length prefix] = '/'
+                  && lower[string_length prefix + 1] = '>'));
           boundary open_ true || boundary close false)
         html_block_tags
-    then Some ""
-    } else { None;
+    { Some("") }
+    else { None;
   /* CommonMark HTML block type 7: a line holding only a complete
      open tag (attributes and all) or closing tag, for a tag that
      is not script/pre/style/textarea, runs verbatim to the next
@@ -240,57 +240,57 @@ let md = theme.crate::tui_theme::markdown;
      paragraph/quote/list collection swallows such a line as
      continuation text, and only the block dispatch in [go]
      opens the block. */
-  let html_block_type7 line =
+  let html_block_type7 = |line|
     let t = trim line;
     let n = string_length t;
-    if leading_spaces line > 3 || n < 3 || t.[0] != '<' { false
+    if leading_spaces line > 3 || n < 3 || t[0] != '<' { false
     } else {
-      let closing = t.[1] = '/';
+      let closing = t[1] = '/';
       let name_start = if closing { 2 } else { 1;
-      let is_alpha c =
+      let is_alpha = |c|
         (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
       let /* RT-TODO: local rec fn */ name_end j =
         if
           j < n
-          && (is_alpha t.[j]
-             || (t.[j] >= '0' && t.[j] <= '9')
-             || t.[j] = '-')
-        then name_end (j + 1)
-        } else { j;
-      if name_start >= n || not (is_alpha t.[name_start]) { false
+          && (is_alpha t[j]
+             || (t[j] >= '0' && t[j] <= '9')
+             || t[j] = '-')
+        { name_end (j + 1) }
+        else { j;
+      if name_start >= n || !(is_alpha t[name_start]) { false
       } else {
         let e = name_end (name_start + 1);
         let name =
           string_lowercase_ascii (string_sub t name_start (e - name_start));
-        if list_mem name [ "pre"; "script"; "style"; "textarea" ] {
+        if list_mem name [ "pre", "script", "style", "textarea" ] {
           false
         } else {
-          let is_ws c = c = ' ' || c = '\t';
+          let is_ws = |c| c = ' ' || c = '\t';
           let /* RT-TODO: local rec fn */ skip_ws j =
-            if j < n && is_ws t.[j] { skip_ws (j + 1) } else { j;
+            if j < n && is_ws t[j] { skip_ws (j + 1) } else { j;
           if closing {
             let j = skip_ws e;
-            j = n - 1 && t.[j] = '>'
+            j = n - 1 && t[j] = '>'
           } else {
             /* attribute name with an optional = value: quoted,
                or unquoted without whitespace or quote/equals/
                angle/backtick characters */
-            let attr_end j =
-              let is_name_start c = is_alpha c || c = '_' || c = ':';
-              let is_name c =
+            let attr_end = |j|
+              let is_name_start = |c| is_alpha c || c = '_' || c = ':';
+              let is_name = |c|
                 is_name_start c
                 || (c >= '0' && c <= '9')
                 || c = '.' || c = '-';
-              if j >= n || not (is_name_start t.[j]) { None
+              if j >= n || !(is_name_start t[j]) { None
               } else {
                 let /* RT-TODO: local rec fn */ scan k =
-                  if k < n && is_name t.[k] { scan (k + 1) } else { k;
+                  if k < n && is_name t[k] { scan (k + 1) } else { k;
                 let k = scan (j + 1);
                 let eq = skip_ws k;
-                if eq < n && t.[eq] = '=' {
+                if eq < n && t[eq] == '=' {
                   let v = skip_ws (eq + 1);
                   if v >= n { None
-                  } } else { if t.[v] = '"' || t.[v] = '\'' {
+                  } else { if t[v] = '"' || t.[v] = '\'' {
                     match string_index_from_opt t (v + 1) t.[v] { /* RT-TODO: match arms/close */
                     Some close => Some (close + 1)
                     None => None
@@ -300,33 +300,33 @@ let md = theme.crate::tui_theme::markdown;
                         k < n
                         && not
                              (is_ws t.[k]
-                             || string_contains "\"'=<>`" t.[k])
-                      then scan_value (k + 1)
-                      } else { k;
+                             || string_contains "\"'=<>`" t[k] }
+                      { scan_value (k + 1) }
+                      else { k;
                     let vend = scan_value v;
-                    if vend = v { None } else { Some vend
-                } else { Some k;
+                    if vend == v { None } else { Some(vend) }
+                else { Some(k);
             let /* RT-TODO: local rec fn */ attrs j =
-              if j < n && t.[j] = '>' { j: n - 1
-              } } else { if j + 1 < n && t.[j] = '/' && t.[j + 1] = '>' {
+              if j < n && t[j] == '>' { j: n - 1
+              } else { if j + 1 < n && t[j] = '/' && t[j + 1] = '>' {
                 j + 1 = n - 1
-              } } else { if j < n && is_ws t.[j] {
+              } else { if j < n && is_ws t[j] {
                 let q = skip_ws j;
-                if q < n && t.[q] = '>' { q: n - 1
-                } } else { if q + 1 < n && t.[q] = '/' && t.[q + 1] = '>' {
+                if q < n && t[q] == '>' { q: n - 1
+                } else { if q + 1 < n && t[q] = '/' && t[q + 1] = '>' {
                   q + 1 = n - 1
                 } else { (
                   match attr_end q { /* RT-TODO: match arms/close */
-                  Some after => attrs after
+                  Some(after) => attrs after,
                   None => false)
               } else { false;
             attrs e;
-  let html_block_ends terminator line =
-    if terminator = "\000type1" {
+  let html_block_ends = |terminator, line|
+    if terminator == "\000type1" {
       let lower = string_lowercase_ascii line;
       list_exists
         (|tag| contains lower ("</" + tag + ">"))
-        [ "pre"; "script"; "style"; "textarea" ]
+        [ "pre", "script", "style", "textarea" ]
     } else { terminator != "" && contains (string_lowercase_ascii line) terminator;
   /* Paragraph soft-wrap reflow (CommonMark/opentui markdown):
      consecutive paragraph lines are one paragraph -- soft line
@@ -347,13 +347,13 @@ let md = theme.crate::tui_theme::markdown;
      and stay verbatim with it, instead of the first such line
      being reflowed as a paragraph (markdown parsed, indent
      dropped) or a later one stripped as indented code. */
-  let ref_title_end s pos =
+  let ref_title_end = |s, pos|
     /* title at [pos] in [s]; index just past it, if well-formed */
     let len = string_length s;
     if pos >= len { None
     } else {
-      let opener = s.[pos];
-      if opener = '"' || opener = '\'' || opener = '(' {
+      let opener = s[pos];
+      if opener == '"' || opener = '\'' || opener = '(' {
         let closer = if opener = '(' { ')' } else { opener;
         let /* RT-TODO: local rec fn */ go q =
           if q >= len { None
@@ -363,7 +363,7 @@ let md = theme.crate::tui_theme::markdown;
           } else { go (q + 1);
         go (pos + 1)
       } else { None;
-  let ref_dest_end s pos =
+  let ref_dest_end = |s, pos|
     /* destination at [pos] in [s]; index just past it */
     let len = string_length s;
     if pos >= len { None
@@ -382,11 +382,11 @@ let md = theme.crate::tui_theme::markdown;
         } } else { if s.[q] = '\\' && q + 1 < len { go (q + 2) depth
         } } else { if s.[q] = '(' { go (q + 1) (depth + 1)
         } } else { if s.[q] = ')' {
-          if depth = 0 { None } else { go (q + 1) (depth - 1)
+          if depth = 0 { None } else { go (q + 1) (depth - 1 }
         } } else { if char_code s.[q] < 0x20 || s.[q] = '<' || s.[q] = '>' { None
         } else { go (q + 1) depth;
       go pos 0;
-  let ref_skip_ws s pos =
+  let ref_skip_ws = |s, pos|
     let len = string_length s;
     let /* RT-TODO: local rec fn */ go q =
       if q < len && (s.[q] = ' ' || s.[q] = '\t') { go (q + 1) } else { q;
@@ -394,7 +394,7 @@ let md = theme.crate::tui_theme::markdown;
   /* destination [+ title] filling [s] from [pos]: [`Complete]
      when a title is present or none can follow, [`Title_next]
      when only the destination is there */
-  let ref_dest_title s pos =
+  let ref_dest_title = |s, pos|
     match ref_dest_end s pos { /* RT-TODO: match arms/close */
     None => `Invalid
     Some after =>         let q = ref_skip_ws s after;
@@ -405,7 +405,7 @@ let md = theme.crate::tui_theme::markdown;
           Some title_after
             when ref_skip_ws s title_after >= string_length s =>               `Complete
           _ => `Invalid);
-  let ref_def_state line =
+  let ref_def_state = |line|
     let indent = leading_spaces line;
     let len = string_length line;
     if indent > 3 || indent >= len || line.[indent] != '[' { `Invalid
@@ -428,11 +428,11 @@ let md = theme.crate::tui_theme::markdown;
             if pos >= len { `Dest_next
             } else { ref_dest_title line pos
       _ => `Invalid;
-  let is_ref_def line = ref_def_state line != `Invalid;
+  let is_ref_def = |line| ref_def_state line != `Invalid;
   /* the line after a definition, when it completes it: a
      title alone after a destination, or the destination
      (with optional title) after a bare [label]: */
-  let ref_def_continuation state line =
+  let ref_def_continuation = |state, line|
     if leading_spaces line > 3 { false
     } else {
       let pos = ref_skip_ws line 0;
@@ -457,90 +457,90 @@ let md = theme.crate::tui_theme::markdown;
      unclosed title, a blank line inside, or junk after the
      title is paragraph text as before.  Definitions that fit
      the single/next-line forms above return None here. */
-  let ref_def_span lines =
+  let ref_def_span = |lines|
     match lines { /* RT-TODO: match arms/close */
-    Vec::new() => None
+    Vec::new() => None,
     first  /* RT-TODO: cons */ +  _ =>         let indent = leading_spaces first;
         if
           indent > 3 || indent >= string_length first
-          || first.[indent] != '['
+          || first[indent] != '['
           /* cheap bail before joining the chunk: a spanning
              label has no ']' on the first line, every other
              form has "]:" there, and a definition already
              complete on the first line cannot span */
-          || (contains first "]" && not (contains first "]:"))
+          || (contains first "]" && !(contains first "]:"))
           || ref_def_state first = `Complete
           || ref_def_state first = `Footnote
-        then None
-        } else {
+        { None }
+        else {
           let /* RT-TODO: local rec fn */ take acc = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() => list_rev acc
-            l  /* RT-TODO: cons */ +  _ when trim l = "" => list_rev acc
-            l  /* RT-TODO: cons */ +  tl => take (l  /* RT-TODO: cons */ +  acc) tl;
-          let s = string_concat "\n" (take Vec::new() lines);
-          let len = string_length s;
+            Vec::new() => list_rev acc,
+            l  /* RT-TODO: cons */ +  _ if trim l = "" => list_rev acc,
+            l  /* RT-TODO: cons */ +  tl => take (l  /* RT-TODO: cons */ +  acc) tl,
+          let s = string_concat "\n" (take Vec::new() lines),
+          let len = string_length s,
           let /* RT-TODO: local rec fn */ label_end q =
             if q >= len { None
-            } } else { if s.[q] = '\\' && q + 1 < len { label_end (q + 2)
-            } } else { if s.[q] = '[' { None
-            } } else { if s.[q] = ']' { Some q
-            } else { label_end (q + 1);
+            } else { if s[q] = '\\' && q + 1 < len { label_end (q + 2)
+            } else { if s[q] = '[' { None
+            } else { if s[q] = ']' { Some(q)
+            } else { label_end (q + 1),
           /* destination in the joined text: a line ending
              terminates a bare destination and may not sit
              inside an angle destination */
-          let dest_end pos =
+          let dest_end = |pos|
             if pos >= len { None
-            } } else { if s.[pos] = '<' {
+            } else { if s[pos] = '<' {
               let /* RT-TODO: local rec fn */ go q =
                 if q >= len { None
-                } } else { if s.[q] = '\\' && q + 1 < len { go (q + 2)
-                } } else { if s.[q] = '<' || s.[q] = '\n' { None
-                } } else { if s.[q] = '>' { Some (q + 1)
-                } else { go (q + 1);
+                } else { if s[q] = '\\' && q + 1 < len { go (q + 2)
+                } else { if s[q] = '<' || s[q] = '\n' { None
+                } else { if s[q] = '>' { Some (q + 1)
+                } else { go (q + 1),
               go (pos + 1)
             } else {
               let /* RT-TODO: local rec fn */ go q depth =
                 if
-                  q >= len || s.[q] = ' ' || s.[q] = '\t'
-                  || s.[q] = '\n'
-                then if q > pos && depth = 0 { Some q } else { None
-                } } else { if s.[q] = '\\' && q + 1 < len { go (q + 2) depth
-                } } else { if s.[q] = '(' { go (q + 1) (depth + 1)
-                } } else { if s.[q] = ')' {
-                  if depth = 0 { None } else { go (q + 1) (depth - 1)
-                } } else { if char_code s.[q] < 0x20 || s.[q] = '<'
-                        || s.[q] = '>'
-                then None
-                } else { go (q + 1) depth;
-              go pos 0;
+                  q >= len || s[q] = ' ' || s[q] = '\t'
+                  || s[q] = '\n'
+                { if q > pos && depth = 0 { Some(q) } else { None }
+                else { if s[q] = '\\' && q + 1 < len { go (q + 2) depth
+                } else { if s[q] = '(' { go (q + 1) (depth + 1)
+                } else { if s[q] = ')' {
+                  if depth == 0 { None } else { go (q + 1) (depth - 1 }
+                else { if char_code s[q] < 0x20 || s[q] = '<'
+                        || s[q] = '>'
+                { None }
+                else { go (q + 1) depth,
+              go pos 0,
           /* whitespace holding at most one line ending */
-          let skip_ws1 pos =
-            let q = ref_skip_ws s pos;
-            if q < len && s.[q] = '\n' { ref_skip_ws s (q + 1)
-            } else { q;
-          let line_clean after =
-            let q = ref_skip_ws s after;
-            q >= len || s.[q] = '\n';
-          let consumed after =
+          let skip_ws1 = |pos|
+            let q = ref_skip_ws s pos,
+            if q < len && s[q] == '\n' { ref_skip_ws s (q + 1)
+            } else { q,
+          let line_clean = |after|
+            let q = ref_skip_ws s after,
+            q >= len || s[q] = '\n',
+          let consumed = |after|
             let /* RT-TODO: local rec fn */ count q acc =
               if q >= after { acc
-              } else { count (q + 1) (if s.[q] = '\n' { acc + 1 } else { acc);
-            count 0 1;
+              } else { count (q + 1) (if s[q] = '\n' { acc + 1 } else { acc),
+            count 0 1,
           (match label_end (indent + 1) { /* RT-TODO: match arms/close */
-           Some close when close + 1 < len && s.[close + 1] = ':' =>                let label =
-                 string_sub s (indent + 1) (close - indent - 1);
+           Some(close) if close + 1 < len && s[close + 1] = ':' =>                let label =
+                 string_sub s (indent + 1) (close - indent - 1),
                if
                  trim label = ""
-                 || (string_length label > 0 && label.[0] = '^')
-               then None
-               } else {
-                 let label_multiline = contains label "\n";
-                 let pos = skip_ws1 (close + 2);
+                 || (string_length label > 0 && label[0] = '^')
+               { None }
+               else {
+                 let label_multiline = contains label "\n",
+                 let pos = skip_ws1 (close + 2),
                  (match dest_end pos { /* RT-TODO: match arms/close */
-                  None => None
-                  Some after =>                       let q = skip_ws1 after;
+                  None => None,
+                  Some(after) =>                       let q = skip_ws1 after,
                       if q < len && q > after
-                         && (s.[q] = '"' || s.[q] = '\''
+                         && (s[q] = '"' || s.[q] = '\''
                             || s.[q] = '(')
                       then
                         (match ref_title_end s q { /* RT-TODO: match arms/close */
@@ -554,9 +554,9 @@ let md = theme.crate::tui_theme::markdown;
                          _ => None)
                       } } else { if label_multiline && line_clean after {
                         Some (consumed after)
-                      } else { None)
+                      } else { None }
            _ => None);
-  let is_para_line line =
+  let is_para_line = |line|
     let t = trim line;
     t != "" && fence_open line = None && heading_level line = None
     && not (is_hr line) && list_item line = None
@@ -574,7 +574,7 @@ let md = theme.crate::tui_theme::markdown;
      (the same lines after a blank line are indented code, as
      par420 established, and a <=3-indent opener still
      interrupts) */
-  let is_para_continuation line =
+  let is_para_continuation = |line|
     (leading_spaces line >= 4 && trim line != "")
     || is_para_line line
     ||
@@ -591,23 +591,23 @@ let md = theme.crate::tui_theme::markdown;
      that is not a destination, it is paragraph text and the
      shortcut conceals ("[a]:" shows "a:", "[a]:\njunk junk"
      joins as one paragraph), not a verbatim definition. */
-  let dest_next_incomplete line rest =
+  let dest_next_incomplete = |line, rest|
     ref_def_state line = `Dest_next
     &&
     match rest { /* RT-TODO: match arms/close */
     next  /* RT-TODO: cons */ +  _ => not (ref_def_continuation `Dest_next next)
     Vec::new() => true;
-  let is_para_line_ctx line rest =
+  let is_para_line_ctx = |line, rest|
     (is_para_line line && ref_def_span (line  /* RT-TODO: cons */ +  rest) = None)
     || dest_next_incomplete line rest;
-  let is_para_continuation_ctx line rest =
+  let is_para_continuation_ctx = |line, rest|
     (is_para_continuation line && ref_def_span (line  /* RT-TODO: cons */ +  rest) = None)
     || dest_next_incomplete line rest;
   /* a GFM table header/delimiter row allows at most 3 spaces of
      indent like the other block openers: a 4+-indented header
      after a paragraph is paragraph text, and a 4+-indented
      delimiter row does not make the line above it a table */
-  let is_table_start line rest =
+  let is_table_start = |line, rest|
     leading_spaces line <= 3 && contains line "|"
     &&
     match rest { /* RT-TODO: match arms/close */
@@ -631,7 +631,7 @@ let md = theme.crate::tui_theme::markdown;
   let refs =
     match refs { /* RT-TODO: match arms/close */
     Some refs => refs
-    None =>         let quote_strip_local line =
+    None =>         let quote_strip_local = |line|
           let indent = leading_spaces line;
           if
             indent > 3 || indent >= string_length line
@@ -647,7 +647,7 @@ let md = theme.crate::tui_theme::markdown;
                  && (rest.[0] = ' ' || rest.[0] = '\t')
                then string_sub rest 1 (string_length rest - 1)
                } else { rest);
-        let strip_containers line =
+        let strip_containers = |line|
           let /* RT-TODO: local rec fn */ go l =
             match quote_strip_local l { /* RT-TODO: match arms/close */
             Some inner => go inner
@@ -657,7 +657,7 @@ let md = theme.crate::tui_theme::markdown;
                 None => l);
           go line;
         /* label of a definition line, index just past ':' */
-        let def_label line =
+        let def_label = |line|
           let indent = leading_spaces line;
           let len = string_length line;
           if indent > 3 || indent >= len || line.[indent] != '[' { None
@@ -677,7 +677,7 @@ let md = theme.crate::tui_theme::markdown;
             _ => None;
         /* destination at [pos] in [s], angle brackets stripped
            and escapes/entities decoded like an inline target */
-        let dest_at s pos =
+        let dest_at = |s, pos|
           match ref_dest_end s pos { /* RT-TODO: match arms/close */
           None => None
           Some after =>               let raw = string_sub s pos (after - pos);
@@ -689,7 +689,7 @@ let md = theme.crate::tui_theme::markdown;
         /* a definition whose label or title spans lines: parse
            label and destination out of the joined chunk
            [ref_def_span] already validated */
-        let parse_span lines count =
+        let parse_span = |lines, count|
           let /* RT-TODO: local rec fn */ take k acc = match _arg { /* RT-TODO: function arms/close */
             l  /* RT-TODO: cons */ +  tl when k > 0 => take (k - 1) (l  /* RT-TODO: cons */ +  acc) tl
             _ => list_rev acc;
@@ -725,7 +725,7 @@ let md = theme.crate::tui_theme::markdown;
                       go (q + 2) depth
                     } } else { if s.[q] = '(' { go (q + 1) (depth + 1)
                     } } else { if s.[q] = ')' {
-                      if depth = 0 { None } else { go (q + 1) (depth - 1)
+                      if depth = 0 { None } else { go (q + 1) (depth - 1 }
                     } } else { if
                       char_code s.[q] < 0x20 || s.[q] = '<'
                       || s.[q] = '>'
@@ -744,7 +744,7 @@ let md = theme.crate::tui_theme::markdown;
         /* (label, destination, lines consumed) for a
            well-formed definition at [line]; [rest] is the
            following container-stripped lines */
-        let parse_def line rest =
+        let parse_def = |line, rest|
           match ref_def_span (line  /* RT-TODO: cons */ +  rest) { /* RT-TODO: match arms/close */
           Some count =>               option_map
                 (|(label, dest)| (label, dest, count))
@@ -780,8 +780,8 @@ let md = theme.crate::tui_theme::markdown;
                         (dest_at next pos)
                   _ => None)
               _ => None);
-        let mut collected = Vec::new();
-        let add label dest =
+        let mut = |collected| Vec::new();
+        let add = |label, dest|
           let key = normalize_ref_label label;
           if key != "" && not (list_mem_assoc key collected) {
             collected = (key, dest)  /* RT-TODO: cons */ +  collected;
@@ -802,3 +802,6 @@ let md = theme.crate::tui_theme::markdown;
                      if fence_in_container { stripped } else { raw;
 
 /* RT-TODO: markdown_lines continues in next part */
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

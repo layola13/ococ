@@ -12,17 +12,22 @@
    dialog.select.prev up/ctrl+p, next down/ctrl+n, pageup/pagedown,
    home/end, submit return), config/index.tsx (new-designs on
    unless turned off, so search-in-title is the default look). */
-pub type Kind = Commands | Model | Agent | Sessions;
+pub enum Kind {
+    Commands,
+    Model,
+    Agent,
+    Sessions,
+}
 pub struct Item {
     pub value: String,
     pub title: String,
     pub description: Option<String>,
-    pub description_spans: (String , crate::tui_theme::Option<color>) Option<list>,
-    /* RT-TODO: field /* ui/select.rs description spans with per-span colors
+    pub description_spans: Option<Vec<(String , Option<crate::tui_theme::Color>)>>,
+    /* RT-TODO: field / * ui/select.rs description spans with per-span colors
          (automations columns); None = plain description */
-  no_truncate : bool */
-    /* RT-TODO: field /* ui/select.rs option.truncate = None: title not cut to 61 */
-  search_description : string option */
+  pub no_truncate: bool,
+    /* RT-TODO: field / * ui/select.rs option.truncate = None: title not cut to 61 */
+  pub search_description: String option,
     pub footer: Option<String>,
     pub search_footer: Option<String>,
     pub category: Option<String>,
@@ -30,86 +35,86 @@ pub struct Item {
     pub current: bool,
     pub disabled: bool,
     pub suggested: bool,
-    pub footer_fg: crate::tui_theme::Option<color>,
-    /* RT-TODO: field /* ui/select.rs footer_fg: the footer's own color, kept on
+    pub footer_fg: Option<crate::tui_theme::Color>,
+    /* RT-TODO: field / * ui/select.rs footer_fg: the footer's own color, kept on
          the highlighted row too (favorite marker, automation
          tone); footer_color below drops on the active row */
-  footer_danger : bool */
-    /* RT-TODO: field /* footerColor = feedback error (usage limits) */
-  footer_selected_only : bool */
-    /* RT-TODO: field /* usage model rows: footer on selected only */
-  details : string list */
-    /* RT-TODO: field /* muted lines under the row */
-  detail : string option */
-    /* RT-TODO: field /* reserved detail area below the list */
-  gutter : string option */
-    /* RT-TODO: field /* marker cell glyph (connect check) */
-  footer_warning : bool */
-    /* RT-TODO: field /* footerColor = feedback warning */
-  footer_success : bool */
-    /* RT-TODO: field /* footerColor = feedback success (mcp connected) */
-  footer_info : bool */
-    /* RT-TODO: field /* footerColor = feedback info (plugins update available) */
-  footer_bold : bool */
-    /* RT-TODO: field /* footer span TextAttributes.BOLD (mcp connected) */
-  footer_overhang : int */
-    /* RT-TODO: field /* footerOverhang: cells into right padding */
-  row_bg : Tui_theme.color option */
-    /* RT-TODO: field /* activeBackground override */
-  row_fg : Tui_theme.color option */
-    /* RT-TODO: field /* activeColor override */
-  search_category : string option */
-    /* RT-TODO: field /* dialog-model search key: provider/Free */
-  free : bool */
-    /* RT-TODO: field /* model-options isFreeModel, search re-sort */
-  favorite_priority : bool */
-    /* RT-TODO: field /* dialog-model favoritesAtOpen snapshot: search priority
+  pub footer_danger: bool,
+    /* RT-TODO: field / * footerColor = feedback error (usage limits) */
+  pub footer_selected_only: bool,
+    /* RT-TODO: field / * usage model rows: footer on selected only */
+  pub details: String list,
+    /* RT-TODO: field / * muted lines under the row */
+  pub detail: String option,
+    /* RT-TODO: field / * reserved detail area below the list */
+  pub gutter: String option,
+    /* RT-TODO: field / * marker cell glyph (connect check) */
+  pub footer_warning: bool,
+    /* RT-TODO: field / * footerColor = feedback warning */
+  pub footer_success: bool,
+    /* RT-TODO: field / * footerColor = feedback success (mcp connected) */
+  pub footer_info: bool,
+    /* RT-TODO: field / * footerColor = feedback info (plugins update available) */
+  pub footer_bold: bool,
+    /* RT-TODO: field / * footer span TextAttributes.BOLD (mcp connected) */
+  pub footer_overhang: i64,
+    /* RT-TODO: field / * footerOverhang: cells into right padding */
+  pub row_bg: Tui_theme.color option,
+    /* RT-TODO: field / * activeBackground override */
+  pub row_fg: Tui_theme.color option,
+    /* RT-TODO: field / * activeColor override */
+  pub search_category: String option,
+    /* RT-TODO: field / * dialog-model search key: provider/Free */
+  pub free: bool,
+    /* RT-TODO: field / * model-options isFreeModel, search re-sort */
+  pub favorite_priority: bool,
+    /* RT-TODO: field / * dialog-model favoritesAtOpen snapshot: search priority
          does not change when ctrl+f toggles a favorite in place */
-  recent_rank : int option */
-    /* RT-TODO: field /* dialogs/model.rs Row.recent: search tier tie-break */
-  order_rank : int option */
-    /* RT-TODO: field /* dialogs/model.rs catalog position: final search tie-break */
-  model_variants : string list */
-    /* RT-TODO: field /* dialogs/model.rs Row.variants: variant ids a search word
+  pub recent_rank: Option<I64>,
+    /* RT-TODO: field / * dialogs/model.rs Row.recent: search tier tie-break */
+  pub order_rank: Option<I64>,
+    /* RT-TODO: field / * dialogs/model.rs catalog position: final search tie-break */
+  pub model_variants: String list,
+    /* RT-TODO: field / * dialogs/model.rs Row.variants: variant ids a search word
          can name (`astra high`) */
-  picked_variant : string option */
-    /* RT-TODO: field /* dialogs/model.rs Catalog.picked: the variant this search
+  pub picked_variant: String option,
+    /* RT-TODO: field / * dialogs/model.rs Catalog.picked: the variant this search
          result's Enter sets with the model */
-  model_hidden : string option */
-    /* RT-TODO: field /* dialogs/model.rs collapsed: an older version hidden under
+  pub model_hidden: String option,
+    /* RT-TODO: field / * dialogs/model.rs collapsed: an older version hidden under
          its group's `+N more` row until the group expands;
          the value is the group category */
-  model_more : string option */
-    /* RT-TODO: field /* dialogs/model.rs collapsed: the muted `+N more` row of
+  pub model_more: String option,
+    /* RT-TODO: field / * dialogs/model.rs collapsed: the muted `+N more` row of
          this group category; Enter expands the group */
-  model_pinned : bool */
-    /* RT-TODO: field /* dialogs/model.rs section(): a Favorites/Recent copy, as
+  pub model_pinned: bool,
+    /* RT-TODO: field / * dialogs/model.rs section(): a Favorites/Recent copy, as
          opposed to the catalog row -- a provider literally named
          "Favorites" or "Recent" still searches */
-  model_identity : (string * string) option */
-    /* RT-TODO: field /* dialogs/model.rs Row.value is a Model struct: the search
+  pub model_identity: (String * String) option,
+    /* RT-TODO: field / * dialogs/model.rs Row.value is a Model struct: the search
          keys and tier read provider_id/model_id as fields, so a
          provider id holding "/" does not split into the model id
          the way the joined row value would */
-  title_muted : bool */
-    /* RT-TODO: field /* ui/select.rs title spans in text.muted (the `+N more` row) */
-  title_width : int option */
-    /* RT-TODO: field /* ui/select.rs SelectOption.title_width: shown_title cut */
-  truncate_left : bool */
-    /* RT-TODO: field /* ui/select.rs Truncate::Left (worktree paths keep the tail) */
-  title_spans : (string * Tui_theme.color option) list  */
-    /* RT-TODO: field /* ui/select.rs SelectOption.title_spans: when present they
+  pub title_muted: bool,
+    /* RT-TODO: field / * ui/select.rs title spans in text.muted (the `+N more` row) */
+  pub title_width: Option<I64>,
+    /* RT-TODO: field / * ui/select.rs SelectOption.title_width: shown_title cut */
+  pub truncate_left: bool,
+    /* RT-TODO: field / * ui/select.rs Truncate::Left (worktree paths keep the tail) */
+  pub title_spans: (String * Tui_theme.color option) list,
+    /* RT-TODO: field / * ui/select.rs SelectOption.title_spans: when present they
          replace the shown title wholesale -- no title_width cut
          (the row clips overflow instead), their own breaks count
          for the row height, and a span's own color stays on the
          highlighted row (worktrees deleting/removing rows and the
          muted subdirectory suffix) */
-  choice_footer : bool */
-    /* RT-TODO: field /* ui/select.rs SelectOption.choice: the footer is a choice
+  pub choice_footer: bool,
+    /* RT-TODO: field / * ui/select.rs SelectOption.choice: the footer is a choice
          value, whose line breaks never count for the row height
-         (settings/export rows) */ */
+         (settings/export rows) */
 }
-pub fn make_item(description: _, description_spans: _, no_truncate: _, false: _, search_description: _, footer: _, search_footer: _, category: _, search_text: _, current: _, disabled: _, suggested: _, footer_fg: _, footer_danger: _, footer_selected_only: _, details: _, detail: _, gutter: _, footer_warning: _, footer_success: _, footer_bold: _, footer_info: _, footer_overhang: _, row_bg: _, row_fg: _, search_category: _, free: _, favorite_priority: _, recent_rank: _, order_rank: _, model_variants: _, picked_variant: _, model_hidden: _, model_more: _, model_pinned: _, model_identity: _, title_muted: _, title_width: _, truncate_left: _, title_spans: _, choice_footer: _, value: _, title: _) /* RT-TODO: labelled/optional params */ {
+pub fn make_item<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36, T37, T38, T39, T40, T41, T42>(description: T0, description_spans: T1, no_truncate: T2, false_arg3: T3, search_description: T4, footer: T5, search_footer: T6, category: T7, search_text: T8, current: T9, disabled: T10, suggested: T11, footer_fg: T12, footer_danger: T13, footer_selected_only: T14, details: T15, detail: T16, gutter: T17, footer_warning: T18, footer_success: T19, footer_bold: T20, footer_info: T21, footer_overhang: T22, row_bg: T23, row_fg: T24, search_category: T25, free: T26, favorite_priority: T27, recent_rank: T28, order_rank: T29, model_variants: T30, picked_variant: T31, model_hidden: T32, model_more: T33, model_pinned: T34, model_identity: T35, title_muted: T36, title_width: T37, truncate_left: T38, title_spans: T39, choice_footer: T40, value: T41, title: T42) /* RT-TODO: labelled/optional params */ {
 {
     value;
     title;
@@ -153,184 +158,175 @@ pub fn make_item(description: _, description_spans: _, no_truncate: _, false: _,
     truncate_left;
     title_spans;
     choice_footer;
-  }
+}}
+pub enum Size {
+    Medium,
+    Large,
+    Xlarge,
 }
-pub type Size = Medium | Large | Xlarge
-
-/* ui/dialog.tsx dialogWidth */;
+/* ui/dialog.tsx dialogWidth */
 pub fn dialog_width() {
 match _arg { /* RT-TODO: function arms/close */ Medium => 60 | Large => 88 | Xlarge => 116
-}
+}}
 pub fn dialog_inset() {
 3
 }
 pub fn dialog_list_inset() {
 dialog_inset + 1
 }
-pub type State = {
-  kind : kind;
-  title : String;
-  title_placeholder : String;
-  options : Vec<item>;
-  filter : String;
-  selected : i64;
-  current : Option<String>;
-  current_identity : (String , String) option;
-      /* dialogs/model.rs Row.value is a Model struct, not the
+pub struct State {
+    pub kind: Kind,
+    pub title: String,
+    pub title_placeholder: String,
+    pub options: Vec<Item>,
+    pub filter: String,
+    pub selected: i64,
+    pub current: Option<String>,
+    pub current_identity: Option<(String , String)>,
+    // RT-TODO: record field /* dialogs/model.rs Row.value is a Model struct, not the
          joined "provider/model" string: when the current model
          is known as a pair, focus, the current marker and the
          filter-clear reselection compare the pair, so "a/b"+"c"
          and "a"+"b/c" (one joined value) stay distinct rows.
          [current] still carries the joined spelling for the
-         generic string paths */
-  flat : bool;
-  filter_threshold : f64;
-  size : size;
-  footer_actions : (String , String) list; /* title, key label */
-  footer_secondary : i64; /* leading actions on the left (selection none) */
-  navigated : bool; /* false until move/filter: initial current centered */
-  move_fired : bool; /* ui/select.rs move_index ran on the last step:
-                        on_move fires even when the row does not change
+         generic string paths */   flat : bool
+    pub filter_threshold: f64,
+    pub size: Size,
+    pub footer_actions: Vec<(String , String)>,
+    // RT-TODO: record field /* title, key label */   footer_secondary : i64
+    // RT-TODO: record field /* leading actions on the left (selection none) */   navigated : bool
+    // RT-TODO: record field /* false until move/filter: initial current centered */   move_fired : bool
+    // RT-TODO: record field /* ui/select.rs move_index ran on the last step:
+                        on_move fires even when the row does !change
                         (single-row wrap, home at the top, filter to
-                        the same first row), so delete confirms disarm */
-  scroll_offset : i64; /* scrollbox view offset, in entry rows */
-  scroll_reveal : bool; /* home/end and options refreshes reveal the
+                        the same first row), so delete confirms disarm */   scroll_offset : i64
+    // RT-TODO: record field /* scrollbox view offset, in entry rows */   scroll_reveal : bool
+    // RT-TODO: record field /* home/end and options refreshes reveal the
                            selection minimally; wheel/hover scroll
-                           the view alone */
-  scroll_center : bool; /* dialog-select.tsx move/moveSection and the
+                           the view alone */   scroll_center : bool
+    // RT-TODO: record field /* dialog-select.tsx move/moveSection and the
                            filter effect scrollToSelection(center=true):
                            the selected row stays mid-list (clamped);
-                           sync_scroll consumes it into scroll_offset */
-  selection_memory :
-    (String , Option<String> , (String , String) option) option;
-      /* ui/select.rs State.selection: the last row move_index
+                           sync_scroll consumes it into scroll_offset */   selection_memory :     (String , Option<String> , Option<(String , String)>) option
+    // RT-TODO: record field /* ui/select.rs State.selection: the last row move_index
          landed on, by value and category (and, for model rows,
          by the provider/model pair, since the joined value can
          name two models). A filter with no match
          leaves it standing (the selected index stands too), so
          clearing the filter keeps that row by value under
          preserveSelection / a focus target instead of clamping
-         the index of a list that showed nothing */
-  description : Option<String>; /* muted line under the title */
-  search_in_title : bool;
-  render_filter : bool;
-  mask_filter : bool; /* secret prompt: fixed-length stars */
-  multiline_filter : bool; /* prompt textbox: one entry per line */
-  filter_cursor : i64; /* prompt edit cursor, byte offset */
-  body_scroll : i64; /* alert/confirm body scroll, lines */
-  locked : bool; /* ui/select.rs locked: no move/submit/filter/action */
-  empty_view : Option<String>; /* replaces "No items available" */
-  no_match_view : Option<String>; /* replaces "No results found" */
-  empty_error : bool; /* empty view in feedback-error color */
-  skip_filter : bool; /* DialogSelect skipFilter: caller searches */
-  focus_current : bool; /* DialogSelect focusCurrent (default true):
-                           clearing the filter reselects current */
-  focus_target : Option<String>; /* ui/select.rs focusTarget:
+         the index of a list that showed nothing */   description : Option<String>
+    // RT-TODO: record field /* muted line under the title */   search_in_title : bool
+    pub render_filter: bool,
+    pub mask_filter: bool,
+    // RT-TODO: record field /* secret prompt: fixed-length stars */   multiline_filter : bool
+    // RT-TODO: record field /* prompt textbox: one entry per line */   filter_cursor : i64
+    // RT-TODO: record field /* prompt edit cursor, byte offset */   body_scroll : i64
+    // RT-TODO: record field /* alert/confirm body scroll, lines */   locked : bool
+    // RT-TODO: record field /* ui/select.rs locked: no move/submit/filter/action */   empty_view : Option<String>
+    // RT-TODO: record field /* replaces "No items available" */   no_match_view : Option<String>
+    // RT-TODO: record field /* replaces "No results found" */   empty_error : bool
+    // RT-TODO: record field /* empty view in feedback-error color */   skip_filter : bool
+    // RT-TODO: record field /* DialogSelect skipFilter: caller searches */   focus_current : bool
+    // RT-TODO: record field /* DialogSelect focusCurrent (default true):
+                           clearing the filter reselects current */   focus_target : Option<String>
+    // RT-TODO: record field /* ui/select.rs focusTarget:
                            selected on open and when the filter
-                           clears, without the current marker */
-  preserve_selection : bool; /* ui/select.rs preserveSelection:
+                           clears, without the current marker */   preserve_selection : bool
+    // RT-TODO: record field /* ui/select.rs preserveSelection:
                            an options refresh / filter clear keeps
-                           the selected row by value */
-  section_navigation : bool; /* DialogSelect sectionNavigation:
-                                alt+up/down jump between categories */
-  buttons : Vec<String>; /* DialogButtons row, active = selected */
-  footer_text : Option<String>; /* muted footer line */
-  hide_list : bool; /* alert/confirm/prompt body, no select list */
-  centered : bool; /* ui/dialog.tsx centered: justifyContent center */
-  clipped_description_detail : bool; /* DialogSelect
+                           the selected row by value */   section_navigation : bool
+    // RT-TODO: record field /* DialogSelect sectionNavigation:
+                                alt+up/down jump between categories */   buttons : Vec<String>
+    // RT-TODO: record field /* DialogButtons row, active = selected */   footer_text : Option<String>
+    // RT-TODO: record field /* muted footer line */   hide_list : bool
+    // RT-TODO: record field /* alert/confirm/prompt body, no select list */   centered : bool
+    // RT-TODO: record field /* ui/dialog.tsx centered: justifyContent center */   clipped_description_detail : bool
+    // RT-TODO: record field /* DialogSelect
     clippedDescriptionDetail: a selected row whose description
-    clips on the row shows it in the detail area */
-  fit : bool; /* ui/dialog.tsx fit: raise top gap, then tight */
-  new_designs : bool; /* config useNewDesigns: on unless turned off */
-  model_expanded : Vec<String>;
-      /* dialogs/model.rs Catalog.expanded: model groups whose
-         older versions show; kept while the dialog is open */
-  free_models : bool;
-      /* dialogs/free_models.rs: the no-connection picker, whose
-         search reads titles only; not the title text, which the
-         i18n catalog translates */
-  model_favorites_at_open : (String , String) Option<list>;
-      /* dialogs/model.rs favorites_at_open (cx.keep) and
+    clips on the row shows it in the detail area */   fit : bool
+    // RT-TODO: record field /* ui/dialog.tsx fit: raise top gap, then tight */   new_designs : bool
+    // RT-TODO: record field /* config useNewDesigns: on unless turned off */   model_expanded : Vec<String>
+    // RT-TODO: record field /* dialogs/model.rs Catalog.expanded: model groups whose
+         older versions show; kept while the dialog is open */   free_models : bool
+    // RT-TODO: record field /* dialogs/free_models.rs: the no-connection picker, whose
+         search reads titles only; !the title text, which the
+         i18n catalog translates */   model_favorites_at_open : Option<Vec<(String , String)>>
+    // RT-TODO: record field /* dialogs/model.rs favorites_at_open (cx.keep) and
          dialogs/free_models.rs favorites: favoriting does not
          reorder the list until the dialog is reopened, so a
          refresh rebuild keeps the Favorites section, the Recent
          exclusion, the search priority and the free-model order
          of the open-time snapshot; the marker and footer title
          still read the current favorites. None on non-model
-         dialogs; Some [] is a real empty snapshot */
-  model_recent_at_open : (String , String) Option<list>;
-      /* dialogs/free_models.rs recent: the free picker's recent
+         dialogs; Some([]) is a real empty snapshot */   model_recent_at_open : Option<Vec<(String , String)>>
+    // RT-TODO: record field /* dialogs/free_models.rs recent: the free picker's recent
          order is also captured at open (the connected catalog
-         re-reads recents on every rebuild) */
-  empty_spinner : bool;
-      /* dialogs/model.rs empty view while discovering: a spinner
+         re-reads recents on every rebuild) */   empty_spinner : bool
+    // RT-TODO: record field /* dialogs/model.rs empty view while discovering: a spinner
          glyph and gap before the empty text (motion/spinner.rs),
-         never on the no-match text */
-  connect_active_accounts : Vec<String>;
-      /* dialogs/integration build_manage built.1: the
+         never on the no-match text */   connect_active_accounts : Vec<String>
+    // RT-TODO: record field /* dialogs/integration build_manage built.1: the
          active_accounts list (first credential id per member,
          duplicates kept) as it stood when the manage-accounts
          dialog was built. A catalog change refreshes in place
          while it stands and reopens when it changes; the rows'
          current markers cannot stand in for it, since a
          duplicate row carrying an active id is marked too.
-         Empty on other dialogs. */
-  theme : crate::tui_theme::TuiTheme;
-  color_enabled : bool;
-}
-
-/* dialog-select.tsx: flat is the grouped order (categories in
+         Empty on other dialogs. */   theme : crate::tui_theme::TuiTheme
+    pub color_enabled: bool,
+}/* dialog-select.tsx: flat is the grouped order (categories in
    first-seen order, items keep order within a category); the
    selected index addresses that order, and disabled options are
-   already removed. */;
-pub fn group_order(items: _) {
-let mut order = Vec::new();
-  let table : (string, item list ref) hashtbl_t = hashtbl_create 64;
+   already removed. */
+pub fn group_order<T0>(items: T0) {
+let mut = |order| Vec::new();
+  let table : std::collections::HashMap<String, item list ref> = hashtbl_create 64;
   list_iter
-    (|(item : item)|       let category = option_value item.category ~default:"";
+    (|(item : item)|       let category = option_value item.category "";
       match hashtbl_find_opt table category { /* RT-TODO: match arms/close */
-      Some items => items = item  /* RT-TODO: cons */ +  items
+      Some(items) => items = item  /* RT-TODO: cons */ +  items,
       None =>           order = category  /* RT-TODO: cons */ +  order;
           hashtbl_add table category (ref [ item ]))
     items;
   list_rev order
-  > list_concat_map (|category|          list_rev !(hashtbl_find table category))
+  list_concat_map (|category|          list_rev !(hashtbl_find table category))
 
 /* dialogs/model.rs collapsed: without a search, a group's older
    versions hide under its `+N more` row until the group expands;
    expanding drops the `+N more` row and lists them in place. */
-}
-pub fn model_collapsed_visible(expanded: _, items: _) {
+}}
+pub fn model_collapsed_visible<T0, T1>(expanded: T0, items: T1) {
 list_filter
     (|(item : item)|       match item.model_hidden { /* RT-TODO: match arms/close */
-      Some category => list_mem category expanded
+      Some(category) => list_mem category expanded,
       None => (
           match item.model_more { /* RT-TODO: match arms/close */
-          Some category => not (list_mem category expanded)
+          Some(category) => !(list_mem category expanded),
           None => true))
     items
-}
-pub fn create(flat: _, false: _, filter_threshold: _, current: _, current_identity: _, size: _, edium: _, footer_actions: _, footer_secondary: _, description: _, search_in_title: _, render_filter: _, true: _, empty_view: _, no_match_view: _, empty_error: _, skip_filter: _, focus_current: _, focus_target: _, preserve_selection: _, section_navigation: _, locked: _, mask_filter: _, multiline_filter: _, buttons: _, footer_text: _, hide_list: _, centered: _, fit: _, clipped_description_detail: _, new_designs: _, model_expanded: _, free_models: _, model_favorites_at_open: _, model_recent_at_open: _, empty_spinner: _, connect_active_accounts: _, theme: _, ui_theme: _, default: _, color_enabled: _, kind: _, title: _, title_placeholder: _, options: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36, T37, T38, T39, T40, T41, T42, T43, T44>(flat: T0, false_arg1: T1, filter_threshold: T2, current: T3, current_identity: T4, size: T5, edium: T6, footer_actions: T7, footer_secondary: T8, description: T9, search_in_title: T10, render_filter: T11, true_arg12: T12, empty_view: T13, no_match_view: T14, empty_error: T15, skip_filter: T16, focus_current: T17, focus_target: T18, preserve_selection: T19, section_navigation: T20, locked: T21, mask_filter: T22, multiline_filter: T23, buttons: T24, footer_text: T25, hide_list: T26, centered: T27, fit: T28, clipped_description_detail: T29, new_designs: T30, model_expanded: T31, free_models: T32, model_favorites_at_open: T33, model_recent_at_open: T34, empty_spinner: T35, connect_active_accounts: T36, theme: T37, ui_theme: T38, default: T39, color_enabled: T40, kind: T41, title: T42, title_placeholder: T43, options: T44) /* RT-TODO: labelled/optional params */ {
 let selected =
-    if not focus_current { 0
+    if !focus_current { 0
     } else {
       let visible =
         group_order
           (model_collapsed_visible model_expanded
-             (list_filter (|item| not item.disabled) options));
+             (list_filter (|item| !item.disabled) options));
       let /* RT-TODO: local rec fn */ find matches index = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => 0
+        Vec::new() => 0,
         item  /* RT-TODO: cons */ +  rest =>             if matches item { index } else { find matches (index + 1) rest;
       match focus_target { /* RT-TODO: match arms/close */
-      Some value => find (|item| item.value = value) 0 visible
+      Some(value) => find (|item| item.value = value) 0 visible,
       None => (
           match current_identity { /* RT-TODO: match arms/close */
-          Some identity =>               find (|item| item.model_identity = Some identity) 0
+          Some(identity) =>               find (|item| item.model_identity = Some(identity)) 0
                 visible
           None => (
               match current { /* RT-TODO: match arms/close */
-              None => 0
-              Some value =>                   find (|item| item.value = value) 0 visible));
+              None => 0,
+              Some(value) =>                   find (|item| item.value = value) 0 visible));
   {
     kind;
     title;
@@ -382,29 +378,29 @@ let selected =
     connect_active_accounts;
     theme;
     color_enabled;
-  }
+}
 
 /* --- fuzzy filtering (dialog-select.tsx: fuzzysort.go over
    title/category/searchText, scoreFn title*2 + category +
    searchText, threshold filterThreshold; needle lowercased). --- */
-}
-pub fn fuzzy_score(needle: _, haystack: _) {
+}}}}}}}
+pub fn fuzzy_score<T0, T1>(needle: T0, haystack: T1) {
 crate::fuzzy::single_score needle haystack
 }
-pub fn visible_scored(needle: _, threshold: _, items: _) {
+pub fn visible_scored<T0, T1, T2>(needle: T0, threshold: T1, items: T2) {
 let arr = array_of_list items;
-  crate::fuzzy::go ~threshold
-    ~keys:(|(item : item)|       [ Some item.title; item.category; Some item.search_text ])
-    ~score_fn:(|scores _combined _index|       match scores { /* RT-TODO: match arms/close */
-      [ title; category; search ] => (title * 2.0) + category + search
+  crate::fuzzy::go threshold
+    (|(item : item)|       [ Some(item).title, item.category, Some(item).search_text ])
+    (|scores _combined _index|       match scores { /* RT-TODO: match arms/close */
+      [ title, category, search ] => (title * 2.0) + category + search,
       _ => 0.0)
     (string_lowercase_ascii needle) items
-  > list_map (|i| arr.(i))
+  list_map (|i| arr[i])
 
 /* command-palette.tsx: no filter shows Suggested first (duplicated),
    then all commands grouped; filtering flattens. */
-}
-pub fn is_setting_option(item: _) {
+}}
+pub fn is_setting_option<T0>(item: T0) {
 string_length item.value > 8 && string_sub item.value 0 8 = "setting:"
 
 /* dialogs/model.rs tier/unversioned read Rust
@@ -425,13 +421,13 @@ string_length item.value > 8 && string_sub item.value 0 8 = "setting:"
    the vertical presentation forms are punctuation and do
    not. */
 }
-pub fn is_unicode_alphanumeric(cp: _) {
+pub fn is_unicode_alphanumeric<T0>(cp: T0) {
 (cp >= 0x30 && cp <= 0x39)
   || (cp >= 0x41 && cp <= 0x5A)
   || (cp >= 0x61 && cp <= 0x7A)
   || list_mem cp
-       [ 0xB2; 0xB3; 0xB9; 0xBC; 0xBD; 0xBE; 0x2070; 0x2071; 0x207F; 0x24EA;
-         0x2102; 0x2107; 0x2115; 0x2124; 0x2126; 0x2128; 0x214E; 0x2E2F ]
+       [ 0xB2, 0xB3, 0xB9, 0xBC, 0xBD, 0xBE, 0x2070, 0x2071, 0x207F, 0x24EA,
+         0x2102, 0x2107, 0x2115, 0x2124, 0x2126, 0x2128, 0x214E, 0x2E2F ]
   || (cp >= 0x2074 && cp <= 0x2079)
   || (cp >= 0x2080 && cp <= 0x2089)
   || (cp >= 0x2090 && cp <= 0x209C)
@@ -481,80 +477,81 @@ pub fn is_unicode_alphanumeric(cp: _) {
    directory basenames through it, so a Windows directory does
    not label its row with the whole path. */
 }
-pub fn basename_of_path(windows: _, path: _) /* RT-TODO: labelled/optional params */ {
-let is_sep c = c = '/' || (windows && c = '\\');
+pub fn basename_of_path<T0, T1>(windows: T0, path: T1) /* RT-TODO: labelled/optional params */ {
+let is_sep = |c| c = '/' || (windows && c = '\\');
   let path =
     if
       windows && string_length path >= 2
-      && ((path.[0] >= 'a' && path.[0] <= 'z')
-         || (path.[0] >= 'A' && path.[0] <= 'Z'))
-      && path.[1] = ':'
-    then string_sub path 2 (string_length path - 2)
-    } else { path;
-  let mut stop = (string_length path);
-  while stop > 0 && is_sep path.[stop - 1] {
+      && ((path[0] >= 'a' && path[0] <= 'z')
+         || (path[0] >= 'A' && path[0] <= 'Z'))
+      && path[1] = ':'
+    { string_sub path 2 (string_length path - 2) }
+    else { path;
+  let mut = |stop| (string_length path);
+  while stop > 0 && is_sep path[stop - 1] {
     stop -= 1
   };
-  if stop = 0 { ""
+  if stop == 0 { ""
   } else {
     let /* RT-TODO: local rec fn */ rindex index =
       if index < 0 { None
-      } } else { if is_sep path.[index] { Some index
+      } else { if is_sep path[index] { Some(index)
       } else { rindex (index - 1);
     match rindex (stop - 1) { /* RT-TODO: match arms/close */
-    Some index => string_sub path (index + 1) (stop - index - 1)
+    Some(index) => string_sub path (index + 1) (stop - index - 1),
     None => string_sub path 0 stop
 
 /* Rust str::eq_ignore_ascii_case: ASCII letters fold, every
    other byte must match exactly (UTF-8 continuation bytes are
    never ASCII, so bytewise is charwise) */
+}}}}}
 }
-pub fn eq_ignore_ascii_case(a: _, b: _) {
+pub fn eq_ignore_ascii_case<T0, T1>(a: T0, b: T1) {
 string_length a = string_length b
   &&
   let /* RT-TODO: local rec fn */ go i =
     i >= string_length a
-    || (char_lowercase_ascii a.[i] = char_lowercase_ascii b.[i]
+    || (char_lowercase_ascii a[i] = char_lowercase_ascii b[i]
        && go (i + 1));
   go 0
 }
-pub fn visible_options_uncached(state: _) {
-let enabled = list_filter (|item| not item.disabled) state.options;
-  let ordered items =
+pub fn visible_options_uncached<T0>(state: T0) {
+let enabled = list_filter (|item| !item.disabled) state.options;
+  let ordered = |items|
     if state.flat && state.filter != "" { items } else { group_order items;
-  if state.skip_filter || not state.render_filter { ordered enabled
-  } } else { if state.filter = "" {
+  if state.skip_filter || !state.render_filter { ordered enabled
+  } else { if state.filter = "" {
     ordered
       (
     match state.kind { /* RT-TODO: match arms/close */
-    Commands =>         let rank item =
+    Commands =>         let rank = |item|
           match item.value { /* RT-TODO: match arms/close */
-          "session.list" => 0
-          "session.new" => 1
-          "model.list" => 2
-          "provider.connect" => 3
-          "opencode.settings" => 4
+          "session.list" => 0,
+          "session.new" => 1,
+          "model.list" => 2,
+          "provider.connect" => 3,
+          "opencode.settings" => 4,
           _ => 5;
         let suggested =
           enabled
-          > list_filter (|item| item.suggested)
-          > list_stable_sort (|a b| compare (rank a) (rank b))
-          > list_map (|item|                  {
+          list_filter (|item| item.suggested)
+          list_stable_sort (|a b| compare (rank a) (rank b))
+          list_map (|item|                  {
                    item with
                    value = "suggested:" + item.value;
-                   category = Some "Suggested";
+                   category = Some("Suggested");
                  });
         suggested
         + list_filter
-            (|item|               (not (is_setting_option item))
+            (|item|               (!(is_setting_option item))
               && not
                    (item.category = Some (crate::i18n::tr "Session")
                    && string_length item.value > 8
                    && string_sub item.value 0 8 = "session:"))
             enabled
-    Model => model_collapsed_visible state.model_expanded enabled
+    Model => model_collapsed_visible state.model_expanded enabled,
     Agent | Sessions => enabled)
-  } } else { if state.kind = Model {
+  } else { if state.kind = Model {
     /* dialogs/model.rs Catalog::search/options: needle trimmed;
        empty needle is the unfiltered sections. Search runs over
        the provider rows once (Favorites/Recent copies do not
@@ -570,7 +567,7 @@ let enabled = list_filter (|item| not item.disabled) state.options;
        a whitespace-only query lists the sections collapsed, with
        the provider inline (search description/footer) */
     let needle = crate::fuzzy::trim_rust state.filter;
-    if needle = "" {
+    if needle == "" {
       ordered (model_collapsed_visible state.model_expanded enabled)
     } else {
       let free_dialog = state.free_models;
@@ -583,32 +580,32 @@ let enabled = list_filter (|item| not item.disabled) state.options;
              search), the `+N more` rows are not models, and a
              search lists every version, collapsed or not */
           list_filter
-            (|item| item.model_more = None && not item.model_pinned)
+            (|item| item.model_more = None && !item.model_pinned)
             enabled;
       let arr = array_of_list rows;
       let split_value (item : item) =
         match item.model_identity { /* RT-TODO: match arms/close */
-        Some identity => identity
+        Some(identity) => identity,
         None => (
             match string_index_opt item.value '/' { /* RT-TODO: match arms/close */
-            Some i =>                 ( string_sub item.value 0 i,
+            Some(i) =>                 ( string_sub item.value 0 i,
                   string_sub item.value (i + 1)
                     (string_length item.value - i - 1) )
             None => ("", item.value));
-      let provider_name item =
-        option_value item.search_description ~default:"";
-      let keys item =
+      let provider_name = |item|
+        option_value item.search_description "";
+      let keys = |item|
         let provider_id, model_id = split_value item;
         [
-          Some item.title;
+          Some(item).title,
           (match item.search_category { /* RT-TODO: match arms/close */
-           Some _ as category => category
-           None => item.search_description);
-          Some model_id;
-          Some provider_id;
+           Some _ as category => category,
+           None => item.search_description),
+          Some(model_id),
+          Some(provider_id),
         ];
-      let go search score_fn =
-        crate::fuzzy::go ~threshold:0.0 ~keys ~score_fn
+      let go = |search, score_fn|
+        crate::fuzzy::go 0.0 keys score_fn
           (string_lowercase_ascii search) rows;
       let matches, picked =
         if free_dialog {
@@ -618,31 +615,31 @@ let enabled = list_filter (|item| not item.disabled) state.options;
              favorites-at-open first (stable). Recent order does
              not rank a search. */
           let scores = array_make (list_length rows) 0.0;
-          ( crate::fuzzy::go ~threshold:0.0
-              ~keys:(|(item : item)| [ Some item.title ])
-              ~score_fn:(|key_scores _combined index|                 match key_scores { /* RT-TODO: match arms/close */
-                [ score ] =>                     scores.(index) = score;
+          ( crate::fuzzy::go 0.0
+              (|(item : item)| [ Some(item).title ])
+              (|key_scores _combined index|                 match key_scores { /* RT-TODO: match arms/close */
+                [ score ] =>                     scores[index] = score;
                     score
                 _ => 0.0)
               (string_lowercase_ascii needle) rows
-            > list_sort (|a b|                    match
+            list_sort (|a b|                    match
                      compare
-                       (not arr.(a).favorite_priority)
-                       (not arr.(b).favorite_priority)
+                       (!arr[a].favorite_priority)
+                       (!arr[b].favorite_priority)
                    with
                    0 => (
-                       match compare scores.(b) scores.(a) { /* RT-TODO: match arms/close */
+                       match compare scores[b] scores[a] { /* RT-TODO: match arms/close */
                        0 =>                            compare
-                             (option_value arr.(a).order_rank ~default:a)
-                             (option_value arr.(b).order_rank ~default:b)
-                       other => other)
+                             (option_value arr[a].order_rank a)
+                             (option_value arr[b].order_rank b)
+                       other => other),
                    other => other),
             None )
         } else {
-          let search_found needle =
+          let search_found = |needle|
             match string_index_opt needle '/' { /* RT-TODO: match arms/close */
-            None =>                 go needle (|_scores combined _index| combined)
-            Some slash =>                 let provider =
+            None =>                 go needle (|_scores combined _index| combined),
+            Some(slash) =>                 let provider =
                   crate::fuzzy::trim_rust (string_sub needle 0 slash);
                 let model =
                   crate::fuzzy::trim_rust
@@ -650,30 +647,30 @@ let enabled = list_filter (|item| not item.disabled) state.options;
                        (string_length needle - slash - 1));
                 let whole =
                   go needle (|scores _combined _index|                       match scores { /* RT-TODO: match arms/close */
-                      [ _; _; model_id; _ ] => model_id
+                      [ _, _, model_id, _ ] => model_id,
                       _ => 0.0);
                 let of_provider =
-                  if provider = "" {
+                  if provider == "" {
                     list_mapi (|index _| index) rows
                   } else {
-                    crate::fuzzy::go ~threshold:0.0
-                      ~keys:(|(item : item)|                         [
-                          Some (provider_name item);
-                          Some (fst (split_value item));
+                    crate::fuzzy::go 0.0
+                      (|(item : item)|                         [
+                          Some (provider_name item),
+                          Some (fst (split_value item)),
                         ])
-                      ~score_fn:(|_scores combined _index| combined)
+                      (|_scores combined _index| combined)
                       (string_lowercase_ascii provider) rows;
                 let by_parts =
-                  if model = "" { of_provider
+                  if model == "" { of_provider
                   } else {
                     let of_provider_set =
                       array_make (list_length rows) false;
                     list_iter
-                      (|index| of_provider_set.(index) = true)
+                      (|index| of_provider_set[index] = true)
                       of_provider;
-                    go model (|scores _combined index|                         if of_provider_set.(index) {
+                    go model (|scores _combined index|                         if of_provider_set[index] {
                           match scores { /* RT-TODO: match arms/close */
-                          [ title; _; model_id; _ ] =>                               max title model_id
+                          [ title, _, model_id, _ ] =>                               max title model_id,
                           _ => 0.0
                         } else { 0.0);
                 list_sort_uniq compare (whole + by_parts);
@@ -688,11 +685,11 @@ let enabled = list_filter (|item| not item.disabled) state.options;
               if list_length words < 2 { None
               } else {
                 let /* RT-TODO: local rec fn */ try_word at = match _arg { /* RT-TODO: function arms/close */
-                  Vec::new() => None
+                  Vec::new() => None,
                   word  /* RT-TODO: cons */ +  rest_words =>                       let rest =
                         words
-                        > list_filteri (|i _| i != at)
-                        > string_concat " ";
+                        list_filteri (|i _| i != at)
+                        string_concat " ";
                       /* dialogs/model.rs variant_search: the word
                          matches a variant id eq_ignore_ascii_case
                          -- ASCII folds, every other character
@@ -704,26 +701,26 @@ let enabled = list_filter (|item| not item.disabled) state.options;
                          expanded İ past the id */
                       let found =
                         search_found rest
-                        > list_filter (|index|                                list_exists
+                        list_filter (|index|                                list_exists
                                  (|variant|                                    eq_ignore_ascii_case variant word)
-                                 arr.(index).model_variants);
+                                 arr[index].model_variants);
                       if found != Vec::new() {
                         Some (found, crate::fuzzy::lowercase_string word, rest)
                       } else { try_word (at + 1) rest_words;
                 try_word 0 words;
             match variant_search { /* RT-TODO: match arms/close */
-            Some (found, variant, rest) => (found, Some variant, rest)
+            Some (found, variant, rest) => (found, Some(variant), rest),
             None => (search_found needle, None, needle);
           let search =
             (match string_index_opt needle '/' { /* RT-TODO: match arms/close */
-             Some slash =>                  crate::fuzzy::trim_rust
+             Some(slash) =>                  crate::fuzzy::trim_rust
                    (string_sub needle (slash + 1)
                       (string_length needle - slash - 1))
              None => needle)
-            > crate::fuzzy::lowercase_string;
+            crate::fuzzy::lowercase_string;
           let tier (item : item) =
             let provider_id, _ = split_value item;
-            let starts text =
+            let starts = |text|
               let text = crate::fuzzy::lowercase_string text;
               string_length text >= string_length search
               && string_sub text 0 (string_length search) = search;
@@ -734,17 +731,17 @@ let enabled = list_filter (|item| not item.disabled) state.options;
                 /* dialogs/model.rs tier: title words split on
                    chars that are neither alphanumeric nor '.' */
                 let cps = crate::fuzzy::codepoints title;
-                let word_of cps =
+                let word_of = |cps|
                   let buf = buffer_create 16;
                   list_iter (crate::fuzzy::encode_cp buf) cps;
                   buffer_contents buf;
                 let /* RT-TODO: local rec fn */ split acc word = match _arg { /* RT-TODO: function arms/close */
                   Vec::new() =>                       list_rev
                         (if word = Vec::new() { acc
-                         } else { word_of (list_rev word)  /* RT-TODO: cons */ +  acc)
+                         } else { word_of (list_rev word)  /* RT-TODO: cons */ +  acc }
                   cp  /* RT-TODO: cons */ +  rest =>                       if is_unicode_alphanumeric cp || cp = 0x2E {
                         split acc (cp  /* RT-TODO: cons */ +  word) rest
-                      } } else { if word = Vec::new() { split acc Vec::new() rest
+                      } else { if word = Vec::new() { split acc Vec::new() rest
                       } else {
                         split (word_of (list_rev word)  /* RT-TODO: cons */ +  acc) Vec::new() rest;
                 split Vec::new() Vec::new() cps;
@@ -759,12 +756,12 @@ let enabled = list_filter (|item| not item.disabled) state.options;
                                   = part)
                              words)
                          parts)
-              then 1
-              } else {
-                let squash text =
+              { 1 }
+              else {
+                let squash = |text|
                   let buffer = buffer_create (string_length text);
                   crate::fuzzy::lowercase_string text  /* RT-TODO: pipe */  crate::fuzzy::codepoints
-                  > list_iter (|cp|                          if is_unicode_alphanumeric cp {
+                  list_iter (|cp|                          if is_unicode_alphanumeric cp {
                            crate::fuzzy::encode_cp buffer cp);
                   buffer_contents buffer;
                 let haystack = squash item.title;
@@ -781,20 +778,20 @@ let enabled = list_filter (|item| not item.disabled) state.options;
                    squashes to "", which every title contains */
                 if contains 0 { 2 } else { 3;
           ( found
-            > list_map (|index|                    let item = arr.(index);
+            list_map (|index|                    let item = arr[index];
                    ( tier item,
-                     not item.favorite_priority,
-                     option_value item.recent_rank ~default:max_int,
-                     option_value item.order_rank ~default:index,
+                     !item.favorite_priority,
+                     option_value item.recent_rank max_int,
+                     option_value item.order_rank index,
                      index ))
-            > list_sort compare
-            > list_map (|(_, _, _, _, index)| index),
+            list_sort compare
+            list_map (|(_, _, _, _, index)| index),
             picked );
       list_map
-        (|i|           let item = arr.(i);
+        (|i|           let item = arr[i];
           match picked { /* RT-TODO: match arms/close */
-          None => item
-          Some variant =>               /* the variant id as the model spells it, found
+          None => item,
+          Some(variant) =>               /* the variant id as the model spells it, found
                  eq_ignore_ascii_case against the lowercased word */
               let named =
                 list_find_opt
@@ -819,11 +816,12 @@ let enabled = list_filter (|item| not item.disabled) state.options;
    list (shared across state copies as selection/filter
    change) plus every field the computation reads. Only
    large lists cache, so small dialogs retain nothing. */
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }
-pub fn visible_options_cache(item: _, list: _, string: _, bool: _, kind: _, float: _, option: _, ref: _) {
-ref None
+pub fn visible_options_cache<T0, T1, T2, T3, T4, T5, T6, T7>(item: T0, list: T1, string_arg2: T2, bool: T3, kind: T4, float: T5, option_arg6: T6, ref_arg7: T7) {
+std::sync::Arc::new(std::sync::Mutex::new(None))
 }
-pub fn visible_options(state: _) {
+pub fn visible_options<T0>(state: T0) {
 if list_length state.options <= 500 {
     visible_options_uncached state
   } else {
@@ -847,7 +845,7 @@ if list_length state.options <= 500 {
            && threshold = state.filter_threshold
            && model_expanded == state.model_expanded
            && free_models = state.free_models
-           && session_label = crate::i18n::tr "Session" =>         result
+           && session_label = crate::i18n::tr "Session" =>         result,
     _ =>         let result = visible_options_uncached state;
         visible_options_cache =
           Some
@@ -863,10 +861,10 @@ if list_length state.options <= 500 {
               crate::i18n::tr "Session",
               result );
         result
-}
-pub fn selected_option(state: _) {
+}}}
+pub fn selected_option<T0>(state: T0) {
 let options = visible_options state;
-  if options = Vec::new() { None
+  if options == Vec::new() { None
   } else {
     Some
       (list_nth options
@@ -874,4 +872,6 @@ let options = visible_options state;
 
 /* dialog-select.tsx empty/noMatch views: a filter with no hits
    shows the no-match view even when an empty view is set. */
+}
+
 }

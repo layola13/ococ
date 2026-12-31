@@ -4,6 +4,16 @@
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
 
+// RT-TODO: stitch prefix for run fragment (part 11 of 14): dummy
+// constructs recreating the delimiter stack at this split point so
+// the fragment parses as items; remove when run is reassembled
+// into callable parts. Original fragment text follows verbatim.
+pub fn run_part11_stitch() {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { {
+{ { { { { { { { { { { rt_stitch( rt_stitch( rt_stitch( { { { { { { { {
+
                                             let mut resume_attempted = hashtbl_create(8); {
                                             let mut last_foreign_check = 0.0; {
                                             let mut bg_was_active =
@@ -124,12 +134,12 @@ use super::*;
                                             ()
                                             }
                                             }
-                                            /* RT-TODO: try/with arms: Exit_loop -> (); exn -> { /*
+                                            /* RT-TODO: try/with arms: Exit_loop -> (); exn -> { / *
                                                frontend-mode request: pending_mode is set; the idle loop
                                                exits on it once this thread releases (below), instead of
                                                the request being lost or firing stale on a later quit * /
                                                crate::tui_app::with_state_lock(((|(): ()| { state =
-                                               crate::tui_app::show_toast((state).clone() /* deref * /,
+                                               crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Plugin command failed: ",
                                                printexc_to_string(exn)))))) }))); draw(true, ()) } */
@@ -143,9 +153,9 @@ use super::*;
                                             }
                                             }
                                             /* RT-TODO: try/with arms: exn -> {
-                                               plugin_command_release(()); /* spawn failed: never leave
+                                               plugin_command_release(()); / * spawn failed: never leave
                                                busy stuck -- the idle loop now waits on it * /
-                                               panic!("{:?}", exn) /* RT-TODO: exception->Result * / } */
+                                               panic!("{:?}", exn) / * RT-TODO: exception->Result * / } */
                                             )
                                             }  else { { state = crate::tui_app::show_toast((state).clone() /* deref */,
                                             (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
@@ -705,3 +715,12 @@ use super::*;
                                             palette_lookup_slot = Some((session_id, match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             hooks.on_session_lookup(session_id)
                                             })) { Ok(__v) => __v, Err(_) => {
+// RT-TODO: stitch suffix: closers for the delimiter stack open
+// at this split point (see prefix note); remove on reassembly.
+}, }, ), ); }, ), ), ), ); }; }; }, }; }; }; }; }; }; }; }; }; }; }; }; }; }; }, ), ), );
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };
+}; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }
+} // RT-TODO: stitch wrapper close (run_part11_stitch)

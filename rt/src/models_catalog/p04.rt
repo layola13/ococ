@@ -1,6 +1,6 @@
 // Ported from lib/models_catalog.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn small_model(catalog: _, provider_id: _) {
+pub fn small_model<T0, T1>(catalog: T0, provider_id: T1) {
 let models =
     list_filter
       (|(model : model_info)|         model.provider_id = provider_id && model.status = "active"
@@ -12,19 +12,19 @@ let models =
              model.capabilities.output)
       (available_models catalog);
   list_find_map
-    (|family|       list_find_opt (|(model : model_info)| model.family = Some family) models)
-    [ "gpt-luna"; "gemini-flash-lite"; "gemini-flash"; "claude-haiku" ]
+    (|family|       list_find_opt (|(model : model_info)| model.family = Some(family)) models)
+    [ "gpt-luna", "gemini-flash-lite", "gemini-flash", "claude-haiku" ]
 
 /* Model.resolveRef error wording. */
 }
-pub fn resolve_ref(catalog: _, input: _) {
+pub fn resolve_ref<T0, T1>(catalog: T0, input: T1) {
 match crate::model_ref::parse input { /* RT-TODO: match arms/close */
-  Err _ =>       Err
+  Err(_) =>       Err
         (printf_sprintf
            "Invalid model %S. Use \"providerID/modelID\" or \
             \"providerID/modelID#variant\"."
            input)
-  Ok ref => (
+  Ok(ref) => (
       let model =
         list_find_opt
           (|(model : model_info)|             model.provider_id = ref.provider_id && model.id = ref.model_id)
@@ -34,26 +34,26 @@ match crate::model_ref::parse input { /* RT-TODO: match arms/close */
             list_find_opt
               (|(model : model_info)|                 model.provider_id = ref.provider_id
                 && model.id = ref.model_id)
-              (available_of_types catalog [ "image"; "video"; "decision" ]);
+              (available_of_types catalog [ "image", "video", "decision" ]);
           Err
             (match other { /* RT-TODO: match arms/close */
-             Some other =>                  printf_sprintf
+             Some(other) =>                  printf_sprintf
                    "Model \"%s/%s\" is %s model; subagents need a chat \
                     model. Use the models tool to find one."
                    ref.provider_id ref.model_id
                    (if other.type_ = "image" { "an image"
-                    } } else { if other.type_ = "video" { "a video"
-                    } else { "a decision")
+                    } else { if other.type_ = "video" { "a video"
+                    } else { "a decision" }
              None =>                  printf_sprintf
                    "Model \"%s/%s\" is not available. Use the models tool \
                     to see what is available."
                    ref.provider_id ref.model_id)
-      Some model => (
+      Some(model) => (
           match ref.variant { /* RT-TODO: match arms/close */
-          None => Ok ref
-          Some variant =>               if list_exists (|(v : variant)| v.id = variant) model.variants {
-                Ok ref
-              } } else { if model.variants = Vec::new() {
+          None => Ok(ref),
+          Some(variant) =>               if list_exists (|(v : variant)| v.id = variant) model.variants {
+                Ok(ref)
+              } else { if model.variants = Vec::new() {
                 Err
                   (printf_sprintf
                      "Model \"%s/%s\" has no variants. Omit the variant."
@@ -68,40 +68,40 @@ match crate::model_ref::parse input { /* RT-TODO: match arms/close */
                         (list_map (|(v : variant)| v.id) model.variants)))))
 
 /* --- snapshot / cache JSON shape --- */
-}
+}}}}}}}}
 pub fn activation_to_string() {
 match _arg { /* RT-TODO: function arms/close */
-  Auto => "auto"
-  Enabled => "enabled"
+  Auto => "auto",
+  Enabled => "enabled",
   Disabled => "disabled"
-}
+}}
 pub fn activation_of_string() {
 match _arg { /* RT-TODO: function arms/close */
-  "enabled" => Enabled
-  "disabled" => Disabled
+  "enabled" => Enabled,
+  "disabled" => Disabled,
   _ => Auto
-}
-pub fn headers_to_json(headers: _) {
+}}
+pub fn headers_to_json<T0>(headers: T0) {
 crate::json::Object (list_map (|(key, value)| (key, crate::json::String value)) headers)
 }
-pub fn cost_to_json(cost: _) {
+pub fn cost_to_json<T0>(cost: T0) {
 crate::json::Object
     (opt_field "tier"
        (|size|          crate::json::Object
-           [ ("type", crate::json::String "context"); ("size", json_number (float_of_int size)) ])
+           [ ("type", crate::json::String "context"), ("size", json_number (float_of_int size)) ])
        cost.tier_size
      + [
-         ("input", json_number cost.input);
-         ("output", json_number cost.output);
+         ("input", json_number cost.input),
+         ("output", json_number cost.output),
          ( "cache",
            crate::json::Object
              [
-               ("read", json_number cost.cache_read);
-               ("write", json_number cost.cache_write);
-             ] );
+               ("read", json_number cost.cache_read),
+               ("write", json_number cost.cache_write),
+             ] ),
        ])
 }
-pub fn variant_to_json(variant: _) {
+pub fn variant_to_json<T0>(variant: T0) {
 crate::json::Object
     ([ ("id", crate::json::String variant.id) ]
      + opt_field "settings" fun::id variant.settings
@@ -113,28 +113,28 @@ crate::json::Object
    package?, realtime?, settings?, headers?, body?, capabilities,
    variants, experimental?, time, cost, status, enabled, limit. */
 }
-pub fn model_to_json(model: _) {
+pub fn model_to_json<T0>(model: T0) {
 let compatibility =
     (match option_bind model.settings (field_string "reasoningField") { /* RT-TODO: match arms/close */
-     Some value => [ ("reasoningField", crate::json::String value) ]
+     Some(value) => [ ("reasoningField", crate::json::String value) ],
      None => Vec::new())
     + (match option_bind model.settings (field_string "maxTokensField") { /* RT-TODO: match arms/close */
-       Some value => [ ("maxTokensField", crate::json::String value) ]
+       Some(value) => [ ("maxTokensField", crate::json::String value) ],
        None => Vec::new())
     + (match model.capabilities.reasoning_updates { /* RT-TODO: match arms/close */
-     Some updates => [ ("supportsEffortUpdates", crate::json::Bool updates) ]
+     Some(updates) => [ ("supportsEffortUpdates", crate::json::bool updates) ],
      None => Vec::new())
     + (match model.capabilities.reasoning_block_binding { /* RT-TODO: match arms/close */
-       Some binding =>            [ ("supportsThinkingBlockBinding", crate::json::Bool binding) ]
+       Some(binding) =>            [ ("supportsThinkingBlockBinding", crate::json::bool binding) ],
        None => Vec::new())
     + (match prompt_cache_compatibility model.settings { /* RT-TODO: match arms/close */
-       Some value => [ ("supportsPromptCacheKey", crate::json::Bool value) ]
+       Some(value) => [ ("supportsPromptCacheKey", crate::json::bool value) ],
        None => Vec::new())
     + (match model.capabilities.system_updates { /* RT-TODO: match arms/close */
-       Some updates => [ ("supportsSystemUpdates", crate::json::Bool updates) ]
+       Some(updates) => [ ("supportsSystemUpdates", crate::json::bool updates) ],
        None => Vec::new())
     + (match option_bind model.settings (field_string "mediaInput") { /* RT-TODO: match arms/close */
-       Some value => [ ("mediaInput", crate::json::String value) ]
+       Some(value) => [ ("mediaInput", crate::json::String value) ],
        None => Vec::new());
   let experimental =
     (match model.speed { /* RT-TODO: match arms/close */
@@ -142,10 +142,10 @@ let compatibility =
            ( "speed",
              crate::json::Object
                [
-                 ("base", crate::json::String base);
-                 ("id", crate::json::String speed_id);
-                 ("faster", crate::json::Bool faster);
-               ] );
+                 ("base", crate::json::String base),
+                 ("id", crate::json::String speed_id),
+                 ("faster", crate::json::bool faster),
+               ] ),
          ]
      None => Vec::new())
     + (match model.promotion { /* RT-TODO: match arms/close */
@@ -153,25 +153,25 @@ let compatibility =
              ( "promotion",
                crate::json::Object
                  [
-                   ("factor", json_number factor);
-                   ("until", crate::json::String until);
-                 ] );
+                   ("factor", json_number factor),
+                   ("until", crate::json::String until),
+                 ] ),
            ]
        None => Vec::new());
   crate::json::Object
     ([
-       ("id", crate::json::String model.id);
-       ("modelID", crate::json::String model.model_id);
-       ("providerID", crate::json::String model.provider_id);
+       ("id", crate::json::String model.id),
+       ("modelID", crate::json::String model.model_id),
+       ("providerID", crate::json::String model.provider_id),
      ]
      + opt_field "canonical" (|s| crate::json::String s) model.canonical
      + (if model.type_ = "" { Vec::new()
-        } else { [ ("type", crate::json::String model.type_) ])
+        } else { [ ("type", crate::json::String model.type_) ] }
      + opt_field "family" (|s| crate::json::String s)
-         (match model.family { /* RT-TODO: match arms/close */ Some "" => None | other => other)
+         (match model.family { /* RT-TODO: match arms/close */ Some("") => None | other => other)
      + [ ("name", crate::json::String model.name) ]
      + (if compatibility = Vec::new() { Vec::new()
-        } else { [ ("compatibility", crate::json::Object compatibility) ])
+        } else { [ ("compatibility", crate::json::Object compatibility) ] }
      + opt_field "package" (|s| crate::json::String s) model.package
      + opt_field "settings" fun::id
          (order_settings
@@ -182,7 +182,7 @@ let compatibility =
          ( "capabilities",
            crate::json::Object
              ([
-                ("tools", crate::json::Bool model.capabilities.tools);
+                ("tools", crate::json::bool model.capabilities.tools),
               ]
               + opt_field "freeform"
                   (|formats|                     crate::json::Array (list_map (|f| crate::json::String f) formats))
@@ -192,25 +192,25 @@ let compatibility =
                     crate::json::Array
                       (list_map
                          (|s| crate::json::String s)
-                         model.capabilities.input) );
+                         model.capabilities.input) ),
                   ( "output",
                     crate::json::Array
                       (list_map
                          (|s| crate::json::String s)
-                         model.capabilities.output) );
+                         model.capabilities.output) ),
                 ]
               + opt_field "temperature"
-                  (|value| crate::json::Bool value)
-                  model.capabilities.temperature) );
-         ("variants", crate::json::Array (list_map variant_to_json model.variants));
+                  (|value| crate::json::bool value)
+                  model.capabilities.temperature) ),
+         ("variants", crate::json::Array (list_map variant_to_json model.variants)),
        ]
      + (if experimental = Vec::new() { Vec::new()
-        } else { [ ("experimental", crate::json::Object experimental) ])
+        } else { [ ("experimental", crate::json::Object experimental) ] }
      + [
-         ("time", crate::json::Object [ ("released", json_number model.released) ]);
-         ("cost", crate::json::Array (list_map cost_to_json model.cost));
-         ("status", crate::json::String model.status);
-         ("enabled", crate::json::Bool model.enabled);
+         ("time", crate::json::Object [ ("released", json_number model.released) ]),
+         ("cost", crate::json::Array (list_map cost_to_json model.cost)),
+         ("status", crate::json::String model.status),
+         ("enabled", crate::json::bool model.enabled),
          ( "limit",
            crate::json::Object
              ([ ("context", json_number (float_of_int model.limit_context)) ]
@@ -218,23 +218,23 @@ let compatibility =
                   (|value| json_number (float_of_int value))
                   model.limit_input
               + [ ("output", json_number (float_of_int model.limit_output)) ])
-         );
+         ),
        ])
 
 /* Model.snapshot merge (core/model.ts): canonical/package/settings/
    headers/body inherit from the provider. */
-}
-pub fn snapshot_model(provider: _, provider_info: _, model: _) {
+}}}}}}}}}}}
+pub fn snapshot_model<T0, T1, T2>(provider: T0, provider_info: T1, model: T2) {
 {
     model with
     canonical =
       (match provider.canonical { /* RT-TODO: match arms/close */
-       Some _ as canonical => canonical
+       Some _ as canonical => canonical,
        None => model.canonical);
     package =
       (match model.package { /* RT-TODO: match arms/close */
-       Some _ as package => package
-       None =>            if provider.package = "" { None } else { Some provider.package);
+       Some _ as package => package,
+       None =>            if provider.package = "" { None } else { Some(provider).package);
     /* core/model.ts snapshot merge adds no provider setting; the
        compatible-package host id is stamped at catalog decode
        (models-dev.ts modelInfo) and by the local/gateway discovery
@@ -244,31 +244,30 @@ pub fn snapshot_model(provider: _, provider_info: _, model: _) {
         (model_settings model.settings);
     headers = merge_headers provider.headers model.headers;
     body = merge_overlay provider.body model.body;
-  }
-}
-pub fn snapshot_model_json(provider: _, model: _) {
+}}}}}
+pub fn snapshot_model_json<T0, T1>(provider: T0, model: T1) {
 model_to_json (snapshot_model provider model)
 
 /* Provider.Info encode order (schema/provider.ts): id, canonical?,
    integrationID?, name, activation, package, compatibility?,
    settings?, headers?, body?, experimental?{identity?}. */
 }
-pub fn provider_to_json(provider: _) {
+pub fn provider_to_json<T0>(provider: T0) {
 crate::json::Object
     ([ ("id", crate::json::String provider.id) ]
      + opt_field "canonical" (|s| crate::json::String s) provider.canonical
      + opt_field "integrationID" (|s| crate::json::String s)
          provider.integration_id
      + [
-         ("name", crate::json::String provider.name);
+         ("name", crate::json::String provider.name),
          ( "activation",
-           crate::json::String (activation_to_string provider.activation) );
-         ("package", crate::json::String provider.package);
+           crate::json::String (activation_to_string provider.activation) ),
+         ("package", crate::json::String provider.package),
        ]
      + (match prompt_cache_compatibility provider.settings { /* RT-TODO: match arms/close */
-        Some value =>             [
+        Some(value) =>             [
               ( "compatibility",
-                crate::json::Object [ ("supportsPromptCacheKey", crate::json::Bool value) ] );
+                crate::json::Object [ ("supportsPromptCacheKey", crate::json::bool value) ] ),
             ]
         None => Vec::new())
      + opt_field "settings" fun::id
@@ -279,14 +278,14 @@ crate::json::Object
      + opt_field "experimental"
          (|identity|            crate::json::Object [ ("identity", crate::json::String identity) ])
          provider.identity)
-}
-pub fn snapshot_to_json(snapshot: _) {
+}}
+pub fn snapshot_to_json<T0>(snapshot: T0) {
 crate::json::Object
     [
-      ("info", provider_to_json snapshot.provider);
-      ("models", crate::json::Array (list_map model_to_json snapshot.models));
+      ("info", provider_to_json snapshot.provider),
+      ("models", crate::json::Array (list_map model_to_json snapshot.models)),
       ( "environment",
-        crate::json::Array (list_map (|s| crate::json::String s) snapshot.environment) );
+        crate::json::Array (list_map (|s| crate::json::String s) snapshot.environment) ),
     ]
 
 /* Background model discovery (plugin/provider/local.ts +
@@ -306,7 +305,7 @@ crate::json::Object
    under the runtime lock and stalled the UI (stutter R2).
    The serialized fields themselves are unchanged. */
 }
-pub fn snapshot_changed(other: _, snapshot: _, snap: _) {
+pub fn snapshot_changed<T0, T1, T2>(other: T0, snapshot: T1, snap: T2) {
 other != snap
   && (/* RT-TODO: try/exception => Result match */ { other != snap { /* RT-TODO: match arms/close */ Invalid_argument _ => true)
   && crate::json::to_string (snapshot_to_json other)
@@ -314,25 +313,25 @@ other != snap
 
 /* Order-sensitive overlay comparison for the poll's changed
    check, same short-circuit discipline as [snapshot_changed]. */
-}
-pub fn discovery_changed(overlay: _, snapshot: _, list: _, previous: _) {
+}}}
+pub fn discovery_changed<T0, T1, T2, T3>(overlay: T0, snapshot: T1, list: T2, previous: T3) {
 overlay != previous
   && (/* RT-TODO: try/exception => Result match */ { overlay != previous { /* RT-TODO: match arms/close */ Invalid_argument _ => true)
   && list_map (|snap| crate::json::to_string (snapshot_to_json snap)) overlay
      != list_map
           (|snap| crate::json::to_string (snapshot_to_json snap))
           previous
-}
-pub fn discovery_overlay(base: _, snapshot: _, list: _, result: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn discovery_overlay<T0, T1, T2, T3>(base: T0, snapshot: T1, list: T2, result: T3) /* RT-TODO: labelled/optional params */ {
 let base_by_id = hashtbl_create (max 16 (list_length base));
   list_iter
-    (|(snap : snapshot)|       if not (hashtbl_mem base_by_id snap.provider.id) {
+    (|(snap : snapshot)|       if !(hashtbl_mem base_by_id snap.provider.id) {
         hashtbl_replace base_by_id snap.provider.id snap)
     base;
   list_filter
     (|(snap : snapshot)|       match hashtbl_find_opt base_by_id snap.provider.id { /* RT-TODO: match arms/close */
-      None => true
-      Some other => snapshot_changed other snap)
+      None => true,
+      Some(other) => snapshot_changed other snap)
     result
 
 /* One poll's overlay merge (local.ts refresh/attempt +
@@ -344,9 +343,9 @@ let base_by_id = hashtbl_create (max 16 (list_length base));
    successful empty list, sign-out, a removed configuration —
    clears its overlay entry, so the catalog snapshot shows
    again. */
-}
-pub fn merge_discovery_overlay(previous: _, snapshot: _, list: _, failed: _, string: _, overlay: _) /* RT-TODO: labelled/optional params */ {
-let previous_of id =
+}}}
+pub fn merge_discovery_overlay<T0, T1, T2, T3, T4, T5>(previous: T0, snapshot: T1, list: T2, failed: T3, string_arg4: T4, overlay: T5) /* RT-TODO: labelled/optional params */ {
+let previous_of = |id|
     list_find_opt
       (|(snap : snapshot)| snap.provider.id = id)
       previous;
@@ -354,9 +353,9 @@ let previous_of id =
     list_filter_map
       (|(snap : snapshot)|         if list_mem snap.provider.id failed {
           match previous_of snap.provider.id { /* RT-TODO: match arms/close */
-          Some _ as previous => previous
-          None => Some snap
-        } else { Some snap)
+          Some _ as previous => previous,
+          None => Some(snap)
+        } else { Some(snap) }
       overlay;
   let retained =
     list_filter
@@ -367,21 +366,21 @@ let previous_of id =
                 overlay))
       previous;
   kept + retained
-}
-pub fn apply_discovery_overlay(catalog: _, snapshot: _, list: _, overlay: _) {
+}}
+pub fn apply_discovery_overlay<T0, T1, T2, T3>(catalog: T0, snapshot: T1, list: T2, overlay: T3) {
 list_fold_left
     (|catalog (updated : snapshot)|       if
         list_exists
           (|(snap : snapshot)| snap.provider.id = updated.provider.id)
           catalog
-      then
+      {
         list_map
-          (|(snap : snapshot)|             if snap.provider.id = updated.provider.id { updated } else { snap)
+          (|(snap : snapshot)|             if snap.provider.id = updated.provider.id { updated } else { snap }
           catalog
-      } else { catalog + [ updated ])
+      } else { catalog + [ updated ] }
     catalog overlay
 }
-pub fn catalog_to_json(catalog: _) {
+pub fn catalog_to_json<T0>(catalog: T0) {
 crate::json::Array (list_map snapshot_to_json catalog)
 
 /* [Json.to_string (catalog_to_json catalog)], byte for byte, built
@@ -389,71 +388,71 @@ crate::json::Array (list_map snapshot_to_json catalog)
    largest transient of a catalog refresh's cache write (tens of
    MB on top of the decoded catalog and the response body). */
 }
-pub fn catalog_to_json_string(catalog: _) {
+pub fn catalog_to_json_string<T0>(catalog: T0) {
 let buf = buffer_create (1 lsl 20);
-  buffer_add_char buf '[';
+  buffer_add_char buf '[',
   list_iteri
-    (|i snapshot|       if i > 0 { buffer_add_char buf ',';
+    (|i snapshot|       if i > 0 { buffer_add_char buf ',',
       crate::json::to_buffer buf (snapshot_to_json snapshot))
-    catalog;
+    catalog,
   buffer_add_char buf ']';
   buffer_contents buf
 
 /* Same bytes, streamed to a channel: no whole-catalog string. */
-}
-pub fn output_catalog_json(channel: _, catalog: _) {
+}}
+pub fn output_catalog_json<T0, T1>(channel: T0, catalog: T1) {
 let buf = buffer_create 65536;
-  output_char channel '[';
+  output_char channel '[',
   list_iteri
-    (|i snapshot|       if i > 0 { output_char channel ',';
-      buffer_clear buf;
-      crate::json::to_buffer buf (snapshot_to_json snapshot);
+    (|i snapshot|       if i > 0 { output_char channel ',',
+      buffer_clear buf,
+      crate::json::to_buffer buf (snapshot_to_json snapshot),
       buffer_output_buffer channel buf)
-    catalog;
+    catalog,
   output_char channel ']'
-}
-pub fn cost_of_json(value: _) {
+}}
+pub fn cost_of_json<T0>(value: T0) {
 match (field_float "input" value, field_float "output" value) { /* RT-TODO: match arms/close */
-  Some input, Some output =>       let cache = field "cache" value;
+  Some(input), Some(output) =>       let cache = field "cache" value;
       Some
         {
           tier_size = option_bind (field "tier" value) (field_int "size");
           input;
           output;
           cache_read =
-            option_value (option_bind cache (field_float "read")) ~default:0.;
+            option_value (option_bind cache (field_float "read")) 0.;
           cache_write =
-            option_value (option_bind cache (field_float "write")) ~default:0.;
-        }
-  _ => None
+            option_value (option_bind cache (field_float "write")) 0.;
 }
-pub fn variant_of_json(value: _) {
+  _ => None
+}}
+pub fn variant_of_json<T0>(value: T0) {
 option_map
     (|id|       ({
          id;
          settings = field "settings" value;
          headers = option_bind (field "headers" value) headers_of_json;
          body = field "body" value;
-       }
+}
         : variant))
     (field_string "id" value)
 }
-pub fn model_of_json(value: _) {
+pub fn model_of_json<T0>(value: T0) {
 match
     ( field_string "id" value,
       field_string "providerID" value,
       field_string "name" value )
   with
-  Some id, Some provider_id, Some name =>       let capabilities = field "capabilities" value;
+  Some(id), Some(provider_id), Some(name) =>       let capabilities = field "capabilities" value;
       let limit = field "limit" value;
       Some
         {
           id;
           model_id =
-            option_value (field_string "modelID" value) ~default:id;
+            option_value (field_string "modelID" value) id;
           provider_id;
           canonical = field_string "canonical" value;
-          type_ = option_value (field_string "type" value) ~default:"";
+          type_ = option_value (field_string "type" value) "";
           family = field_string "family" value;
           name;
           package = field_string "package" value;
@@ -467,15 +466,15 @@ match
               tools =
                 option_value
                   (option_bind capabilities (field_bool "tools"))
-                  ~default:true;
+                  true;
               input =
                 option_value
                   (option_bind capabilities (field_string_list "input"))
-                  ~default:[ "text"; "image" ];
+                  [ "text", "image" ];
               output =
                 option_value
                   (option_bind capabilities (field_string_list "output"))
-                  ~default:[ "text" ];
+                  [ "text" ];
               temperature =
                 option_bind capabilities (field_bool "temperature");
               reasoning_updates =
@@ -499,48 +498,48 @@ match
             };
           variants =
             (match field "variants" value { /* RT-TODO: match arms/close */
-             Some (crate::json::Array entries) => list_filter_map variant_of_json entries
+             Some (crate::json::Array entries) => list_filter_map variant_of_json entries,
              _ => Vec::new());
           released =
             option_value
               (option_bind (field "time" value) (field_float "released"))
-              ~default:0.;
+              0.;
           cost =
             (match field "cost" value { /* RT-TODO: match arms/close */
-             Some (crate::json::Array entries) => list_filter_map cost_of_json entries
+             Some (crate::json::Array entries) => list_filter_map cost_of_json entries,
              _ => Vec::new());
           status =
-            option_value (field_string "status" value) ~default:"active";
-          enabled = option_value (field_bool "enabled" value) ~default:true;
+            option_value (field_string "status" value) "active";
+          enabled = option_value (field_bool "enabled" value) true;
           speed =
             (match option_bind (field "experimental" value) (field "speed") { /* RT-TODO: match arms/close */
-             Some speed => (
+             Some(speed) => (
                  match
                    ( field_string "base" speed,
                      field_string "id" speed,
                      field_bool "faster" speed )
                  with
-                 Some base, Some speed_id, Some faster =>                      Some (base, speed_id, faster)
-                 _ => None)
+                 Some(base), Some(speed_id), Some(faster) =>                      Some (base, speed_id, faster),
+                 _ => None),
              None => None);
           promotion =
             (match option_bind (field "experimental" value) (field "promotion") { /* RT-TODO: match arms/close */
-             Some promotion => (
+             Some(promotion) => (
                  match (field_float "factor" promotion, field_string "until" promotion) { /* RT-TODO: match arms/close */
-                 Some factor, Some until => Some (factor, until)
-                 _ => None)
+                 Some(factor), Some(until) => Some (factor, until),
+                 _ => None),
              None => None);
           limit_context =
-            option_value (option_bind limit (field_int "context")) ~default:0;
+            option_value (option_bind limit (field_int "context")) 0;
           limit_input = option_bind limit (field_int "input");
           limit_output =
-            option_value (option_bind limit (field_int "output")) ~default:0;
-        }
-  _ => None
+            option_value (option_bind limit (field_int "output")) 0;
 }
-pub fn provider_of_json(value: _) {
+  _ => None
+}}}}}}
+pub fn provider_of_json<T0>(value: T0) {
 match (field_string "id" value, field_string "name" value) { /* RT-TODO: match arms/close */
-  Some id, Some name =>       Some
+  Some(id), Some(name) =>       Some
         {
           id;
           canonical = field_string "canonical" value;
@@ -548,34 +547,34 @@ match (field_string "id" value, field_string "name" value) { /* RT-TODO: match a
           name;
           activation =
             activation_of_string
-              (option_value (field_string "activation" value) ~default:"auto");
-          package = option_value (field_string "package" value) ~default:"";
+              (option_value (field_string "activation" value) "auto");
+          package = option_value (field_string "package" value) "";
           settings =
             with_prompt_cache_compatibility (field "settings" value)
               (field "compatibility" value);
           headers = option_bind (field "headers" value) headers_of_json;
           body = field "body" value;
           identity = field_string "identity" value;
-        }
-  _ => None
 }
-pub fn snapshot_of_json(value: _) {
+  _ => None
+}}
+pub fn snapshot_of_json<T0>(value: T0) {
 match
     ( option_bind (field "info" value) provider_of_json,
       field "models" value )
   with
-  Some provider, Some (crate::json::Array models) =>       Some
+  Some(provider), Some (crate::json::Array models) =>       Some
         {
           provider;
           models = list_filter_map model_of_json models;
           environment =
-            option_value (field_string_list "environment" value) ~default:Vec::new();
-        }
+            option_value (field_string_list "environment" value) Vec::new();
+}
   _ => None
 }
 pub fn catalog_of_json() {
 match _arg { /* RT-TODO: function arms/close */
-  crate::json::Array snapshots => list_filter_map snapshot_of_json snapshots
+  crate::json::Array snapshots => list_filter_map snapshot_of_json snapshots,
   _ => Vec::new()
 
 /* Sharded form of catalog_of_json over the snapshot-array text
@@ -583,24 +582,24 @@ match _arg { /* RT-TODO: function arms/close */
    validate exactly like Catalog_fetch.is_snapshot_array did on
    the whole tree (info.id string + models array per element).
    [None] when the text is not such an array. */
-}
-pub fn catalog_of_json_text(text: _) {
+}}
+pub fn catalog_of_json_text<T0>(text: T0) {
 let valid = match _arg { /* RT-TODO: function arms/close */
-    crate::json::Object _ as item =>         (match crate::json::find "info" item { /* RT-TODO: match arms/close */
+    crate::json::Object _ as item =>         (match crate::json::find "info" item { /* RT-TODO: match arms/close */,
          Some (crate::json::Object _ as info) =>              option_is_some
                (option_bind (crate::json::find "id" info) crate::json::as_string)
          _ => false)
         && (match crate::json::find "models" item { /* RT-TODO: match arms/close */
-            Some (crate::json::Array _) => true
-            _ => false)
+            Some (crate::json::Array _) => true,
+            _ => false),
     _ => false;
-  match scan_spans text ~kind:`Array { /* RT-TODO: match arms/close */
-  None => None
-  Some spans =>       let /* RT-TODO: local rec fn */ loop acc = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => Some (list_rev acc)
+  match scan_spans text `Array { /* RT-TODO: match arms/close */
+  None => None,
+  Some(spans) =>       let /* RT-TODO: local rec fn */ loop acc = match _arg { /* RT-TODO: function arms/close */,
+        Vec::new() => Some (list_rev acc),
         (start, stop)  /* RT-TODO: cons */ +  rest => (
             match crate::json::parse (string_sub text start (stop - start)) { /* RT-TODO: match arms/close */
-            Ok value when valid value =>                 /* cold-start decode runs on the startup thread
+            Ok(value) if valid value =>                 /* cold-start decode runs on the startup thread
                    beside the TUI loop; yield per provider so a
                    keystroke typed during catalog load echoes
                    instead of queueing behind ~1s of parse */
@@ -608,31 +607,31 @@ let valid = match _arg { /* RT-TODO: function arms/close */
                 let snapshot = snapshot_of_json value;
                 if stop - start > 262144 { gc_minor ();
                 (match snapshot { /* RT-TODO: match arms/close */
-                 Some snapshot => loop (snapshot  /* RT-TODO: cons */ +  acc) rest
-                 None => loop acc rest)
+                 Some(snapshot) => loop (snapshot  /* RT-TODO: cons */ +  acc) rest,
+                 None => loop acc rest),
             _ => None);
       loop Vec::new() spans
 
 /* [catalog_of_json_text] read from a channel (gunzipped cache
    base), each snapshot shared as decoded; see [stream_members]. */
-}
-pub fn catalog_of_json_channel(ic: _) {
+}}}}}}}}}
+pub fn catalog_of_json_channel<T0>(ic: T0) {
 let share = crate::hashcons_obj::sharer ();
-  let mut acc = Vec::new();
+  let mut = |acc| Vec::new();
   let valid = match _arg { /* RT-TODO: function arms/close */
-    crate::json::Object _ as item =>         (match crate::json::find "info" item { /* RT-TODO: match arms/close */
-         Some (crate::json::Object _ as info) =>              option_is_some (option_bind (crate::json::find "id" info) crate::json::as_string)
+    crate::json::Object _ as item =>         (match crate::json::find "info" item { /* RT-TODO: match arms/close */,
+         Some (crate::json::Object _ as info) =>              option_is_some (option_bind (crate::json::find "id" info) crate::json::as_string),
          _ => false)
         && (match crate::json::find "models" item { /* RT-TODO: match arms/close */
-            Some (crate::json::Array _) => true
-            _ => false)
+            Some (crate::json::Array _) => true,
+            _ => false),
     _ => false;
   let ok =
-    stream_members ic ~kind:`Array ~want:(|_| true) (|_ text|         match crate::json::parse text { /* RT-TODO: match arms/close */
-        Ok value when valid value =>             thread_yield ();
+    stream_members ic `Array (|_| true) (|_ text|         match crate::json::parse text { /* RT-TODO: match arms/close */
+        Ok(value) if valid value =>             thread_yield ();
             (match snapshot_of_json value { /* RT-TODO: match arms/close */
-             Some snapshot when keep_snapshot snapshot =>                  acc = crate::hashcons_obj::share_with share snapshot  /* RT-TODO: cons */ +  acc
-             Some _ => ()
+             Some(snapshot) if keep_snapshot snapshot =>                  acc = crate::hashcons_obj::share_with share snapshot  /* RT-TODO: cons */ +  acc,
+             Some(_) => (),
              None => ());
             if string_length text > 262144 { gc_minor ()
         _ => return Err(/* RT-TODO: raise */ Stream_fail);
@@ -644,9 +643,9 @@ let share = crate::hashcons_obj::sharer ();
    replaces the model's cost and promotion, in both the models and
    speeds lists in the original; this replica's snapshot carries
    one list. */
-}
-pub fn apply_date_costs(today: _, utc_day: _, catalog: _, overrides: _) /* RT-TODO: labelled/optional params */ {
-if overrides = Vec::new() { catalog
+}}}}}}}}
+pub fn apply_date_costs<T0, T1, T2, T3>(today: T0, utc_day: T1, catalog: T2, overrides: T3) /* RT-TODO: labelled/optional params */ {
+if overrides == Vec::new() { catalog
   } else {
     let matched =
       list_filter_map
@@ -654,8 +653,8 @@ if overrides = Vec::new() { catalog
             (|case| (override.provider_id, override.model_id, case))
             (list_find_opt
                (|(case : date_case)|                  match case.date { /* RT-TODO: match arms/close */
-                 None => true
-                 Some date => matches_date date today)
+                 None => true,
+                 Some(date) => matches_date date today)
                override.cases))
         overrides;
     /* Index once: scanning every override for every model was
@@ -665,11 +664,11 @@ if overrides = Vec::new() { catalog
     let providers = hashtbl_create 16;
     list_iter
       (|(provider_id, model_id, case)|         hashtbl_replace providers provider_id ();
-        if not (hashtbl_mem by_model (provider_id, model_id)) {
+        if !(hashtbl_mem by_model (provider_id, model_id)) {
           hashtbl_replace by_model (provider_id, model_id) case)
       matched;
     list_map
-      (|(snapshot : snapshot)|         if not (hashtbl_mem providers snapshot.provider.id) { snapshot
+      (|(snapshot : snapshot)|         if !(hashtbl_mem providers snapshot.provider.id) { snapshot
         } else {
           {
             snapshot with
@@ -679,19 +678,19 @@ if overrides = Vec::new() { catalog
                     hashtbl_find_opt by_model
                       (snapshot.provider.id, model.id)
                   with
-                  Some case =>                       {
+                  Some(case) =>                       {
                         model with
                         cost = case.case_cost;
                         promotion = case.case_promotion;
-                      }
+}
                   None => model)
                 snapshot.models;
           })
       catalog
 
 /* view: without [promotions], no model says it is on offer. */
-}
-pub fn view(promotions: _, false: _, catalog: _) /* RT-TODO: labelled/optional params */ {
+}}}}}
+pub fn view<T0, T1, T2>(promotions: T0, false_arg1: T1, catalog: T2) /* RT-TODO: labelled/optional params */ {
 if promotions { catalog
   } else {
     list_map
@@ -704,79 +703,79 @@ if promotions { catalog
               snapshot.models;
         })
       catalog
-}
-pub fn promotion_to_json(factor: _, until: _) {
+}}}
+pub fn promotion_to_json<T0, T1>(factor: T0, until: T1) {
 crate::json::Object
-    [ ("factor", json_number factor); ("until", crate::json::String until) ]
+    [ ("factor", json_number factor), ("until", crate::json::String until) ]
 }
-pub fn promotion_of_json(value: _) {
+pub fn promotion_of_json<T0>(value: T0) {
 match (field_float "factor" value, field_string "until" value) { /* RT-TODO: match arms/close */
-  Some factor, Some until => Some (factor, until)
+  Some(factor), Some(until) => Some (factor, until),
   _ => None
-}
-pub fn date_case_to_json(case: _) {
+}}
+pub fn date_case_to_json<T0>(case: T0) {
 crate::json::Object
     (opt_field "date" date_range_to_json case.date
      + [ ("cost", crate::json::Array (list_map cost_to_json case.case_cost)) ]
      + opt_field "promotion" promotion_to_json case.case_promotion)
 }
-pub fn date_case_of_json(value: _) {
+pub fn date_case_of_json<T0>(value: T0) {
 match field "cost" value { /* RT-TODO: match arms/close */
   Some (crate::json::Array entries) =>       let costs = list_filter_map cost_of_json entries;
       if list_length costs != list_length entries { None
       } else {
         let date =
           match field "date" value { /* RT-TODO: match arms/close */
-          None => Some None
-          Some date => option_map option_some (date_range_of_json date);
+          None => Some(None),
+          Some(date) => option_map option_some (date_range_of_json date);
         let promotion =
           match field "promotion" value { /* RT-TODO: match arms/close */
-          None => Some None
-          Some promotion =>               option_map option_some (promotion_of_json promotion);
+          None => Some(None),
+          Some(promotion) =>               option_map option_some (promotion_of_json promotion);
         (match (date, promotion) { /* RT-TODO: match arms/close */
-         Some date, Some case_promotion =>              Some { date; case_cost: costs; case_promotion }
-         _ => None)
+         Some(date), Some(case_promotion) =>              Some { date, case_cost: costs, case_promotion },
+         _ => None),
   _ => None
-}
-pub fn date_cost_to_json(override: _) {
+}}}}}}
+pub fn date_cost_to_json<T0>(override_arg0: T0) {
 crate::json::Object
     [
-      ("providerID", crate::json::String override.provider_id);
-      ("modelID", crate::json::String override.model_id);
-      ("cases", crate::json::Array (list_map date_case_to_json override.cases));
+      ("providerID", crate::json::String override.provider_id),
+      ("modelID", crate::json::String override.model_id),
+      ("cases", crate::json::Array (list_map date_case_to_json override.cases)),
     ]
 }
-pub fn date_cost_of_json(value: _) {
+pub fn date_cost_of_json<T0>(value: T0) {
 match
     ( field_string "providerID" value,
       field_string "modelID" value,
       field "cases" value )
   with
-  Some provider_id, Some model_id, Some (crate::json::Array entries) =>       let cases = list_filter_map date_case_of_json entries;
+  Some(provider_id), Some(model_id), Some (crate::json::Array entries) =>       let cases = list_filter_map date_case_of_json entries;
       if list_length cases != list_length entries { None
       } else { Some { provider_id; model_id; cases }
   _ => None
-}
-pub fn date_costs_to_json(overrides: _) {
+}}
+pub fn date_costs_to_json<T0>(overrides: T0) {
 crate::json::Array (list_map date_cost_to_json overrides)
 }
 pub fn date_costs_of_json() {
 match _arg { /* RT-TODO: function arms/close */
   crate::json::Array entries =>       let overrides = list_filter_map date_cost_of_json entries;
-      if list_length overrides = list_length entries { Some overrides
+      if list_length overrides == list_length entries { Some(overrides)
       } else { None
   _ => None
-}
-pub fn compiled_snapshot_to_json(compiled: _) {
+}}}
+pub fn compiled_snapshot_to_json<T0>(compiled: T0) {
 crate::json::Object
     [
-      ("base", crate::json::String compiled.base);
-      ("dateCosts", date_costs_to_json compiled.date_costs);
+      ("base", crate::json::String compiled.base),
+      ("dateCosts", date_costs_to_json compiled.date_costs),
     ]
 }
-pub fn compiled_snapshot_of_json(value: _) {
+pub fn compiled_snapshot_of_json<T0>(value: T0) {
 match (field_string "base" value, field "dateCosts" value) { /* RT-TODO: match arms/close */
-  Some base, Some date_costs =>       option_map
+  Some(base), Some(date_costs) =>       option_map
         (|date_costs| { base; date_costs })
         (date_costs_of_json date_costs)
   _ => None
@@ -785,7 +784,7 @@ match (field_string "base" value, field "dateCosts" value) { /* RT-TODO: match a
    snapshot. [base] is base64 gzipped JSON in the original KV store;
    here it is the plain JSON text of the snapshot array, and
    [date_costs] is kept verbatim. */
-}
+}}
 pub struct CacheMeta {
     pub updated_at: f64,
     pub digest: Option<String>,
@@ -793,19 +792,19 @@ pub struct CacheMeta {
     pub version: Option<String>,
 }
 pub struct CacheEntry {
-    pub meta: cache_meta,
+    pub meta: CacheMeta,
     pub version: String,
     pub base: String,
     pub date_costs: crate::json::Json,
 }
-pub fn cache_meta_to_json(meta: _) {
+pub fn cache_meta_to_json<T0>(meta: T0) {
 crate::json::Object
     ([ ("updatedAt", json_number meta.updated_at) ]
      + opt_field "digest" (|s| crate::json::String s) meta.digest
      + opt_field "etag" (|s| crate::json::String s) meta.etag
      + opt_field "version" (|s| crate::json::String s) meta.version)
 }
-pub fn cache_meta_of_json(value: _) {
+pub fn cache_meta_of_json<T0>(value: T0) {
 option_map
     (|updated_at|       {
         updated_at;
@@ -815,65 +814,66 @@ option_map
       })
     (field_float "updatedAt" value)
 }
-pub fn cache_entry_to_json(entry: _) {
+pub fn cache_entry_to_json<T0>(entry: T0) {
 crate::json::Object
     ([
-       ("updatedAt", json_number entry.meta.updated_at);
-       ("version", crate::json::String entry.version);
-       ("base", crate::json::String entry.base);
-       ("dateCosts", entry.date_costs);
+       ("updatedAt", json_number entry.meta.updated_at),
+       ("version", crate::json::String entry.version),
+       ("base", crate::json::String entry.base),
+       ("dateCosts", entry.date_costs),
      ]
      + opt_field "digest" (|s| crate::json::String s) entry.meta.digest
      + opt_field "etag" (|s| crate::json::String s) entry.meta.etag)
 }
-pub fn cache_entry_of_json(value: _) {
+pub fn cache_entry_of_json<T0>(value: T0) {
 match
     ( cache_meta_of_json value,
       field_string "version" value,
       field_string "base" value,
       field "dateCosts" value )
   with
-  Some meta, Some version, Some base, Some (crate::json::Array _ as date_costs) =>       Some { meta: { meta with version = Some version }; version; base; date_costs }
+  Some(meta), Some(version), Some(base), Some (crate::json::Array _ as date_costs) =>       Some { meta: { meta with version = Some(version) }; version; base; date_costs },
   _ => None
 }
-pub fn make_cache_entry(date_costs: _, updated_at: _, version: _, digest: _, etag: _, catalog: _) /* RT-TODO: labelled/optional params */ {
+pub fn make_cache_entry<T0, T1, T2, T3, T4, T5>(date_costs: T0, updated_at: T1, version: T2, digest: T3, etag: T4, catalog: T5) /* RT-TODO: labelled/optional params */ {
 {
-    meta = { updated_at; digest; etag; version: Some version };
+    meta = { updated_at, digest, etag, version: Some(version) };
     version;
     base = crate::json::to_string (catalog_to_json catalog);
     date_costs = date_costs_to_json date_costs;
-  }
-}
-pub fn catalog_of_cache_entry(today: _, utc_day: _, entry: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn catalog_of_cache_entry<T0, T1, T2>(today: T0, utc_day: T1, entry: T2) /* RT-TODO: labelled/optional params */ {
 match crate::json::parse entry.base { /* RT-TODO: match arms/close */
-  Ok value =>       let catalog = catalog_of_json value;
+  Ok(value) =>       let catalog = catalog_of_json value;
       (match date_costs_of_json entry.date_costs { /* RT-TODO: match arms/close */
-       Some overrides => Some (apply_date_costs ~today catalog overrides)
-       None => Some catalog)
-  Err _ => None
+       Some(overrides) => Some (apply_date_costs today catalog overrides),
+       None => Some(catalog)),
+  Err(_) => None
 
 /* A cache entry for another app version is evicted, never read. */
-}
-pub fn cache_usable(app_version: _, entry: _) /* RT-TODO: labelled/optional params */ {
+}}}
+pub fn cache_usable<T0, T1>(app_version: T0, entry: T1) /* RT-TODO: labelled/optional params */ {
 entry.version = app_version
 }
-pub fn cache_fresh(now_ms: _, meta: _) /* RT-TODO: labelled/optional params */ {
+pub fn cache_fresh<T0, T1>(now_ms: T0, meta: T1) /* RT-TODO: labelled/optional params */ {
 now_ms - meta.updated_at < float_of_int cache_ttl_ms
 }
-pub fn write_cache_file(path: _, entry: _) {
+pub fn write_cache_file<T0, T1>(path: T0, entry: T1) {
 let channel = open_out_bin path;
   fun::protect
-    ~finally:(|()| close_out_noerr channel)
+    (|()| close_out_noerr channel)
     (|()|       output_string channel (crate::json::to_string (cache_entry_to_json entry)))
 }
-pub fn read_cache_file(path: _) {
+pub fn read_cache_file<T0>(path: T0) {
 /* RT-TODO: try/exception => Result match */ {
     let channel = open_in_bin path;
     fun::protect
-      ~finally:(|()| close_in_noerr channel)
+      (|()| close_in_noerr channel)
       (|()|         let text = really_input_string channel (in_channel_length channel);
         match crate::json::parse text { /* RT-TODO: match arms/close */
-        Ok value => cache_entry_of_json value
-        Err _ => None)
+        Ok(value) => cache_entry_of_json value,
+        Err(_) => None),
   with Sys_error _ => None
 }
+
+}}

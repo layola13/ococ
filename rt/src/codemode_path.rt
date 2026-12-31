@@ -14,35 +14,35 @@ pub enum Flavor {
     Win32,
 }
 
-pub fn sep(__arg: _) {
+pub fn sep<Tg0>(__arg: Tg0) {
     match __arg {
         Posix => "/",
         Win32 => "\\",
     }
 }
 
-pub fn delimiter(__arg: _) {
+pub fn delimiter<Tg0>(__arg: Tg0) {
     match __arg {
         Posix => ":",
         Win32 => ";",
     }
 }
 
-pub fn is_sep(flavor: _, c: _) {
+pub fn is_sep<Tg0, Tg1>(flavor: Tg0, c: Tg1) {
     match flavor {
         Posix => (c == b'/'),
         Win32 => ((c == b'/') || (c == b'\\')),
     }
 }
 
-pub fn is_drive_letter(c: _) {
+pub fn is_drive_letter<Tg0>(c: Tg0) {
     (((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z')))
 }
 
 /* Split off the root: returns (root, rest). Posix root is "/" or
    "". Win32 roots: "C:\\" (drive absolute), "C:" (drive relative),
    "\\\\server\\share\\" (UNC), "\\" (current-drive absolute), "".  */
-pub fn split_root(flavor: _, path: _) {
+pub fn split_root<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     match flavor {
         Posix => if ((path != "") && (path[(0) as usize] == b'/')) {
             ("/", path[(1) as usize..((1) + (((path.len() as i64) - 1))) as usize].to_string())
@@ -108,7 +108,7 @@ pub fn split_root(flavor: _, path: _) {
     }
 }
 
-pub fn segments(flavor: _, rest: _) {
+pub fn segments<Tg0, Tg1>(flavor: Tg0, rest: Tg1) {
     {
         let mut parts = Box::new(Vec::new());
         {
@@ -135,14 +135,14 @@ pub fn segments(flavor: _, rest: _) {
     }
 }
 
-pub fn root_is_absolute(flavor: _, root: _) {
+pub fn root_is_absolute<Tg0, Tg1>(flavor: Tg0, root: Tg1) {
     match flavor {
         Posix => (root == "/"),
         Win32 => (((root == "\\") || (((root.len() as i64) >= 3) && (root[(1) as usize] == b':'))) || ((((root.len() as i64) >= 2) && (root[(0) as usize] == b'\\')) && (root[(1) as usize] == b'\\'))),
     }
 }
 
-pub fn is_absolute(flavor: _, path: _) {
+pub fn is_absolute<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     {
         let (root, _) = (split_root)(flavor, path);
         (root_is_absolute)(flavor, root)
@@ -152,7 +152,7 @@ pub fn is_absolute(flavor: _, path: _) {
 /* Node normalize: resolve . and .. segment-wise; .. past an
    absolute root is dropped, past a relative start is kept.
    Trailing separator is preserved (except it never doubles).  */
-pub fn normalize(flavor: _, path: _) {
+pub fn normalize<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     if (path == "") {
         "."
     } else {
@@ -217,7 +217,7 @@ pub fn normalize(flavor: _, path: _) {
     }
 }
 
-pub fn join(flavor: _, parts: _) {
+pub fn join<Tg0, Tg1>(flavor: Tg0, parts: Tg1) {
     match parts.iter().cloned().filter(|x| (|part| (part != ""))(x.clone())).collect::<Vec<_>>() {
         [] => ".",
         parts => (normalize)(flavor, parts.join(&(sep)(flavor))),
@@ -228,9 +228,9 @@ pub fn join(flavor: _, parts: _) {
    workingContext / sub-flavour root). Later absolute segments
    reset; a win32 drive-relative segment resolves against the
    base when the drive matches.  */
-pub fn resolve(flavor: _, base: _, parts: _) {
+pub fn resolve<Tg0, Tg1, Tg2>(flavor: Tg0, base: Tg1, parts: Tg2) {
     {
-        fn go(acc: _, __arg: _) {
+        fn go<Tg0, Tg1>(acc: Tg0, __arg: Tg1) {
             match __arg {
                 [] => acc,
                 [part, rest @ ..] => if (part == "") {
@@ -288,7 +288,7 @@ pub fn resolve(flavor: _, base: _, parts: _) {
     }
 }
 
-pub fn relative(flavor: _, base: _, from: _, to_: _) {
+pub fn relative<Tg0, Tg1, Tg2, Tg3>(flavor: Tg0, base: Tg1, from: Tg2, to_: Tg3) {
     {
         let from = (resolve)(flavor, base, vec![from]);
         {
@@ -308,7 +308,7 @@ pub fn relative(flavor: _, base: _, from: _, to_: _) {
                                 {
                                     let to_parts = (segments)(flavor, to_rest);
                                     {
-                                        fn common(a: _, b: _) {
+                                        fn common<Tg0, Tg1>(a: Tg0, b: Tg1) {
                                             match (a, b) {
                                                 ([x, xs @ ..], [y, ys @ ..]) if if (flavor == Win32) {
                                                     (x.to_ascii_lowercase() == y.to_ascii_lowercase())
@@ -339,7 +339,7 @@ pub fn relative(flavor: _, base: _, from: _, to_: _) {
     }
 }
 
-pub fn basename(flavor: _, path: _, suffix: _) {
+pub fn basename<Tg0, Tg1, Tg2>(flavor: Tg0, path: Tg1, suffix: Tg2) {
     {
         let (_, rest) = (split_root)(flavor, path);
         {
@@ -358,7 +358,7 @@ pub fn basename(flavor: _, path: _, suffix: _) {
     }
 }
 
-pub fn dirname(flavor: _, path: _) {
+pub fn dirname<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     {
         let (root, rest) = (split_root)(flavor, path);
         {
@@ -394,7 +394,7 @@ pub fn dirname(flavor: _, path: _) {
     }
 }
 
-pub fn extname(flavor: _, path: _) {
+pub fn extname<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     {
         let base = (basename)(flavor, path);
         match base.rfind(b'.' as char).map(|i| i as i64) {
@@ -404,7 +404,7 @@ pub fn extname(flavor: _, path: _) {
     }
 }
 
-pub fn parse(flavor: _, path: _) {
+pub fn parse<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     {
         let (root, _) = (split_root)(flavor, path);
         {
@@ -438,9 +438,9 @@ pub fn parse(flavor: _, path: _) {
     }
 }
 
-pub fn format(flavor: _, fields: _) {
+pub fn format<Tg0, Tg1>(flavor: Tg0, fields: Tg1) {
     {
-        fn get(name: _) {
+        fn get<Tg0>(name: Tg0) {
             match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
                 Some(crate::message::Message::String(s)) => s,
                 _ => "",
@@ -476,7 +476,7 @@ pub fn format(flavor: _, fields: _) {
     }
 }
 
-pub fn to_namespaced(flavor: _, path: _) {
+pub fn to_namespaced<Tg0, Tg1>(flavor: Tg0, path: Tg1) {
     match flavor {
         Posix => path,
         Win32 => {
@@ -496,7 +496,7 @@ pub fn to_namespaced(flavor: _, path: _) {
 
 /* Node matchesGlob subset: ** crosses separators, * and ? do
    not, {a,b} alternates, [..] character classes.  */
-pub fn matches_glob(flavor: _, path: _, pattern: _) {
+pub fn matches_glob<Tg0, Tg1, Tg2>(flavor: Tg0, path: Tg1, pattern: Tg2) {
     {
         let sep_c = (sep)(flavor)[(0) as usize];
         {
@@ -525,7 +525,7 @@ pub fn matches_glob(flavor: _, path: _, pattern: _) {
                     {
                         let mut memo = std::collections::HashMap::new();
                         {
-                            fn go(pi: _, si: _) {
+                            fn go<Tg0, Tg1>(pi: Tg0, si: Tg1) {
                                 match memo.get(&(pi, si)).cloned() {
                                     Some(result) => result,
                                     None => {
@@ -537,14 +537,14 @@ pub fn matches_glob(flavor: _, path: _, pattern: _) {
                                     },
                                 }
                             }
-                            fn compute(pi: _, si: _) {
+                            fn compute<Tg0, Tg1>(pi: Tg0, si: Tg1) {
                                 if (pi >= plen) {
                                     (si >= slen)
                                 } else {
                                     match pattern[(pi) as usize] {
                                         b'*' => if (((pi + 1) < plen) && (pattern[((pi + 1)) as usize] == b'*')) {
                                             {
-                                                /* ** : any run, including separators; "**/" also
+                                                /* ** : any run, including separators; "** /" also
                matches zero directories  */
                                                 let rest = (pi + 2);
                                                 {
@@ -554,7 +554,7 @@ pub fn matches_glob(flavor: _, path: _, pattern: _) {
                                                         rest
                                                     };
                                                     {
-                                                        fn try_from(k: _) {
+                                                        fn try_from<Tg0>(k: Tg0) {
                                                             ((k <= slen) && ((go)(rest, k) || (try_from)((k + 1))))
                                                         }
                                                         ((go)((pi + 2), si) || (try_from)(si))
@@ -563,7 +563,7 @@ pub fn matches_glob(flavor: _, path: _, pattern: _) {
                                             }
                                         } else {
                                             {
-                                                fn try_from(k: _) {
+                                                fn try_from<Tg0>(k: Tg0) {
                                                     ((go)((pi + 1), k) || (((k < slen) && (path[(k) as usize] != sep_c)) && (try_from)((k + 1))))
                                                 }
                                                 (try_from)(si)
@@ -615,7 +615,7 @@ pub fn matches_glob(flavor: _, path: _, pattern: _) {
                                                                                 (pi + 1)
                                                                             };
                                                                             {
-                                                                                fn in_class(i: _) {
+                                                                                fn in_class<Tg0>(i: Tg0) {
                                                                                     if (i >= close) {
                                                                                         false
                                                                                     } else {
@@ -651,11 +651,11 @@ pub fn matches_glob(flavor: _, path: _, pattern: _) {
     }
 }
 
-pub fn type_error(name: _, expected: _, got: _) {
+pub fn type_error<Tg0, Tg1, Tg2>(name: Tg0, expected: Tg1, got: Tg2) {
     Err(format!("The \"{}\" argument must be of type {}, got {}", name, expected, got))
 }
 
-pub fn json_type(__arg: _) {
+pub fn json_type<Tg0>(__arg: Tg0) {
     match __arg {
         crate::message::Message::String(_) => "string",
         crate::message::Message::Int(_) | crate::message::Message::Float(_) => "number",
@@ -666,17 +666,17 @@ pub fn json_type(__arg: _) {
     }
 }
 
-pub fn as_string(name: _, __arg: _) {
+pub fn as_string<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
     match __arg {
         crate::message::Message::String(s) => Ok(s),
         other => (type_error)(name, "string", (json_type)(other)),
     }
 }
 
-pub fn as_parts(name: _, __arg: _) {
+pub fn as_parts<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
     match __arg {
         crate::message::Message::Array(items) => {
-            fn go(index: _, __arg: _) {
+            fn go<Tg0, Tg1>(index: Tg0, __arg: Tg1) {
                 match __arg {
                     [] => Ok(Vec::new()),
                     [item, rest @ ..] => match (as_string)(format!("{}[{}]", name, index), item) {
@@ -698,7 +698,7 @@ pub fn as_parts(name: _, __arg: _) {
 /* Dispatch one Path.<fn> call. [base] is the directory
    resolve/relative resolve from (session working directory for
    the top flavour, the flavour root for posix/win32).  */
-pub fn call(flavor: _, base: _, fn_: _, arg: _) {
+pub fn call<Tg0, Tg1, Tg2, Tg3>(flavor: Tg0, base: Tg1, fn_: Tg2, arg: Tg3) {
     {
         let let_star = |r, f| r.and_then(f);
         match fn_ {

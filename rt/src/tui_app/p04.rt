@@ -255,7 +255,7 @@ pub fn iter_line_cells<T1, R>(line: String, f: T1) -> R {
                         0 }
                     } else {
                         if ((cp >= 0x1F1E6) && (cp <= 0x1F1FF)) {
-                            { let mut w = if ((ri_run.clone())(mod, 2) == 0) { 2 } else { 0 };
+                            { let mut w = if (((ri_run.clone()) % 2) == 0) { 2 } else { 0 };
                             { ri_run += 1; };
                             w }
                         } else {

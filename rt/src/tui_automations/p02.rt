@@ -2,196 +2,207 @@
 // part 02 of tui_automations
 
 pub fn cron_words<T0>(cron: T0) {
-  match split_words cron /*RT-TODO with*/
-  [ minute; hour; day; month; weekday ] => (
+  match split_words cron {
+  [ minute, hour, day, month, weekday ] => (
       let months =
-        match month /*RT-TODO with*/
-        "*" => Some None
-        _: > (
+        match month {
+        "*" => Some None,
+        _ => (
             if
-              crate::string::length month > 2
-              && crate::string::sub month 0 2 = "*/"
-            { /*RT-TODO if-then*/
+              crate::string::length(month) > 2
+              && crate::string::sub(month, 0, 2) = "*/"
+            {
               match
-                parse_u32 (crate::string::sub month 2 (crate::string::length month - 2))
+                parse_u32 (crate::string::sub(month, 2, (crate::string::length(month) - 2)))
               /*RT-TODO with*/
-              Some every if /*RT-TODO guard*/ every >= 2 && every < 12 => Some (Some every)
-              _: > None
-            } else { /*RT-TODO else*/ None)
+              Some(every) if /*RT-TODO guard*/ every >= 2 && every < 12 => Some(Some(every))
+              _ => None
+            } else { None),
+        }
       ;
-      match (months, cron_values minute 59, cron_values hour 23) /*RT-TODO with*/
-      Some months, Some minutes, Some hours => (
+      match (months, cron_values minute 59, cron_values hour 23) {
+      (Some(months), Some(minutes), Some(hours)) => (
           let day =
-            match day /*RT-TODO with*/
-            "*" => Some None
-            _: > (
-                match parse_u32 day /*RT-TODO with*/
-                Some day if /*RT-TODO guard*/ day >= 1 && day <= 31 => Some (Some day)
-                _: > None)
+            match day {
+            "*" => Some None,
+            _ => (
+                match parse_u32 day {
+                Some(day) if day >= 1 && day <= 31 => Some(Some(day)),
+                _ => None),
+                },
+            }
           ;
           let days =
-            match weekday /*RT-TODO with*/
-            "*" => Some None
+            match weekday {
+            "*" => Some None,
+            }
             field: >
                 crate::option::map
-                  (|days| if days = "Every day" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some days)
+                  (|days| if days = "Every day" { None } else { Some(days))
                   (cron_days field)
           ;
-          match (day, days) /*RT-TODO with*/
-          Some day, Some days =>
+          match (day, days) {
+          (Some(day), Some(days)) =>
               let time hour minute =
                 short_time
-                  { year:  1970; month:  1; day:  1; hour; minute; second:  0 }
+                  { year:  1970, month:  1, day:  1, hour, minute, second:  0 }
               ;
               let clock hour minute =
                 let text = time hour minute ;
                 // "5 AM" for "5:00 AM"
-                match crate::string::split_on_char ':' text /*RT-TODO with*/
-                [ hour; rest ] if /*RT-TODO guard*/ crate::string::length rest >= 2 && crate::string::sub rest 0 2 = "00" =>
-                    hour  /*RT-TODO concat*/ +  crate::string::sub rest 2 (crate::string::length rest - 2)
-                _: > text
+                match crate::string::split_on_char(':', text) {
+                [ hour, rest ] if crate::string::length(rest) >= 2 && crate::string::sub(rest, 0, 2) = "00" =>
+                    hour  /*RT-TODO concat*/ +  crate::string::sub(rest, 2, (crate::string::length(rest) - 2)),
+                _ => text,
+                }
               ;
-              (match (minutes, hours) /*RT-TODO with*/
+              (match (minutes, hours) {
                [ minute ], [ hour ] => (
                    let at = time hour minute and short = clock hour minute ;
-                   match (day, days) /*RT-TODO with*/
-                   Some _, Some _ => None
-                   Some day, None => (
-                       match months /*RT-TODO with*/
-                       Some every =>
+                   match (day, days) {
+                   (Some(_), Some(_)) => None,
+                   Some(day), None => (
+                       match months {
+                       Some(every) =>
                            Some
                              [
-                               crate::printf::sprintf "Every {} months on day {} at {}"
-                                 every day at;
-                               crate::printf::sprintf "Every {} months, {} at {}" every
-                                 (ordinal day) short;
-                               crate::printf::sprintf "Every {} months" every;
-                             ]
+                               crate::printf::sprintf("Every {} months on day {} at {}")
+                                 every day at,
+                               crate::printf::sprintf("Every {} months, {} at {}", every)
+                                 (ordinal day) short,
+                               crate::printf::sprintf("Every {} months", every),
+                             ],
                        None =>
                            Some
                              [
-                               crate::printf::sprintf "Monthly on day {} at {}" day at;
-                               crate::printf::sprintf "Monthly, {} at {}" (ordinal day)
-                                 short;
-                             ])
-                   None, Some days =>
+                               crate::printf::sprintf("Monthly on day {} at {}", day, at),
+                               crate::printf::sprintf("Monthly, {} at {}", (ordinal day))
+                                 short,
+                             ]),
+                       },
+                   None, Some(days) =>
                        Some
                          [
-                           crate::printf::sprintf "{} at {}" days at;
-                           crate::printf::sprintf "{} at {}" days short;
-                         ]
+                           crate::printf::sprintf("{} at {}", days, at),
+                           crate::printf::sprintf("{} at {}", days, short),
+                         ],
                    None, None =>
-                       Some [ crate::printf::sprintf "Every day at {}" at ])
-               _: >
-                   if day != None || months != None { /*RT-TODO if-then*/ None
-                   } else { /*RT-TODO else*/
-                     let first = crate::list::hd hours ;
-                     let last = crate::list::nth hours (crate::list::length hours - 1) ;
+                       Some [ crate::printf::sprintf("Every day at {}", at) ]),
+                   }
+               _ =>
+                   if day != None || months != None { None
+                   } else {
+                     let first = crate::list::hd(hours) ;
+                     let last = crate::list::nth(hours, (crate::list::length(hours) - 1)) ;
                      let range =
-                       crate::list::length hours > 1 && crate::list::length hours < 24
-                       && last - first + 1 = crate::list::length hours
+                       crate::list::length(hours) > 1 && crate::list::length(hours) < 24
+                       && last - first + 1 = crate::list::length(hours)
                      ;
                      let phrases =
                        match
                          (minutes, cron_step minutes 59, cron_step hours 23)
                        /*RT-TODO with*/
                        _, Some 1, Some 1 => Some [ "Every minute" ]
-                       _, Some every, Some 1 =>
+                       _, Some(every), Some 1 =>
                            Some
                              [
-                               crate::printf::sprintf "Every {} minutes" every;
-                               crate::printf::sprintf "Every {} min" every;
+                               crate::printf::sprintf("Every {} minutes", every),
+                               crate::printf::sprintf("Every {} min", every),
                              ]
                        [ minute ], _, Some 1 =>
                            Some
                              [
-                               crate::printf::sprintf "Every hour at :{}" minute;
-                               "Hourly";
+                               crate::printf::sprintf("Every hour at :{}", minute),
+                               "Hourly",
                              ]
-                       [ minute ], _, Some every =>
+                       [ minute ], _, Some(every) =>
                            Some
                              [
-                               crate::printf::sprintf "Every {} hours at :{}" every
-                                 minute;
-                               crate::printf::sprintf "Every {} hours" every;
+                               crate::printf::sprintf("Every {} hours at :{}", every)
+                                 minute,
+                               crate::printf::sprintf("Every {} hours", every),
                              ]
                        [ minute ], _, _ if /*RT-TODO guard*/ range =>
                            Some
                              [
                                crate::printf::sprintf
                                  "Every hour at :{} from {} to {}" minute
-                                 (time first minute) (time last minute);
-                               crate::printf::sprintf "Hourly, {}\xe2\x80\x93{}"
-                                 (clock first minute) (clock last minute);
-                               "Hourly";
+                                 (time first minute) (time last minute),
+                               crate::printf::sprintf("Hourly, {}\xe2\x80\x93{}")
+                                 (clock first minute) (clock last minute),
+                               "Hourly",
                              ]
-                       [ minute ], _, _ if /*RT-TODO guard*/ crate::list::length hours <= 6 =>
+                       [ minute ], _, _ if /*RT-TODO guard*/ crate::list::length(hours) <= 6 =>
                            let times =
-                             crate::list::map (|hour| time hour minute) hours
+                             crate::list::map((|hour| time hour minute), hours)
                            ;
                            let head, tail =
-                             let /*RT-TODO rec*/ split acc = match /*RT-TODO function*/
-                               [ last ] => (crate::list::rev acc, last)
-                               head /*RT-TODO cons*/ :: rest => split (head /*RT-TODO cons*/ :: acc) rest
-                               Vec::new() => (crate::list::rev acc, "")
+                             let /*RT-TODO rec*/ split acc = match arg0 {
+                               [ last ] => (crate::list::rev(acc), last),
+                               [head, rest @ ..] => split (head /*RT-TODO cons*/ :: acc) rest,
+                               Vec::new() => (crate::list::rev(acc), ""),
+                             }
                              ;
                              split Vec::new() times
                            ;
                            let gaps =
-                             let /*RT-TODO rec*/ go = match /*RT-TODO function*/
-                               a /*RT-TODO cons*/ :: (b /*RT-TODO cons*/ :: _ as rest) => (b - a) /*RT-TODO cons*/ :: go rest
-                               _: > Vec::new()
+                             let /*RT-TODO rec*/ go = match arg0 {
+                               a /*RT-TODO cons*/ :: (b /*RT-TODO cons*/ :: _ as rest) => (b - a) /*RT-TODO cons*/ :: go rest,
+                               _ => Vec::new(),
+                             }
                              ;
                              go hours
                            ;
                            let phrases =
                              [
-                               crate::printf::sprintf "Every day at {} and {}"
-                                 (crate::string::concat ", " head) tail;
+                               crate::printf::sprintf("Every day at {} and {}")
+                                 (crate::string::concat(", ", head)) tail,
                              ]
                            ;
                            let phrases =
-                             match gaps /*RT-TODO with*/
+                             match gaps {
                              | gap /*RT-TODO cons*/ :: rest
-                               if /*RT-TODO guard*/ crate::list::for_all (|g| g = gap) rest ->
+                               if /*RT-TODO guard*/ crate::list::for_all((|g| g = gap), rest) ->
                                  phrases
                                  /*RT-TODO append*/ + [
-                                     crate::printf::sprintf "Every {} hours from {}"
-                                       gap (clock first minute);
+                                     crate::printf::sprintf("Every {} hours from {}")
+                                       gap (clock first minute),
                                    ]
-                             _: > phrases
+                             _ => phrases,
+                             }
                            ;
                            Some
                              (phrases
                              /*RT-TODO append*/ + [
-                                 crate::printf::sprintf "{} times a day"
-                                   (crate::list::length hours);
+                                 crate::printf::sprintf("{} times a day")
+                                   (crate::list::length(hours)),
                                ])
-                       _, Some every, _ if /*RT-TODO guard*/ range =>
+                       _, Some(every), _ if /*RT-TODO guard*/ range =>
                            let end_minute =
-                             crate::list::nth minutes (crate::list::length minutes - 1)
+                             crate::list::nth(minutes, (crate::list::length(minutes) - 1))
                            ;
                            Some
                              [
-                               crate::printf::sprintf "Every {} minutes from {} to {}"
-                                 every (time first 0) (time last end_minute);
-                               crate::printf::sprintf "Every {} min, {}\xe2\x80\x93{}"
+                               crate::printf::sprintf("Every {} minutes from {} to {}")
+                                 every (time first 0) (time last end_minute),
+                               crate::printf::sprintf("Every {} min, {}\xe2\x80\x93{}")
                                  every (clock first 0)
-                                 (clock last end_minute);
-                               crate::printf::sprintf "Every {} min" every;
+                                 (clock last end_minute),
+                               crate::printf::sprintf("Every {} min", every),
                              ]
-                       _: > None
+                       _ => None
                      ;
                      crate::option::map
                        (|phrases|
-                         match days /*RT-TODO with*/
-                         None => phrases
-                         Some days =>
+                         match days {
+                         None => phrases,
+                         Some(days) =>
                              let named =
-                               match days /*RT-TODO with*/
+                               match days {
                                "Weekdays" | "Weekends" =>
-                                   crate::string::lowercase_ascii days
-                               _: > days
+                                   crate::string::lowercase_ascii(days),
+                               _ => days,
+                               }
                              ;
                              let all =
                                crate::list::map
@@ -204,97 +215,111 @@ pub fn cron_words<T0>(cron: T0) {
                              crate::list::sort
                                (|a, b|
                                  compare
-                                   (crate::list::length (crate::fuzzy::codepoints b))
-                                   (crate::list::length (crate::fuzzy::codepoints a)))
-                               all)
-                       phrases)
-          _: > None)
-      _: > None)
-  _: > None
-}
+                                   (crate::list::length((crate::fuzzy::codepoints(b))))
+                                   (crate::list::length((crate::fuzzy::codepoints(a)))))
+                               all),
+                         }
+                       phrases),
+              },
+          _ => None),
+          },
+      _ => None),
+      },
+  _ => None,
+}}
 
 
+}}}
 pub fn schedule<T0, T1>(row: T0, zone: T1) {
-  match row.trigger /*RT-TODO with*/
+  match row.trigger {
   At at_text =>
       let instant =
-        match row.next_due_at /*RT-TODO with*/
-        Some _ as due => due
-        None => parse_rfc3339 (trim at_text)
+        match row.next_due_at {
+        Some _ as due => due,
+        None => parse_rfc3339 (trim at_text),
+        }
       ;
       let when_ =
         // format.rs schedule: instant.and_then(zone.at) falls
 // through to the wall clock, then the last run, when the
 // instant has no reading
-        match crate::option::bind instant (at_opt zone) /*RT-TODO with*/
-        Some _ as reading => reading
+        match crate::option::bind(instant, (at_opt zone)) {
+        Some _ as reading => reading,
         None => (
-            match parse_wall_clock (trim at_text) /*RT-TODO with*/
-            Some _ as wall => wall
-            None => crate::option::bind row.last_run_at (at_opt zone))
+            match parse_wall_clock (trim at_text) {
+            Some _ as wall => wall,
+            None => crate::option::bind(row.last_run_at, (at_opt zone))),
+            },
+        }
       ;
-      (match (when_, trim at_text) /*RT-TODO with*/
-       Some when_, _ => "Once, "  /*RT-TODO concat*/ +  date_time when_
-       None, "" => "Once"
-       None, text => "Once, "  /*RT-TODO concat*/ +  text)
-  Every every => interval every
+      (match (when_, trim at_text) {
+       (Some(when_), _) => "Once, "  /*RT-TODO concat*/ +  date_time when_,
+       None, "" => "Once",
+       None, text => "Once, "  /*RT-TODO concat*/ +  text),
+      },
+  Every every => interval every,
   Cron cron => (
-      match cron_words cron /*RT-TODO with*/
-      Some (phrase /*RT-TODO cons*/ :: _) => phrase
-      _: > "Cron "  /*RT-TODO concat*/ +  trim cron)
-  Event { server; event } => event  /*RT-TODO concat*/ +  " from "  /*RT-TODO concat*/ +  server
-  Unknown_trigger "" => "Unknown schedule"
-  Unknown_trigger tag => "On "  /*RT-TODO concat*/ +  tag
-}
+      match cron_words cron {
+      Some(phrase /*RT-TODO cons*/ :: _) => phrase,
+      _ => "Cron "  /*RT-TODO concat*/ +  trim cron),
+      },
+  Event { server, event } => event  /*RT-TODO concat*/ +  " from "  /*RT-TODO concat*/ +  server,
+  Unknown_trigger "" => "Unknown schedule",
+  Unknown_trigger tag => "On "  /*RT-TODO concat*/ +  tag,
+}}
 
 
 pub fn schedule_in<T0, T1, T2>(row: T0, zone: T1, width: T2) {
-  match row.trigger /*RT-TODO with*/
+  match row.trigger {
   Cron cron => (
-      match cron_words cron /*RT-TODO with*/
-      Some phrases =>
+      match cron_words cron {
+      Some(phrases) =>
           let fits =
             crate::list::find_opt
-              (|phrase| crate::list::length (crate::fuzzy::codepoints phrase) <= width)
+              (|phrase| crate::list::length((crate::fuzzy::codepoints(phrase))) <= width)
               phrases
           ;
-          (match fits /*RT-TODO with*/
-           Some phrase => phrase
-           None => crate::list::nth phrases (crate::list::length phrases - 1))
-      None => schedule row zone)
-  _: > schedule row zone
-}
+          (match fits {
+           Some(phrase) => phrase,
+           None => crate::list::nth(phrases, (crate::list::length(phrases) - 1))),
+          },
+      None => schedule row zone),
+      },
+  _ => schedule row zone,
+}}
 
 
 pub fn relative<T0, T1, T2>(at_ms: T0, now: T1, zone: T2) {
   let delta = at_ms - now ;
   // format.rs relative: a far date with no reading reads ""
   let far () =
-    match at_opt zone at_ms /*RT-TODO with*/
-    Some when_ => month_day when_
-    None => ""
+    match at_opt zone at_ms {
+    Some(when_) => month_day when_,
+    None => "",
+    }
   ;
-  if delta > 0.0 { /*RT-TODO if-then*/
-    if delta < hour_ms { /*RT-TODO if-then*/
-      crate::printf::sprintf "in {}m" (int_of_float (crate::float::ceil (delta / minute_ms)))
-    } else { /*RT-TODO else*/ if delta < day_ms { /*RT-TODO if-then*/
-      crate::printf::sprintf "in {}h" (int_of_float (crate::float::floor (delta / hour_ms)))
-    } else { /*RT-TODO else*/ if delta < 7.0 * day_ms { /*RT-TODO if-then*/
-      crate::printf::sprintf "in {}d" (int_of_float (crate::float::floor (delta / day_ms)))
-    } else { /*RT-TODO else*/ far ()
-  } else { /*RT-TODO else*/
+  if delta > 0.0 {
+    if delta < hour_ms {
+      crate::printf::sprintf("in {}m", (int_of_float (crate::float::ceil((delta / minute_ms)))))
+    } else { if delta < day_ms {
+      crate::printf::sprintf("in {}h", (int_of_float (crate::float::floor((delta / hour_ms)))))
+    } else { if delta < 7.0 * day_ms {
+      crate::printf::sprintf("in {}d", (int_of_float (crate::float::floor((delta / day_ms)))))
+    } else { far ()
+  } else {
     let ago = -delta ;
-    if ago < minute_ms { /*RT-TODO if-then*/ "just now"
-    } else { /*RT-TODO else*/ if ago < hour_ms { /*RT-TODO if-then*/
-      crate::printf::sprintf "{}m ago" (int_of_float (crate::float::floor (ago / minute_ms)))
-    } else { /*RT-TODO else*/ if ago < day_ms { /*RT-TODO if-then*/
-      crate::printf::sprintf "{}h ago" (int_of_float (crate::float::floor (ago / hour_ms)))
-    } else { /*RT-TODO else*/ if ago < 7.0 * day_ms { /*RT-TODO if-then*/
-      crate::printf::sprintf "{}d ago" (int_of_float (crate::float::floor (ago / day_ms)))
-    } else { /*RT-TODO else*/ far ()
+    if ago < minute_ms { "just now"
+    } else { if ago < hour_ms {
+      crate::printf::sprintf("{}m ago", (int_of_float (crate::float::floor((ago / minute_ms)))))
+    } else { if ago < day_ms {
+      crate::printf::sprintf("{}h ago", (int_of_float (crate::float::floor((ago / hour_ms)))))
+    } else { if ago < 7.0 * day_ms {
+      crate::printf::sprintf("{}d ago", (int_of_float (crate::float::floor((ago / day_ms)))))
+    } else { far ()
 }
 
 
+}}}}}}}}
 pub enum Tone {
     Plain,
     Warning,
@@ -303,116 +328,125 @@ pub enum Tone {
 
 
 pub fn last_run<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  match row.last_run_at /*RT-TODO with*/
-  None => None
-  Some at_ms =>
+  match row.last_run_at {
+  None => None,
+  Some(at_ms) =>
       let ago = relative at_ms now zone ;
-      (match row.last_outcome /*RT-TODO with*/
-       Some Expired => None
-       Some Failed => Some ("failed "  /*RT-TODO concat*/ +  ago, Err)
-       Some Skipped => Some ("skipped "  /*RT-TODO concat*/ +  ago, Warning)
-       Some Disabled_outcome => Some ("disabled "  /*RT-TODO concat*/ +  ago, Warning)
-       _: > Some (ago, Plain))
-}
+      (match row.last_outcome {
+       Some Expired => None,
+       Some Failed => Some("failed "  /*RT-TODO concat*/ +  ago, Err),
+       Some Skipped => Some("skipped "  /*RT-TODO concat*/ +  ago, Warning),
+       Some Disabled_outcome => Some("disabled "  /*RT-TODO concat*/ +  ago, Warning),
+       _ => Some((ago, Plain))),
+      },
+}}
 
 
 pub fn when_next<T0, T1, T2, T3>(at_ms: T0, now: T1, zone: T2, full: T3) {
-  if at_ms <= now { /*RT-TODO if-then*/ "due now"
-  } else { /*RT-TODO else*/
+  if at_ms <= now { "due now"
+  } else {
     // format.rs when: either reading missing (an instant past
 // the chrono years) leaves the relative wording
-    match (at_opt zone at_ms, at_opt zone now) /*RT-TODO with*/
-    None, _ | _, None => relative at_ms now zone
-    Some then_, Some today =>
-    if at_ms - now < hour_ms { /*RT-TODO if-then*/
+    match (at_opt zone at_ms, at_opt zone now) {
+    None, _ | _, None => relative at_ms now zone,
+    (Some(then_), Some(today)) =>,
+    }
+    if at_ms - now < hour_ms {
       let ago = relative at_ms now zone ;
-      if full { /*RT-TODO if-then*/ ago  /*RT-TODO concat*/ +  ", at "  /*RT-TODO concat*/ +  short_time then_ } else { /*RT-TODO else*/ ago
-    } else { /*RT-TODO else*/
+      if full { ago  /*RT-TODO concat*/ +  ", at "  /*RT-TODO concat*/ +  short_time then_ } else { ago
+    } else {
       let diff =
         days_of_date then_.year then_.month then_.day
         - days_of_date today.year today.month today.day
       ;
-      if diff = 0 { /*RT-TODO if-then*/ short_time then_
-      } else { /*RT-TODO else*/ if diff >= 1 && diff <= 6 { /*RT-TODO if-then*/
+      if diff == 0 { short_time then_
+      } else { if diff >= 1 && diff <= 6 {
         weekdays.(weekday_index then_)  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  short_time then_
-      } else { /*RT-TODO else*/ if full { /*RT-TODO if-then*/ date_time then_
-      } else { /*RT-TODO else*/ month_day then_
+      } else { if full { date_time then_
+      } else { month_day then_
 }
 
 
+}}}}}}
 pub fn next_run<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  match row.status /*RT-TODO with*/
-  Paused => "paused"
-  Done if /*RT-TODO guard*/ row.last_outcome = Some Expired => "expired"
-  Done => "done"
-  Unknown_status => ""
+  match row.status {
+  Paused => "paused",
+  Done if row.last_outcome = Some Expired => "expired",
+  Done => "done",
+  Unknown_status => "",
   Active =>
-      crate::option::fold /*RT-TODO label*/ none: ""
-        /*RT-TODO label*/ some: (|at_ms| when_next at_ms now zone false)
-        row.next_due_at
-}
+      crate::option::fold , ""
+        , (|at_ms| when_next at_ms now zone false)
+        row.next_due_at,
+}}
 
 
 pub fn last_line<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  match last_run row now zone /*RT-TODO with*/
+  match last_run row now zone {
   None =>
       let never = row.run_count = 0 && row.status = Done ;
-      ((if never { /*RT-TODO if-then*/ "Never ran" } else { /*RT-TODO else*/ "Not run yet"), Plain)
-  Some (text, tone) =>
-      let text = if tone = Plain { /*RT-TODO if-then*/ "ran "  /*RT-TODO concat*/ +  text } else { /*RT-TODO else*/ text ;
+      ((if never { "Never ran" } else { "Not run yet"), Plain),
+  Some((text, tone)) =>
+      let text = if tone = Plain { "ran "  /*RT-TODO concat*/ +  text } else { text ;
       let text =
-        if text = "" { /*RT-TODO if-then*/ text
-        } else { /*RT-TODO else*/
-          crate::string::make 1 (crate::char::uppercase_ascii text.[0])
-           /*RT-TODO concat*/ +  crate::string::sub text 1 (crate::string::length text - 1)
+        if text = "" { text
+        } else {
+          crate::string::make(1, (crate::char::uppercase_ascii(text).[0]))
+           /*RT-TODO concat*/ +  crate::string::sub(text, 1, (crate::string::length(text) - 1))
       ;
-      if row.run_count = 0 { /*RT-TODO if-then*/ (text, tone)
-      } else { /*RT-TODO else*/ (crate::printf::sprintf "{}, on run {}" text row.run_count, tone)
-}
+      if row.run_count == 0 { (text, tone)
+      } else { (crate::printf::sprintf("{}, on run {}", text, row.run_count), tone),
+}}
 
 
+}}}}
 pub fn schedule_line<T0, T1, T2>(row: T0, now: T1, zone: T2) {
   let schedule = schedule row zone ;
   let next =
-    match (row.status, row.next_due_at) /*RT-TODO with*/
-    Active, Some at_ms => "next "  /*RT-TODO concat*/ +  when_next at_ms now zone true
-    _: > next_run row now zone
+    match (row.status, row.next_due_at) {
+    Active, Some(at_ms) => "next "  /*RT-TODO concat*/ +  when_next at_ms now zone true,
+    _ => next_run row now zone,
+    }
   ;
-  if next = "" { /*RT-TODO if-then*/ schedule } else { /*RT-TODO else*/ schedule  /*RT-TODO concat*/ +  " \xc2\xb7 "  /*RT-TODO concat*/ +  next
+  if next = "" { schedule } else { schedule  /*RT-TODO concat*/ +  " \xc2\xb7 "  /*RT-TODO concat*/ +  next
 
 // Rows' order: failed (still runnable), active by next run,
 // paused, done, unknown; by name, then id, inside each.
 }
 
 
+}
 pub fn order_compare<T0, T1>(a: T0, b: T1) {
   let rank row =
-    match row.status /*RT-TODO with*/
-    Done => 3
-    _ if /*RT-TODO guard*/ row.last_outcome = Some Failed => 0
-    Active => 1
-    Paused => 2
-    Unknown_status => 4
+    match row.status {
+    Done => 3,
+    _ if row.last_outcome = Some Failed => 0,
+    Active => 1,
+    Paused => 2,
+    Unknown_status => 4,
+    }
   ;
   let next row =
-    match row.status /*RT-TODO with*/
-    Active => crate::option::value row.next_due_at /*RT-TODO label*/ default: crate::float::infinity
-    _: > crate::float::infinity
+    match row.status {
+    Active => crate::option::value(row.next_due_at) , crate::float::infinity,
+    _ => crate::float::infinity,
+    }
   ;
   let by_rank = compare (rank a) (rank b) ;
-  if by_rank != 0 { /*RT-TODO if-then*/ by_rank
-  } else { /*RT-TODO else*/
-    let by_next = crate::float::compare (next a) (next b) ;
-    if by_next != 0 { /*RT-TODO if-then*/ by_next
-    } else { /*RT-TODO else*/
+  if by_rank != 0 { by_rank
+  } else {
+    let by_next = crate::float::compare((next a), (next b)) ;
+    if by_next != 0 { by_next
+    } else {
       // format.rs order: locale_compare on the name, so
 // punctuation ranks in ICU order ("a_b" before "a-b"),
 // not byte order
-      let by_name = crate::fuzzy::locale_compare a.name b.name ;
-      if by_name != 0 { /*RT-TODO if-then*/ by_name } else { /*RT-TODO else*/ crate::string::compare a.id b.id
+      let by_name = crate::fuzzy::locale_compare(a.name, b.name) ;
+      if by_name != 0 { by_name } else { crate::string::compare(a.id, b.id)
 }
 
 
+}}}
 pub struct Offered {
     pub pause: bool,
     pub resume: bool,
@@ -424,11 +458,11 @@ pub struct Offered {
 pub fn offered<T0>(row: T0) {
   let active = row.status = Active ;
   {
-    pause:  active;
-    resume:  row.status = Paused;
+    pause:  active,
+    resume:  row.status = Paused,
     run: 
       active
-      && (match row.trigger /*RT-TODO with*/ Event _ -> false | _ -> true);
+      && (match row.trigger { Event _ => false, _ => true });
     delete:  true;
   }
 
@@ -438,146 +472,158 @@ pub fn offered<T0>(row: T0) {
 
 
 pub fn first_line<T0>(text: T0) {
-  match crate::string::index_opt text '\n' /*RT-TODO with*/
-  Some index =>
-      let line = crate::string::sub text 0 index ;
+  match crate::string::index_opt(text, '\n') {
+  Some(index) =>
+      let line = crate::string::sub(text, 0, index) ;
       if
-        crate::string::length line > 0
-        && line.[crate::string::length line - 1] = '\r'
-      { /*RT-TODO if-then*/ crate::string::sub line 0 (crate::string::length line - 1)
-      } else { /*RT-TODO else*/ line
+        crate::string::length(line) > 0
+        && line.[crate::string::length(line) - 1] = '\r'
+      { crate::string::sub(line, 0, (crate::string::length(line) - 1))
+      } else { line,
   None => text
 
 // char::is_whitespace over the whole id, not just space/tab
+}}
+
+
 }
-
-
 pub fn has_rust_whitespace<T0>(text: T0) {
-  crate::list::exists crate::fuzzy::is_rust_whitespace (crate::fuzzy::codepoints text)
+  crate::list::exists(crate)::fuzzy::is_rust_whitespace (crate::fuzzy::codepoints(text))
 }
 
 
 pub fn strip_prefix<T0, T1>(prefix: T0, text: T1) {
   if
-    crate::string::length text >= crate::string::length prefix
-    && crate::string::sub text 0 (crate::string::length prefix) = prefix
-  { /*RT-TODO if-then*/
+    crate::string::length(text) >= crate::string::length(prefix)
+    && crate::string::sub(text, 0, (crate::string::length(prefix))) = prefix
+  {
     Some
-      (crate::string::sub text (crate::string::length prefix)
-         (crate::string::length text - crate::string::length prefix))
-  } else { /*RT-TODO else*/ None
+      (crate::string::sub(text, (crate::string::length(prefix)))
+         (crate::string::length(text) - crate::string::length(prefix)))
+  } else { None
 }
 
 
+}
 pub fn run_session<T0>(row: T0) {
   let first =
-    crate::option::fold /*RT-TODO label*/ none: "" /*RT-TODO label*/ some: first_line row.last_output
+    crate::option::fold , "" , first_line row.last_output
   ;
   let summary =
-    match strip_prefix "Prompted " first /*RT-TODO with*/
-    Some _ as value => value
-    None => strip_prefix "Started subagent " first
+    match strip_prefix "Prompted " first {
+    Some _ as value => value,
+    None => strip_prefix "Started subagent " first,
+    }
   ;
-  match summary /*RT-TODO with*/
-  | Some id
-    if /*RT-TODO guard*/ crate::string::length id >= 4
-         && crate::string::sub id 0 4 = "ses_"
+  match summary {
+  | Some(id)
+    if /*RT-TODO guard*/ crate::string::length(id) >= 4
+         && crate::string::sub(id, 0, 4) = "ses_"
          && !(has_rust_whitespace id) ->
-      Some id
-  _: > (
-      match row.action /*RT-TODO with*/
-      Prompt { target; _ } =>
-          if row.run_count = 0 { /*RT-TODO if-then*/ None
-          } else { /*RT-TODO else*/
-            (match target /*RT-TODO with*/
-             Session_target session => Some session
+      Some(id)
+  _ => (
+      match row.action {
+      Prompt { target, _ } =>
+          if row.run_count == 0 { None
+          } else {
+            (match target {
+             Session_target session => Some(session),
              Subagent_target _ =>
-                 Some (crate::printf::sprintf "ses_{}_{}" row.id row.run_count)
-             Unknown_target => None)
-      _: > None)
+                 Some(crate::printf::sprintf("ses_{}_{}", row.id, row.run_count)),
+             Unknown_target => None),
+            },
+      _ => None),
+      },
+}}
+
+
 }
-
-
 pub fn fix_prompt<T0>(row: T0) {
   let head =
-    crate::printf::sprintf "Fix the failing automation \xe2\x80\x9c{}\xe2\x80\x9d ({})."
+    crate::printf::sprintf("Fix the failing automation \xe2\x80\x9c{}\xe2\x80\x9d ({}).")
       row.name row.id
   ;
   match
-    crate::option::bind row.last_output (|output|
+    crate::option::bind(row.last_output, (|output|)
         let trimmed = trim output ;
-        if trimmed = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some trimmed)
+        if trimmed = "" { None } else { Some(trimmed))
   /*RT-TODO with*/
   None => head
-  Some output =>
-      let cps = crate::fuzzy::codepoints output ;
-      let skip = max 0 (crate::list::length cps - 2000) ;
+  Some(output) =>
+      let cps = crate::fuzzy::codepoints(output) ;
+      let skip = max 0 (crate::list::length(cps) - 2000) ;
       let kept =
-        crate::list::filteri (|index, _| index >= skip) cps
+        crate::list::filteri((|index, _| index >= skip), cps)
       ;
-      let buf = crate::buffer::create (crate::string::length output) ;
-      crate::list::iter (crate::fuzzy::encode_cp buf) kept;
-      head  /*RT-TODO concat*/ +  "\n\nError:\n"  /*RT-TODO concat*/ +  crate::buffer::contents buf
+      let buf = crate::buffer::create((crate::string::length(output))) ;
+      crate::list::iter((crate::fuzzy::encode_cp(buf)), kept);
+      head  /*RT-TODO concat*/ +  "\n\nError:\n"  /*RT-TODO concat*/ +  crate::buffer::contents(buf)
 }
 
 
+}
 pub fn expires_text<T0, T1>(row: T0, zone: T1) {
   // format.rs expires: zone.at, so an expiry past the chrono
 // years is no expiry at all
-  crate::option::bind row.expires (|at_ms|
-      crate::option::map date_time (at_opt zone at_ms))
+  crate::option::bind(row.expires, (|at_ms|)
+      crate::option::map(date_time, (at_opt zone at_ms)))
 
 // The last output without the server's delivery line.
 }
 
 
 pub fn output_text<T0>(row: T0) {
-  match row.last_output /*RT-TODO with*/
-  None => None
-  Some output =>
+  match row.last_output {
+  None => None,
+  Some(output) =>
       // trim_end() is Rust whitespace, a trailing no-break
 // space or vertical tab included
       let output =
-        let /*RT-TODO rec*/ drop = match /*RT-TODO function*/
-          cp /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ crate::fuzzy::is_rust_whitespace cp => drop rest
-          rest: > rest
+        let /*RT-TODO rec*/ drop = match arg0 {
+          cp /*RT-TODO cons*/ :: rest if crate::fuzzy::is_rust_whitespace(cp) => drop rest
+          rest: > rest,
+        }
         ;
         let kept =
-          crate::fuzzy::codepoints output |> crate::list::rev |> drop |> crate::list::rev
+          crate::fuzzy::codepoints(output) |> crate::list::rev |> drop |> crate::list::rev
         ;
-        let buf = crate::buffer::create (crate::string::length output) ;
-        crate::list::iter (crate::fuzzy::encode_cp buf) kept;
-        crate::buffer::contents buf
+        let buf = crate::buffer::create((crate::string::length(output))) ;
+        crate::list::iter((crate::fuzzy::encode_cp(buf)), kept);
+        crate::buffer::contents(buf)
       ;
       let first = first_line output ;
       let delivered =
-        match strip_prefix "Prompted ses_" first /*RT-TODO with*/
-        Some _ as value => value
-        None => strip_prefix "Started subagent ses_" first
+        match strip_prefix "Prompted ses_" first {
+        Some _ as value => value,
+        None => strip_prefix "Started subagent ses_" first,
+        }
       ;
       let rest =
-        match delivered /*RT-TODO with*/
-        Some id if /*RT-TODO guard*/ !(has_rust_whitespace id) => (
-            match crate::string::index_opt output '\n' /*RT-TODO with*/
-            Some index =>
-                crate::string::sub output (index + 1)
-                  (crate::string::length output - index - 1)
-            None => "")
-        _: > output
+        match delivered {
+        Some(id) if !(has_rust_whitespace id) => (
+            match crate::string::index_opt(output, '\n') {
+            Some(index) =>
+                crate::string::sub(output, (index + 1))
+                  (crate::string::length(output) - index - 1),
+            None => ""),
+            },
+        _ => output,
+        }
       ;
-      if trim rest = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some rest
+      if trim rest = "" { None } else { Some(rest),
+}}
+
+
 }
-
-
 pub fn disabled_error<T0>(error: T0) {
   let needle = "Automations are disabled" ;
   let /*RT-TODO rec*/ go i =
-    i + crate::string::length needle <= crate::string::length error
-    && (crate::string::sub error i (crate::string::length needle) = needle || go (i + 1))
+    i + crate::string::length(needle) <= crate::string::length(error)
+    && (crate::string::sub(error, i, (crate::string::length(needle))) = needle || go (i + 1))
   ;
   go 0
 
-// ---------- list dialog (automations/mod.rs) ----------
+// ---------- list_ dialog (automations/mod.rs) ----------
 }
 
 
@@ -591,7 +637,7 @@ pub const NEXT_WIDTH: i64 = 12; // RT-TODO: value next_width
 
 
 pub fn char_count<T0>(text: T0) {
- crate::list::length (crate::fuzzy::codepoints text)
+ crate::list::length((crate::fuzzy::codepoints(text)))
 
 // mod.rs cut: truncate to width chars, ellipsis with no space
 // before it -- kept.trim_end() is Rust whitespace, so a
@@ -602,40 +648,42 @@ pub fn char_count<T0>(text: T0) {
 
 
 pub fn cut<T0, T1>(text: T0, width: T1) {
-  let truncated = crate::tui_dialog::truncate_chars width text ;
+  let truncated = crate::tui_dialog::truncate_chars(width, text) ;
   if
-    crate::string::length truncated >= 3
-    && crate::string::sub truncated (crate::string::length truncated - 3) 3 = "\xe2\x80\xa6"
-  { /*RT-TODO if-then*/
-    let kept = crate::string::sub truncated 0 (crate::string::length truncated - 3) ;
-    let /*RT-TODO rec*/ drop = match /*RT-TODO function*/
-      cp /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ crate::fuzzy::is_rust_whitespace cp => drop rest
-      rest: > rest
+    crate::string::length(truncated) >= 3
+    && crate::string::sub(truncated, (crate::string::length(truncated) - 3), 3) = "\xe2\x80\xa6"
+  {
+    let kept = crate::string::sub(truncated, 0, (crate::string::length(truncated) - 3)) ;
+    let /*RT-TODO rec*/ drop = match arg0 {
+      cp /*RT-TODO cons*/ :: rest if crate::fuzzy::is_rust_whitespace(cp) => drop rest
+      rest: > rest,
+    }
     ;
     let kept =
-      crate::fuzzy::codepoints kept |> crate::list::rev |> drop |> crate::list::rev
+      crate::fuzzy::codepoints(kept) |> crate::list::rev |> drop |> crate::list::rev
     ;
-    let buffer = crate::buffer::create (crate::string::length text) ;
-    crate::list::iter (crate::fuzzy::encode_cp buffer) kept;
-    crate::buffer::contents buffer  /*RT-TODO concat*/ +  "\xe2\x80\xa6"
-  } else { /*RT-TODO else*/ truncated
+    let buffer = crate::buffer::create((crate::string::length(text))) ;
+    crate::list::iter((crate::fuzzy::encode_cp(buffer)), kept);
+    crate::buffer::contents(buffer)  /*RT-TODO concat*/ +  "\xe2\x80\xa6"
+  } else { truncated
 }
 
 
+}
 pub fn pad_right<T0, T1>(width: T0, text: T1) {
-  text  /*RT-TODO concat*/ +  crate::string::make (max 0 (width - char_count text)) ' '
+  text  /*RT-TODO concat*/ +  crate::string::make((max 0 (width - char_count text)), ' ')
 }
 
 
 pub fn pad_left<T0, T1>(width: T0, text: T1) {
-  crate::string::make (max 0 (width - char_count text)) ' '  /*RT-TODO concat*/ +  text
+  crate::string::make((max 0 (width - char_count text)), ' ')  /*RT-TODO concat*/ +  text
 }
 
 
 pub struct Cells {
     pub name: String,
-    pub middle: Vec<String ,  tone>,
-    pub right: Option<String ,  tone>,
+    pub middle: Vec<(String, Tone)>,
+    pub right: Option<(String, Tone)>,
 }
 
 
@@ -645,45 +693,47 @@ pub fn cells<T0, T1, T2, T3>(row: T0, text: T1, now: T2, zone: T3) {
   let wide = text >= 76 ;
   let middle = (!wide) && text >= 43 ;
   let name_width =
-    if wide { /*RT-TODO if-then*/ text - 56
-    } else { /*RT-TODO else*/ if middle { /*RT-TODO if-then*/ text - 29
-    } else { /*RT-TODO else*/ max 0 (text - (last_width + 1))
+    if wide { text - 56
+    } else { if middle { text - 29
+    } else { max 0 (text - (last_width + 1))
   ;
-  let padded text width = pad_right width (cut text (max 0 (width - 2))) ;
+  let padded = |text, width| pad_right width (cut text (max 0 (width - 2))) ;
   let name = padded row.name name_width ;
-  if (!wide) && !middle { /*RT-TODO if-then*/
+  if (!wide) && !middle {
     let cell, tone =
-      match last /*RT-TODO with*/
-      Some (text, tone) if /*RT-TODO guard*/ tone != Plain => (text, tone)
-      _: > (next, Plain)
+      match last {
+      Some((text, tone)) if tone != Plain => (text, tone),
+      _ => (next, Plain),
+      }
     ;
     let right =
-      if cell = "" { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/ Some (pad_left last_width (cut cell last_width), tone)
+      if cell = "" { None
+      } else { Some(pad_left last_width (cut cell last_width), tone)
     ;
-    { name; middle:  Vec::new(); right }
-  } else { /*RT-TODO else*/
+    { name, middle:  Vec::new(), right }
+  } else {
     let last_text, tone =
-      crate::option::value last /*RT-TODO label*/ default: ("", Plain)
+      crate::option::value(last) , ("", Plain)
     ;
     let columns =
-      (if wide { /*RT-TODO if-then*/
+      (if wide {
          [
            ( padded
                (schedule_in row zone (schedule_width - 2))
                schedule_width,
-             Plain );
+             Plain ),
          ]
-       } else { /*RT-TODO else*/ Vec::new())
+       } else { Vec::new())
       /*RT-TODO append*/ + [ (pad_left last_width (cut last_text last_width), tone) ]
     ;
     let right =
-      if next = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some (pad_left next_width next, Plain)
+      if next = "" { None } else { Some(pad_left next_width next, Plain)
     ;
-    { name; middle:  columns; right }
+    { name, middle:  columns, right }
 }
 
 
+}}}}}}
 pub struct ListState {
     pub rows: Vec<Result<row>Option<, String>>,
     pub order: Vec<String>,
@@ -691,19 +741,19 @@ pub struct ListState {
     pub busy: Vec<String>,
     pub running_ids: Vec<String>,
     pub armed: Option<String>,
-    pub refused: Option<String ,  String>,
+    pub refused: Option<(String, String)>,
 }
 
 
 pub fn empty_list_state() {
   {
-    rows:  None;
-    order:  Vec::new();
-    creatable:  false;
-    busy:  Vec::new();
-    running_ids:  Vec::new();
-    armed:  None;
-    refused:  None;
+    rows:  None,
+    order:  Vec::new(),
+    creatable:  false,
+    busy:  Vec::new(),
+    running_ids:  Vec::new(),
+    armed:  None,
+    refused:  None,
   }
 
 // arrived(): keep the order since the dialog opened; unseen rows
@@ -712,127 +762,131 @@ pub fn empty_list_state() {
 
 
 pub fn arrived<T0, T1>(state: T0, result: T1) {
-  match result /*RT-TODO with*/
-  crate::result::error _ => { state /*RT-TODO with*/ rows = Some result }
-  crate::result::ok rows =>
-      let sorted = crate::list::sort order_compare rows ;
+  match result {
+  crate::result::error(_) => { rows: Some(result), ..state },
+  crate::result::ok(rows) =>
+      let sorted = crate::list::sort(order_compare, rows) ;
       let order =
         crate::list::filter
-          (|id| crate::list::exists (|row| row.id = id) rows)
+          (|id| crate::list::exists((|row| row.id = id), rows))
           state.order
       ;
       let order =
         crate::list::fold_left
           (|order, row|
-            if crate::list::mem row.id order { /*RT-TODO if-then*/ order } else { /*RT-TODO else*/ order /*RT-TODO append*/ + [ row.id ])
+            if crate::list::mem(row.id, order) { order } else { order /*RT-TODO append*/ + [ row.id ])
           order sorted
       ;
-      { state /*RT-TODO with*/ rows = Some result; order }
+      { rows: Some(result); order, ..state },
+}}
+
+
 }
-
-
 pub fn ordered_rows<T0>(state: T0) {
-  match state.rows /*RT-TODO with*/
-  Some (crate::result::ok rows) =>
+  match state.rows {
+  Some(crate::result::ok(rows)) =>
       crate::list::filter_map
-        (|id| crate::list::find_opt (|row| row.id = id) rows)
-        state.order
-  _: > Vec::new()
-}
+        (|id| crate::list::find_opt((|row| row.id = id), rows))
+        state.order,
+  _ => Vec::new(),
+}}
 
 
 pub fn row_by_id<T0, T1>(state: T0, id: T1) {
-  match state.rows /*RT-TODO with*/
-  Some (crate::result::ok rows) => crate::list::find_opt (|row| row.id = id) rows
-  _: > None
-}
+  match state.rows {
+  Some(crate::result::ok(rows)) => crate::list::find_opt((|row| row.id = id), rows),
+  _ => None,
+}}
 
 
 pub fn creatable<T0>(state: T0) {
   state.creatable
   &&
-  match state.rows /*RT-TODO with*/
-  Some (crate::result::error error) => !(disabled_error error)
-  _: > true
+  match state.rows {
+  Some(crate::result::error(error)) => !(disabled_error error),
+  _ => true
 
-// empty(): what an empty list says, and whether it is an error.
-}
+// empty(): what an empty list_ says, and whether it is an error.
+}}
 
 
 pub fn empty_text<T0, T1>(state: T0, matching: T1) {
-  match state.rows /*RT-TODO with*/
-  None => ("Loading automations\xe2\x80\xa6", false)
-  Some (crate::result::ok rows) if /*RT-TODO guard*/ matching && rows != Vec::new() =>
-      ("No automation matches", false)
-  Some (crate::result::ok _) => ("No automations in this project yet", false)
-  Some (crate::result::error error) if /*RT-TODO guard*/ disabled_error error =>
-      ("Automations are turned off on the server", false)
-  Some (crate::result::error error) =>
-      ("Could not load automations: "  /*RT-TODO concat*/ +  first_line error, true)
-}
+  match state.rows {
+  None => ("Loading automations\xe2\x80\xa6", false),
+  Some(crate::result::ok(rows)) if matching && rows != Vec::new() =>
+      ("No automation matches", false),
+  Some(crate::result::ok(_)) => ("No automations in this project yet", false),
+  Some(crate::result::error(error)) if disabled_error error =>
+      ("Automations are turned off on the server", false),
+  Some(crate::result::error(error)) =>
+      ("Could not load automations: "  /*RT-TODO concat*/ +  first_line error, true),
+}}
 
 
 pub fn dialog_size<T0>(terminal_width: T0) {
-  if terminal_width >= 120 { /*RT-TODO if-then*/ crate::tui_dialog::xlarge } else { /*RT-TODO else*/ crate::tui_dialog::large
+  if terminal_width >= 120 { crate::tui_dialog::xlarge } else { crate::tui_dialog::large
 }
 
 
+}
 pub fn tone_color<T0>(theme: T0) {
- match /*RT-TODO function*/
-  Plain => None
-  Warning => Some theme.crate::tui_theme::text_feedback_warning::base
+ match arg0 {
+  Plain => None,
+  Warning => Some theme.crate::tui_theme::text_feedback_warning::base,
   Err => Some theme.crate::tui_theme::text_feedback_error::base
 
-// The list dialog. [selected] is the focused row id (footer
+// The list_ dialog. [selected] is the focused row id (footer
 // actions follow it); [focus] preselects a row on open (back
 // from the open automation).
-}
+}}
 
 
 pub fn list_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8>(theme: T0, color_enabled: T1, terminal_width: T2, now: T3, zone: T4, directory: T5, selected: T6, focus: T7, state: T8) {
   let size = dialog_size terminal_width ;
   let width =
-    min (crate::tui_dialog::dialog_width size) (max 0 (terminal_width - 2))
+    min (crate::tui_dialog::dialog_width(size)) (max 0 (terminal_width - 2))
   ;
   let text = max 0 (width - (2 * crate::tui_dialog::dialog_list_inset)) ;
   let options =
     ordered_rows state
-    |> crate::list::map (|row|
+    |> crate::list::map((|row|)
            let cells = cells row text now zone ;
            let description_spans =
-             match cells.middle /*RT-TODO with*/
-             Vec::new() => None
+             match cells.middle {
+             Vec::new() => None,
+             }
              middle: >
                  Some
                    (crate::list::map
-                      (|cell,, tone| (cell, tone_color theme tone))
+                      (|(cell, tone)| (cell, tone_color theme tone))
                       middle)
            ;
            // dialogs/automations options(): the right cell's tone
 // is footer_fg, kept on the highlighted row
            let footer, footer_fg =
-             match cells.right /*RT-TODO with*/
-             None => (None, None)
-             Some (cell, tone) => (Some cell, tone_color theme tone)
+             match cells.right {
+             None => (None, None),
+             Some((cell, tone)) => (Some(cell), tone_color theme tone),
+             }
            ;
            let item =
-             crate::tui_dialog::make_item /*RT-TODO label*/ value: row.id /*RT-TODO label*/ title: cells.name
+             crate::tui_dialog::make_item , row.id , cells.name
                /*RT-TODO opt-label*/ description: 
                  (crate::option::map
                     (|spans|
-                      crate::string::concat " " (crate::list::map fst spans))
+                      crate::string::concat(" ", (crate::list::map(fst, spans))))
                     description_spans)
                ?description_spans ?footer ?footer_fg
-               /*RT-TODO label*/ search_text: (row.name  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  schedule row zone)
-               /*RT-TODO label*/ no_truncate: true
+               , (row.name  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  schedule row zone)
+               , true
                /*RT-TODO opt-label*/ gutter: 
-                 (if crate::list::mem row.id state.running_ids || row.running
-                  { /*RT-TODO if-then*/ Some "\xe2\x97\x90"
-                  } else { /*RT-TODO else*/ None)
+                 (if crate::list::mem(row.id, state.running_ids) || row.running
+                  { Some "\xe2\x97\x90"
+                  } else { None)
                ()
            ;
            let item =
-             if state.armed = Some row.id { /*RT-TODO if-then*/
+             if state.armed == Some row.id {
                {
                  item /*RT-TODO with*/
                  crate::tui_dialog::title = "Press ctrl+d again to confirm";
@@ -843,25 +897,26 @@ pub fn list_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8>(theme: T0, color_enabled:
                  row_fg: 
                    Some theme.crate::tui_theme::text_action_destructive::focused;
                }
-             } else { /*RT-TODO else*/ item
+             } else { item
            ;
-           match state.refused /*RT-TODO with*/
-           Some (id, refused) if /*RT-TODO guard*/ id = row.id =>
+           match state.refused {
+           Some((id, refused)) if id = row.id =>
                {
                  item /*RT-TODO with*/
-                 crate::tui_dialog::description = Some refused;
+                 crate::tui_dialog::description = Some(refused);
                  description_spans: 
                    Some
                      [
                        ( refused,
-                         Some theme.crate::tui_theme::text_feedback_error::base );
+                         Some theme.crate::tui_theme::text_feedback_error::base ),
                      ];
                  footer:  None;
-               }
-           _: > item)
+               },
+           _ => item),
+           }
   ;
   let selected_row =
-    crate::option::bind selected (row_by_id state)
+    crate::option::bind(selected, (row_by_id state))
   ;
   let searching_actions =
     // actions(): new is secondary (dialog run), the row actions
@@ -869,35 +924,36 @@ pub fn list_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8>(theme: T0, color_enabled:
 // caller rebuilds on selection/search change, so hidden
 // here is final for this frame.
     let offered =
-      crate::option::map offered selected_row
+      crate::option::map(offered, selected_row)
     ;
     let show condition =
-      match offered /*RT-TODO with*/ Some offered -> condition offered | None -> false
+      match offered { Some(offered) => condition offered, None => false }
     ;
-    (if creatable state { /*RT-TODO if-then*/ [ ("new", "ctrl+a") ] } else { /*RT-TODO else*/ Vec::new())
-    /*RT-TODO append*/ + (if show (|o| o.pause || o.resume) { /*RT-TODO if-then*/
+    (if creatable state { [ ("new", "ctrl+a") ] } else { Vec::new())
+    /*RT-TODO append*/ + (if show (|o| o.pause || o.resume) {
          [
-           ( (if show (|o| o.resume) { /*RT-TODO if-then*/ "resume" } else { /*RT-TODO else*/ "pause"),
-             "space" );
+           ( (if show (|o| o.resume) { "resume" } else { "pause"),
+             "space" ),
          ]
-       } else { /*RT-TODO else*/ Vec::new())
-    /*RT-TODO append*/ + (if show (|o| o.run) { /*RT-TODO if-then*/ [ ("run now", "ctrl+r") ] } else { /*RT-TODO else*/ Vec::new())
-    /*RT-TODO append*/ + (if show (|o| o.delete) { /*RT-TODO if-then*/ [ ("delete", "ctrl+d") ] } else { /*RT-TODO else*/ Vec::new())
+       } else { Vec::new())
+    /*RT-TODO append*/ + (if show (|o| o.run) { [ ("run now", "ctrl+r") ] } else { Vec::new())
+    /*RT-TODO append*/ + (if show (|o| o.delete) { [ ("delete", "ctrl+d") ] } else { Vec::new())
   ;
-  let secondary = if creatable state { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0 ;
+  let secondary = if creatable state { 1 } else { 0 ;
   let empty, empty_error = empty_text state false ;
   let no_match, _ = empty_text state true ;
   let placeholder =
-    match crate::tui_screens::basename directory /*RT-TODO with*/
-    "" => "Search automations"
+    match crate::tui_screens::basename(directory) {
+    "" => "Search automations",
+    }
     name: > "Search automations in "  /*RT-TODO concat*/ +  name
   ;
-  crate::tui_dialog::create theme color_enabled /*RT-TODO label*/ kind: crate::tui_dialog::commands
-    /*RT-TODO label*/ title: "Automations" /*RT-TODO label*/ title_placeholder: placeholder
-    /*RT-TODO label*/ search_in_title: true /*RT-TODO label*/ flat: true size
-    /*RT-TODO label*/ footer_actions: searching_actions /*RT-TODO label*/ footer_secondary: secondary
-    /*RT-TODO label*/ empty_view: empty /*RT-TODO label*/ no_match_view: no_match empty_error
-    /*RT-TODO label*/ preserve_selection: true /*RT-TODO opt-label*/ focus_target: focus options
+  crate::tui_dialog::create(theme, color_enabled) , crate::tui_dialog::commands
+    , "Automations" , placeholder
+    , true , true size
+    , searching_actions , secondary
+    , empty , no_match empty_error
+    , true /*RT-TODO opt-label*/ focus_target: focus options
 
 // ---------- working directory menu ----------
 
@@ -906,21 +962,22 @@ pub fn list_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8>(theme: T0, color_enabled:
 }
 
 
-pub fn working_directory_dialog<T0, T1, T2, T3>(theme: T0, color_enabled: T1, directory: T2, arg3: T3 /*RT-TODO pattern ?exists:_*/) {
+}}}}}}}}
+pub fn working_directory_dialog<T0, T1, T2, T3>(theme: T0, color_enabled: T1, directory: T2, arg3: T3 /*RT-TODO pattern _*/) {
   // dialogs/working_directory.rs show(): the folder is always
 // Some(directory), so Reveal folder lists even when the
 // directory no longer exists
-  crate::tui_dialog::create theme color_enabled /*RT-TODO label*/ kind: crate::tui_dialog::commands
-    /*RT-TODO label*/ title: "Working directory" /*RT-TODO label*/ title_placeholder: "Search"
-    /*RT-TODO label*/ render_filter: false /*RT-TODO label*/ flat: true
-    ([ crate::tui_dialog::make_item /*RT-TODO label*/ value: "location.copy" /*RT-TODO label*/ title: "Copy path"
-         /*RT-TODO label*/ description: directory ();
-       crate::tui_dialog::make_item /*RT-TODO label*/ value: "location.open"
-         /*RT-TODO label*/ title: "Reveal folder"
-         /*RT-TODO label*/ description: "in system file manager" () ]
+  crate::tui_dialog::create(theme, color_enabled) , crate::tui_dialog::commands
+    , "Working directory" , "Search"
+    , false , true
+    ([ crate::tui_dialog::make_item , "location.copy" , "Copy path"
+         , directory (),
+       crate::tui_dialog::make_item , "location.open"
+         , "Reveal folder"
+         , "in system file manager" () ]
      /*RT-TODO append*/ + [
-         crate::tui_dialog::make_item /*RT-TODO label*/ value: "session.move" /*RT-TODO label*/ title: "Workspaces"
-           /*RT-TODO label*/ description: "to another working directory" ();
+         crate::tui_dialog::make_item , "session.move" , "Workspaces"
+           , "to another working directory" (),
        ])
 
 // ---------- open automation (mod.rs opened) ----------
@@ -930,8 +987,8 @@ pub fn working_directory_dialog<T0, T1, T2, T3>(theme: T0, color_enabled: T1, di
 pub struct Detail {
     pub title: String,
     pub title_prefix: String,
-    pub lines: Vec<String ,  crate::tui_theme::Option<color>Vec<>>,
-    pub footer_actions: Vec<String ,  String>,
+    pub lines: Vec<String ,  Option<crate::tui_theme::Color>Vec!=>,
+    pub footer_actions: Vec<(String, String)>,
     pub footer_secondary: i64,
     pub whole: Option<String , Option<String> ,  String , Option<String> ,  bool>,
     pub session: Option<String>,

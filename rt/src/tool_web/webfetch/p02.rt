@@ -8,7 +8,7 @@ pub const name: &str = "webfetch";
 
 pub const id: &str = "opencode.tool.webfetch";
 
-pub use false as codemode;
+pub const codemode: bool = false;
 
 // RT-TODO: global value as accessor fn (call sites add ())
 pub fn max_response_bytes() { ((5 * 1024) * 1024) }
@@ -84,9 +84,9 @@ pub fn authority_of(mut url: String) {
     match split_once(url, "://") {
         None => { None },
         Some((_, rest)) => {
-            let mut stop = list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut sep: String| {
+            let mut stop = list_fold_left(|mut acc: String /* RT-TODO: param type */, mut sep: String| {
                 match string_index_opt(rest, sep) { Some(i) => { min_generic(acc, i) }, None => { acc } }
-            })), (string_length(rest)), vec!['/', '?', '#']);
+            }, (string_length(rest)), vec!['/', '?', '#']);
             Some((string_sub(rest, 0, stop)))
         }
     }
@@ -95,9 +95,9 @@ pub fn authority_of(mut url: String) {
 pub fn validate_url(mut url: String) {
     let mut url = {
         let mut buffer = buffer_create((string_length(url)));
-        string_iter(((|mut c: String /* RT-TODO: param type */| {
+        string_iter(|mut c: String /* RT-TODO: param type */| {
             if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
-        })), url);
+        }, url);
         trim((buffer_contents(buffer)))
     };
     match scheme_of(url) {
@@ -135,10 +135,10 @@ pub fn validate_url(mut url: String) {
         None => {
             let mut has_scheme = match string_index_opt(url, ':') {
                 Some(colon) if (colon > 0) => {
-                    string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                    string_for_all(|mut c: String /* RT-TODO: param type */| {
                                                 ((((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((c >= '0') && (c <= '9')))) || list_mem(c,
                             vec!['+', '-', '.']))
-                    })), (string_sub(url, 0, colon)))
+                    }, (string_sub(url, 0, colon)))
                 },
                 _ => { false }
             };
@@ -199,9 +199,9 @@ pub fn resolve_redirect(mut current: String /* RT-TODO: param type */, mut locat
     {
         let mut clean = |mut text: String| {
             let mut buffer = buffer_create((string_length(text)));
-            string_iter(((|mut c: String /* RT-TODO: param type */| {
+            string_iter(|mut c: String /* RT-TODO: param type */| {
                 if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
-            })), text);
+            }, text);
             trim((buffer_contents(buffer)))
         };
         {

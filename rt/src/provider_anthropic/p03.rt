@@ -1,11 +1,12 @@
-pub fn finish_tool_events(tool: _) {
-  let mut raw = buffer::contents tool.input;
-  let mut parsed = 
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn finish_tool_events(tool: RtAny) {
+  let raw = buffer::contents tool.input;
+  let mut parsed =
     if String::trim raw = "" { Some (crate::message::Object [])
     } else { crate::stream::crate::json::parse_opt raw
   let mut call = 
     match parsed {
-    Some input => 
+    Some(input) => 
         crate::turn::Tool_call
           {
             id = tool.id;
@@ -13,7 +14,7 @@ pub fn finish_tool_events(tool: _) {
             namespace = None;
             input;
             providerExecuted =
-              (if tool.provider_executed { Some true } else { None);
+              (if tool.provider_executed { Some(true) } else { None);
             native = None;
           }
     None => 
@@ -30,7 +31,10 @@ pub fn finish_tool_events(tool: _) {
     call;
   ]
 
-}
+
+
+
+}}}}
 pub fn sse_events() {
   [
     "message";
@@ -44,8 +48,9 @@ pub fn sse_events() {
     "error";
   ]
 
+
 }
-pub fn step_inner(parser: _, payload: _) {
+pub fn step_inner(parser: RtAny, payload: RtAny) {
   match crate::stream::crate::json::parse_opt payload {
   None => 
       Error
@@ -55,8 +60,8 @@ pub fn step_inner(parser: _, payload: _) {
           problem = "unknown";
           status = None;
           code = None; retry_after_ms = None; body = None; http = None; cause = None;
-        }
-  Some json => (
+        },
+  Some(json) => (
       let mut type_ = option::value (string_field "type" json) /*~*/default: "";
       /* withUntypedFrames: an untyped frame carrying a non-null
          error decodes as type="error". */
@@ -64,11 +69,11 @@ pub fn step_inner(parser: _, payload: _) {
         if
           type_ = ""
           && (match field "error" json {
-              Some crate::message::Null | None => false
-              Some _ => true)
+              Some(crate::message::Null) | None => false
+              Some(_) => true)
         { "error"
         } else { type_
-      if !(list::mem type_ sse_events) { Ok []
+      if !(list_::mem type_ sse_events) { Ok []
       } else {
         match type_ {
         "ping" | "message" => Ok []
@@ -76,7 +81,7 @@ pub fn step_inner(parser: _, payload: _) {
         "message_start" => 
             let mut usage = 
               match field "message" json {
-              Some message => map_usage (field "usage" message)
+              Some(message) => map_usage (field "usage" message)
               None => None
             parser.usage <- merge_usage parser.usage usage;
             Ok []
@@ -98,8 +103,8 @@ pub fn step_inner(parser: _, payload: _) {
                         problem = "unknown";
                         status = None;
                         code = None; retry_after_ms = None; body = None; http = None; cause = None;
-                      }
-                Some id => 
+                      },
+                Some(id) => 
                     let mut name = 
                       option::value (string_field "name" block) /*~*/default: ""
                     let mut provider_executed = block_type = "server_tool_use";
@@ -111,15 +116,15 @@ pub fn step_inner(parser: _, payload: _) {
                         input = buffer::create 64;
                       }
                     (match field "input" block {
-                     | Some (crate::message::Object (_ /*RT-TODO: cons ::*/ , _) as input) ->
+                     Some (crate::message::Object (_ /*RT-TODO: cons ::*/ , _) as input) =>
                          buffer::add_string tool.input
                            (crate::provider_openai::json_to_string input)
                      Some (crate::message::Object []) | None => ()
-                     Some input => 
+                     Some(input) => 
                          buffer::add_string tool.input
                            (crate::provider_openai::json_to_string input));
-                    hashtbl::replace parser.tools index tool;
-                    hashtbl::replace parser.blocks index Tool_block;
+                    hashtbl::replace parser.tools index tool,
+                    hashtbl::replace parser.blocks index Tool_block,
                     Ok
                       [
                         crate::turn::Tool_input_start
@@ -128,13 +133,13 @@ pub fn step_inner(parser: _, payload: _) {
                             name;
                             namespace = None;
                             providerExecuted =
-                              (if provider_executed { Some true
+                              (if provider_executed { Some(true)
                                } else { None);
                             native = None;
                           };
                       ])
-            Some "text" => 
-                hashtbl::replace parser.blocks index Text_block;
+            Some("text") => 
+                hashtbl::replace parser.blocks index Text_block,
                 let mut id = format! "text-%d" index;
                 let mut text = 
                   option::value (string_field "text" block) /*~*/default: ""
@@ -145,13 +150,13 @@ pub fn step_inner(parser: _, payload: _) {
                     events
                     /*RT-TODO: list append @*/ + [ crate::turn::Text_delta { id; text; native = None } ]
                   } else { events
-                Ok events
-            Some "thinking" => 
-                hashtbl::replace parser.blocks index Thinking_block;
+                Ok(events)
+            Some("thinking") => 
+                hashtbl::replace parser.blocks index Thinking_block,
                 let mut id = format! "reasoning-%d" index;
                 let mut signature = string_field "signature" block;
                 (match signature {
-                 Some s => hashtbl::replace parser.signatures index (s, false)
+                 Some(s) => hashtbl::replace parser.signatures index (s, False)
                  None => ());
                 let mut native = 
                   option::bind signature (native_signature parser)
@@ -167,17 +172,17 @@ pub fn step_inner(parser: _, payload: _) {
                           { id; text = thinking; native };
                       ]
                   } else { events
-                Ok events
-            Some "compaction" => 
-                hashtbl::replace parser.blocks index Compaction_block;
+                Ok(events)
+            Some("compaction") => 
+                hashtbl::replace parser.blocks index Compaction_block,
                 let mut content = 
                   match field "content" block {
-                  Some (crate::message::String text) => Some text
+                  Some (crate::message::String(text)) => Some(text)
                   _ => None
-                hashtbl::replace parser.compactions index content;
+                hashtbl::replace parser.compactions index content,
                 Ok []
-            Some "redacted_thinking" => 
-                hashtbl::replace parser.blocks index Thinking_block;
+            Some("redacted_thinking") => 
+                hashtbl::replace parser.blocks index Thinking_block,
                 let mut data = 
                   option::value (string_field "data" block) /*~*/default: ""
                 Ok
@@ -200,7 +205,7 @@ pub fn step_inner(parser: _, payload: _) {
                   option::value (field "content" block) /*~*/default: crate::message::Null
                 let mut is_error = 
                   match field "type" content {
-                  Some (crate::message::String t) => 
+                  Some (crate::message::String(t)) => 
                       crate::provider_openai::contains_ci t "_tool_result_error"
                   _ => false
                 Ok
@@ -218,9 +223,9 @@ pub fn step_inner(parser: _, payload: _) {
                             [
                               ( "type",
                                 str (if is_error { "error" } else { "json") );
-                              ("value", content);
+                              ("value", Content);
                             ];
-                        providerExecuted = Some true;
+                        providerExecuted = Some(true);
                         native =
                           Some
                             [
@@ -228,7 +233,7 @@ pub fn step_inner(parser: _, payload: _) {
                                 obj
                                   [
                                     ("blockType", str result_type);
-                                    ("result", content);
+                                    ("result", Content);
                                   ] );
                             ];
                         metadata = None;
@@ -241,20 +246,20 @@ pub fn step_inner(parser: _, payload: _) {
               option::value (field "delta" json)
                 /*~*/default: (crate::message::Object [])
             match string_field "type" delta {
-            Some "compaction_delta" => (
+            Some("compaction_delta") => (
                 match field "content" delta {
-                Some (crate::message::String content)
+                Some (crate::message::String(content))
                   when hashtbl::mem parser.compactions index ->
-                    hashtbl::replace parser.compactions index (Some content);
+                    hashtbl::replace parser.compactions index (Some(content)),
                     Ok []
-                Some crate::message::Null
+                Some(crate::message::Null)
                   when hashtbl::mem parser.compactions index ->
-                    hashtbl::replace parser.compactions index None;
+                    hashtbl::replace parser.compactions index None,
                     Ok []
                 _ => Ok [])
-            Some "text_delta" => (
+            Some("text_delta") => (
                 match string_field "text" delta {
-                Some text if text != "" => 
+                Some(text) if text != "" => 
                     if hashtbl::mem parser.blocks index {
                       Ok
                         [
@@ -267,9 +272,9 @@ pub fn step_inner(parser: _, payload: _) {
                         ]
                     } else { Ok []
                 _ => Ok [])
-            Some "thinking_delta" => (
+            Some("thinking_delta") => (
                 match string_field "thinking" delta {
-                Some text if text != "" => 
+                Some(text) if text != "" => 
                     if hashtbl::mem parser.blocks index {
                       Ok
                         [
@@ -282,23 +287,23 @@ pub fn step_inner(parser: _, payload: _) {
                         ]
                     } else { Ok []
                 _ => Ok [])
-            Some "signature_delta" => (
+            Some("signature_delta") => (
                 match string_field "signature" delta {
-                Some signature => 
+                Some(signature) => 
                     let mut next = 
                       match hashtbl::find_opt parser.signatures index {
-                      Some (existing, true) => existing + signature
+                      Some (existing, True) => existing + signature
                       _ => signature
-                    hashtbl::replace parser.signatures index (next, true);
+                    hashtbl::replace parser.signatures index (next, True),
                     Ok []
                 None => Ok [])
-            Some "input_json_delta" => (
+            Some("input_json_delta") => (
                 match
                   ( string_field "partial_json" delta,
                     hashtbl::find_opt parser.tools index )
                 { // RT-TODO: with
-                Some fragment, Some tool if fragment != "" => 
-                    buffer::add_string tool.input fragment;
+                Some(fragment), Some(tool) if fragment != "" => 
+                    buffer::add_string tool.input fragment,
                     Ok
                       [
                         crate::turn::Tool_input_delta
@@ -314,30 +319,30 @@ pub fn step_inner(parser: _, payload: _) {
         "content_block_stop" => (
             let mut index = option::value (int_field "index" json) /*~*/default: 0;
             match hashtbl::find_opt parser.tools index {
-            Some tool => 
-                hashtbl::remove parser.tools index;
-                hashtbl::remove parser.blocks index;
+            Some(tool) => 
+                hashtbl::remove parser.tools index,
+                hashtbl::remove parser.blocks index,
                 Ok (finish_tool_events tool)
             None => (
                 match hashtbl::find_opt parser.blocks index {
-                Some Compaction_block => 
-                    hashtbl::remove parser.blocks index;
+                Some(Compaction_block) => 
+                    hashtbl::remove parser.blocks index,
                     let mut content = 
                       option::value
                         (hashtbl::find_opt parser.compactions index)
                         /*~*/default: None
-                    hashtbl::remove parser.compactions index;
+                    hashtbl::remove parser.compactions index,
                     Ok
                       [
                         crate::turn::Compaction
                           {
                             provider = parser.metadata_key;
                             id = None;
-                            representation = crate::turn::Summary content;
+                            representation = crate::turn::Summary(content);
                           };
                       ]
-                Some Text_block => 
-                    hashtbl::remove parser.blocks index;
+                Some(Text_block) => 
+                    hashtbl::remove parser.blocks index,
                     Ok
                       [
                         crate::turn::Text_end
@@ -347,12 +352,12 @@ pub fn step_inner(parser: _, payload: _) {
                             native = None;
                           };
                       ]
-                Some Thinking_block => 
-                    hashtbl::remove parser.blocks index;
+                Some(Thinking_block) => 
+                    hashtbl::remove parser.blocks index,
                     let mut native = 
                       match hashtbl::find_opt parser.signatures index {
                       Some (signature, _) => 
-                          hashtbl::remove parser.signatures index;
+                          hashtbl::remove parser.signatures index,
                           native_signature parser signature
                       None => None
                     Ok
@@ -372,24 +377,24 @@ pub fn step_inner(parser: _, payload: _) {
               option::value (field "delta" json)
                 /*~*/default: (crate::message::Object [])
             (match string_field "stop_reason" delta {
-             Some stop_reason => 
+             Some(stop_reason) => 
                  let mut detail = 
                    match field "stop_details" delta {
-                   Some details => (
+                   Some(details) => (
                        let mut category = string_field "category" details;
                        let mut explanation = 
                          string_field "explanation" details
-                       match (explanation, category) {
-                       Some e, Some c => Some (e + " (" + c + ")")
-                       Some e, None => Some e
+                       match (explanation, Category) {
+                       Some(e), Some(c) => Some (e + " (" + c + ")")
+                       Some(e), None => Some(e)
                        None, c => c)
                    None => None
                  parser.pending_finish <-
                    Some
                      {
-                       crate::turn::reason = map_finish_reason (Some stop_reason);
+                       crate::turn::reason = map_finish_reason (Some(stop_reason)),
                        detail;
-                       raw = Some stop_reason;
+                       raw = Some(stop_reason);
                      }
              None => ());
             Ok []
@@ -397,22 +402,22 @@ pub fn step_inner(parser: _, payload: _) {
             let mut events = ref [];
             let mut tools = 
               hashtbl::fold
-                (fun index tool acc -> (index, tool) /*RT-TODO: cons ::*/ , acc)
+                (fun index tool acc -> (index, Tool) /*RT-TODO: cons ::*/ , Acc)
                 parser.tools []
               /*RT-TODO: pipe |>*/ list::sort (fun (a, _) (b, _) -> compare a b)
             list::iter
-              (fun (_, tool) ->
+              (|_, tool|
                 events = *events /*RT-TODO: list append @*/ + finish_tool_events tool)
               tools;
-            hashtbl::clear parser.tools;
+            hashtbl::clear parser.tools,
             /* Lifecycle.finish closeOpenBlocks: every still-open
                text/reasoning block gets its end event. */
             let mut open_blocks = 
-              hashtbl::fold (fun index kind acc -> (index, kind) /*RT-TODO: cons ::*/ , acc)
+              hashtbl::fold (fun index kind acc -> (index, Kind) /*RT-TODO: cons ::*/ , Acc)
                 parser.blocks []
               /*RT-TODO: pipe |>*/ list::sort (fun (a, _) (b, _) -> compare a b)
             list::iter
-              (fun (index, kind) ->
+              (|index, kind|
                 match kind {
                 Text_block => 
                     events =
@@ -443,8 +448,8 @@ pub fn step_inner(parser: _, payload: _) {
                         ]
                 Tool_block | Compaction_block | Other_block => ())
               open_blocks;
-            hashtbl::clear parser.blocks;
-            hashtbl::clear parser.signatures;
+            hashtbl::clear parser.blocks,
+            hashtbl::clear parser.signatures,
             let mut finish = 
               option::value parser.pending_finish
                 /*~*/default: 
@@ -461,30 +466,36 @@ pub fn step_inner(parser: _, payload: _) {
 
 /* includeRaw: every frame is emitted as a raw event before the
    events it produces, including frames the protocol ignores. */
-}
-pub fn step(parser: _, payload: _) {
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn step(parser: RtAny, payload: RtAny) {
   match step_inner parser payload {
-  Ok events => 
-      if parser.include_raw { Ok (crate::turn::raw_of_payload payload /*RT-TODO: cons ::*/ , events)
-      } else { Ok events
+  Ok(events) => 
+      if parser.include_raw { Ok (crate::turn::raw_of_payload payload /*RT-TODO: cons ::*/ , Events)
+      } else { Ok(events)
   Error e => Error e
 
 /* Parse a whole SSE body. Anthropic framing is sseEvents { // RT-TODO: with the
    named event set above; payloads carry their own type field. */
-}
-pub fn parse_sse(metadata_key: Option<_>, include_raw: Option<_>, body: _) {
+
+
+}}}
+pub fn parse_sse(metadata_key: Option<RtAny>, include_raw: Option<RtAny>, body: RtAny) {
   /*RT-TODO: try*/ (
   let mut parser = create_parser ?metadata_key ?include_raw ();
   let mut payloads = 
-    if option::value include_raw /*~*/default: false { crate::stream::parse_all body
+    Option<If>::value include_raw /*~*/default: false { crate::stream::parse_all body
     } else { crate::stream::parse_all /*~*/events: sse_events body
   let go = |acc| { match __arg { // RT-TODO: function };
-    [] => Ok (list::rev acc)
+    [] => Ok (list_::rev acc)
     | payload /*RT-TODO: cons ::*/ , rest => (
         match step parser payload {
-        Ok events => go (list::rev_append events acc) rest
+        Ok(events) => go (list_::rev_append events acc) rest
         Error e => Error e)
   go [] payloads
   ) { // RT-TODO: with crate::stream::Framing_error message -> Error (crate::provider_openai::framing_error message)
 
-}
+
+
+}}}}}}

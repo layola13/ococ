@@ -22,62 +22,81 @@
      reasoningSummary; util/duration.ts Locale.duration.
    Rendering is pure lines so it is testable without a terminal;
    [color:false] yields the plain visible text. */
-pub type ThinkingMode = Show | Hide;
-pub type MarkdownMode = Rendered | Source
-
+pub enum ThinkingMode {
+    Show,
+    Hide,
+}
+pub enum MarkdownMode {
+    Rendered,
+    Source,
+}
 /* config session.verbosity (grouping/session.ts Verbosity):
    low wraps every run of tools/thoughts in one activity summary,
    medium shows exploration/reasoning/instruction groups folded,
    high opens exploration/instruction groups by default.
-   Default low (defaultVerbosity). */;
-pub type Verbosity = Low | Medium | High
-
+   Default low (defaultVerbosity). */
+pub enum Verbosity {
+    Low,
+    Medium,
+    High,
+}
 /* config session.grouping: auto groups exploration tools
    (read/glob/grep/webfetch/websearch), none shows them
-   individually. Default auto (grouping !== "none"). */;
-pub type GroupingMode = Grouping_auto | Grouping_none
-
+   individually. Default auto (grouping !== "none"). */
+pub enum GroupingMode {
+    Grouping_auto,
+    Grouping_none,
+}
 /* config debug.turn_tokens (rows.ts turnTokens +
    routes/session/index.tsx TurnTokenUsage): off by default,
    true shows the per-turn token row, "verbose" also lists
-   each tool-call step's tools when expanded. */;
-pub type TurnTokensMode = Turn_tokens_off | Turn_tokens_on | Turn_tokens_verbose;
+   each tool-call step's tools when expanded. */
+pub enum TurnTokensMode {
+    Turn_tokens_off,
+    Turn_tokens_on,
+    Turn_tokens_verbose,
+}
 pub fn turn_tokens_of_string() {
 match _arg { /* RT-TODO: function arms/close */
-  "verbose" => Turn_tokens_verbose
-  "on" | "true" => Turn_tokens_on
+  "verbose" => Turn_tokens_verbose,
+  "on" | "true" => Turn_tokens_on,
   _ => Turn_tokens_off
-}
+}}
 pub fn string_of_turn_tokens() {
 match _arg { /* RT-TODO: function arms/close */
-  Turn_tokens_off => "off"
-  Turn_tokens_on => "on"
+  Turn_tokens_off => "off",
+  Turn_tokens_on => "on",
   Turn_tokens_verbose => "verbose"
-}
+}}
 pub fn verbosity_of_string() {
 match _arg { /* RT-TODO: function arms/close */
-  "medium" => Medium
-  "high" => High
+  "medium" => Medium,
+  "high" => High,
   _ => Low
-}
+}}
 pub fn string_of_verbosity() {
 match _arg { /* RT-TODO: function arms/close */
-  Low => "low"
-  Medium => "medium"
+  Low => "low",
+  Medium => "medium",
   High => "high"
+}}
+pub enum DiffView {
+    Auto,
+    Unified,
+    Split,
+}/* config diffs.wrap (config/index.tsx): "word" default, "none" truncates */
+pub enum DiffWrap {
+    Wrap_word,
+    Wrap_none,
 }
-pub type DiffView = Auto | Unified | Split
-/* config diffs.wrap (config/index.tsx): "word" default, "none" truncates */;
-pub type DiffWrap = Wrap_word | Wrap_none
-
-/* component/spinner-frames.ts, verbatim; interval 80ms. */;
+/* component/spinner-frames.ts, verbatim; interval 80ms. */
 pub fn spinner_frames() {
-[ "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" ]
+[ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ]
 }
 pub fn spinner_interval_ms() {
 80
 }
-pub fn spinner_frame(frame: _) {
+pub fn spinner_frame<T0>(frame: T0) {
 list_nth spinner_frames
     (((frame % list_length spinner_frames) + list_length spinner_frames)
     % list_length spinner_frames)
@@ -92,42 +111,42 @@ list_nth spinner_frames
 pub fn map_tail() {
 crate::tui_util::map_tail
 }
-pub fn concat_map_tail(f: _, xs: _) {
+pub fn concat_map_tail<T0, T1>(f: T0, xs: T1) {
 let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     x  /* RT-TODO: cons */ +  rest => go (list_rev_append (f x) acc) rest;
   go Vec::new() xs
-}
-pub fn concat_tail(xss: _) {
+}}
+pub fn concat_tail<T0>(xss: T0) {
 let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     xs  /* RT-TODO: cons */ +  rest => go (list_rev_append xs acc) rest;
   go Vec::new() xss
-}
-pub fn append_tail(xs: _, ys: _) {
+}}
+pub fn append_tail<T0, T1>(xs: T0, ys: T1) {
 list_rev_append (list_rev xs) ys
 }
-pub fn filter_map_tail(f: _, xs: _) {
+pub fn filter_map_tail<T0, T1>(f: T0, xs: T1) {
 let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     x  /* RT-TODO: cons */ +  rest => (
         match f x { /* RT-TODO: match arms/close */
-        Some y => go (y  /* RT-TODO: cons */ +  acc) rest
+        Some(y) => go (y  /* RT-TODO: cons */ +  acc) rest,
         None => go acc rest);
   go Vec::new() xs
-}
-pub fn filteri_tail(f: _, xs: _) {
+}}}
+pub fn filteri_tail<T0, T1>(f: T0, xs: T1) {
 let /* RT-TODO: local rec fn */ go i acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     x  /* RT-TODO: cons */ +  rest => go (i + 1) (if f i x { x  /* RT-TODO: cons */ +  acc } else { acc) rest;
   go 0 Vec::new() xs
-}
-pub fn mapi_tail(f: _, xs: _) {
+}}}
+pub fn mapi_tail<T0, T1>(f: T0, xs: T1) {
 let /* RT-TODO: local rec fn */ go i acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc
+    Vec::new() => list_rev acc,
     x  /* RT-TODO: cons */ +  rest => go (i + 1) (f i x  /* RT-TODO: cons */ +  acc) rest;
   go 0 Vec::new() xs
-}
+}}
 pub fn trim() {
 string_trim
 
@@ -140,7 +159,7 @@ string_trim
    there even though markdown-internal blank checks keep the
    CommonMark space/tab notion above. */
 }
-pub fn is_js_space_cp(cp: _) {
+pub fn is_js_space_cp<T0>(cp: T0) {
 (cp >= 0x09 && cp <= 0x0d)
   || cp = 0x20 || cp = 0xa0 || cp = 0x1680
   || (cp >= 0x2000 && cp <= 0x200a)
@@ -150,103 +169,101 @@ pub fn is_js_space_cp(cp: _) {
 /* decode one UTF-8 codepoint at [i] in [s]: (codepoint, length);
    malformed bytes decode as themselves, one byte at a time */
 }
-pub fn decode_cp(s: _, i: _) {
+pub fn decode_cp<T0, T1>(s: T0, i: T1) {
 let n = string_length s;
-  let b0 = char_code s.[i];
-  let cont j = j < n && char_code s.[j] & 0xc0 = 0x80;
+  let b0 = char_code s[i];
+  let cont = |j| j < n && char_code s[j] & 0xc0 = 0x80;
   if b0 < 0x80 { (b0, 1)
-  } } else { if b0 & 0xe0 = 0xc0 && cont (i + 1) {
-    ((b0 & 0x1f) lsl 6 | (char_code s.[i + 1] & 0x3f), 2)
-  } } else { if b0 & 0xf0 = 0xe0 && cont (i + 1) && cont (i + 2) {
+  } else { if b0 & 0xe0 = 0xc0 && cont (i + 1) {
+    ((b0 & 0x1f) lsl 6 | (char_code s[i + 1] & 0x3f), 2)
+  } else { if b0 & 0xf0 = 0xe0 && cont (i + 1) && cont (i + 2) {
     ( (b0 & 0x0f) lsl 12
-      | ((char_code s.[i + 1] & 0x3f) lsl 6)
-      | (char_code s.[i + 2] & 0x3f),
+      | ((char_code s[i + 1] & 0x3f) lsl 6)
+      | (char_code s[i + 2] & 0x3f),
       3 )
-  } } else { if b0 & 0xf8 = 0xf0 && cont (i + 1) && cont (i + 2) && cont (i + 3) {
+  } else { if b0 & 0xf8 = 0xf0 && cont (i + 1) && cont (i + 2) && cont (i + 3) {
     ( (b0 & 0x07) lsl 18
-      | ((char_code s.[i + 1] & 0x3f) lsl 12)
-      | ((char_code s.[i + 2] & 0x3f) lsl 6)
-      | (char_code s.[i + 3] & 0x3f),
+      | ((char_code s[i + 1] & 0x3f) lsl 12)
+      | ((char_code s[i + 2] & 0x3f) lsl 6)
+      | (char_code s[i + 3] & 0x3f),
       4 )
-  } else { (b0, 1)
-}
-pub fn trim_bounds(is_space: _, s: _) {
+  } else { (b0, 1 }
+}}}}
+pub fn trim_bounds<T0, T1>(is_space: T0, s: T1) {
 let n = string_length s;
-  let mut lo = 0;
-  let mut continue = true;
+  let mut = |lo| 0;
+  let mut = || true;
   while continue && lo < n {
     let cp, len = decode_cp s lo;
     if is_space cp { lo: lo + len } else { continue: false
   };
-  let mut hi = n;
+  let mut = |hi| n;
   continue = true;
   while continue && hi > lo {
     /* step back over continuation bytes to the codepoint start */
-    let mut start = (hi - 1);
-    while start > lo && char_code s.[start] & 0xc0 = 0x80 {
+    let mut = |start| (hi - 1);
+    while start > lo && char_code s[start] & 0xc0 == 0x80 {
       start -= 1
     };
     let cp, len = decode_cp s start;
-    if start + len = hi && is_space cp { hi: start
+    if start + len == hi && is_space cp { hi: start
     } else { continue: false
   };
   (lo, hi)
-}
-pub fn js_trim_bounds(s: _) {
+}}}
+pub fn js_trim_bounds<T0>(s: T0) {
 trim_bounds is_js_space_cp s
 }
-pub fn js_trim(s: _) {
+pub fn js_trim<T0>(s: T0) {
 let lo, hi = js_trim_bounds s;
-  if lo = 0 && hi = string_length s { s
-  } else { string_sub s lo (hi - lo)
+  if lo == 0 && hi = string_length s { s
+  } else { string_sub s lo (hi - lo }
 }
-pub fn js_trim_end(s: _) {
+pub fn js_trim_end<T0>(s: T0) {
 let _, hi = js_trim_bounds s;
-  if hi = string_length s { s } else { string_sub s 0 hi
+  if hi == string_length s { s } else { string_sub s 0 hi
 
 /* Allocation-free prefix/substring checks: these run per
    markdown line per frame, and the sub/closure forms churned. */
-}
-pub fn starts_with(prefix: _, s: _) {
+}}
+pub fn starts_with<T0, T1>(prefix: T0, s: T1) {
 let n = string_length prefix;
   if string_length s < n { false
   } else { {
-    let mut i = 0;
-    while i < n && s.[i] = prefix.[i] {
+    let mut = |i| 0;
+    while i < n && s[i] == prefix[i] {
       i += 1
     };
     i >= n
-  }
-}
-pub fn contains(haystack: _, needle: _) {
-let h = string_length haystack and n = string_length needle;
-  if n = 0 { true
+}}}
+pub fn contains<T0, T1>(haystack: T0, needle: T1) {
+let h = string_length haystack; let n = string_length needle;
+  if n == 0 { true
   } else { {
-    let mut found = false;
-    let mut i = 0;
-    while not found && i + n <= h {
-      let mut j = 0;
-      while j < n && haystack.[i + j] = needle.[j] {
+    let mut = |found| false;
+    let mut = |i| 0;
+    while !found && i + n <= h {
+      let mut = |j| 0;
+      while j < n && haystack[i + j] == needle[j] {
         j += 1
       };
       if j >= n { found: true } else { i += 1
     };
     found
-  }
-}
-pub fn replace_all(pattern: _, with_: _, s: _) /* RT-TODO: labelled/optional params */ {
+}}}}
+pub fn replace_all<T0, T1, T2>(pattern: T0, with_: T1, s: T2) /* RT-TODO: labelled/optional params */ {
 let n = string_length pattern;
-  if n = 0 { s
+  if n == 0 { s
   } else {
     let buf = buffer_create (string_length s);
     let /* RT-TODO: local rec fn */ go i =
       if i >= string_length s { ()
-      } } else { if i + n <= string_length s && string_sub s i n = pattern { {
+      } else { if i + n <= string_length s && string_sub s i n = pattern { {
         buffer_add_string buf with_;
         go (i + n)
-      }
-      } else { {
-        buffer_add_char buf s.[i];
+}
+      else { {
+        buffer_add_char buf s[i];
         go (i + 1)
       };
     go 0;
@@ -264,24 +281,25 @@ let n = string_length pattern;
    survives. Generic/execute summaries and the shell-completion
    description collapse through this, so a vertical tab or NBSP
    in an argument must not reach the terminal raw. */
+}}}}
 }
-pub fn collapse_whitespace(s: _) {
+pub fn collapse_whitespace<T0>(s: T0) {
 let n = string_length s;
   let is_js_space = is_js_space_cp;
-  let decode i = decode_cp s i;
+  let decode = |i| decode_cp s i;
   let buf = buffer_create n;
-  let mut pending = false;
-  let mut lead = false;
-  let mut trail = false;
+  let mut = |pending| false;
+  let mut = |lead| false;
+  let mut = |trail| false;
   let /* RT-TODO: local rec fn */ go i =
     if i < n { {
       let cp, len = decode i;
       if is_js_space cp { {
-        if i = 0 { lead: true;
+        if i == 0 { lead: true;
         pending = true;
         trail = true
-      }
-      } else { {
+}
+      else { {
         if pending && buffer_length buf > 0 { buffer_add_char buf ' ';
         pending = false;
         trail = false;
@@ -300,36 +318,37 @@ let n = string_length s;
    space the run collapses to inside the bracket, not that
    space plus one the bracket would add around a pre-collapsed
    argument list. */
+}}}}}}}
 }
-pub fn primitive_summary(args: _) {
+pub fn primitive_summary<T0>(args: T0) {
 match args { /* RT-TODO: match arms/close */
-  Vec::new() => ""
+  Vec::new() => "",
   _ => collapse_whitespace ("[" + string_concat ", " args + "]")
 
 /* parse_http_url lives in Tui_util so the click-side urlRanges
    (tui_notty) gates on the same URL.canParse as the painted
    link here; this module cannot be referenced from tui_notty
    (tui_screens -> tui_pixel -> tui_notty closes the cycle). */
-}
+}}
 pub type HttpUrl = crate::tui_util::http_url;
 pub fn parse_http_url() {
 crate::tui_util::parse_http_url
 }
-pub fn shorten_url(url: _) {
+pub fn shorten_url<T0>(url: T0) {
 let base = url.url_head + url.url_rest;
   if crate::tui_util::string_width base <= max_width { base
-  } } else { if string_length url.url_rest = 0 || url.url_rest.[0] != '/' { crate::tui_util::truncate_width base max_width
+  } else { if string_length url.url_rest = 0 || url.url_rest[0] != '/' { crate::tui_util::truncate_width base max_width
   } else {
     let cut =
       let /* RT-TODO: local rec fn */ go i =
         if i >= string_length url.url_rest { None
-        } } else { if url.url_rest.[i] = '?' || url.url_rest.[i] = '#' {
-          Some i
+        } else { if url.url_rest[i] = '?' || url.url_rest[i] = '#' {
+          Some(i)
         } else { go (i + 1);
       go 0;
     let pathname =
       match cut { /* RT-TODO: match arms/close */
-      Some i => string_sub url.url_rest 0 i
+      Some(i) => string_sub url.url_rest 0 i,
       None => url.url_rest;
     let segments =
       string_split_on_char '/' pathname  /* RT-TODO: pipe */  list_filter (|x| x != "");
@@ -339,15 +358,15 @@ let base = url.url_head + url.url_rest;
       let compact =
         url.url_head + "/\u{2026}/"
         + list_nth segments (list_length segments - 1)
-        + (if pathname.[string_length pathname - 1] = '/' { "/"
-           } else { "")
+        + (if pathname[string_length pathname - 1] = '/' { "/"
+           } else { "" }
         +         match cut { /* RT-TODO: match arms/close */
-        Some i =>             string_sub url.url_rest i (string_length url.url_rest - i)
+        Some(i) =>             string_sub url.url_rest i (string_length url.url_rest - i),
         None => "";
       if crate::tui_util::string_width compact <= max_width { compact
       } else { crate::tui_util::truncate_width base max_width
-}
-pub fn execute_call_summary(tool: _, entries: _) {
+}}}}}}}}}
+pub fn execute_call_summary<T0, T1>(tool: T0, entries: T1) {
 /* executeCallSummary/genericToolSummary: only the args collapse
      (primitiveInputSummary(...).replace(/\s+/g, " ")); the tool
      name is verbatim, whitespace runs included */
@@ -355,12 +374,12 @@ pub fn execute_call_summary(tool: _, entries: _) {
     primitive_summary
       (list_map (|(key, value)| key + "=" + value) entries);
   tool + if args = "" { "" } else { " " + args
-}
-pub fn fit_execute_call_summary(tool: _, entries: _, max_width: _) {
+}}
+pub fn fit_execute_call_summary<T0, T1, T2>(tool: T0, entries: T1, max_width: T2) {
 let full = execute_call_summary tool entries;
   if max_width <= 0 { full
   } else {
-    let mut overflow = (crate::tui_util::string_width full - max_width);
+    let mut = |overflow| (crate::tui_util::string_width full - max_width);
     if overflow <= 0 { full
     } else {
       let entries =
@@ -368,15 +387,15 @@ let full = execute_call_summary tool entries;
           (|(key, value)|             let raw = collapse_whitespace value;
             (collapse_whitespace key, raw, parse_http_url raw))
           entries;
-      if not (list_exists (|(_, _, url)| url != None) entries) { full
+      if !(list_exists (|(_, _, url)| url != None) entries) { full
       } else { {
         let values = array_of_list (list_map (|(_, raw, _)| raw) entries);
-        let trim mode =
+        let trim = |mode|
           list_iteri
             (|index (_, _, url)|               if overflow > 0 {
                 let is_url = url != None;
-                if (mode = `Other) != is_url { {
-                  let width = crate::tui_util::string_width values.(index);
+                if (mode == `Other) != is_url { {
+                  let width = crate::tui_util::string_width values[index];
                   let min_width =
                     match mode { /* RT-TODO: match arms/close */
                     `Url_path =>                         let url : http_url = option_get url;
@@ -385,22 +404,22 @@ let full = execute_call_summary tool entries;
                           +
                           if
                             string_length url.url_rest > 0
-                            && url.url_rest.[0] = '/'
-                          then 2
-                          } } else { if url.url_rest != "" { 1
-                          } else { 0)
-                    `Other => if width <= 4 { width } else { 1
+                            && url.url_rest[0] = '/'
+                          { 2 }
+                          else { if url.url_rest != "" { 1
+                          } else { 0 }
+                    `Other => if width <= 4 { width } else { 1,
                     `Url_host => 1;
                   let limit = max min_width (width - overflow);
                   if limit < width { {
                     let next =
                       match url { /* RT-TODO: match arms/close */
-                      Some url => shorten_url url limit
-                      None => crate::tui_util::truncate_width values.(index) limit;
-                    values.(index) = next;
+                      Some(url) => shorten_url url limit,
+                      None => crate::tui_util::truncate_width values[index] limit;
+                    values[index] = next;
                     overflow =
                       overflow - (width - crate::tui_util::string_width next)
-                  }
+}
                 })
             entries;
         trim `Url_path;
@@ -409,71 +428,73 @@ let full = execute_call_summary tool entries;
           list_fold_left
             (|sum (index, (_, _, url))|               sum
               +
-              if url != None { crate::tui_util::string_width values.(index)
-              } else { 0)
+              if url != None { crate::tui_util::string_width values[index]
+              } else { 0 }
             0
             (list_mapi (|i e| (i, e)) entries);
         if overflow > 0 && overflow < url_width { trim `Url_host;
         tool + " ["
         + (entries
-           > list_mapi (|index (label, _, _)|                   label + "=" + values.(index))
-           > string_concat ", ")
+           list_mapi (|index (label, _, _)|                   label + "=" + values[index])
+           string_concat ", ")
         + "]"
-      }
+}
 
 /* util/locale.ts titlecase: /\b\w/g upper-cased. */
+}}}}}}}}}}}
 }
-pub fn titlecase(s: _) {
+pub fn titlecase<T0>(s: T0) {
 let buf = bytes_of_string s;
-  let mut word = false;
+  let mut = |word| false;
   for i in 0..=bytes_length buf - 1 {
     let c = bytes_get buf i;
     let is_word =
       (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
       || (c >= '0' && c <= '9') || c = '_';
-    if is_word && not word { bytes_set buf i (char_uppercase_ascii c);
+    if is_word && !word { bytes_set buf i (char_uppercase_ascii c);
     word = is_word
   };
   bytes_to_string buf
 
 /* locale.rs duration, verbatim thresholds/formats; the seconds
    form rounds an exact tie up (JS toFixed(1)), not to even */
-}
-pub fn duration_ms(input: _) {
+}}
+pub fn duration_ms<T0>(input: T0) {
 if input < 1000 { printf_sprintf "%dms" input
-  } } else { if input < 60000 {
-    if input % 250 = 0 && input % 500 != 0 {
+  } else { if input < 60000 {
+    if input % 250 == 0 && input % 500 != 0 {
       printf_sprintf "%d.%ds" ((input + 50) / 1000)
         (((input + 50) / 100) % 10)
-    } else { printf_sprintf "%.1fs" (float_of_int input / 1000.)
-  } } else { if input < 3600000 {
+    } else { printf_sprintf "%.1fs" (float_of_int input / 1000. }
+  else { if input < 3600000 {
     printf_sprintf "%dm %ds" (input / 60000) (input % 60000 / 1000)
-  } } else { if input < 86400000 {
+  } else { if input < 86400000 {
     printf_sprintf "%dh %dm" (input / 3600000) (input % 3600000 / 60000)
-  } else { printf_sprintf "%dd %dh" (input / 86400000) (input % 86400000 / 3600000)
+  } else { printf_sprintf "%dd %dh" (input / 86400000) (input % 86400000 / 3600000 }
 
 /* util/session-turn.ts: duration from the prompt that started the
    turn to completion; tokensPerSecond over streamed windows with
    the hidden-reasoning and decode-rate guards. */
+}}}}
 }
-pub fn turn_input_index(messages: _, end_index: _, legacy: _) {
+pub fn turn_input_index<T0, T1, T2>(messages: T0, end_index: T1, legacy: T2) {
 let /* RT-TODO: local rec fn */ go index input =
     if index < 0 { input
     } else {
       match list_nth messages index { /* RT-TODO: match arms/close */
-      crate::message::Idle _ => input
-      crate::message::User _ | crate::message::Synthetic _ =>           if legacy { index } else { go (index - 1) index
+      crate::message::Idle(_) => input,
+      crate::message::User(_) | crate::message::Synthetic(_) =>           if legacy { index } else { go (index - 1) index,
       _ => go (index - 1) input;
   go (end_index - 1) (-1)
-}
-pub fn turn_legacy(messages: _) {
-not (list_exists (match _arg { /* RT-TODO: function arms/close */ crate::message::Idle _ => true | _ => false) messages)
-}
-pub fn turn_duration(messages: _, message: _) {
+}}}}
+pub fn turn_legacy<T0>(messages: T0) {
+!(list_exists (match _arg { /* RT-TODO: function arms/close */ crate::message::Idle(_) => true | _ => false) messages)
+}}
+pub fn turn_duration<T0, T1>(messages: T0, message: T1) {
 match message { /* RT-TODO: match arms/close */
-  crate::message::Assistant { time_completed: Some completed; base; _ } =>       let index =
+  crate::message::Assistant { time_completed: Some(completed), base, _ } =>       let index =
         let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */
-          Vec::new() => list_length messages
+          Vec::new() => list_length messages,
           item  /* RT-TODO: cons */ +  rest =>               if crate::message::id item = base.id { i } else { find (i + 1) rest;
         find 0 messages;
       let input_index =
@@ -483,30 +504,30 @@ match message { /* RT-TODO: match arms/close */
           crate::message::time_created (list_nth messages input_index)
         } else { base.time_created;
       let duration = int64_to_int (int64_sub completed start);
-      if duration > 0 { Some duration } else { None
+      if duration > 0 { Some(duration) } else { None
   _ => None
 
 /* footer.rs hidden_reasoning: streamed reasoning measured in
    UTF-16 units, fewer than one per reported reasoning token
    means the provider reasoned out of view */
-}
-pub fn utf16_length(text: _) {
+}}}}}}
+pub fn utf16_length<T0>(text: T0) {
 let /* RT-TODO: local rec fn */ go i acc =
     if i >= string_length text { acc
     } else {
-      let code = char_code text.[i];
+      let code = char_code text[i];
       let step, units =
         if code < 0x80 { (1, 1)
-        } } else { if code < 0xE0 { (2, 1)
-        } } else { if code < 0xF0 { (3, 1)
+        } else { if code < 0xE0 { (2, 1)
+        } else { if code < 0xF0 { (3, 1)
         } else { (4, 2);
       go (min (string_length text) (i + step)) (acc + units);
   go 0 0
-}
-pub fn turn_tokens_per_second(messages: _, message: _) {
+}}}}}
+pub fn turn_tokens_per_second<T0, T1>(messages: T0, message: T1) {
 let index =
     let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => list_length messages
+      Vec::new() => list_length messages,
       item  /* RT-TODO: cons */ +  rest =>           if crate::message::id item = crate::message::id message { i
           } else { find (i + 1) rest;
     find 0 messages;
@@ -514,19 +535,19 @@ let index =
   let start = turn_input_index messages end_index (turn_legacy messages);
   let steps =
     messages
-    > filteri_tail (|i _| i > start && i < end_index)
-    > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
-         crate::message::Assistant _ as step => Some step
+    filteri_tail (|i _| i > start && i < end_index)
+    filter_map_tail (match _arg { /* RT-TODO: function arms/close */
+         crate::message::Assistant _ as step => Some(step),
          _ => None);
   let step_tokens = match _arg { /* RT-TODO: function arms/close */
-    crate::message::Assistant { tokens: Some tokens; _ } =>         tokens.crate::message::output + tokens.crate::message::reasoning
+    crate::message::Assistant { tokens: Some(tokens), _ } =>         tokens.crate::message::output + tokens.crate::message::reasoning,
     _ => 0.;
   let hidden_reasoning = match _arg { /* RT-TODO: function arms/close */
-    crate::message::Assistant { tokens: Some tokens; content; _ }
-      when tokens.crate::message::reasoning > 0. =>         let streamed =
+    crate::message::Assistant { tokens: Some(tokens), content, _ }
+      if tokens.crate::message::reasoning > 0. =>         let streamed =
           list_fold_left
             (|total part|               match part { /* RT-TODO: match arms/close */
-              crate::message::Reasoning { text; _ } =>                   total + utf16_length text
+              crate::message::Reasoning { text; _ } =>                   total + utf16_length text,
               _ => total)
             0 content;
         float_of_int streamed < tokens.crate::message::reasoning
@@ -535,26 +556,26 @@ let index =
     filter_map_tail
       (match _arg { /* RT-TODO: function arms/close */
         crate::message::Assistant
-            { base; time_first_token; time_streamed: Some streamed; _ }
+            { base, time_first_token, time_streamed: Some(streamed), _ }
           as step =>             let request =
               max 0 (int64_to_int (int64_sub streamed base.time_created));
             Some
               (match time_first_token { /* RT-TODO: match arms/close */
-               None => request
-               Some _ when hidden_reasoning step => request
-               Some first =>                    let decode =
+               None => request,
+               Some(_) if hidden_reasoning step => request,
+               Some(first) =>                    let decode =
                      max 0 (int64_to_int (int64_sub streamed first));
                    if step_tokens step > float_of_int decode / 1000. * 3000. { request
-                   } else { decode)
+                   } else { decode }
         _ => None)
       steps;
-  if steps = Vec::new() || list_length durations != list_length steps { None
+  if steps == Vec::new() || list_length durations != list_length steps { None
   } else {
     let output =
       list_fold_left (|total step| total + step_tokens step) 0. steps;
     let total = list_fold_left ( + ) 0 durations;
     if output <= 0. || total <= 0 { None
-    } else { Some (output / (float_of_int total / 1000.))
+    } else { Some (output / (float_of_int total / 1000.) }
 
 /* One pass over history: id -> (duration, tokensPerSecond) for
    every assistant message, same SessionTurn semantics with
@@ -566,31 +587,31 @@ let index =
    single on 300-turn panes (user 2026-12-31). A few slots keep
    both panes (and tab neighbours) resident; the shape cache
    below still covers reloaded equal histories. */
-}
+}}}}}}}}}}}
 pub fn turn_metrics_identity_cap() {
-crate::gc_policy::by_tier ~full:4 ~t128:4 ~t64:2 ~t32:2 ()
+crate::gc_policy::by_tier 4 4 2 2 ()
 }
-pub fn turn_metrics_cache(essage: _, t: _, list: _, string: _, int: _, option: _, float: _, ashtbl: _, ref: _) {
-ref Vec::new()
+pub fn turn_metrics_cache<T0, T1, T2, T3, T4, T5, T6, T7, T8>(essage: T0, t: T1, list: T2, string_arg3: T3, int: T4, option_arg5: T5, float: T6, ashtbl: T7, ref_arg8: T8) {
+std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
 }
-pub fn turn_metrics_remember(messages: _, map: _) {
+pub fn turn_metrics_remember<T0, T1>(messages: T0, map: T1) {
 turn_metrics_cache =
     (messages, map)
      /* RT-TODO: cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-          Vec::new() => Vec::new()
-          _ when n <= 0 => Vec::new()
-          (cached, _)  /* RT-TODO: cons */ +  rest when cached == messages => take n rest
+          Vec::new() => Vec::new(),
+          _ if n <= 0 => Vec::new(),
+          (cached, _)  /* RT-TODO: cons */ +  rest if cached == messages => take n rest,
           x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
         take (turn_metrics_identity_cap - 1) turn_metrics_cache)
-}
-pub fn turn_metrics_map_uncached(messages: _) {
+}}
+pub fn turn_metrics_map_uncached<T0>(messages: T0) {
 let map = hashtbl_create 64;
   let legacy = turn_legacy messages;
-  let mut input_time = None;
-  let mut output_sum = 0.;
-  let mut duration_sum = 0;
-  let mut all_streamed = true;
-  let mut step_count = 0;
+  let mut = |input_time| None;
+  let mut = |output_sum| 0.;
+  let mut = |duration_sum| 0;
+  let mut = |all_streamed| true;
+  let mut = |step_count| 0;
   let reset () =
     output_sum = 0.;
     duration_sum = 0;
@@ -598,7 +619,7 @@ let map = hashtbl_create 64;
     step_count = 0;
   list_iter
     (|message|       match message { /* RT-TODO: match arms/close */
-      crate::message::Idle _ =>           /* session-turn.ts inputIndex: an idle marker with no
+      crate::message::Idle(_) =>           /* session-turn.ts inputIndex: an idle marker with no
              input after it returns -1, so turnSteps slices from
              the start of history and tokensPerSecond aggregates
              every assistant step so far (an unstreamed earlier
@@ -607,15 +628,15 @@ let map = hashtbl_create 64;
              which is also what excludes steps between the marker
              and that input from the new turn.  Only the duration
              anchor clears, falling back to the step's creation. */
-          if not legacy { input_time: None
-      crate::message::User _ | crate::message::Synthetic _ =>           /* session-turn.ts inputIndex: marker-era turns anchor
+          if !legacy { input_time: None
+      crate::message::User(_) | crate::message::Synthetic(_) =>           /* session-turn.ts inputIndex: marker-era turns anchor
              on the first input after idle; a steer does not reset
              duration/tps aggregation. Legacy histories (no idle
              marker) anchor on the most recent input. */
-          if legacy || input_time = None { {
+          if legacy || input_time == None { {
             input_time = Some (crate::message::time_created message);
             reset ()
-          }
+}
       crate::message::Assistant
           {
             base;
@@ -628,19 +649,19 @@ let map = hashtbl_create 64;
           } =>           step_count += 1;
           let step_tokens =
             match tokens { /* RT-TODO: match arms/close */
-            Some tokens => tokens.crate::message::output + tokens.crate::message::reasoning
+            Some(tokens) => tokens.crate::message::output + tokens.crate::message::reasoning,
             None => 0.;
           output_sum = output_sum + step_tokens;
           (match time_streamed { /* RT-TODO: match arms/close */
-           None => all_streamed = false
-           Some streamed =>                let request =
+           None => all_streamed = false,
+           Some(streamed) =>                let request =
                  max 0 (int64_to_int (int64_sub streamed base.time_created));
                let hidden =
                  match tokens { /* RT-TODO: match arms/close */
-                 Some tokens when tokens.crate::message::reasoning > 0. =>                      let streamed_chars =
+                 Some(tokens) if tokens.crate::message::reasoning > 0. =>                      let streamed_chars =
                        list_fold_left
                          (|total part|                            match part { /* RT-TODO: match arms/close */
-                           crate::message::Reasoning { text; _ } =>                                total + utf16_length text
+                           crate::message::Reasoning { text; _ } =>                                total + utf16_length text,
                            _ => total)
                          0 content;
                      float_of_int streamed_chars
@@ -648,30 +669,30 @@ let map = hashtbl_create 64;
                  _ => false;
                let duration =
                  match time_first_token { /* RT-TODO: match arms/close */
-                 None => request
-                 Some _ when hidden => request
-                 Some first =>                      let decode =
+                 None => request,
+                 Some(_) if hidden => request,
+                 Some(first) =>                      let decode =
                        max 0
                          (int64_to_int (int64_sub streamed first));
                      if
                        step_tokens
-                       > float_of_int decode / 1000. * 3000.
-                     then request
-                     } else { decode;
+                       float_of_int decode / 1000. * 3000.
+                     { request }
+                     else { decode;
                duration_sum = duration_sum + duration);
           let duration =
             match time_completed { /* RT-TODO: match arms/close */
-            Some completed =>                 let start =
-                  option_value input_time ~default:base.time_created;
+            Some(completed) =>                 let start =
+                  option_value input_time base.time_created;
                 let value = int64_to_int (int64_sub completed start);
-                if value > 0 { Some value } else { None
+                if value > 0 { Some(value) } else { None
             None => None;
           let tps =
             if
-              (not all_streamed) || output_sum <= 0.
+              (!all_streamed) || output_sum <= 0.
               || duration_sum <= 0
-            then None
-            } else {
+            { None }
+            else {
               Some (output_sum / (float_of_int duration_sum / 1000.));
           hashtbl_replace map (crate::message::id message) (duration, tps)
       _ => ())
@@ -690,20 +711,21 @@ let map = hashtbl_create 64;
    ids and creation times, new stamps/tokens) or with its
    idle/input markers reordered misses instead of serving the
    stale duration/tok/s. Bounded to 8 histories. */
+}}}}}}}}}}}
+}}
+pub fn turn_metrics_cache_multi<T0, T1, T2, T3, T4, T5, T6, T7>(string_arg0: T0, int: T1, option_arg2: T2, float: T3, ashtbl: T4, t: T5, list: T6, ref_arg7: T7) {
+std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
 }
-pub fn turn_metrics_cache_multi(string: _, int: _, option: _, float: _, ashtbl: _, t: _, list: _, ref: _) {
-ref Vec::new()
-}
-pub fn turn_metrics_map(messages: _) {
+pub fn turn_metrics_map<T0>(messages: T0) {
 match
     list_find_opt (|(cached, _)| cached == messages)
       turn_metrics_cache
   with
-  Some (_, map) => map
+  Some (_, map) => map,
   None => (
       let shape =
         match messages { /* RT-TODO: match arms/close */
-        Vec::new() => "0"
+        Vec::new() => "0",
         first  /* RT-TODO: cons */ +  _ =>             let _, digest =
               list_fold_left
                 (|(index, acc) message|                   let extra =
@@ -719,7 +741,7 @@ match
                         } =>                         let reasoning_chars =
                           list_fold_left
                             (|total part|                               match part { /* RT-TODO: match arms/close */
-                              crate::message::Reasoning { text; _ } =>                                   total + utf16_length text
+                              crate::message::Reasoning { text; _ } =>                                   total + utf16_length text,
                               _ => total)
                             0 content;
                         hashtbl_hash
@@ -727,7 +749,7 @@ match
                             time_streamed,
                             time_completed,
                             (match tokens { /* RT-TODO: match arms/close */
-                             Some tokens =>                                  (true, tokens.crate::message::output, tokens.reasoning)
+                             Some(tokens) =>                                  (true, tokens.crate::message::output, tokens.reasoning),
                              None => (false, 0., 0.)),
                             reasoning_chars )
                     _ => 0;
@@ -745,21 +767,21 @@ match
               (crate::message::id (list_hd (list_rev messages)))
               digest;
       match list_assoc_opt shape turn_metrics_cache_multi { /* RT-TODO: match arms/close */
-      Some map =>           turn_metrics_remember messages map;
+      Some(map) =>           turn_metrics_remember messages map;
           map
       None =>           let map = turn_metrics_map_uncached messages;
           turn_metrics_remember messages map;
           turn_metrics_cache_multi =
             (shape, map)
              /* RT-TODO: cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-                  Vec::new() => Vec::new()
-                  _ when n <= 0 => Vec::new()
+                  Vec::new() => Vec::new(),
+                  _ if n <= 0 => Vec::new(),
                   x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
                 take 7 turn_metrics_cache_multi);
           map)
-}
-pub fn styled(color: _, theme: _) /* RT-TODO: labelled/optional params */ {
-crate::tui_theme::style ~enabled:color ~fg:theme
+}}}}}}}
+pub fn styled<T0, T1>(color: T0, theme: T1) /* RT-TODO: labelled/optional params */ {
+crate::tui_theme::style color theme
 
 /* routes/session/thinking-syntax.ts generateThinkingSyntax:
    every registered syntax style keeps its attributes (bold,
@@ -771,55 +793,55 @@ crate::tui_theme::style ~enabled:color ~fg:theme
    sparing an exact border.base foreground and every
    background. */
 }
-pub fn thinking_recolor(color: _, theme: _, line: _) /* RT-TODO: labelled/optional params */ {
-if not color { line
+pub fn thinking_recolor<T0, T1, T2>(color: T0, theme: T1, line: T2) /* RT-TODO: labelled/optional params */ {
+if !color { line
   } else {
     let muted = theme.crate::tui_theme::text_muted;
     let border = theme.crate::tui_theme::border_base;
     let muted_params =
-      [ "38"; "2"; string_of_int muted.crate::tui_theme::r;
-        string_of_int muted.g; string_of_int muted.b ];
-    let rewrite params =
+      [ "38", "2", string_of_int muted.crate::tui_theme::r,
+        string_of_int muted.g, string_of_int muted.b ];
+    let rewrite = |params|
       let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
         "38"  /* RT-TODO: cons */ +  "2"  /* RT-TODO: cons */ +  r  /* RT-TODO: cons */ +  g  /* RT-TODO: cons */ +  b  /* RT-TODO: cons */ +  rest =>             if
               r = string_of_int border.crate::tui_theme::r
               && g = string_of_int border.g
               && b = string_of_int border.b
-            then go (list_rev_append [ "38"; "2"; r; g; b ] acc) rest
-            } else { go (list_rev_append muted_params acc) rest
+            { go (list_rev_append [ "38", "2", r, g, b ] acc) rest }
+            else { go (list_rev_append muted_params acc) rest
         "38"  /* RT-TODO: cons */ +  "5"  /* RT-TODO: cons */ +  _  /* RT-TODO: cons */ +  rest =>             go (list_rev_append muted_params acc) rest
         p  /* RT-TODO: cons */ +  rest
           when (match int_of_string_opt p { /* RT-TODO: match arms/close */
-                Some n => (n >= 30 && n <= 37) || (n >= 90 && n <= 97)
-                None => false) =>             go (list_rev_append muted_params acc) rest
-        p  /* RT-TODO: cons */ +  rest => go (p  /* RT-TODO: cons */ +  acc) rest
+                Some(n) => (n >= 30 && n <= 37) || (n >= 90 && n <= 97),
+                None => false) =>             go (list_rev_append muted_params acc) rest,
+        p  /* RT-TODO: cons */ +  rest => go (p  /* RT-TODO: cons */ +  acc) rest,
         Vec::new() => list_rev acc;
       go Vec::new() params;
     let buf = buffer_create (string_length line + 16);
     let len = string_length line;
     let /* RT-TODO: local rec fn */ scan i =
       if i >= len { ()
-      } } else { if line.[i] = '\027' && i + 1 < len && line.[i + 1] = '[' {
+      } else { if line[i] = '\027' && i + 1 < len && line[i + 1] = '[' {
         let /* RT-TODO: local rec fn */ find_m j =
           if j >= len { None
-          } } else { if line.[j] = 'm' { Some j
-          } } else { if (line.[j] >= '0' && line.[j] <= '9') || line.[j] = ';' { find_m (j + 1)
-          } else { None;
+          } else { if line[j] = 'm' { Some(j)
+          } else { if (line[j] >= '0' && line[j] <= '9') || line[j] = ',' { find_m (j + 1)
+          } else { None,
         match find_m (i + 2) { /* RT-TODO: match arms/close */
-        Some j =>             let params =
-              string_split_on_char ';'
-                (string_sub line (i + 2) (j - i - 2));
-            buffer_add_string buf "\027[";
-            buffer_add_string buf (string_concat ";" (rewrite params));
-            buffer_add_char buf 'm';
+        Some(j) =>             let params =
+              string_split_on_char ','
+                (string_sub line (i + 2) (j - i - 2)),
+            buffer_add_string buf "\027[",
+            buffer_add_string buf (string_concat ";" (rewrite params)),
+            buffer_add_char buf 'm',
             scan (j + 1)
-        None =>             buffer_add_char buf line.[i];
+        None =>             buffer_add_char buf line[i],
             scan (i + 1)
       } else { {
-        buffer_add_char buf line.[i];
+        buffer_add_char buf line[i],
         scan (i + 1)
-      };
-    scan 0;
+      },
+    scan 0,
     buffer_contents buf
 
 /* Plain transcript text (tool rows, shell/write/diff bodies, user
@@ -828,23 +850,27 @@ if not color { line
    are line endings, not embedded carriage returns painted into
    the row.  Normalize once at each plain-text entry so wrapping,
    collapse line counts and line numbers all see the same lines. */
+}}}}}}}}}}
 }
-pub fn normalize_line_endings(text: _) {
-if not (contains text "\r") { text
+pub fn normalize_line_endings<T0>(text: T0) {
+if !(contains text "\r") { text
   } else {
-    let buf = buffer_create (string_length text);
-    let len = string_length text;
+    let buf = buffer_create (string_length text),
+    let len = string_length text,
     let /* RT-TODO: local rec fn */ go i =
       if i < len {
-        if text.[i] = '\r' { (
-          buffer_add_char buf '\n';
-          go (if i + 1 < len && text.[i + 1] = '\n' { i + 2 } else { i + 1))
-        } else { (
-          buffer_add_char buf text.[i];
-          go (i + 1));
-    go 0;
+        if text[i] == '\r' { (
+          buffer_add_char buf '\n',
+          go (if i + 1 < len && text[i + 1] = '\n' { i + 2 } else { i + 1) }
+        else { (
+          buffer_add_char buf text[i],
+          go (i + 1)),
+    go 0,
     buffer_contents buf
 
 /* Word-wrap plain text to [width] code points, preserving explicit
    newlines; over-long words are hard-split. */
+}
+
+}}}
 }

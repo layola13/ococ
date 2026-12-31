@@ -66,7 +66,7 @@ pub fn json_of_message_json(__rt_arg: super::RtTodo) -> super::RtTodo {
         crate::message::String(s) => Json::String(s),
         crate::message::Array(items) => Json::Array((rt_map(json_of_message_json, items))),
         crate::message::Object(fields) => {
-            Json::Object((rt_map((|(k, v)| ((k, json_of_message_json(v)))), (crate::json::js_entries(fields)))))
+            Json::Object((rt_map(|(k, v)| ((k, json_of_message_json(v))), (crate::json::js_entries(fields)))))
         }
     }
 }
@@ -85,7 +85,7 @@ pub fn message_json_of_json(__rt_arg: super::RtTodo) -> super::RtTodo {
         }
         Json::String(s) => crate::message::String(s),
         Json::Array(items) => crate::message::Array((rt_map(message_json_of_json, items))),
-        Json::Object(fields) => crate::message::Object((rt_map((|(k, v)| ((k, message_json_of_json(v)))), fields))),
+        Json::Object(fields) => crate::message::Object((rt_map(|(k, v)| ((k, message_json_of_json(v))), fields))),
     }
 }
 
@@ -101,19 +101,19 @@ pub fn message_json_of_json(__rt_arg: super::RtTodo) -> super::RtTodo {
 pub fn public_message_json(message: super::RtTodo) -> super::RtTodo {
     fn strip_workspace_id(__rt_arg: super::RtTodo) -> super::RtTodo {
         match __rt_arg {
-            Json::Object(fields) => Json::Object((rt_filter((|(name, _)| name != "workspaceID"), fields))),
+            Json::Object(fields) => Json::Object((rt_filter(|(name, _)| name != "workspaceID", fields))),
             other => other,
         }
     }
     match json_of_message_json((crate::message_json::to_json(message))) {
         Json::Object(fields) if rt_assoc_opt("type", fields) == Some((Json::String("location-switched"))) => {
-            Json::Object((rt_map((|(name, value)| match ((name, value)) {
+            Json::Object((rt_map(|(name, value)| match ((name, value)) {
                 ("location", _) => ((name, strip_workspace_id(value))),
                 ("previous", Json::Object(previous)) => {
-                    ((name, Json::Object((rt_map((|(key, item)| if key == "location" { ((key, strip_workspace_id(item))) } else { ((key, item)) }), previous)))))
+                    ((name, Json::Object((rt_map(|(key, item)| if key == "location" { ((key, strip_workspace_id(item))) } else { ((key, item)) }, previous)))))
                 }
                 _ => ((name, value)),
-            }), fields)))
+            }, fields)))
         }
         other => other,
     }
@@ -142,8 +142,8 @@ pub fn format_updated(ms: super::RtTodo) -> super::RtTodo {
     )
 }
 
-pub fn clean_title(title: super::RtTodo) -> super::RtTodo { rt_string_map((|c| if ((c == b'\r') || (c == b'\n')) ||
-    (c == b'\t') { b' ' } else { c }), title) }
+pub fn clean_title(title: super::RtTodo) -> super::RtTodo { rt_string_map(|c| if ((c == b'\r') || (c == b'\n')) ||
+    (c == b'\t') { b' ' } else { c }, title) }
 
 pub fn list_output(format: super::RtTodo, entries: super::RtTodo) -> super::RtTodo {
     match format {
@@ -153,13 +153,13 @@ pub fn list_output(format: super::RtTodo, entries: super::RtTodo) -> super::RtTo
             } else {
                 format!(
                     "{}{}",
-                    ((rt_map((|entry| (vec![entry.session.id, clean_title(((entry.session.title).unwrap_or("Untitled session"))), format_updated(entry.session.time_updated)]).join("\t")), entries))).join(eol),
+                    ((rt_map(|entry| (vec![entry.session.id, clean_title(((entry.session.title).unwrap_or("Untitled session"))), format_updated(entry.session.time_updated)]).join("\t"), entries))).join(eol),
                     eol
                 )
             }
         }
         Json => {
-            let items = rt_map((|entry| Json::Object((rt_append((rt_cons((("id", Json::String(entry.session.id))), {
+            let items = rt_map(|entry| Json::Object((rt_append((rt_cons((("id", Json::String(entry.session.id))), {
                 match entry.session.title {
                 // handlers/session/list.ts: the mapped title is
                 // [session.title] itself, so JSON.stringify drops
@@ -169,7 +169,7 @@ pub fn list_output(format: super::RtTodo, entries: super::RtTodo) -> super::RtTo
                 Some(title) => vec![(("title", Json::String(title)))],
                 None => Vec::new(),
             }
-            })), vec![(("updated", int64_json(entry.session.time_updated))), (("created", int64_json(entry.session.time_created))), (("projectId", Json::String(entry.project_id))), (("directory", Json::String(entry.directory)))])))), entries);
+            })), vec![(("updated", int64_json(entry.session.time_updated))), (("created", int64_json(entry.session.time_created))), (("projectId", Json::String(entry.project_id))), (("directory", Json::String(entry.directory)))]))), entries);
             format!("{}{}", crate::json::to_string_pretty((Json::Array(items))), eol)
         }
     }
@@ -202,8 +202,8 @@ pub fn delete(store: super::RtTodo, session_id: super::RtTodo) -> super::RtTodo 
 }
 
 // --- export ---
-pub fn model_json(ref: crate::message::ModelRef) -> super::RtTodo {
-    Json::Object(((opt_field("variant", ((ref_.variant).map((|v| Json::String(v)))), vec![(("id", Json::String(ref_.id))), (("providerID", Json::String(ref_.providerID)))])).into_iter().rev().collect::<Vec<_>>()))
+pub fn model_json(ref_: crate::message::ModelRef) -> super::RtTodo {
+    Json::Object(((opt_field("variant", ((ref_.variant).map(|v| Json::String(v))), vec![(("id", Json::String(ref_.id))), (("providerID", Json::String(ref_.providerID)))])).into_iter().rev().collect::<Vec<_>>()))
 }
 
 pub fn info_json(entry: super::RtTodo) -> super::RtTodo { crate::session::info_json(entry.project_id, entry.directory, entry.session) }
@@ -264,11 +264,11 @@ pub fn sanitize_tool_state(id: super::RtTodo) -> super::RtTodo {
             crate::message::Completed {
                 input: vec![(("redacted", crate::message::String((format!("{}{}", "tool-input:", id)))))],
                 content: rt_map((sanitize_tool_content(id)), s.content),
-                metadata: (s.metadata).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))]))
+                metadata: (s.metadata).map(|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))])
             }
         }
         crate::message::Error(s) => {
-            crate::message::Error({ let mut __rt = s.clone(); __rt.input = vec![(("redacted", crate::message::String((format!("{}{}", "tool-input:", id)))))]; __rt.content = (s.content).map((rt_map((sanitize_tool_content(id))))); __rt.metadata = (s.metadata).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))])); __rt })
+            crate::message::Error({ let mut __rt = s.clone(); __rt.input = vec![(("redacted", crate::message::String((format!("{}{}", "tool-input:", id)))))]; __rt.content = (s.content).map((rt_map((sanitize_tool_content(id))))); __rt.metadata = (s.metadata).map(|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))]); __rt })
         }
     }
 }
@@ -282,57 +282,57 @@ pub fn sanitize_message(message: super::RtTodo) -> super::RtTodo {
     // emptied and source forced inline; names/descriptions/mentions
     // redacted by index.
     fn redact_field(kind: super::RtTodo, index: super::RtTodo, name: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
-        rt_map((|(key, value)| if key == name {
+        rt_map(|(key, value)| if key == name {
             match value {
                 crate::message::String(text) => ((key, crate::message::String((redact(kind, ((index).to_string()), text))))),
                 other => ((key, other)),
             }
         } else {
             ((key, value))
-        }), fields)
+        }, fields)
     }
     fn redact_mention(index: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
-        rt_map((|(key, value)| if key == "mention" {
+        rt_map(|(key, value)| if key == "mention" {
             match value {
                 crate::message::Object(mention) => ((key, crate::message::Object((redact_field("file-mention", index, "text", mention))))),
                 other => ((key, other)),
             }
         } else {
             ((key, value))
-        }), fields)
+        }, fields)
     }
     fn sanitize_items(kind: super::RtTodo, items: super::RtTodo) -> super::RtTodo {
-        (items).map((rt_mapi((|index, item| match item {
+        (items).map((rt_mapi(|index, item| match item {
             crate::message::Object(fields) => {
                 let fields = match kind {
                     File => {
-                        redact_mention(index, redact_field("file-description", index, "description", redact_field("file-name", index, "name", rt_map((|(key, value)| if key == "data" {
+                        redact_mention(index, redact_field("file-description", index, "description", redact_field("file-name", index, "name", rt_map(|(key, value)| if key == "data" {
                             ((key, crate::message::String("")))
                         } else if key == "source" {
                             ((key, crate::message::Object(vec![(("type", crate::message::String("inline")))])))
                         } else {
                             ((key, value))
-                        }), fields))))
+                        }, fields))))
                     }
                     Agent => {
-                        rt_map((|(key, value)| if key == "mention" {
+                        rt_map(|(key, value)| if key == "mention" {
                             match value {
                                 crate::message::Object(mention) => ((key, crate::message::Object((redact_field("agent-mention", index, "text", mention))))),
                                 other => ((key, other)),
                             }
                         } else {
                             ((key, value))
-                        }), redact_field("agent-name", index, "name", fields))
+                        }, redact_field("agent-name", index, "name", fields))
                     }
                     Skill => {
-                        rt_map((|(key, value)| if key == "mention" {
+                        rt_map(|(key, value)| if key == "mention" {
                             match value {
                                 crate::message::Object(mention) => ((key, crate::message::Object((redact_field("skill-mention", index, "text", mention))))),
                                 other => ((key, other)),
                             }
                         } else {
                             ((key, value))
-                        }), redact_field("skill", index, "text", redact_field("skill-name", index, "name", fields)))
+                        }, redact_field("skill", index, "text", redact_field("skill-name", index, "name", fields)))
                     }
                 };
                 // Original always sets data/source on files, even
@@ -353,7 +353,7 @@ pub fn sanitize_message(message: super::RtTodo) -> super::RtTodo {
                 crate::message::Object(fields)
             }
             other => other,
-        }))))
+        })))
     }
     match message {
         crate::message::User(m) => {
@@ -380,17 +380,17 @@ pub fn sanitize_message(message: super::RtTodo) -> super::RtTodo {
                 crate::message::Text(t) => {
                     crate::message::Text {
                         text: redact("text", id, t.text),
-                        native: (t.native).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "text-native:", id)))))]))
+                        native: (t.native).map(|_| vec![(("redacted", crate::message::String((format!("{}{}", "text-native:", id)))))])
                     }
                 }
                 crate::message::Reasoning(r) => {
-                    crate::message::Reasoning({ let mut __rt = r.clone(); __rt.text = redact("reasoning", id, r.text); __rt.native = (r.native).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "reasoning-native:", id)))))])); __rt })
+                    crate::message::Reasoning({ let mut __rt = r.clone(); __rt.text = redact("reasoning", id, r.text); __rt.native = (r.native).map(|_| vec![(("redacted", crate::message::String((format!("{}{}", "reasoning-native:", id)))))]); __rt })
                 }
                 crate::message::Compaction_part(c) => {
-                    crate::message::Compaction_part({ let mut __rt = c.clone(); __rt.encrypted = (c.encrypted).map((|_| format!("{}{}", "redacted:", id))); __rt.text = (c.text).map((redact("compaction", id))); __rt })
+                    crate::message::Compaction_part({ let mut __rt = c.clone(); __rt.encrypted = (c.encrypted).map(|_| format!("{}{}", "redacted:", id)); __rt.text = (c.text).map((redact("compaction", id))); __rt })
                 }
                 crate::message::Tool(t) => {
-                    crate::message::Tool({ let mut __rt = t.clone(); __rt.native = (t.native).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-native:", id)))))])); __rt.state = sanitize_tool_state(id); __rt })
+                    crate::message::Tool({ let mut __rt = t.clone(); __rt.native = (t.native).map(|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-native:", id)))))]); __rt.state = sanitize_tool_state(id); __rt })
                 }
             }
             }, m.content); __rt })
@@ -422,7 +422,7 @@ pub fn sanitize_message(message: super::RtTodo) -> super::RtTodo {
             crate::message::Skill({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.text = redact("skill", id, m.text); __rt })
         }
         crate::message::Shell(m) => {
-            crate::message::Shell({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.command = redact("shell-command", id, m.command); __rt.output = (m.output).map((|o| { let mut __rt = o.clone(); __rt.output = redact("shell-output", id, o.output); __rt })); __rt })
+            crate::message::Shell({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.command = redact("shell-command", id, m.command); __rt.output = (m.output).map(|o| { let mut __rt = o.clone(); __rt.output = redact("shell-output", id, o.output); __rt }); __rt })
         }
     }
 }
@@ -440,23 +440,23 @@ pub fn export(entry: super::RtTodo, sanitize: Option<super::RtTodo>) -> super::R
             Some([_, _ @ ..]) => Some(vec![(("redacted", Json::String((format!("{}{}", "session-metadata:", session.id)))))]),
             other => other,
         };
-        let revert = (session.revert).map((|revert| { let mut __rt = revert.clone(); __rt.files = (revert.files).map((rt_mapi((|index, file| match file {
+        let revert = (session.revert).map(|revert| { let mut __rt = revert.clone(); __rt.files = (revert.files).map((rt_mapi(|index, file| match file {
             Json::Object(fields) => {
-                Json::Object((rt_map((|(key, value)| match ((key, value)) {
+                Json::Object((rt_map(|(key, value)| match ((key, value)) {
                     ("file", Json::String(text)) => ((key, Json::String((redact("revert-file", ((index).to_string()), text))))),
                     (
                         "patch", Json::String(text)
                     ) => ((key, Json::String((redact("revert-patch", ((index).to_string()), text))))),
                     pair => pair,
-                }), fields)))
+                }, fields)))
             }
             other => other,
-        })))); __rt }));
+        }))); __rt });
         info_json({ let mut __rt = entry.clone(); __rt.session = { let mut __rt = session.clone(); __rt.title = title; __rt.metadata = metadata; __rt.revert = revert; __rt }; __rt.directory = directory; __rt })
     };
     |text| format!(
         "{}{}", text, eol
-    )(crate::json::to_string_pretty(Json::Object(vec![(("info", info)), (("messages", Json::Array((rt_map((|m| public_message_json(m)), messages)))))])))
+    )(crate::json::to_string_pretty(Json::Object(vec![(("info", info)), (("messages", Json::Array((rt_map(|m| public_message_json(m), messages)))))])))
 }
 
 // routes/session/index.tsx formatSessionTranscript: the markdown
@@ -587,7 +587,7 @@ pub fn int64_field(
 pub fn permissions_ruleset(__rt_arg: super::RtTodo) -> super::RtTodo {
     match __rt_arg {
         Json::Array(rules) => {
-            Json::Array((rt_map((|rule| Json::Object((rt_filter_map((|name| ((field(name))).map((|value| ((name, value))))), vec!["action", "resource", "effect"])))), rules)))
+            Json::Array((rt_map(|rule| Json::Object((rt_filter_map(|name| ((field(name))).map(|value| ((name, value))), vec!["action", "resource", "effect"]))), rules)))
         }
         value => value,
     }
@@ -694,14 +694,14 @@ pub fn imported_message(message: super::RtTodo) -> super::RtTodo {
     // type is a decode-validation face, not excess).
     fn keep_fields(names: super::RtTodo) -> super::RtTodo {
         |__rt_arg| match __rt_arg {
-            crate::message::Object(fields) => crate::message::Object((rt_filter((|(name, _)| rt_mem(name, names)), fields))),
+            crate::message::Object(fields) => crate::message::Object((rt_filter(|(name, _)| rt_mem(name, names), fields))),
             other => other,
         }
     }
     fn strip_mention(item: super::RtTodo) -> super::RtTodo {
         match item {
             crate::message::Object(fields) => {
-                crate::message::Object((rt_map((|(name, value)| if name == "mention" { ((name, keep_fields(vec!["start", "end", "text"], value))) } else { ((name, value)) }), fields)))
+                crate::message::Object((rt_map(|(name, value)| if name == "mention" { ((name, keep_fields(vec!["start", "end", "text"], value))) } else { ((name, value)) }, fields)))
             }
             other => other,
         }
@@ -710,7 +710,7 @@ pub fn imported_message(message: super::RtTodo) -> super::RtTodo {
         let item = keep_fields(vec!["data", "mime", "source", "name", "description", "mention"], item);
         match item {
             crate::message::Object(fields) => {
-                strip_mention(crate::message::Object((rt_map((|(name, value)| if name == "source" {
+                strip_mention(crate::message::Object((rt_map(|(name, value)| if name == "source" {
                     let source_names = match value {
                         crate::message::Object(source) => {
                             {
@@ -726,7 +726,7 @@ pub fn imported_message(message: super::RtTodo) -> super::RtTodo {
                     ((name, keep_fields(source_names, value)))
                 } else {
                     ((name, value))
-                }), fields))))
+                }, fields))))
             }
             other => other,
         }
@@ -736,7 +736,7 @@ pub fn imported_message(message: super::RtTodo) -> super::RtTodo {
     }
     match message {
         crate::message::User(m) => {
-            crate::message::User({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt.files = strip_items(strip_file, m.files); __rt.agents = strip_items((|item| strip_mention((keep_fields(vec!["name", "mention"], item)))), m.agents); __rt.skills = strip_items((|item| strip_mention((keep_fields(vec!["id", "name", "text", "mention"], item)))), m.skills); __rt })
+            crate::message::User({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt.files = strip_items(strip_file, m.files); __rt.agents = strip_items(|item| strip_mention((keep_fields(vec!["name", "mention"], item))), m.agents); __rt.skills = strip_items(|item| strip_mention((keep_fields(vec!["id", "name", "text", "mention"], item))), m.skills); __rt })
         }
         crate::message::Assistant(m) => crate::message::Assistant({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
         crate::message::System(m) => crate::message::System({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
@@ -761,7 +761,7 @@ pub fn imported_message(message: super::RtTodo) -> super::RtTodo {
             fn public_ref(location: crate::message::LocationRef) -> super::RtTodo {
                 { let mut __rt = location.clone(); __rt.workspaceID = None; __rt }
             }
-            crate::message::LocationSwitched({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt.location = public_ref(m.location); __rt.previous = (m.previous).map((|(location, projectID, subpath)| ((public_ref(location), projectID, subpath)))); __rt })
+            crate::message::LocationSwitched({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt.location = public_ref(m.location); __rt.previous = (m.previous).map(|(location, projectID, subpath)| ((public_ref(location), projectID, subpath))); __rt })
         }
         crate::message::Skill(m) => crate::message::Skill({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
         crate::message::Shell(m) => crate::message::Shell({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
@@ -792,7 +792,7 @@ pub fn import_parse(text: super::RtTodo) -> super::RtTodo {
                                     }
                                 }
                             }
-                            ((decode(Vec::new(), raw_messages))).map((|messages| ((info, session_id, rt_filter(is_settled, messages)))))
+                            ((decode(Vec::new(), raw_messages))).map(|messages| ((info, session_id, rt_filter(is_settled, messages))))
                         }
                         _ => Error(bad_request),
                     }

@@ -1,3 +1,4 @@
+/* RT-TODO: continuation of previous part (split mid-declaration)
       (0x11722, 0x11725);
       (0x11727, 0x1172B);
       (0x11A01, 0x11A0A);
@@ -29,21 +30,23 @@
       (0x1DA00, 0x1DA36);
       (0x1DA3B, 0x1DA6C);
       (0x1DA75, 0x1DA75);
+*/
       (0x1DA84, 0x1DA84);
       (0x1DA9B, 0x1DA9F);
       (0x1DAA1, 0x1DAAF);
       (0x1E8D0, 0x1E8D6);
       (0xE0100, 0xE01EF);
-    |]
+    ];
+pub type RtAny = String; // RT-TODO: placeholder type
 
-}
-pub fn is_extend(cp: _) {
+pub fn is_extend(cp: RtAny) {
     in_ranges cp extend_ranges
   || (cp >= 0x1F3FB && cp <= 0x1F3FF)
 
+
 }
 pub fn spacing_mark_ranges() {
-  [|
+  vec![
       (0x903, 0x903);
       (0x93B, 0x93B);
       (0x93E, 0x940);
@@ -228,15 +231,17 @@ pub fn spacing_mark_ranges() {
       (0x1BC9F, 0x1BC9F);
       (0x1D165, 0x1D166);
       (0x1D16D, 0x1D172);
-    |]
+    ];
+
 
 }
-pub fn is_spacing_mark(cp: _) {
+pub fn is_spacing_mark(cp: RtAny) {
     in_ranges cp spacing_mark_ranges
+
 
 }
 pub fn prepend_ranges() {
-  [|
+  vec![
       (0x600, 0x605);
       (0x6DD, 0x6DD);
       (0x70F, 0x70F);
@@ -256,14 +261,16 @@ pub fn prepend_ranges() {
       (0x111D0, 0x111D0);
       (0x1BCA0, 0x1BCA3);
       (0x1D173, 0x1D17A);
-    |]
+    ];
+
 
 }
-pub fn is_prepend(cp: _) {
+pub fn is_prepend(cp: RtAny) {
     in_ranges cp prepend_ranges
 
+
 }
-pub fn is_control(cp: _) {
+pub fn is_control(cp: RtAny) {
   (cp < 0x20 && cp != 0x0D && cp != 0x0A)
   || (cp >= 0x7F && cp <= 0x9F)
   || cp = 0xAD || cp = 0x61C || cp = 0x180E
@@ -273,9 +280,10 @@ pub fn is_control(cp: _) {
   || (cp >= 0x2066 && cp <= 0x206F)
   || cp = 0xFEFF || (cp >= 0xFFF0 && cp <= 0xFFFB)
 
+
 }
 pub fn extended_pictographic_ranges() {
-  [|
+  vec![
       (0xA9, 0xA9);
       (0xAE, 0xAE);
       (0x203C, 0x203C);
@@ -306,14 +314,16 @@ pub fn extended_pictographic_ranges() {
       (0x3297, 0x3297);
       (0x3299, 0x3299);
       (0x1F000, 0x1FAFF);
-    |]
+    ];
+
 
 }
-pub fn is_extended_pictographic(cp: _) {
+pub fn is_extended_pictographic(cp: RtAny) {
     in_ranges cp extended_pictographic_ranges
 
+
 }
-pub fn is_virama(cp: _) {
+pub fn is_virama(cp: RtAny) {
   list::mem cp
     [
       0x94D; 0x9CD; 0xA4D; 0xACD; 0xB4D; 0xBCD; 0xC4D; 0xCCD; 0xD4D;
@@ -322,15 +332,23 @@ pub fn is_virama(cp: _) {
       0x11A47; 0x11C3F; 0x16AF5;
     ]
 
+
 }
-pub type Jamo = L | V | T | LV | LVT | Other;
+pub enum Jamo {
+    L,
+    V,
+    T,
+    LV,
+    LVT,
+    Other,
+}
 
 /* UAX #29 Grapheme_Cluster_Break jamo classes, as Intl.Segmenter
    (util/locale.ts graphemes) reads them: V is U+1160..U+11A7 and
    T starts at U+11A8 -- a V range running to U+11FF swallowed
    every T, so GB8 (LVT|T x T) never fired for the main block
    and an LVT syllable split from its trailing T jamo. */
-pub fn jamo_class(cp: _) {
+pub fn jamo_class(cp: RtAny) {
   if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C)
   { L
   } else { if (cp >= 0x1160 && cp <= 0x11A7) || (cp >= 0xD7B0 && cp <= 0xD7C6)
@@ -341,14 +359,16 @@ pub fn jamo_class(cp: _) {
     if (cp - 0xAC00) % 28 = 0 { LV } else { LVT
   } else { Other
 
-}
-pub fn graphemes(s: _) {
-  let mut cps = array::of_list (codepoints s);
-  let ri_run_before = |i| {  };
+
+
+}}}}}}
+pub fn graphemes(s: RtAny) {
+  let cps = array::of_list (codepoints s);
+  pub fn ri_run_before(i: RtAny) {  };
     let go = |j, count| {  };
       if j < 0 { count
       } else {
-        let mut cp = fst cps.(j);
+        let mut cp = fst cps[j];
         if cp >= 0x1F1E6 && cp <= 0x1F1FF { go (j - 1) (count + 1)
         } else { count
     go (i - 1) 0
@@ -358,14 +378,14 @@ pub fn graphemes(s: _) {
     let go = |j| {  };
       if j < 0 { false
       } else {
-        let mut cp = fst cps.(j);
+        let mut cp = fst cps[j];
         if is_extend cp { go (j - 1)
         } else { is_extended_pictographic cp
-    i >= 2 && fst cps.(i - 1) = 0x200D && go (i - 2)
+    i >= 2 && fst cps[i - 1] = 0x200D && go (i - 2)
   let break_before = |i| {  };
     if i = 0 { true
     } else { {
-      let mut prev = fst cps.(i - 1) and cp = fst cps.(i);
+      let mut prev = fst cps[i - 1] and cp = fst cps[i];
       if prev = 0x0D && cp = 0x0A { false /* GB3 */
       } else { if prev = 0x0D || prev = 0x0A || is_control prev { true
       } else { if cp = 0x0D || cp = 0x0A || is_control cp { true
@@ -381,7 +401,7 @@ pub fn graphemes(s: _) {
             } else { if
               /* GB9c: Indic consonant [Extend|Link]* Link x consonant */
               is_virama prev
-              || (is_extend prev && i >= 2 && is_virama (fst cps.(i - 2)))
+              || (is_extend prev && i >= 2 && is_virama (fst cps[i - 2]))
             { false
             } else { if emoji_zwj_before i && is_extended_pictographic cp
             { false /* GB11 */
@@ -391,12 +411,12 @@ pub fn graphemes(s: _) {
               && ri_run_before i % 2 = 1
             { false /* GB12/GB13 */
             } else { true
-}
+
     }
   let mut clusters = ref [];
   let mut current = buffer::create 8;
   array::iteri
-    (fun i (_, text) ->
+    (fun i (_, Text) ->
       if break_before i && buffer::length current > 0 { {
         clusters = buffer::contents current /*RT-TODO: cons ::*/ , *clusters;
         buffer::clear current
@@ -412,8 +432,10 @@ pub fn graphemes(s: _) {
    count 0, East Asian Wide/Fullwidth and emoji presentation count
    2, text-presentation emoji count 1 unless VS16/keycap/ZWJ joins
    them, regional indicator pair counts 2, ambiguous counts 1. */
+
+}}}}}}}}}}}}}}}}}}}
 pub fn wide_ranges() {
-  [|
+  vec![
       (0x1100, 0x115F);
       (0x231A, 0x231B);
       (0x2329, 0x232A);
@@ -522,14 +544,16 @@ pub fn wide_ranges() {
       (0x1FAF0, 0x1FAF6);
       (0x20000, 0x2FFFD);
       (0x30000, 0x3FFFD);
-    |]
+    ];
+
 
 }
-pub fn is_wide(cp: _) {
+pub fn is_wide(cp: RtAny) {
     in_ranges cp wide_ranges
 
+
 }
-pub fn cp_width(cp: _) {
+pub fn cp_width(cp: RtAny) {
   /* fast paths: no extend below 0x300, no wide below 0x1100;
      the common CJK block is wide without a table search */
   if cp < 0x300 { if cp = 0 || is_control cp { 0 } else { 1
@@ -543,18 +567,19 @@ pub fn cp_width(cp: _) {
        clipped its right half in the footer */
   } else { 1
 
-}
-pub fn grapheme_width(g: _) {
-  let mut cps = list::map fst (codepoints g);
-  let has = |cp| { list::mem cp cps in };
+
+
+}}}}}}}}}
+pub fn grapheme_width(g: RtAny) {
+  let cps = list::map fst (codepoints g);
+  pub fn has(cp: RtAny) { list::mem cp cps }
   if has 0x200D { 2
   } else { if has 0x20E3 { 2 /* keycap */
   } else { if has 0xFE0F {
     /* VS16: emoji presentation, unless the base is plain text */
-    if list::exists is_extended_pictographic cps { 2
+    Vec<If>::exists is_extended_pictographic cps { 2
     } else { list::fold_left (fun a cp -> a + cp_width cp) 0 cps
-  } else { if
-    list::exists (|cp| cp >= 0x1F1E6 && cp <= 0x1F1FF) cps
+  } else { Vec<If>::exists (|cp| cp >= 0x1F1E6 && cp <= 0x1F1FF) cps
   { 2 /* regional indicator flag */
   } else { list::fold_left (fun a cp -> a + cp_width cp) 0 cps
 
@@ -585,13 +610,16 @@ pub fn grapheme_width(g: _) {
    for every escape in every rendered line via string_width;
    per-call closures and a group-copying BEL check made home
    frames ~3x the 0.1.187 cost (komodo SA keys_steady). */
-}
-pub fn ansi_alnum(c: _) {
+
+
+}}}}}}
+pub fn ansi_alnum(c: RtAny) {
   (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
   || (c >= b'0' && c <= b'9')
 
+
 }
-pub fn ansi_param_char(c: _) {
+pub fn ansi_param_char(c: RtAny) {
   ansi_alnum c
   ||
   match c {
@@ -600,8 +628,10 @@ pub fn ansi_param_char(c: _) {
       true
   _ => false
 
-}
-pub fn ansi_final(c: _) {
+
+
+}}
+pub fn ansi_final(c: RtAny) {
   (c >= b'0' && c <= b'9')
   || (c >= b'A' && c <= b'P')
   || (c >= b'R' && c <= b'T')
@@ -616,26 +646,31 @@ pub fn ansi_final(c: _) {
    [pos, stop) to param_char/';', so the segment checks reduce
    to: a leading-';' group needs no empty segment (no ";;", no
    trailing ';'), otherwise the first segment is all alnum. */
+
 }
-pub fn ansi_bel_scan(s: _, n: _, j: _) {
+pub fn ansi_bel_scan(s: RtAny, n: RtAny, j: RtAny) {
   if j < n && (ansi_param_char s[j] || s[j] = b';') {
     ansi_bel_scan s n (j + 1)
   } else { j
 
-}
-pub fn ansi_bel_no_empty(s: _, stop: _, j: _) {
+
+
+}}
+pub fn ansi_bel_no_empty(s: RtAny, stop: RtAny, j: RtAny) {
   j + 1 >= stop
   || (!(s[j] = b';' && s[j + 1] = b';')
       && ansi_bel_no_empty s stop (j + 1))
 
+
 }
-pub fn ansi_bel_first_alnum(s: _, stop: _, j: _) {
+pub fn ansi_bel_first_alnum(s: RtAny, stop: RtAny, j: RtAny) {
   j >= stop || s[j] = b';'
   || (ansi_alnum s[j] && ansi_bel_first_alnum s stop (j + 1))
 
+
 }
-pub fn ansi_bel_match(s: _, n: _, pos: _) {
-  let mut stop = ansi_bel_scan s n pos;
+pub fn ansi_bel_match(s: RtAny, n: RtAny, pos: RtAny) {
+  let stop = ansi_bel_scan s n pos;
   if stop >= n || s[stop] != '\007' { None
   } else { if pos = stop { Some (stop + 1)
   } else {
@@ -648,8 +683,10 @@ pub fn ansi_bel_match(s: _, n: _, pos: _) {
 /* The params/final alternative at [pos]: params are a digit-led
    run of digits, ';' and ':' (or empty), taken as long as
    possible while still leaving a final. */
-}
-pub fn ansi_params_scan(s: _, n: _, j: _) {
+
+
+}}}}}
+pub fn ansi_params_scan(s: RtAny, n: RtAny, j: RtAny) {
   if
     j < n
     && (let c = s[j] in
@@ -657,8 +694,10 @@ pub fn ansi_params_scan(s: _, n: _, j: _) {
   { ansi_params_scan s n (j + 1)
   } else { j
 
-}
-pub fn ansi_params_try(s: _, n: _, pos: _, len: _) {
+
+
+}}
+pub fn ansi_params_try(s: RtAny, n: RtAny, pos: RtAny, len: RtAny) {
   if len < 0 { None
   } else { if
     (len = 0 || (pos < n && s[pos] >= b'0' && s[pos] <= b'9'))
@@ -666,16 +705,19 @@ pub fn ansi_params_try(s: _, n: _, pos: _, len: _) {
   { Some (pos + len + 1)
   } else { ansi_params_try s n pos (len - 1)
 
-}
-pub fn ansi_params_match(s: _, n: _, pos: _) {
+
+
+}}}
+pub fn ansi_params_match(s: RtAny, n: RtAny, pos: RtAny) {
   ansi_params_try s n pos (ansi_params_scan s n pos - pos)
 
+
 }
-pub fn ansi_attempt(s: _, n: _, base: _, csi_or_osc: _, count: _) {
+pub fn ansi_attempt(s: RtAny, n: RtAny, base: RtAny, csi_or_osc: RtAny, count: RtAny) {
   if count < 0 { None
   } else {
     match ansi_bel_match s n (base + count) {
-    Some _ as found => found
+    Some(_) as found => found
     None => (
         match
           if csi_or_osc { ansi_params_match s n (base + count)
@@ -683,11 +725,13 @@ pub fn ansi_attempt(s: _, n: _, base: _, csi_or_osc: _, count: _) {
           { Some (base + count + 1)
           } else { None
         { // RT-TODO: with
-        Some _ as found => found
+        Some(_) as found => found
         None => ansi_attempt s n base csi_or_osc (count - 1))
 
-}
-pub fn ansi_intermediates(s: _, n: _, base: _, count: _) {
+
+
+}}}}}}
+pub fn ansi_intermediates(s: RtAny, n: RtAny, base: RtAny, count: RtAny) {
   if
     base + count < n
     &&
@@ -697,4 +741,6 @@ pub fn ansi_intermediates(s: _, n: _, base: _, count: _) {
   { ansi_intermediates s n base (count + 1)
   } else { count
 
-}
+
+
+}}}

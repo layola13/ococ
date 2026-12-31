@@ -6,10 +6,10 @@ pub fn inline_markdown_cont1() {
                    crate::session_mention::parse_mention
                      (crate::session_mention::strip_code_fence raw)
                  with
-                 Some id => (
+                 Some(id) => (
                      match session_label_of id { /* RT-TODO: match arms/close */
-                     Some label => Some (id, label)
-                     None => None)
+                     Some(label) => Some (id, label),
+                     None => None),
                  None => None;
              /* a code span holding exactly an existing file path
                 links the same way (fences stay code segments) */
@@ -17,13 +17,13 @@ pub fn inline_markdown_cont1() {
                if code_mention != None { None
                } else {
                  match crate::file_preview::candidate_at inner 0 { /* RT-TODO: match arms/close */
-                 Some (stop, cand) when stop = string_length inner =>                      file_resolve cand
+                 Some (stop, cand) if stop = string_length inner =>                      file_resolve cand,
                  _ => None;
-             let render ctx =
+             let render = |ctx|
                let _, bold, italic, underline, strike = ctx;
                match (code_mention, code_file) { /* RT-TODO: match arms/close */
-               None, Some target =>                    (match mode { /* RT-TODO: match arms/close */
-                    Rendered => file_link_ctx ctx target inner
+               None, Some(target) =>                    (match mode { /* RT-TODO: match arms/close */,
+                    Rendered => file_link_ctx ctx target inner,
                     Source =>                         span_ctx (md.code, bold, italic, underline, strike)
                           "`"
                         + file_link_ctx ctx target inner
@@ -32,20 +32,20 @@ pub fn inline_markdown_cont1() {
                None, None =>                    span_ctx (md.code, bold, italic, underline, strike)
                      shown
                Some (_id, label), _ =>                    crate::session_mention::link_segments
-                     ~conceal:(mode = Rendered) ~table_cell:false
-                     ~is_link:false ~is_code:true
-                     ~label_of:(|_| Some label) raw
-                   > list_map (match _arg { /* RT-TODO: function arms/close */
+                     (mode = Rendered) false
+                     false true
+                     (|_| Some(label)) raw
+                   list_map (match _arg { /* RT-TODO: function arms/close */
                         crate::session_mention::Plain s =>                             span_ctx
                               (md.code, bold, italic, underline, strike)
                               s
                         crate::session_mention::Link { text; target } =>                             span_ctx (md.link, bold, italic, true, strike)
                               (session_link_shown target text))
-                   > string_concat "";
+                   string_concat "";
              tokenize after (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
          None =>              tokenize open_end
                (plain_atom (string_sub text i count)  /* RT-TODO: cons */ +  acc))
-      } } else { if c = '&' && entity_at i != None { (
+      } else { if c = '&' && entity_at i != None { (
         match entity_at i { /* RT-TODO: match arms/close */
         Some (rep, after) =>             let raw = string_sub text i (after - i);
             let shown =
@@ -59,7 +59,7 @@ pub fn inline_markdown_cont1() {
                        shown )
                 /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if
+      } else { if
         /* reference / collapsed / shortcut link, image ref:
            conceal brackets + label (markdown_inline query).  A
            link label may hold an image ([![alt](/i)](/url) shows
@@ -67,9 +67,9 @@ pub fn inline_markdown_cont1() {
            forms stay live under [in_link]; a label holding a
            link of its own is not a link at all (the inner link
            wins), so it falls through to literal text. */
-        ((not in_link) || alt_link || c = '!'
+        ((!in_link) || alt_link || c = '!'
          || (c = '[' && footnote_shortcut i))
-        && (c = '[' || (c = '!' && i + 1 < n && text.[i + 1] = '['))
+        && (c = '[' || (c = '!' && i + 1 < n && text[i + 1] = '['))
         && parse_link (if c = '!' { i + 1 } else { i) = None
         && bracket (if c = '!' { i + 1 } else { i) != None
         && not
@@ -79,12 +79,12 @@ pub fn inline_markdown_cont1() {
              Some (label, _) =>                  label_contains_link (i + 1)
                    (i + 1 + string_length label)
              None => false)
-      then
-        let img = c = '!';
-        let open_i = if img { i + 1 } else { i;
+      {
+        let img = c = '!',
+        let open_i = if img { i + 1 } else { i,
         (match bracket open_i { /* RT-TODO: match arms/close */
          Some (label, after) =>              let full =
-               if after < n && text.[after] = '[' {
+               if after < n && text[after] == '[' {
                  match bracket after { /* RT-TODO: match arms/close */
                  Some (lab2, after2) =>                      /* a link label must hold a non-whitespace
                         character: "[a][ ]" is a shortcut plus a
@@ -98,13 +98,13 @@ pub fn inline_markdown_cont1() {
                         collapsed "[][]" / "[ ][]" and a bare
                         "[]" stay literal, their label being
                         the empty/whitespace text */
-                     if lab2 != "" && trim lab2 = "" {
-                       if trim label = "" { None
-                       } else { Some ("", after)
-                     } } else { if lab2 = "" && trim label = "" { None
-                     } else { Some (lab2, after2)
+                     if lab2 != "" && trim lab2 == "" {
+                       if trim label == "" { None
+                       } else { Some ("", after }
+                     else { if lab2 = "" && trim label = "" { None
+                     } else { Some (lab2, after2 }
                  None => None
-               } } else { if after < n && text.[after] = ':' {
+               } else { if after < n && text[after] = ':' {
                  /* definition line: [label]: shown verbatim --
                     only a well-formed definition (destination
                     plus optional title filling the line, or a
@@ -112,58 +112,58 @@ pub fn inline_markdown_cont1() {
                     lookalike with junk after it is paragraph
                     text and the bracket conceals as a shortcut */
                  let at_line_start =
-                   let /* RT-TODO: local rec fn */ go q = q >= i || (text.[q] = ' ' && go (q + 1));
-                   i <= 3 && go 0;
+                   let /* RT-TODO: local rec fn */ go q = q >= i || (text[q] = ' ' && go (q + 1)),
+                   i <= 3 && go 0,
                  let valid_def =
-                   if string_length label > 0 && label.[0] = '^' {
+                   if string_length label > 0 && label[0] == '^' {
                      true
                    } else {
-                     let skip_ws q =
+                     let skip_ws = |q|
                        let /* RT-TODO: local rec fn */ go q =
-                         if q < n && is_space text.[q] { go (q + 1)
-                         } else { q;
-                       go q;
-                     let dest_end q =
+                         if q < n && is_space text[q] { go (q + 1)
+                         } else { q,
+                       go q,
+                     let dest_end = |q|
                        if q >= n { None
-                       } } else { if text.[q] = '<' {
+                       } else { if text[q] = '<' {
                          let /* RT-TODO: local rec fn */ go q =
                            if q >= n { None
-                           } } else { if text.[q] = '\\' && q + 1 < n {
+                           } else { if text[q] = '\\' && q + 1 < n {
                              go (q + 2)
-                           } } else { if text.[q] = '<' || text.[q] = '\001' { None
-                           } } else { if text.[q] = '>' { Some (q + 1)
-                           } else { go (q + 1);
+                           } else { if text[q] = '<' || text[q] = '\001' { None
+                           } else { if text[q] = '>' { Some (q + 1)
+                           } else { go (q + 1),
                          go (q + 1)
                        } else {
                          let /* RT-TODO: local rec fn */ go q depth =
-                           if q >= n || is_space text.[q] {
-                             if depth = 0 { Some q } else { None
-                           } } else { if text.[q] = '\\' && q + 1 < n {
+                           if q >= n || is_space text[q] {
+                             if depth == 0 { Some(q) } else { None
+                           } else { if text[q] = '\\' && q + 1 < n {
                              go (q + 2) depth
-                           } } else { if text.[q] = '(' {
+                           } else { if text[q] = '(' {
                              go (q + 1) (depth + 1)
-                           } } else { if text.[q] = ')' {
-                             if depth = 0 { None
-                             } else { go (q + 1) (depth - 1)
-                           } } else { if
-                             char_code text.[q] < 0x20
-                             || text.[q] = '<' || text.[q] = '>'
-                           then None
-                           } else { go (q + 1) depth;
-                         go q 0;
-                     let pos = skip_ws (after + 1);
+                           } else { if text[q] = ')' {
+                             if depth == 0 { None
+                             } else { go (q + 1) (depth - 1 }
+                           else { if
+                             char_code text[q] < 0x20
+                             || text[q] = '<' || text[q] = '>'
+                           { None }
+                           else { go (q + 1) depth,
+                         go q 0,
+                     let pos = skip_ws (after + 1),
                      /* a bare "[label]:" with nothing after it
                         has no destination: not a definition,
                         the shortcut conceals (par428) */
                      if pos >= n { false
                      } else {
                        match dest_end pos { /* RT-TODO: match arms/close */
-                       None => false
-                       Some dest_after =>                            let q = skip_ws dest_after;
+                       None => false,
+                       Some(dest_after) =>                            let q = skip_ws dest_after,
                            if q >= n { true
-                           } } else { if q = dest_after { false
-                           } } else { if
-                             text.[q] = '"' || text.[q] = '\''
+                           } else { if q = dest_after { false
+                           } else { if
+                             text[q] = '"' || text.[q] = '\''
                              || text.[q] = '('
                            then
                              let closer =
@@ -182,7 +182,7 @@ pub fn inline_markdown_cont1() {
                  if at_line_start && valid_def {
                    Some ("\000def", after)
                  } } else { if trim label = "" { None
-                 } else { Some ("", after)
+                 } else { Some ("", after }
                } } else { if trim label = "" { None
                } else { Some ("", after);
              (match full { /* RT-TODO: match arms/close */
@@ -210,7 +210,7 @@ pub fn inline_markdown_cont1() {
                       with
                       Some dest => file_resolve dest
                       None => None;
-                  let render ctx =
+                  let render = |ctx|
                     let _, bold, italic, _, strike = ctx;
                     let link_ctx =
                       (md.link_text, bold, italic, true, strike);
@@ -259,7 +259,7 @@ pub fn inline_markdown_cont1() {
         match parse_link (i + 1) { /* RT-TODO: match arms/close */
         Some (label, url, after, raw_inside) =>             let raw = string_sub text i (after - i);
             let file_target = file_resolve url;
-            let render ctx =
+            let render = |ctx|
               let _, bold, italic, _, strike = ctx;
               let shown =
                 match mode { /* RT-TODO: match arms/close */
@@ -290,7 +290,7 @@ pub fn inline_markdown_cont1() {
             /* a markdown link whose target is an existing file
                opens the preview on click (label and shown url) */
             let file_target = file_resolve url;
-            let render ctx =
+            let render = |ctx|
               let _, bold, italic, _, strike = ctx;
               let shown =
                 match mode { /* RT-TODO: match arms/close */
@@ -336,7 +336,7 @@ pub fn inline_markdown_cont1() {
         match find_strike_close "~~" (i + 2) { /* RT-TODO: match arms/close */
         Some j =>             let inner = string_sub text (i + 2) (j - i - 2);
             let raw = string_sub text i (j + 2 - i);
-            let render ctx =
+            let render = |ctx|
               let _, bold, italic, underline, _ = ctx;
               let strike_ctx =
                 (theme.crate::tui_theme::text_muted, bold, italic, underline, true);
@@ -368,7 +368,7 @@ pub fn inline_markdown_cont1() {
         match find_strike_close "~" (i + 1) { /* RT-TODO: match arms/close */
         Some j =>             let inner = string_sub text (i + 1) (j - i - 1);
             let raw = string_sub text i (j + 1 - i);
-            let render ctx =
+            let render = |ctx|
               let _, bold, italic, underline, _ = ctx;
               let strike_ctx =
                 (theme.crate::tui_theme::text_muted, bold, italic, underline, true);
@@ -412,7 +412,7 @@ pub fn inline_markdown_cont1() {
         && crate::session_mention::mention_at text i != None
       then (
         match crate::session_mention::mention_at text i { /* RT-TODO: match arms/close */
-        Some mention =>             let render ctx =
+        Some mention =>             let render = |ctx|
               match session_label_of mention.id { /* RT-TODO: match arms/close */
               None => span_ctx ctx mention.text
               Some label =>                   session_link_ctx ctx mention.id
@@ -485,7 +485,7 @@ pub fn inline_markdown_cont1() {
     INEm (raw, _) => raw
     INStrong (raw, _) => raw
     INDelim (c, remaining, _, _) => string_make remaining c;
-  let process_emphasis nodes =
+  let process_emphasis = |nodes|
     let slots =
       list_map
         (|node| { dll_node: node; dll_prev: None; dll_next: None })
@@ -496,8 +496,8 @@ pub fn inline_markdown_cont1() {
           link rest
       _ => ();
     link slots;
-    let mut head = (match slots { /* RT-TODO: match arms/close */ s  /* RT-TODO: cons */ +  _ => Some s | Vec::new() => None);
-    let unlink slot =
+    let mut = |head| (match slots { /* RT-TODO: match arms/close */ s  /* RT-TODO: cons */ +  _ => Some s | Vec::new() => None);
+    let unlink = |slot|
       (match slot.dll_prev { /* RT-TODO: match arms/close */
        Some prev => prev.dll_next = slot.dll_next
        None => head = slot.dll_next);
@@ -505,12 +505,12 @@ pub fn inline_markdown_cont1() {
        Some next => next.dll_prev = slot.dll_prev
        None => ());
     /* openers before the current position, nearest first */
-    let mut openers = Vec::new();
+    let mut = |openers| Vec::new();
     let /* RT-TODO: local rec fn */ collect_between slot closer acc =
       match slot { /* RT-TODO: match arms/close */
       Some s when s != closer =>           collect_between s.dll_next closer (s.dll_node  /* RT-TODO: cons */ +  acc)
       _ => list_rev acc;
-    let try_match closer c remaining can_open_closer =
+    let try_match = |closer, c, remaining, can_open_closer|
       /* nearest preceding opener of the same character that the
          rule of three allows */
       let /* RT-TODO: local rec fn */ search = match _arg { /* RT-TODO: function arms/close */
@@ -624,3 +624,6 @@ pub fn inline_markdown_cont1() {
 }
 
 }
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

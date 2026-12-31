@@ -8,7 +8,7 @@ pub fn run_remote_cont1() -> RtAny {
                                                           if approve then []
                                                           else
                                                             [ ("message",
-                                                               Json.String
+                                                               crate::json::String
                                                                  Permission
                                                                  .permission_rejected_feedback)
                                                             ])))))
@@ -23,18 +23,18 @@ pub fn run_remote_cont1() -> RtAny {
                             with
                             | Some json -> (
                                 match data_of json with
-                                | Json.Array forms ->
+                                | crate::json::Array forms ->
                                     rt_list_iter
                                       (fun form ->
                                         match crate::json::find "id" form with
-                                        | Some (Json.String id)
+                                        | Some (crate::json::String id)
                                           when not (rt_hashtbl_mem replied id) ->
                                             rt_hashtbl_replace replied id ();
                                             let question =
                                               match crate::json::find "metadata" form with
                                               | Some metadata ->
                                                   crate::json::find "kind" metadata
-                                                  = Some (Json.String "question")
+                                                  = Some (crate::json::String "question")
                                               | None -> false
                                             in
                                             ignore
@@ -58,7 +58,7 @@ pub fn run_remote_cont1() -> RtAny {
                            with
                            | Some json -> (
                                match data_of json with
-                               | Json.Array messages ->
+                               | crate::json::Array messages ->
                                    let after =
                                      let rec go seen = function
                                        | [] -> []
@@ -66,7 +66,7 @@ pub fn run_remote_cont1() -> RtAny {
                                            if seen then m :: go true rest
                                            else if
                                              crate::json::find "id" m
-                                             = Some (Json.String message_id)
+                                             = Some (crate::json::String message_id)
                                            then go true rest
                                            else go false rest
                                      in
@@ -76,7 +76,7 @@ pub fn run_remote_cont1() -> RtAny {
                                      rt_list_filter
                                        (fun m ->
                                          crate::json::find "type" m
-                                         = Some (Json.String "idle"))
+                                         = Some (crate::json::String "idle"))
                                        after
                                    in
                                    let idle =
@@ -90,7 +90,7 @@ pub fn run_remote_cont1() -> RtAny {
                                      (fun m ->
                                        if
                                          crate::json::find "type" m
-                                         = Some (Json.String "assistant")
+                                         = Some (crate::json::String "assistant")
                                          && (idle != None
                                             || string_field "finish" m != None)
                                        then render_message m)
@@ -107,16 +107,16 @@ pub fn run_remote_cont1() -> RtAny {
                                             then {
                                               shown = rt_list_length running;
                                               let jobs =
-                                                Json.Array
+                                                crate::json::Array
                                                   (rt_list_map
                                                      (fun job ->
-                                                       Json.Object
+                                                       crate::json::Object
                                                          (rt_list_filter_map
                                                             (fun name ->
                                                               rt_option_map
                                                                 (fun value ->
                                                                   ( name,
-                                                                    Json.String
+                                                                    crate::json::String
                                                                       value ))
                                                                 (string_field
                                                                    name job))
@@ -127,12 +127,12 @@ pub fn run_remote_cont1() -> RtAny {
                                               if
                                                 not
                                                   (emit "background_wait"
-                                                     (crate::int64::to_string
-                                                        (crate::message::now_ms ()))
+                                                     ( crate_::i64::to_string
+                                                        ( crate_::message::now_ms ()))
                                                      [ ("jobs", jobs) ])
                                               then
                                                 sink.crate::run_cmd::stdout
-                                                  (crate::run_cmd::text_dim
+                                                  ( crate_::run_cmd::text_dim
                                                   + format!
                                                       "waiting for %d \
                                                        background job%s"
@@ -153,10 +153,10 @@ pub fn run_remote_cont1() -> RtAny {
                                             poll ()
                                         | Poly::Done ->
                                             /* finalError: the first idle
-                                               closes this prompt's turn;
+                                               closes this promptRtAny turn;
                                                later ones count only as
                                                replies woken by this
-                                               prompt's background jobs. */
+                                               promptRtAny background jobs. */
                                             let turns =
                                               if *waited then idles
                                               else
@@ -166,7 +166,7 @@ pub fn run_remote_cont1() -> RtAny {
                                             in
                                             let outcome_of idle =
                                               match crate::json::find "outcome" idle with
-                                              | Some (Json.String o) -> o
+                                              | Some (crate::json::String o) -> o
                                               | _ -> "succeeded"
                                             in
                                             let idle =
@@ -209,7 +209,7 @@ pub fn run_remote_cont1() -> RtAny {
                                                       (match
                                                          crate::json::find "status" error
                                                        with
-                                                       | Some (Json.Number text) ->
+                                                       | Some (crate::json::Number text) ->
                                                            int_of_string_opt text
                                                        | _ -> None);
                                                     retryAfterMs =
@@ -217,7 +217,7 @@ pub fn run_remote_cont1() -> RtAny {
                                                          crate::json::find "retryAfterMs"
                                                            error
                                                        with
-                                                       | Some (Json.Number text) ->
+                                                       | Some (crate::json::Number text) ->
                                                            int_of_string_opt text
                                                        | _ -> None);
                                                     response_body =
@@ -285,8 +285,8 @@ pub fn run_command(args: RtAny) -> RtAny {
                   run_signal_exit = (if signum = rt_sys_sigint then 130 else 143);
                   crate::run_cmd::set_cancelled true;
                   rt_list_iter
-                    (fun id -> ignore (crate::session_execution::interrupt id))
-                    (crate::session_execution::active ()))
+                    (fun id -> ignore ( crate_::session_execution::interrupt id))
+                    ( crate_::session_execution::active ()))
                 ()
             ;
             let restore_signals () =
@@ -341,31 +341,31 @@ pub fn run_command(args: RtAny) -> RtAny {
                      wiring; the context is closed before the server
                      child starts so the two never share the DB. */
                   let ctx = load_context () ;
-                  let result =
+                  let result_ =
                     let wiring, project = worktree_wiring ctx ~directory ;
                     let name =
                       match worktree with
-                      | Run_cmd.Unnamed -> None
-                      | Run_cmd.Named name -> Some name
+                      | crate::run_cmd::Unnamed -> None
+                      | crate::run_cmd::Named name -> Some name
                     ;
                     match
                       crate::worktree_wire::create_location wiring ~project ~directory
                         ?name ()
                     with
                     | Ok location ->
-                        prerr_endline (crate::worktree_wire::run_line location.root);
+                        prerr_endline ( crate_::worktree_wire::run_line location.root);
                         Ok location.directory
-                    | Error error -> Error (crate::worktree::error_message error)
+                    | Error error -> Error ( crate_::worktree::error_message error)
                   ;
                   close_context ctx;
                   result)
             ;
-            /* handlers/run.ts: ServerConnection.resolve({
+            /* handlers/run.ts: crate::serverconnection::Resolve({
                  autostart: false }) -- the background service when
                already up, otherwise a private standalone server for
                this run alone; --standalone forces the private
                server, --server names an explicit one. Execution is
-               never in-process, so run shares serve mode's provider
+               never in-process, so run shares serve modeRtAny provider
                transport exactly. */
             let outcome =
               match worktree_directory with
@@ -387,7 +387,7 @@ pub fn run_command(args: RtAny) -> RtAny {
                       autostart: false mismatch: Poly::Ignore ~version
                       standalone_command: [ self_executable (); "serve" ]
                       command: [ self_executable (); "serve"; "--service" ]
-                      (crate::platform::paths::current ()) ()
+                      ( crate_::platform::paths::current ()) ()
                   with
                   | Error message ->
                       crate::debug_log::logf "run resolve_connection error: %s" message;
@@ -397,13 +397,13 @@ pub fn run_command(args: RtAny) -> RtAny {
                   | Ok connection ->
                       let code =
                         run_remote
-                          endpoint: (crate::service::connection_endpoint connection)
+                          endpoint: ( crate_::service::connection_endpoint connection)
                           ~options ~sink ~directory ~piped
                       ;
                       (match connection with
-                       | Service.Standalone_conn standalone ->
+                       | crate::service::Standalone_conn standalone ->
                            crate::service::stop_standalone standalone
-                       | Service.Explicit _ | Service.Managed _ -> ());
+                       | crate::service::Explicit _ | crate::service::Managed _ -> ());
                       code)
             ;
             restore_signals ();

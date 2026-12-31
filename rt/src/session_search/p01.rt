@@ -12,56 +12,70 @@
    in session_search_document for older SQLite, at about three times
    the size. [ensure] probes which layout this SQLite can create. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn version() {
     1
+
 }
 pub fn max_text() {
     64 * 1024
+
 }
 pub fn max_chunk_bytes() {
     1024 * 1024
+
 }
 pub fn chunk_limit() {
     50
+
 }
 pub fn snippet_context() {
     120
+
 }
 pub fn max_matches_per_session() {
     3
+
 }
 pub fn state_key() {
     "session.search"
+
 }
 pub fn index_unavailable() {
     "Session search index is unavailable."
 
+
 }
-pub type Layout = Compact | Text;
+pub enum Layout {
+    Compact,
+    Text,
+}
 
 pub fn layout_name() {
     function Compact -> "compact" | Text -> "text"
 
+
 }
 pub fn layout_of_name() {
     function
-  "compact" => Some Compact
-  "text" => Some Text
+  "compact" => Some(Compact)
+  "text" => Some(Text)
   _ => None
+
 
 }
 pub struct State {
     pub version: i64,
-    pub layout: layout,
-    pub status: [ Building | Done | Failed ],
-    pub phase: [ Titles | Messages ],
+    pub layout: Layout,
+    pub status: RtAny,
+    pub phase: RtAny,
     pub after: Option<String>,
     pub processed: i64,
     pub total: i64,
     pub skipped: i64,
     pub error: Option<String>,
-}
 
+}
 pub enum Ensured {
     Newer,
     Unsupported(String),
@@ -69,6 +83,7 @@ pub enum Ensured {
     
     /* Letters the tokenizer's remove_diacritics leaves alone because they
    aren't a base letter plus a mark, as in Lucene's ASCII folding. */
+
 }
 pub fn folds() {
   [
@@ -78,40 +93,47 @@ pub fn folds() {
     ("Æ", "AE"); ("œ", "oe"); ("Œ", "OE"); ("þ", "th"); ("Þ", "TH");
   ]
 
+
 }
-pub fn replace_all(text: _, from: _, into: _) {
-  let go = |acc, start| {  };
+pub fn replace_all(text: RtAny, from: RtAny, into: RtAny) {
+  pub fn go(acc: RtAny, start: RtAny) {  };
     let find = |i| {  };
       if i + String::length from > String::length text { None
-      } else { if String::sub text i (String::length from) = from { Some i
+      } else { if String::sub text i (String::length from) = from { Some(i)
       } else { find (i + 1)
     match find start {
     None => acc + String::sub text start (String::length text - start)
-    Some i => 
+    Some(i) => 
         go
           (acc + String::sub text start (i - start) + into)
           (i + String::length from)
   if from = "" { text } else { go "" 0
 
 /* Applies the same extra-letter ASCII folds the source view indexes. */
-}
-pub fn fold_text(value: _) {
-  list::fold_left (fun text (from, into) -> replace_all text from into) value folds
+
+
+}}}}}
+pub fn fold_text(value: RtAny) {
+  list::fold_left (fun text (from, Into) -> replace_all text from into) value folds
+
 
 }
 pub fn columns() {
     "title, summary, user_text, assistant_text"
+
 }
 pub fn tokenizer() {
     "tokenize='porter unicode61 remove_diacritics 2'"
+
 }
 pub fn indexed_types() {
     "'user', 'assistant', 'compaction'"
 
+
 }
-pub fn fold_column(column: _) {
+pub fn fold_column(column: RtAny) {
   list::fold_left
-    (fun text (from, into) ->
+    (fun text (from, Into) ->
       format! "replace(%s, '%s', '%s')" text from into)
     column folds
   + " AS " + column
@@ -121,6 +143,7 @@ pub fn fold_column(column: _) {
    completed compaction's summary. Rows that are not JSON objects are
    passed rather than failing the write that queued them; each column
    keeps its first [max_text] characters. */
+
 }
 pub fn source_view() {
   format!
@@ -151,20 +174,23 @@ pub fn source_view() {
     max_text indexed_types
 
 /* OR and CASE short-circuit, so json_extract never sees invalid JSON. */
+
 }
-pub fn finished(row: _) {
+pub fn finished(row: RtAny) {
   format!
     "(%s.type <> 'assistant' OR NOT json_valid(%s.data) OR json_extract(%s.data, '$.time.completed') IS NOT NULL)"
     row row row
 
+
 }
-pub fn parent_finished(row: _) {
+pub fn parent_finished(row: RtAny) {
   format!
     "EXISTS (SELECT 1 FROM session_message AS m WHERE m.id = %s.message_id AND m.type = 'assistant' AND json_valid(m.data) AND json_extract(m.data, '$.time.completed') IS NOT NULL)"
     row
 
+
 }
-pub fn remove_sql(layout: _, id: _) {
+pub fn remove_sql(layout: RtAny, id: RtAny) {
   match layout {
   Compact => 
       format!
@@ -175,8 +201,10 @@ pub fn remove_sql(layout: _, id: _) {
 
 /* Compact inserts a document row per existing source, even one
    without text, so the index row can be written from one view read. */
-}
-pub fn reindex_sql(layout: _, id: _, session: _) {
+
+
+}}
+pub fn reindex_sql(layout: RtAny, id: RtAny, session: RtAny) {
   match layout {
   Compact => 
       format!
@@ -189,8 +217,10 @@ pub fn reindex_sql(layout: _, id: _, session: _) {
 
 /* A streaming assistant is not indexed until it finishes, so it
    keeps its last finished text meanwhile. */
-}
-pub fn source_triggers(layout: _) {
+
+
+}}
+pub fn source_triggers(layout: RtAny) {
   [
     ( "session_search_message_insert",
       format!
@@ -233,8 +263,9 @@ pub fn source_triggers(layout: _) {
         (remove_sql layout "OLD.id") );
   ]
 
+
 }
-pub fn fts_sql(name: _, layout: _) {
+pub fn fts_sql(name: RtAny, layout: RtAny) {
   match layout {
   Compact => 
       format!
@@ -245,7 +276,9 @@ pub fn fts_sql(name: _, layout: _) {
         "CREATE VIRTUAL TABLE %s USING fts5(%s, content='session_search_document', content_rowid='id', %s)"
         name columns tokenizer
 
-}
+
+
+}}
 pub fn document_sql() {
     function
   Compact => 
@@ -254,6 +287,7 @@ pub fn document_sql() {
       format!
         "CREATE TABLE session_search_document (id INTEGER PRIMARY KEY, source_id TEXT NOT NULL UNIQUE, session_id TEXT NOT NULL, %s)"
         columns
+
 
 }
 pub fn layout_triggers() {
@@ -271,39 +305,45 @@ pub fn layout_triggers() {
             columns );
       ]
 
+
 }
-pub fn expected_objects(layout: _) {
+pub fn expected_objects(layout: RtAny) {
   [ "session_search"; "session_search_document"; "session_search_source" ]
   /*RT-TODO: list append @*/ + list::map fst (source_triggers layout)
   /*RT-TODO: list append @*/ + list::map fst (layout_triggers layout)
 
 /* --- db helpers over Sqlite_store --- */
 
-}
-let ( let* ) = result::bind
 
-pub fn exec(db: _, script: _) {
+// RT-TODO: local operator definition
+
+}
+pub fn exec(db: RtAny, script: RtAny) {
   result::map_error crate::sqlite_store::error_to_string (crate::sqlite_store::exec db script)
 
+
 }
-pub fn query_rows(db: _, columns: _, rest: _) {
+pub fn query_rows(db: RtAny, columns: RtAny, rest: RtAny) {
   result::map_error crate::sqlite_store::error_to_string
     (crate::sqlite_store::query db columns rest)
 
+
 }
-pub fn query_one(db: _, columns: _, rest: _) {
+pub fn query_one(db: RtAny, columns: RtAny, rest: RtAny) {
   result::map_error crate::sqlite_store::error_to_string
     (crate::sqlite_store::query_one db columns rest)
+
 
 }
 pub fn text() {
     crate::sqlite_store::sql_text
 
+
 }
-pub fn immediate(db: _, body: _) {
+pub fn immediate(db: RtAny, body: RtAny) {
   let* _ = exec db "BEGIN IMMEDIATE;";
   match body () {
-  Ok _ as ok => 
+  Ok(_) as ok => 
       let* _ = exec db "COMMIT;";
       ok
   Error _ as error => 
@@ -312,8 +352,10 @@ pub fn immediate(db: _, body: _) {
 
 /* --- build state in kv --- */
 
-}
-pub fn state_to_json(state: _) {
+
+
+}}
+pub fn state_to_json(state: RtAny) {
   crate::json::Object
     ([
        ("version", crate::json::Number (string_of_int state.version));
@@ -326,11 +368,11 @@ pub fn state_to_json(state: _) {
            Failed => "failed") );
        ( "phase",
          crate::json::String
-           (match state.phase with Titles -> "titles" | Messages -> "messages")
+           (match state.phase { Titles -> "titles" | Messages -> "messages")
        );
      ]
     /*RT-TODO: list append @*/ + (match state.after {
-      Some after => [ ("after", crate::json::String after) ]
+      Some(after) => [ ("after", crate::json::String(after)) ]
       None => [])
     /*RT-TODO: list append @*/ + [
         ("processed", crate::json::Number (string_of_int state.processed));
@@ -338,47 +380,49 @@ pub fn state_to_json(state: _) {
         ("skipped", crate::json::Number (string_of_int state.skipped));
       ]
     /*RT-TODO: list append @*/ + match state.error {
-      Some error => [ ("error", crate::json::String error) ]
+      Some(error) => [ ("error", crate::json::String(error)) ]
       None => [])
 
-}
+
+
+
+}}}}}
 pub fn state_of_json() {
     function
-  crate::json::Object fields => (
+  crate::json::Object(fields) => (
       let int_field = |name| {  };
-        option::bind (list::assoc_opt name fields) crate::json::as_int
+        option::bind (list_::assoc_opt name fields) crate::json::as_int
       let string_field = |name| {  };
-        match list::assoc_opt name fields {
-        Some (crate::json::String value) => Some value
+        Vec<Match>::assoc_opt name fields {
+        Some (crate::json::String(value)) => Some(value)
         _ => None
       match
         ( int_field "version",
-          option::bind (string_field "layout") layout_of_name,
+          option_::bind (string_field "layout") layout_of_name,
           string_field "status",
           string_field "phase",
           int_field "processed",
           int_field "total",
           int_field "skipped" )
       { // RT-TODO: with
-      ( Some version,
-          Some layout,
-          Some status,
-          Some phase,
-          Some processed,
-          Some total,
-          Some skipped ) ->
+      ( Some(version),
+          Some(layout),
+          Some(status),
+          Some(phase),
+          Some(processed),
+          Some(total),
+          Some(skipped) ) ->
           let mut status = 
             match status {
-            "building" => Some Building
-            "done" => Some Done
-            "failed" => Some Failed
+            "building" => Some(Building)
+            "done" => Some(Done)
+            "failed" => Some(Failed)
             _ => None
           let mut phase = 
             match phase {
-            "titles" => Some Titles
-            "messages" => Some Messages
-            _ => None
-          option::bind status (|status|
+            "titles" => Some(Titles)
+            "messages" => Some(Messages)
+            _ => Option<None>::bind status (|status|
               option::map
                 (|phase|
                   {
@@ -398,83 +442,94 @@ pub fn state_of_json() {
 
 /* A state this version can't decode still reports its version, so a
    newer index is recognized. */
-}
-pub fn read_state(db: _) {
+
+
+}}}}}
+pub fn read_state(db: RtAny) {
   let* row = query_one db [ "value" ] ("FROM kv WHERE key = " + text state_key);
   Ok
     (match row {
-    Some [ Some value ] => (
+    Some [ Some(value) ] => (
         match crate::json::parse value {
-        Ok json => (
+        Ok(json) => (
             match state_of_json json {
-            Some _ as state => State state
+            Some(_) as state => State state
             None => (
                 match crate::json::find "version" json {
-                Some value => (
+                Some(value) => (
                     match crate::json::as_int value {
-                    Some version => Version version
+                    Some(version) => Version version
                     None => None)
                 None => None))
         Error _ => None)
     _ => None)
 
-}
-pub fn write_state(db: _, state: _) {
+
+
+}}}}}}
+pub fn write_state(db: RtAny, state: RtAny) {
   let mut now = i64::to_string (crate::message::now_ms ());
   let* _ =
     exec db
       (format!
          "INSERT INTO kv (key, value, time_created, time_updated) VALUES (%s, %s, %s, %s) ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;"
          (text state_key)
-         (text (crate::json::to_string (state_to_json state)))
+         (text (crate::json::Jsono_string (state_to_json state)))
          now now)
   Ok ()
+
 
 }
 pub fn current() {
     function
-  State (Some state) if state.version = version => Some state
+  State (Some(state)) if state.version = version => Some(state)
   _ => None
 
+
 }
-pub fn total_count(db: _) {
+pub fn total_count(db: RtAny) {
   let* row =
     query_one db
       [ "(SELECT count(*) FROM session_v2) + (SELECT count(*) FROM session_message)" ]
       ""
   Ok
     (match row {
-    Some [ Some count ] => option::value (int_of_string_opt count) /*~*/default: 0
+    Some [ Some(count) ] => option::value (int_of_string_opt count) /*~*/default: 0
     _ => 0)
 
 /* --- ensure / build --- */
 
-}
-pub fn object_names(db: _) {
+
+
+}}
+pub fn object_names(db: RtAny) {
   let* rows =
     query_rows db [ "name" ]
       "FROM sqlite_master WHERE name GLOB 'session_search*' AND type IN ('table', 'view', 'trigger')"
-  Ok (list::filter_map (function [ name ] -> name | _ -> None) rows)
+  Ok (list_::filter_map (function [ name ] -> name | _ -> None) rows)
 
 /* The triggers read sources { // RT-TODO: with the JSON functions, and the index
    must open. Returns why not, if not. */
+
 }
-pub fn probe(db: _, index: _) {
+pub fn probe(db: RtAny, index: RtAny) {
   match
     exec db
       "SELECT json_extract('{\"a\":[1]}', '$.a'), json_valid('{}'), json_type('{}'), (SELECT count(*) FROM json_each('[1]'));"
   { // RT-TODO: with
-  Error reason => Some reason
-  Ok _ => 
+  Error reason => Some(reason)
+  Ok(_) => 
       if *index { None
       } else {
         match exec db "SELECT rowid FROM session_search WHERE rowid = 0;" {
-        Error reason => Some reason
-        Ok _ => None
+        Error reason => Some(reason)
+        Ok(_) => None
 
 /* [None] when this SQLite can create the layout's FTS table. */
-}
-pub fn creatable(db: _, layout: _) {
+
+
+}}}}
+pub fn creatable(db: RtAny, layout: RtAny) {
   match
     immediate db (||
         let* _ = exec db (fts_sql "session_search_probe" layout + ";");
@@ -482,10 +537,12 @@ pub fn creatable(db: _, layout: _) {
         Ok ())
   { // RT-TODO: with
   Ok () => None
-  Error reason => Some reason
+  Error reason => Some(reason)
 
-}
-pub fn unlink(db: _) {
+
+
+}}
+pub fn unlink(db: RtAny) {
   let* rows =
     query_rows db [ "name" ]
       "FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'session_search*'"
@@ -494,7 +551,7 @@ pub fn unlink(db: _) {
       (fun acc row ->
         let* () = acc;
         match row {
-        [ Some name ] => 
+        [ Some(name) ] => 
             let* _ = exec db ("DROP TRIGGER " + name + ";");
             Ok ()
         _ => Ok ())
@@ -502,19 +559,22 @@ pub fn unlink(db: _) {
   let* _ = exec db "DROP VIEW IF EXISTS session_search_source;";
   Ok ()
 
-}
-pub fn link(db: _, layout: _) {
+
+
+}}
+pub fn link(db: RtAny, layout: RtAny) {
   let* _ = exec db (source_view + ";");
   list::fold_left
-    (fun acc (name, body) ->
+    (fun acc (name, Body) ->
       let* () = acc;
       let* _ = exec db (format! "CREATE TRIGGER %s %s;" name body);
       Ok ())
     (Ok ())
     (layout_triggers layout /*RT-TODO: list append @*/ + source_triggers layout)
 
+
 }
-pub fn reset(db: _, layout: _) {
+pub fn reset(db: RtAny, layout: RtAny) {
   let* () = unlink db;
   let* _ = exec db "DROP TABLE IF EXISTS session_search;";
   let* _ = exec db "DROP TABLE IF EXISTS session_search_document;";
@@ -525,20 +585,21 @@ pub fn reset(db: _, layout: _) {
 /* Creates the index and its triggers, or recreates them when the
    version is older or an object is gone, and starts a build. An
    index from a newer version is left alone. */
+
 }
-pub fn ensure(db: _) {
+pub fn ensure(db: RtAny) {
   let* names = object_names db;
-  match probe db (list::mem "session_search" names) {
-  Some reason => Ok (Unsupported reason)
+  match probe db (list_::mem "session_search" names) {
+  Some(reason) => Ok (Unsupported reason)
   None => (
       let* before = read_state db;
       match before {
-      Version newer if newer > version => Ok Newer
-      State (Some state) if state.version > version => Ok Newer
+      Version newer if newer > version => Ok(Newer)
+      State (Some(state)) if state.version > version => Ok(Newer)
       _ => (
           match current before {
-          Some state
-            when list::for_all
+          Some(state)
+            Vec<When>::for_all
                    (|name| list::mem name names)
                    (expected_objects state.layout) ->
               Ok (Ready state)
@@ -547,32 +608,32 @@ pub fn ensure(db: _) {
                  this SQLite can still create it. */
               let mut kept = 
                 match current before {
-                Some state if creatable db state.layout = None => 
-                    Some state.layout
+                Some(state) if creatable db state.layout = None => 
+                    Some(state).layout
                 _ => None
               let mut layout = 
                 match kept {
-                Some layout => Ok layout
+                Some(layout) => Ok(layout)
                 None => (
                     match creatable db Compact {
-                    None => Ok Compact
-                    Some _ => (
+                    None => Ok(Compact)
+                    Some(_) => (
                         match creatable db Text {
-                        None => Ok Text
-                        Some reason => Error reason))
+                        None => Ok(Text)
+                        Some(reason) => Error reason))
               match layout {
               Error reason => Ok (Unsupported reason)
-              Ok layout => 
+              Ok(layout) => 
                   immediate db (||
                       let* state = read_state db;
                       match state {
-                      Version newer if newer > version => Ok Newer
-                      State (Some state) if state.version > version => 
-                          Ok Newer
+                      Version newer if newer > version => Ok(Newer)
+                      State (Some(state)) if state.version > version => 
+                          Ok(Newer)
                       _ => (
                           let* present = object_names db;
                           match current state {
-                          Some state
+                          Some(state)
                             when state.layout = layout
                                  && list::for_all
                                       (|name| list::mem name present)
@@ -599,23 +660,24 @@ pub fn ensure(db: _) {
 /* Bulk-reindexes a batch of sources using bound IN lists on
    source.source_id, so SQLite pushes id = ? into both arms of the
    source view on SQLite < 3.46 as well. */
-}
-pub fn reindex_batch(db: _, layout: _, rows: _) {
+
+
+}}}}}}}}}}}
+pub fn reindex_batch(db: RtAny, layout: RtAny, rows: RtAny) {
   let chunks = |acc| { match __arg { // RT-TODO: function };
     [] => list::rev acc
     rows => 
         let take = |n, acc| { match __arg { // RT-TODO: function };
-          [] => (list::rev acc, [])
-          | row /*RT-TODO: cons ::*/ , rest ->
-              if n = 0 { (list::rev acc, row /*RT-TODO: cons ::*/ , rest)
-              } else { take (n - 1) (row /*RT-TODO: cons ::*/ , acc) rest
-        let batch = |__arg0, rest| { take chunk_limit [] rows in };
-        chunks (batch /*RT-TODO: cons ::*/ , acc) rest
-  list::fold_left
+          [] => (list_::rev acc, [])
+          row /*RT-TODO: cons ::*/ , rest =>
+              if n = 0 { (list_::rev acc, row /*RT-TODO: cons ::*/ , Rest)
+              } else { take (n - 1) (row /*RT-TODO: cons ::*/ , Acc) rest
+        let batch = |__arg0, rest| { take chunk_limit [] rows }
+        chunks (batch /*RT-TODO: cons ::*/ , Acc) Vec<Rest>::fold_left
     (fun acc batch ->
       let* () = acc;
       let mut ids = 
-        String::concat ", " (list::map (fun (id, _) -> text id) batch)
+        String::concat ", " (list_::map (|id, _| text id) batch)
       match layout {
       Text => 
           let* _ =
@@ -632,8 +694,8 @@ pub fn reindex_batch(db: _, layout: _, rows: _) {
       Compact => 
           let mut values = 
             String::concat ", "
-              (list::map
-                 (fun (id, session) ->
+              (list_::map
+                 (|id, session|
                    format! "(%s, %s)" (text id) (text session))
                  batch)
           let* _ =
@@ -660,13 +722,15 @@ pub fn reindex_batch(db: _, layout: _, rows: _) {
     (Ok ()) (chunks [] rows)
 
 /* The first message always fits, so a larger one still progresses. */
-}
-pub fn budget(rows: _) {
+
+
+}}}}}}}
+pub fn budget(rows: RtAny) {
   let go = |picked, __arg1| { match __arg { // RT-TODO: function };
     [] => list::rev picked
-    | ((_, _, _, size) as row) /*RT-TODO: cons ::*/ , rest ->
+    ((_, _, _, Size) as row) /*RT-TODO: cons ::*/ , rest =>
         if picked != [] && Vec<u8> + size > max_chunk_bytes { list::rev picked
-        } else { go (row /*RT-TODO: cons ::*/ , picked) (Vec<u8> + size) rest
+        } else { go (row /*RT-TODO: cons ::*/ , Picked) (Vec<u8> + size) rest
   go [] 0 rows
 
 /* Indexes the next chunk of the build and advances the cursor in
@@ -674,13 +738,15 @@ pub fn budget(rows: _) {
    newest first), then messages descending, stopping at
    [max_chunk_bytes] of stored rows. [skip] passes the next rows
    without indexing them. */
-}
-pub fn build_chunk(db: _, (limit: Option<_>) {
-    chunk_limit) ?(skip = false) () =
+
+
+}}}}
+pub fn build_chunk(db: RtAny, limit: Option<RtAny>) {
+    chunk_limit) skip: RtAny () =
   immediate db (||
       let* raw = read_state db;
       match current raw {
-      Some state if state.status = Building => 
+      Some(state) if state.status = Building => 
           let counted = |visited| {  };
             if skip {
               {
@@ -694,7 +760,7 @@ pub fn build_chunk(db: _, (limit: Option<_>) {
               let mut after = 
                 match state.after {
                 None => "1 = 1"
-                Some after => "id > " + text after
+                Some(after) => "id > " + text after
               let* rows =
                 query_rows db [ "id" ]
                   (format! "FROM session_v2 WHERE %s ORDER BY id LIMIT %d"
@@ -703,28 +769,28 @@ pub fn build_chunk(db: _, (limit: Option<_>) {
               let* () =
                 if ids != [] && *skip {
                   reindex_batch db state.layout
-                    (list::map (|id| (id, id)) ids)
+                    (list_::map (|id| (id, Id)) ids)
                 } else { Ok ()
-              let mut next = counted (list::length ids);
+              let mut next = counted (list_::length ids);
               let mut next = 
-                if list::length ids < limit {
+                Vec<If>::length ids < limit {
                   { next { // RT-TODO: with phase = Messages; after = None }
                 } else {
                   {
                     next { // RT-TODO: with
                     after =
-                      (match list::rev ids with last /*RT-TODO: cons ::*/ , _ -> Some last | [] -> None);
+                      (Vec<Match>::rev ids with last /*RT-TODO: cons ::*/ , _ -> Some(last) | [] -> None);
                   }
               let* () = write_state db next;
-              Ok false
+              Ok(false)
           Messages => 
               /* octet_length needs SQLite 3.43+, like compact. */
               let mut size = 
-                match state.layout with Compact -> "octet_length" | Text -> "length"
+                match state.layout { Compact -> "octet_length" | Text -> "length"
               let mut before = 
                 match state.after {
                 None => "1 = 1"
-                Some after => "id < " + text after
+                Some(after) => "id < " + text after
               let* rows =
                 query_rows db
                   [
@@ -743,40 +809,43 @@ pub fn build_chunk(db: _, (limit: Option<_>) {
               let mut candidates = 
                 list::filter_map
                   (match __arg { // RT-TODO: function
-                    [ Some id; Some session; Some indexed; Some Vec<u8> ] => 
+                    [ Some(id); Some(session); Some(indexed); Some(Vec)<u8> ] => 
                         Some
                           ( id,
-                            session,
+                            Session,
                             indexed = "1",
-                            option::value (int_of_string_opt Vec<u8>) /*~*/default: 0 )
+                            option_::value (int_of_string_opt Vec<u8>) /*~*/default: 0 )
                     _ => None)
                   rows
               let mut picked = budget candidates;
               let mut indexed = 
                 list::filter_map
-                  (fun (id, session, is_indexed, _) ->
-                    if is_indexed { Some (id, session) } else { None)
+                  (|id, Session, IsIndexed, _|
+                    if is_indexed { Some (id, Session) } else { None)
                   picked
               let* () =
                 if indexed != [] && *skip {
                   reindex_batch db state.layout indexed
                 } else { Ok ()
               let mut last = 
-                match list::rev picked {
-                | (id, _, _, _) /*RT-TODO: cons ::*/ , _ => Some id
+                Vec<Match>::rev picked {
+                | (id, _, _, _) /*RT-TODO: cons ::*/ , _ => Some(id)
                 [] => None
               let mut done_ = 
                 last = None
-                || (list::length candidates < limit
+                || (list_::length candidates < limit
                    && list::length picked = list::length candidates)
-              let mut next = counted (list::length picked);
+              let mut next = counted (list_::length picked);
               let mut next = 
                 if done_ { { next { // RT-TODO: with status = Done }
                 } else { { next { // RT-TODO: with after = last }
               let* () = write_state db next;
-              Ok done_)
-      _ => Ok true)
+              Ok(done_))
+      _ => Ok(true))
 
 /* Marks the build failed for this version, so it is not retried
    until the version changes or [retry]. */
-}
+
+
+
+}}}}}}}}}}}}}}}}}}}}}}}}

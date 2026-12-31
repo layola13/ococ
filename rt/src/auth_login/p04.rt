@@ -3,8 +3,8 @@
 pub fn command_login(client, integration, method_id) {
   client.emit((Spinner_start("Starting authentication command...")));
   match client.command_connect(integration.id, method_id) {
-    Error(_) @ error => {
-      client.emit((Spinner_stop(("Authentication failed", 1))));
+    error @ Error(_) => {
+      client.emit((Spinner_stop("Authentication failed", 1)));
       error
   } Ok(started) => {
       fn finish(result) {
@@ -12,7 +12,7 @@ pub fn command_login(client, integration, method_id) {
                       started.command_attempt_id);
         result
       }
-      client.emit((Spinner_stop(("Authentication command started", 0))));
+      client.emit((Spinner_stop("Authentication command started", 0)));
       client.emit((Log_step("Waiting for authentication command...")));
       let printed = Box::new(0);
       fn update(message) {
@@ -29,17 +29,17 @@ pub fn command_login(client, integration, method_id) {
 // as no output (message.get(..) is None), while the
 // offset still advances past the completed lines
           let output =
-            if
-              *printed > 0
+            if *printed > 0
               && char::code(message[*printed]) & 0xC0 == 0x80
-            { ""
-            } else {
-              } crate::fuzzy::trim_rust(
-                (string::sub(message, *printed, (end_index(- *, printed)))))
-          ;
+            { "" }
+            else {
+              crate::fuzzy::trim_rust(
+                string::sub(message, *printed, end_index - *printed))
+            };
           *printed = end_index;
-          if output != "" { client.emit((Log_message(output))) })
-      } }
+          if output != "" { client.emit(Log_message(output)); }
+        }
+      }
       fn wait() {
         let status =
           client.command_status(integration.id,
@@ -49,11 +49,11 @@ pub fn command_login(client, integration, method_id) {
           Command_pending(message) => {
             (match message { Some(message) => { update(message) } None => { () } });
             client.sleep_ms(500);
-            wait(())
+            wait()
         } status => { Ok(status)
       } } }
-      let result =
-        let status = wait(())?;
+      let result = {
+        let status = wait()?;
         match status {
           Command_complete => {
             client.emit(
@@ -62,7 +62,8 @@ pub fn command_login(client, integration, method_id) {
         } Command_failed(message) => { Error(message)
         } Command_expired | Command_pending(_) => {
             Error("Authentication expired")
-      } };
+        } }
+      };
       finish(result) } }
 }
 
@@ -85,20 +86,20 @@ pub fn login(client, input) {
   } else {
     let method_ = choose_method(client, input, methods)?;
     let form =
-      match method_ { Command_method(_) => { None } _ => { method_form(method_)
+      match method_ { Command_method { .. } => { None } _ => { method_form(method_)
     } };
     let answer =
       answer_form(client.prompt_field, form, input.answers)
     ?;
     let () =
       match method_ {
-        Key_method Key_method { label, .. } => {
+        Key_method { label, .. } => {
           key_login(client, input, integration, label, answer)
-      } Command_method External_method { id, .. } => { command_login(client, integration, id)
-      } External_method External_method { id, .. } => { external_login(client, integration, id, answer)
-      } OAuth_method External_method { id, .. } => {
+      } Command_method { id, .. } => { command_login(client, integration, id)
+      } External_method { id, .. } => { external_login(client, integration, id, answer)
+      } OAuth_method { id, .. } => {
           oauth_login(client, input, integration, id, answer)
-      } Env_method(_) => {
+      } Env_method { .. } => {
           Error(
             (printf::sprintf("%s has no interactive login methods",
                integration.name)))
@@ -111,16 +112,16 @@ pub fn login(client, input) {
 pub fn credential_connections(integration) {
   list::filter_map(
   (|__arg| match __arg {
-      crate::auth_models::Credential_connection External_method { id, label, .. } => { Some((id, label))
-    } crate::auth_models::Env_connection(_) => { None } }),
+      crate::auth_models::Credential_connection { id, label, .. } => { Some((id, label))
+    } crate::auth_models::Env_connection { .. } => { None } }),
   integration.connections)
 }
 
 pub fn env_connection_names(integration) {
   list::filter_map(
   (|__arg| match __arg {
-      crate::auth_models::Env_connection Integration { name, .. } => { Some(name)
-    } crate::auth_models::Credential_connection(_) => { None } }),
+      crate::auth_models::Env_connection { name, .. } => { Some(name)
+    } crate::auth_models::Credential_connection { .. } => { None } }),
   integration.connections)
 }
 
@@ -153,8 +154,9 @@ pub fn choose_credential(integration, action, target) {
            integration.name, (string::concat(", ", environment)))))
     } else {
       Error((printf::sprintf("No stored credentials for %s", integration.name)))
+    }
   } else {
-    } match target {
+    match target {
       Some(target) => { (
         match list::find_opt((|(id, _)| id == target), credentials) {
           Some((id, _)) => { Ok(id)
@@ -301,22 +303,38 @@ pub fn legacy_import_entries(items) {
   } } }
   fn answer(value, at) {
     let fields = object_fields(value, at)?;
-    fn check(__arg) { match __arg {
-        [] => { Ok(fields)
-      } (key, item)::rest => { (
+    fn check(__arg) {
+      match __arg {
+        [] => { Ok(fields) }
+        _ => {
+          let (key, item) = list::hd(__arg);
+          let rest = list::tl(__arg);
           match item {
-            crate::json::String(_) | crate::json::Number(_) | crate::json::Bool(_) => { check(rest)
-          } crate::json::Array(values) => { (
-              fn strings(index, __arg) { match __arg {
-                  [] => { check(rest)
-                } crate::json::String(_)::tail => { strings((index + 1), tail)
-                } _::_ => {
-                    fail("Expected string",
-                      (field_at(at, key) + "[" + string_of_int(index) + "]"))
-              } } }
-              strings(0, values))
-          } _ => { fail("Expected Form.Value", (field_at(at, key))) } })
-    } } }
+            crate::json::String(_) | crate::json::Number(_) | crate::json::Bool(_) => { check(rest) }
+            crate::json::Array(values) => {
+              fn strings(index, __arg) {
+                match __arg {
+                  [] => { check(rest) }
+                  _ => {
+                    match list::hd(__arg) {
+                      crate::json::String(_) => {
+                        strings(index + 1, list::tl(__arg))
+                      }
+                      _ => {
+                        fail("Expected string",
+                          field_at(at, key) + "[" + string_of_int(index) + "]")
+                      }
+                    }
+                  }
+                }
+              }
+              strings(0, values)
+            }
+            _ => { fail("Expected Form.Value", field_at(at, key)) }
+          }
+        }
+      }
+    }
     check(fields)
   }
   fn metadata(fields, at, configuration) {
@@ -343,8 +361,10 @@ pub fn legacy_import_entries(items) {
               (|(key, _)| !( (list::mem_assoc(key, base)))),
               configuration)
         ;
-        Ok((Some(merged)) } } })
-  in
+        Ok(Some(merged))
+      }
+    }
+  }
   fn credential(value, at) {
     let union =
       fail(
@@ -369,17 +389,20 @@ pub fn legacy_import_entries(items) {
                 crate::json::Number(_) => { (
                   match crate::json::as_float(expires_value) {
                     Some(number) => {
-                    if float::is_integer(number) && number >= 0.
-                      Ok(
-                        (if number >= 4611686018427387904. { max_int
-                         } else { int_of_float(number) }))
-                  } _ => { fail("Expected an integer", (field_at(at, "expires"))) } })
+                      if float::is_integer(number) && number >= 0. {
+                        Ok(if number >= 4611686018427387904. { max_int }
+                           else { int_of_float(number) })
+                      } else {
+                        fail("Expected an integer", field_at(at, "expires"))
+                      }
+                    }
+                    None => { fail("Expected an integer", field_at(at, "expires")) }
+                  }
               } _ => { fail("Expected number", (field_at(at, "expires")))
             } }?;
             let metadata = metadata(fields, at, None)?;
             Ok(
-              (crate::credential::OAuth
-                 crate::credential::OAuth { method_id: method_id, refresh: refresh, access: access, expires: expires, metadata: metadata }))
+              (crate::credential::OAuth { method_id: method_id, refresh: refresh, access: access, expires: expires, metadata: metadata }))
         } Some((crate::json::String("key"))) => {
             let key = string_field(fields, "key", at, "string")?;
             let configuration =
@@ -392,13 +415,13 @@ pub fn legacy_import_entries(items) {
                   Ok((Some(configuration)))
             } }?;
             let metadata = metadata(fields, at, configuration)?;
-            Ok((crate::credential::Key crate::credential::Key { key: key, metadata: metadata }))
+            Ok((crate::credential::Key { key: key, metadata: metadata }))
         } Some((crate::json::String("external"))) => {
             let method_id =
               string_field(fields, "methodID", at, "Integration.MethodID")
             ?;
             let metadata = metadata(fields, at, None)?;
-            Ok((crate::credential::External crate::credential::External { method_id: method_id, metadata: metadata }))
+            Ok((crate::credential::External { method_id: method_id, metadata: metadata }))
         } _ => { union } })
     } _ => { union
   } } }
@@ -420,13 +443,18 @@ pub fn legacy_import_entries(items) {
     let value = credential(value, (field_at(at, "value")))?;
     Ok(crate::credential::Entry { id: id, integration_id: integration_id, label: label, active: active, value: value })
   }
-  fn decode(index, __arg) { match __arg {
-      [] => { Ok(vec![])
-    } item::rest => {
+  fn decode(index, __arg) {
+    match __arg {
+      [] => { Ok(vec![]) }
+      _ => {
+        let item = list::hd(__arg);
+        let rest = list::tl(__arg);
         let entry = entry(index, item)?;
-        let entries = decode((index + 1), rest)?;
-        Ok((entry::entries))
-  } } }
+        let entries = decode(index + 1, rest)?;
+        Ok(vec![entry] + entries)
+      }
+    }
+  }
   decode(0, items)
 }
 
@@ -447,30 +475,30 @@ pub fn import_text(store, text) {
   } }?;
   let credentials = legacy_import_entries(items)?;
   let existing = crate::credential::all(store);
-  let existing_ids = list::map((|entry| entry.crate::credential::id), existing);
+  let existing_ids = list::map((|entry| entry.id), existing);
   let existing_integrations =
-    list::map((|entry| entry.crate::credential::integration_id), existing)
+    list::map((|entry| entry.integration_id), existing)
   ;
   let imported = Box::new(0);
   let seen_ids = Box::new(existing_ids);
   list::iter(
-    (|entry: crate::credential::Entry|
-      if !( (list::mem(entry.id, *seen_ids)) })(
-        *seen_ids = entry.id::*seen_ids;
+    (|entry: crate::credential::Entry| {
+      if !list::mem(entry.id, *seen_ids) {
+        (*seen_ids).insert(0, entry.id);
         let activate =
           entry.active
-          && !( (list::mem(entry.integration_id, existing_integrations)))
-        ;
-        drop(
-          (crate::credential::create(store, entry.id, entry.label,
-             activate, entry.integration_id, entry.value)));
-        *imported += 1)),
+          && !list::mem(entry.integration_id, existing_integrations);
+        drop(crate::credential::create(store, entry.id, entry.label,
+             activate, entry.integration_id, entry.value));
+        *imported += 1;
+      }
+    }),
     credentials);
   let total = list::length(credentials);
   Ok(
     (printf::sprintf("Imported %d %s%s", *imported,
        (if *imported == 1 { "credential" } else { "credentials" }),
        (if total > *imported {
-          printf::sprintf(", skipped %d already present", (total(- *, imported)))
+          printf::sprintf(", skipped %d already present", (total - *imported))
         } else { "" }))))
 }

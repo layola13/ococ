@@ -24,8 +24,9 @@
      server.connected first frame, types filter, heartbeat), so a
      mutation over HTTP is observed on the stream. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub struct T {
-    pub bus: crate::server_sse::bus,
+    pub bus: crate::server_sse::Bus,
     pub directory: String,
     pub project_id: String,
     pub version: String,
@@ -33,45 +34,52 @@ pub struct T {
      the handler wrapper does not publish it again after the
      response (admission publishes before the wake, as in
      session.ts prompt -> execution.wake). */
-    pub enqueued_seen: (String * String, ()) hashtbl::t,
-}
+    pub enqueued_seen: std::collections::HashMap<(String, String), ()>,
 
 /* Permission/form bus wiring is installed by [install_bus_hooks]
    below (defined after the publishers); create calls through
    this seam so the newest producer owns the hooks. */
-pub fn bus_hook_installer(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (t -> unit)*/, ref: _) {
-    ref (fun _ -> ())
+}
+pub fn bus_hook_installer(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (t -> unit)*/, ref_: RtAny) {
+    ref (|_| ())
+
 
 }
-pub fn create((directory: Option<_>) {
-    sys::getcwd ()) ?(project_id = "")
-    ?(version = "unknown") bus =
-  let mut producer = 
+pub fn create(directory: Option<RtAny>) {
+    sys::getcwd ()) project_id: RtAny
+    version: RtAny bus =
+  let mut producer =
     { bus; directory; project_id; version; enqueued_seen = hashtbl::create 16 }
   *bus_hook_installer producer;
   producer
 
+
+
 }
-pub fn of_context(ctx: Server_handlers.context, bus: _) {
+pub fn of_context(ctx: crate::server_handlers::Context, bus: RtAny) {
   create /*~*/directory: ctx.directory /*~*/project_id: ctx.project_id
     /*~*/version: ctx.version bus
 
+
 }
-pub fn bus(producer: _) {
+pub fn bus(producer: RtAny) {
     producer.bus
 
 /* Fallback durable seq when no database is attached (tests,
    in-memory serve): per-aggregate counters so the envelope still
    carries durable:{aggregateID,seq,version}. */
+
 }
-pub fn fallback_seq(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, int)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+pub fn fallback_seq(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, int)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
     hashtbl::create 16
+
 }
 pub fn fallback_seq_mutex() {
     mutex::create ()
 
+
 }
-pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: _) {
+pub fn publish_id(producer: RtAny, metadata: RtAny, location: RtAny, id: RtAny, type_: RtAny, data: RtAny) {
   let mut durable_event = 
     crate::server_gap::record_durable_event crate::server_gap::default_state type_ data
   let mut durable = 
@@ -79,29 +87,29 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
     } else {
       let mut aggregate_id = 
         match crate::json::find "sessionID" data {
-        Some (crate::json::String session_id) => session_id
+        Some (crate::json::String(session_id)) => session_id
         _ => (
             match crate::json::find "projectID" data {
-            Some (crate::json::String project_id) => project_id
+            Some (crate::json::String(project_id)) => project_id
             _ => producer.project_id)
       let mut seq = 
         match durable_event {
-        Some event => event.crate::sqlite_store::seq
+        Some(event) => event.crate::sqlite_store::seq
         None => 
-            mutex::lock fallback_seq_mutex;
+            mutex::lock fallback_seq_mutex,
             let mut seq = 
               option::value (hashtbl::find_opt fallback_seq aggregate_id)
                 /*~*/default: 0
-            hashtbl::replace fallback_seq aggregate_id (seq + 1);
-            mutex::unlock fallback_seq_mutex;
+            hashtbl::replace fallback_seq aggregate_id (seq + 1),
+            mutex::unlock fallback_seq_mutex,
             seq
       Some
         (crate::json::Object
            [
-             ("aggregateID", crate::json::String aggregate_id);
+             ("aggregateID", crate::json::String(aggregate_id));
              ("seq", crate::json::Number (string_of_int seq));
              ( "version",
-               crate::json::Number (string_of_int (crate::protocol::durable_version type_)) );
+               crate::json::Number (string_of_int (crate::protocol::durable_version type_)) ),
            ])
   /* Envelope location presence (dual-serve v2.5.1, par108): the
      original stamps location only on events published inside a
@@ -156,8 +164,8 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
          ]
   let mut location = 
     match id_location {
-    Some directory => 
-        Some (crate::json::Object [ ("directory", crate::json::String directory) ])
+    Some(directory) => 
+        Some (crate::json::Object [ ("directory", crate::json::String(directory)) ])
     None => 
         if *with_location { None
         } else {
@@ -167,29 +175,29 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
              Payload location is Ref, not PublicRef). */
           let directory = |__arg0, workspace_id| {  };
             match crate::json::find "location" data {
-            Some loc => (
+            Some(loc) => (
                 match crate::json::find "directory" loc {
-                Some (crate::json::String directory) => 
+                Some (crate::json::String(directory)) => 
                     ( directory,
                       match crate::json::find "workspaceID" loc {
-                      Some (crate::json::String workspace_id) => Some workspace_id
+                      Some (crate::json::String(workspace_id)) => Some(workspace_id)
                       _ => None )
                 _ => (producer.directory, None))
             None => (producer.directory, None)
           Some
             (crate::json::Object
-               ([ ("directory", crate::json::String directory) ]
+               ([ ("directory", crate::json::String(directory)) ]
                /*RT-TODO: list append @*/ +
                match workspace_id {
-               Some workspace_id => 
-                   [ ("workspaceID", crate::json::String workspace_id) ]
+               Some(workspace_id) => 
+                   [ ("workspaceID", crate::json::String(workspace_id)) ]
                None => []))
   crate::server_sse::publish producer.bus
     (crate::server_sse::make_event id type_ data ?metadata ?durable ?location ());
   /* push/watcher.ts observes the same bus. */
   let field = |name| {  };
     match crate::json::find name data {
-    Some (crate::json::String value) => Some value
+    Some (crate::json::String(value)) => Some(value)
     _ => None
   let mut session_id = option::value (field "sessionID") /*~*/default: "";
   let mut event = 
@@ -219,11 +227,11 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
                action = option::value (field "action") /*~*/default: "";
                resources =
                  (match crate::json::find "resources" data {
-                  Some (crate::json::Array items) => items
+                  Some (crate::json::Array(items)) => items
                   _ => []);
                save =
                  (match crate::json::find "save" data {
-                  Some (crate::json::Array items) => 
+                  Some (crate::json::Array(items)) => 
                       list::filter_map crate::json::as_string items
                   _ => []);
                message = field "message";
@@ -245,7 +253,7 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
                title = option::value (field "title") /*~*/default: "";
                fields =
                  (match crate::json::find "fields" data {
-                  Some (crate::json::Array items) => items
+                  Some (crate::json::Array(items)) => items
                   _ => []);
                metadata = crate::json::find "metadata" data;
              })
@@ -258,7 +266,7 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
           (crate::push_sender::Form_cancelled
              { form_id = option::value (field "formID") /*~*/default: "" })
     "session.inbox.enqueued" => 
-        if field "kind" = Some "user" {
+        if field "kind" = Some("user") {
           Some (crate::push_sender::Inbox_user_enqueued { session_id })
         } else { None
     "session.deleted" => 
@@ -272,16 +280,18 @@ pub fn publish_id(producer: _, metadata: _, location: _, id: _, type_: _, data: 
                session_id;
                created =
                  option::value
-                   (option::bind (crate::json::find "time" data) crate::json::as_int)
+                   (option_::bind (crate::json::find "time" data) crate::json::AsInt)
                    /*~*/default: 0;
              })
     _ => None
   match event {
-  Some event => crate::server_gap::push_watch crate::server_gap::default_state event
+  Some(event) => crate::server_gap::push_watch crate::server_gap::default_state event
   None => ()
 
-}
-pub fn publish(producer: _, type_: _, data: _) {
+
+
+}}}}}}}}}}}}}}}}}}
+pub fn publish(producer: RtAny, type_: RtAny, data: RtAny) {
   publish_id producer /*~*/metadata: None /*~*/location: None
     /*~*/id: (crate::server_sse::create_event_id ()) type_ data
 
@@ -289,11 +299,12 @@ pub fn publish(producer: _, type_: _, data: _) {
    envelope location is the publisher's directory (the TUI
    handlers drop events for another location, and location-less
    ones); without one the event still reaches SSE subscribers. */
+
 }
-pub fn publish_tui_event(producer: _, json: _) {
+pub fn publish_tui_event(producer: RtAny, json: RtAny) {
   match (crate::json::find "type" json, crate::json::find "data" json) {
-  Some (crate::json::String type_), Some data
-    when list::mem type_
+  Some (crate::json::String(type_)), Some(data)
+    Vec<When>::mem type_
            [
              "tui.prompt.append";
              "tui.command.execute";
@@ -302,59 +313,70 @@ pub fn publish_tui_event(producer: _, json: _) {
            ] ->
       let mut location = 
         match crate::json::find "location" json {
-        Some loc => (
+        Some(loc) => (
             match crate::json::find "directory" loc {
-            Some (crate::json::String directory) => Some directory
+            Some (crate::json::String(directory)) => Some(directory)
             _ => None)
         None => None
       publish_id producer /*~*/metadata: None location
         /*~*/id: (crate::server_sse::create_event_id ()) type_ data
   _ => ()
 
-}
-pub fn publish_with(producer: _, metadata: Option<_>, location: Option<_>, type_: _, data: _) {
+
+
+}}}}
+pub fn publish_with(producer: RtAny, metadata: Option<RtAny>, location: Option<RtAny>, type_: RtAny, data: RtAny) {
   publish_id producer metadata
     /*~*/location: 
       (match location {
-       Some true => Some producer.directory
+       Some(true) => Some(producer).directory
        _ => None)
     /*~*/id: (crate::server_sse::create_event_id ()) type_ data
 
 /* JSON numbers: string_of_float 0. is "0.", invalid JSON. */
 /* JS JSON.stringify number rendering: shortest round-trip. */
-}
-pub fn json_number_float(value: _) {
+
+
+}}
+pub fn json_number_float(value: RtAny) {
   crate::json::Number
     (if !(f64::is_finite value) { "0"
      } else {
        let go = |precision| {  };
          let mut text = format! "%.*g" precision value;
-         if precision >= 17 || float_of_string_opt text = Some value { text
+         if precision >= 17 || float_of_string_opt text = Some(value) { text
          } else { go (precision + 1)
        go 15)
 
-}
-pub fn opt(name: _, value: _, fields: _) {
-  match value with Some value -> fields /*RT-TODO: list append @*/ + [ (name, value) ] | None -> fields
+
+
+}}}
+pub fn opt(name: RtAny, value: RtAny, fields: RtAny) {
+  match value { Some(value) -> fields /*RT-TODO: list append @*/ + [ (name, Value) ] | None -> fields
+
+
+
+}}
+pub fn opt_string(name: RtAny, value: RtAny) {
+  opt name (option_::map (|v| crate::json::String(v)) value)
+
 
 }
-pub fn opt_string(name: _, value: _) {
-  opt name (option::map (|v| crate::json::String v) value)
-
-}
-pub fn model_json(ref: Message.model_ref) {
+pub fn model_json(ref_: crate::message::ModelRef) {
   crate::json::Object
     ([ ("id", crate::json::String ref.id); ("providerID", crate::json::String ref.providerID) ]
     /*RT-TODO: pipe |>*/ opt_string "variant" ref.variant)
 
+
 }
-pub fn base(session_id: _) {
-    [ ("sessionID", crate::json::String session_id) ]
+pub fn base(session_id: RtAny) {
+    [ ("sessionID", crate::json::String(session_id)) ]
 
 /* --- session lifecycle --- */
 
+
 }
-pub fn session_created(producer: _, slug: Option<_>, metadata: Option<_>, permissions: Option<_>, project_id: Option<_>, session: Session.t) {
+pub fn session_created(producer: RtAny, slug: Option<RtAny>, metadata: Option<RtAny>, permissions: Option<RtAny>, project_id: Option<RtAny>, session: crate::session::T) {
   /* Publish-site key order (dual-serve v2.5.1, par113):
      sessionID, slug, version, projectID, location, subpath,
      parentID?, title?, agent?, model?, metadata?, permissions?.
@@ -377,25 +399,25 @@ pub fn session_created(producer: _, slug: Option<_>, metadata: Option<_>, permis
      workspaceID inherited from a parent rides the event. */
   let mut metadata = 
     match metadata {
-    Some _ => metadata
+    Some(_) => metadata
     None => 
-        option::map (|fields| crate::json::Object fields)
+        option::map (|fields| crate::json::Object(fields))
           (crate::session::public_metadata session)
   let mut permissions = 
     match permissions {
-    Some _ => permissions
+    Some(_) => permissions
     None => session.crate::session::permissions
   let mut fields = 
     base session.crate::session::id
     /*RT-TODO: list append @*/ + [
         ( "slug",
           crate::json::String
-            (option::value slug /*~*/default: (crate::worktree::slug_create ())) );
+            (option_::value slug /*~*/default: (crate::worktree::slug_create ())) );
         ("version", crate::json::String producer.version);
         ( "projectID",
           crate::json::String
             (match project_id {
-             Some project_id => project_id
+             Some(project_id) => project_id
              None => 
                  if
                    session.projectID != ""
@@ -408,14 +430,14 @@ pub fn session_created(producer: _, slug: Option<_>, metadata: Option<_>, permis
             ([ ("directory", crate::json::String session.location.directory) ]
             /*RT-TODO: list append @*/ +
             match session.location.workspaceID {
-            Some workspace_id => [ ("workspaceID", crate::json::String workspace_id) ]
+            Some(workspace_id) => [ ("workspaceID", crate::json::String(workspace_id)) ]
             None => []) );
-        ("subpath", crate::json::String (option::value session.subpath /*~*/default: ""));
+        ("subpath", crate::json::String (option_::value session.subpath /*~*/default: ""));
       ]
     /*RT-TODO: pipe |>*/ opt_string "parentID" session.parentID
     /*RT-TODO: pipe |>*/ opt_string "title" session.title
     /*RT-TODO: pipe |>*/ opt_string "agent" session.agent
-    /*RT-TODO: pipe |>*/ opt "model" (option::map model_json session.model)
+    /*RT-TODO: pipe |>*/ opt "model" (option_::map model_json session.model)
     /*RT-TODO: pipe |>*/ opt "metadata" metadata
     /*RT-TODO: pipe |>*/ opt "permissions" permissions
   /* First session in a git project resolves the worktree
@@ -424,34 +446,39 @@ pub fn session_created(producer: _, slug: Option<_>, metadata: Option<_>, permis
      crate::server_gap::take_resolved_event crate::server_gap::default_state
        session.location.directory
    { // RT-TODO: with
-   Some data => publish producer /*~*/type_: "worktree.resolved" data
+   Some(data) => publish producer /*~*/type_: "worktree.resolved" data
    None => ());
-  publish producer /*~*/type_: "session.created" /*~*/data: (crate::json::Object fields)
+  publish producer /*~*/type_: "session.created" /*~*/data: (crate::json::Object(fields))
 
-}
-pub fn session_agent_selected(producer: _, session_id: _, agent: _, previous: Option<_>) {
+
+
+}}}}}}}}
+pub fn session_agent_selected(producer: RtAny, session_id: RtAny, agent: RtAny, previous: Option<RtAny>) {
   publish producer /*~*/type_: "session.agent.selected"
     /*~*/data: 
       (crate::json::Object
-         (base session_id /*RT-TODO: list append @*/ + [ ("agent", crate::json::String agent) ]
+         (base session_id /*RT-TODO: list append @*/ + [ ("agent", crate::json::String(agent)) ]
          /*RT-TODO: pipe |>*/ opt_string "previous" previous))
 
+
 }
-pub fn session_model_selected(producer: _, session_id: _, model: _, previous: Option<_>) {
+pub fn session_model_selected(producer: RtAny, session_id: RtAny, model: RtAny, previous: Option<RtAny>) {
   publish producer /*~*/type_: "session.model.selected"
     /*~*/data: 
       (crate::json::Object
          (base session_id /*RT-TODO: list append @*/ + [ ("model", model_json model) ]
-         /*RT-TODO: pipe |>*/ opt "previous" (option::map model_json previous)))
+         /*RT-TODO: pipe |>*/ opt "previous" (option_::map model_json previous)))
+
 
 }
-pub fn session_renamed(producer: _, session_id: _, title: _) {
+pub fn session_renamed(producer: RtAny, session_id: RtAny, title: RtAny) {
   publish producer /*~*/type_: "session.renamed"
     /*~*/data: 
-      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("title", crate::json::String title) ]))
+      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("title", crate::json::String(title)) ]))
+
 
 }
-pub fn session_deleted(producer: _, session_id: _) {
+pub fn session_deleted(producer: RtAny, session_id: RtAny) {
   publish producer /*~*/type_: "session.deleted" /*~*/data: (crate::json::Object (base session_id))
 
 /* session.instructions.updated (instruction-state.ts commit):
@@ -459,20 +486,21 @@ pub fn session_deleted(producer: _, session_id: _) {
    {instructions:{initial:true}} and no text; later deltas carry
    the rendered text when non-empty. Durable version 2 and the
    location stamp come from publish. */
+
 }
-pub fn instructions_updated(producer: _, session_id: _, delta: _, text: _, initial: _) {
+pub fn instructions_updated(producer: RtAny, session_id: RtAny, delta: RtAny, text: RtAny, initial: RtAny) {
   let mut data = 
     crate::json::Object
-      (base session_id /*RT-TODO: list append @*/ + [ ("delta", delta) ]
+      (base session_id /*RT-TODO: list append @*/ + [ ("delta", Delta) ]
       /*RT-TODO: pipe |>*/ opt_string "text"
-           (if (*initial) && text != "" { Some text } else { None))
+           (if /*initial) && text != "" { Some(text) } else { None))
   let mut metadata = 
     if initial {
       Some
         (crate::json::Object
            [
              ( "instructions",
-               crate::json::Object [ ("initial", crate::json::Bool true) ] );
+               pub crate: :json::Object [ ("initial", crate::json::Bool(true)) ] ),
            ])
     } else { None
   publish_with producer ?metadata /*~*/type_: "session.instructions.updated" data ()
@@ -481,37 +509,37 @@ pub fn instructions_updated(producer: _, session_id: _, delta: _, text: _, initi
 /* session/revert.ts: staged/cleared publish inside the location
    context (envelope location), committed publishes globally. */
 }
-pub fn revert_staged(producer: _, session_id: _, revert: _) {
+pub fn revert_staged(producer: RtAny, session_id: RtAny, revert: RtAny) {
   publish producer /*~*/type_: "session.revert.staged"
     /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("revert", revert) ]))
 
 }
-pub fn revert_cleared(producer: _, session_id: _) {
+pub fn revert_cleared(producer: RtAny, session_id: RtAny) {
   publish producer /*~*/type_: "session.revert.cleared"
     /*~*/data: (crate::json::Object (base session_id))
 
 }
-pub fn revert_committed(producer: _, session_id: _, to_: _) {
+pub fn revert_committed(producer: RtAny, session_id: RtAny, to_: RtAny) {
   publish producer /*~*/type_: "session.revert.committed"
-    /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("to", crate::json::String to_) ]))
+    /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("to", crate::json::String(to_)) ]))
 
 }
-pub fn session_archived(producer: _, session_id: _) {
+pub fn session_archived(producer: RtAny, session_id: RtAny) {
   publish producer /*~*/type_: "session.archived"
     /*~*/data: (crate::json::Object (base session_id))
 
 }
-pub fn session_unarchived(producer: _, session_id: _) {
+pub fn session_unarchived(producer: RtAny, session_id: RtAny) {
   publish producer /*~*/type_: "session.unarchived"
     /*~*/data: (crate::json::Object (base session_id))
 
 }
-pub fn session_metadata_updated(producer: _, session_id: _, metadata: _) {
+pub fn session_metadata_updated(producer: RtAny, session_id: RtAny, metadata: RtAny) {
   publish producer /*~*/type_: "session.metadata.updated"
     /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("metadata", metadata) ]))
 
 }
-pub fn session_permissions(producer: _, session_id: _, permissions: _) {
+pub fn session_permissions(producer: RtAny, session_id: RtAny, permissions: RtAny) {
   publish producer /*~*/type_: "session.permissions"
     /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("permissions", permissions) ]))
 
@@ -528,70 +556,70 @@ pub fn session_permissions(producer: _, session_id: _, permissions: _) {
    Already-shaped items pass through the same projection, and
    partial items without type/delivery/payload are left alone. */
 }
-pub fn enqueued_item_json(item: _) {
+pub fn enqueued_item_json(item: RtAny) {
   match
     (crate::json::find "type" item, crate::json::find "delivery" item, crate::json::find "payload" item)
   { // RT-TODO: with
-  Some (crate::json::String "synthetic" as type_), Some delivery, Some payload => 
+  Some (crate::json::String "synthetic" as type_), Some(delivery), Some(payload) => 
       crate::json::Object
         [ ("type", type_); ("delivery", delivery); ("payload", payload) ]
-  Some type_, Some delivery, Some payload => 
+  Some(type_), Some(delivery), Some(payload) => 
       crate::json::Object
         [ ("type", type_); ("payload", payload); ("delivery", delivery) ]
   _ => item
 
 }
-pub fn inbox_enqueued(producer: _, location: _, session_id: _, inbox_id: _, item: _) {
+pub fn inbox_enqueued(producer: RtAny, location: RtAny, session_id: RtAny, inbox_id: RtAny, item: RtAny) {
   if hashtbl::length producer.enqueued_seen > 1024 {
-    hashtbl::clear producer.enqueued_seen;
-  hashtbl::replace producer.enqueued_seen (session_id, inbox_id) ();
+    pub hashtbl: :clear producer.enqueued_seen,
+  pub hashtbl: :replace producer.enqueued_seen (session_id, inbox_id) (),
   publish_with producer location /*~*/type_: "session.inbox.enqueued"
     /*~*/data: 
       (crate::json::Object
          [
-           ("inboxID", crate::json::String inbox_id);
-           ("sessionID", crate::json::String session_id);
+           ("inboxID", crate::json::String(inbox_id));
+           ("sessionID", crate::json::String(session_id));
            ("item", enqueued_item_json item);
          ])
     ()
 
 }
-pub fn inbox_delivered(producer: _, session_id: _, inbox_id: _) {
+pub fn inbox_delivered(producer: RtAny, session_id: RtAny, inbox_id: RtAny) {
   publish producer /*~*/type_: "session.inbox.delivered"
     /*~*/data: 
-      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("inboxID", crate::json::String inbox_id) ]))
+      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("inboxID", crate::json::String(inbox_id)) ]))
 
 }
-pub fn inbox_cancelled(producer: _, session_id: _, inbox_id: _) {
+pub fn inbox_cancelled(producer: RtAny, session_id: RtAny, inbox_id: RtAny) {
   publish producer /*~*/type_: "session.inbox.cancelled"
     /*~*/data: 
-      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("inboxID", crate::json::String inbox_id) ]))
+      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("inboxID", crate::json::String(inbox_id)) ]))
 
 }
-pub fn inbox_delivery_changed(producer: _, session_id: _, inbox_id: _, delivery: _) {
+pub fn inbox_delivery_changed(producer: RtAny, session_id: RtAny, inbox_id: RtAny, delivery: RtAny) {
   publish producer /*~*/type_: "session.inbox.delivery.changed"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("inboxID", crate::json::String inbox_id);
-             ("delivery", crate::json::String delivery);
+             ("inboxID", crate::json::String(inbox_id));
+             ("delivery", crate::json::String(delivery));
            ]))
 
 /* --- execution / status --- */
 
 }
-pub fn execution_started(producer: _, session_id: _) {
+pub fn execution_started(producer: RtAny, session_id: RtAny) {
   publish producer /*~*/type_: "session.execution.started"
     /*~*/data: (crate::json::Object (base session_id))
 
 }
-pub fn execution_succeeded(producer: _, session_id: _) {
+pub fn execution_succeeded(producer: RtAny, session_id: RtAny) {
   publish producer /*~*/type_: "session.execution.succeeded"
     /*~*/data: (crate::json::Object (base session_id))
 
 }
-pub fn execution_failed(producer: _, session_id: _, error: _) {
+pub fn execution_failed(producer: RtAny, session_id: RtAny, error: RtAny) {
   publish producer /*~*/type_: "session.execution.failed"
     /*~*/data: 
       (crate::json::Object
@@ -599,51 +627,51 @@ pub fn execution_failed(producer: _, session_id: _, error: _) {
          /*RT-TODO: list append @*/ + [ ("error", crate::session_cmd::json_of_message_json (crate::message_json::error_to_json error)) ]))
 
 }
-pub fn execution_interrupted(producer: _, session_id: _, (reason: Option<_>) {
+pub fn execution_interrupted(producer: RtAny, session_id: RtAny, reason: Option<RtAny> {
     "user") () =
   publish producer /*~*/type_: "session.execution.interrupted"
     /*~*/data: 
-      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("reason", crate::json::String reason) ]))
+      (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("reason", crate::json::String(reason)) ]))
 
 }
-pub fn session_status(producer: _, session_id: _, status: _) {
+pub fn session_status(producer: RtAny, session_id: RtAny, status: RtAny) {
   publish producer /*~*/type_: "session.status"
     /*~*/data: (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("status", status) ]))
 
 }
-pub fn status_idle(producer: _, session_id: _) {
+pub fn status_idle(producer: RtAny, session_id: RtAny) {
   session_status producer session_id
     /*~*/status: (crate::json::Object [ ("type", crate::json::String "idle") ]);
   /* session.idle is the deprecated twin of the idle status. */
   publish producer /*~*/type_: "session.idle" /*~*/data: (crate::json::Object (base session_id))
 
 }
-pub fn status_busy(producer: _, session_id: _) {
+pub fn status_busy(producer: RtAny, session_id: RtAny) {
   session_status producer session_id
     /*~*/status: (crate::json::Object [ ("type", crate::json::String "busy") ])
 
 /* --- message / streaming --- */
 
 }
-pub fn message_content_updated(producer: _, session_id: _, message_id: _, content: _) {
+pub fn message_content_updated(producer: RtAny, session_id: RtAny, message_id: RtAny, content: RtAny) {
   publish producer /*~*/type_: "session.message.content.updated"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("messageID", crate::json::String message_id);
-             ("content", crate::json::Array content);
+             ("messageID", crate::json::String(message_id));
+             ("content", crate::json::Array(content));
            ]))
 
 }
-pub fn step_started(producer: _, session_id: _, assistant_message_id: _, agent: _, model: _, credential_id: Option<_>, snapshot: Option<_>, started: _) {
+pub fn step_started(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, agent: RtAny, model: RtAny, credential_id: Option<RtAny>, snapshot: Option<RtAny>, started: RtAny) {
   publish producer /*~*/type_: "session.step.started"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
-             ("agent", crate::json::String agent);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
+             ("agent", crate::json::String(agent));
              ("model", model_json model);
            ]
          /*RT-TODO: pipe |>*/ opt_string "credentialID" credential_id
@@ -653,30 +681,30 @@ pub fn step_started(producer: _, session_id: _, assistant_message_id: _, agent: 
          /*RT-TODO: list append @*/ + [ ("started", crate::json::Number (i64::to_string started)) ]))
 
 }
-pub fn step_first_token(producer: _, session_id: _, assistant_message_id: _) {
+pub fn step_first_token(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny) {
   publish producer /*~*/type_: "session.step.first-token"
     /*~*/data: 
       (crate::json::Object
          (base session_id
-         /*RT-TODO: list append @*/ + [ ("assistantMessageID", crate::json::String assistant_message_id) ]))
+         /*RT-TODO: list append @*/ + [ ("assistantMessageID", crate::json::String(assistant_message_id)) ]))
 
 }
-pub fn step_streamed(producer: _, session_id: _, assistant_message_id: _) {
+pub fn step_streamed(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny) {
   publish producer /*~*/type_: "session.step.streamed"
     /*~*/data: 
       (crate::json::Object
          (base session_id
-         /*RT-TODO: list append @*/ + [ ("assistantMessageID", crate::json::String assistant_message_id) ]))
+         /*RT-TODO: list append @*/ + [ ("assistantMessageID", crate::json::String(assistant_message_id)) ]))
 
 }
-pub fn step_ended(producer: _, session_id: _, assistant_message_id: _, finish: _, raw_finish: Option<_>, native: Option<_>, cost: _, tokens: _, snapshot: Option<_>, files: Option<_>) {
+pub fn step_ended(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, finish: RtAny, raw_finish: Option<RtAny>, native: Option<RtAny>, cost: RtAny, tokens: RtAny, snapshot: Option<RtAny>, files: Option<RtAny>) {
   publish producer /*~*/type_: "session.step.ended"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
-             ("finish", crate::json::String finish);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
+             ("finish", crate::json::String(finish));
            ]
          /*RT-TODO: pipe |>*/ opt_string "rawFinish" raw_finish
          /*RT-TODO: pipe |>*/ opt "native" native
@@ -687,17 +715,17 @@ pub fn step_ended(producer: _, session_id: _, assistant_message_id: _, finish: _
          /*RT-TODO: pipe |>*/ opt "files"
               (option::map
                  (|files|
-                   crate::json::Array (list::map (|f| crate::json::String f) files))
+                   crate::json::Array (list::map (|f| crate::json::String(f)) files))
                  files)))
 
 }
-pub fn step_failed(producer: _, session_id: _, assistant_message_id: _, error: _, finish: Option<_>, raw_finish: Option<_>, native: Option<_>, cost: Option<_>, tokens: Option<_>, snapshot: Option<_>, files: Option<_>) {
+pub fn step_failed(producer: RtAny, session_id: RtAny, assistant_message_id: RtAny, error: RtAny, finish: Option<RtAny>, raw_finish: Option<RtAny>, native: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>, snapshot: Option<RtAny>, files: Option<RtAny>) {
   publish producer /*~*/type_: "session.step.failed"
     /*~*/data: 
       (crate::json::Object
          (base session_id
          /*RT-TODO: list append @*/ + [
-             ("assistantMessageID", crate::json::String assistant_message_id);
+             ("assistantMessageID", crate::json::String(assistant_message_id));
              ("error", crate::session_cmd::json_of_message_json (crate::message_json::error_to_json error));
            ]
          /*RT-TODO: pipe |>*/ opt_string "finish" finish
@@ -710,7 +738,16 @@ pub fn step_failed(producer: _, session_id: _, assistant_message_id: _, error: _
          /*RT-TODO: pipe |>*/ opt "files"
               (option::map
                  (|files|
-                   crate::json::Array (list::map (|f| crate::json::String f) files))
+                   crate::json::Array (list::map (|f| crate::json::String(f)) files))
                  files)))
 
+}
+
+}
+}
+}
+}
+}
+}
+}
 }

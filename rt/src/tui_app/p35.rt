@@ -7,6 +7,9 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p35_fragment() {
+{
      let layout = layout_of(/*width=*/ w, state);
      let resizing = state.pane_resizing;
      let moved = state.pane_resize_moved || kind == Drag;
@@ -962,3 +965,6 @@ the actions row one above the hints row. */
 preview (session-tabs.tsx; the rail previously had no
 mouse handling at all) */
          let tabs = state.tabs.tabs;
+}
+}
+}

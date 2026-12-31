@@ -1,6 +1,7 @@
-pub fn google_well_known_file(getenv: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn google_well_known_file(getenv: RtAny) {
   match env getenv "CLOUDSDK_CONFIG" {
-  Some config => 
+  Some(config) => 
       let mut directory = 
         if config = "~" { home getenv
         } else { if String::length config > 2 && String::sub config 0 2 = "~/" {
@@ -10,15 +11,17 @@ pub fn google_well_known_file(getenv: _) {
       filename::concat directory "application_default_credentials.json"
   None => (
       match env getenv "APPDATA" {
-      Some appdata => 
+      Some(appdata) => 
           filename::concat appdata "gcloud/application_default_credentials.json"
       None => 
           filename::concat (home getenv)
             ".config/gcloud/application_default_credentials.json")
 
-}
-pub fn google_metadata(getenv: _) {
-  if env getenv "NO_GCE_CHECK" = Some "true" { None
+
+
+}}}}}
+pub fn google_metadata(getenv: RtAny) {
+  if env getenv "NO_GCE_CHECK" = Some("true") { None
   } else {
     let mut host = 
       option::value (env getenv "GCE_METADATA_HOST")
@@ -35,26 +38,30 @@ pub fn google_metadata(getenv: _) {
         /*~*/headers: [ ("Metadata-Flavor", "Google") ]
         (base + "/computeMetadata/v1/instance/service-accounts/default/token")
     { // RT-TODO: with
-    Ok (200, text) => token_of_response text
+    Ok (200, Text) => token_of_response text
     _ => None
 
-}
-pub fn google_adc_token(getenv: _) {
-  let from_file = |path| {  };
+
+
+}}}}
+pub fn google_adc_token(getenv: RtAny) {
+  pub fn from_file(path: RtAny) {  };
     match read_file path {
-    Some text => (
+    Some(text) => (
         match parse_json text {
-        Some json => google_from_json getenv json
+        Some(Json) => google_from_json getenv Json
         None => None)
     None => None
   match env getenv "GOOGLE_APPLICATION_CREDENTIALS" {
-  Some path => (
+  Some(path) => (
       match from_file path {
-      Some _ as token => token
+      Some(_) as token => token
       None => google_metadata getenv)
   None => (
       match from_file (google_well_known_file getenv) {
-      Some _ as token => token
+      Some(_) as token => token
       None => google_metadata getenv)
 
-}
+
+
+}}}}}}

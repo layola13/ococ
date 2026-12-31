@@ -145,44 +145,47 @@ pub fn pad() {
 
 
 pub fn take_head<T0, T1>(width: T0, s: T1) {
-  match truncate width s /*RT-TODO with*/
+  match truncate width s {
   "" => (
-      match crate::tui_util::graphemes s /*RT-TODO with*/
-      grapheme /*RT-TODO cons*/ :: _ => grapheme
-      Vec::new() => s)
+      match crate::tui_util::graphemes(s) {
+      [grapheme, _ @ ..] => grapheme,
+      Vec::new() => s),
+      },
+  }
   head: > head
 }
 
 
 pub fn wrap<T0, T1>(width: T0, s: T1) {
-  if width <= 0 { /*RT-TODO if-then*/ Vec::new()
-  } else { /*RT-TODO else*/
-    crate::string::split_on_char '\n' s
-    |> crate::list::concat_map (|line|
+  if width <= 0 { Vec::new()
+  } else {
+    crate::string::split_on_char('\n', s)
+    |> crate::list::concat_map((|line|)
            // an all-space line is still a row: parseTodos keeps
 // a space-only content, and TodoItem's marker row
 // stands beside it (the word loop below would drop
 // every empty word and return no row at all)
-           if line = "" || crate::string::for_all (|c| c = ' ') line { /*RT-TODO if-then*/ [ "" ]
-           } else { /*RT-TODO else*/
-             let words = crate::string::split_on_char ' ' line ;
-             let /*RT-TODO rec*/ go acc cur = match /*RT-TODO function*/
-               Vec::new() => crate::list::rev (if cur = "" { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ cur /*RT-TODO cons*/ :: acc)
-               word /*RT-TODO cons*/ :: rest =>
+           if line = "" || crate::string::for_all((|c| c = ' '), line) { [ "" ]
+           } else {
+             let words = crate::string::split_on_char(' ', line) ;
+             let /*RT-TODO rec*/ go acc cur = match arg0 {
+               Vec::new() => crate::list::rev((if cur = "" { acc } else { cur /*RT-TODO cons*/ :: acc)),
+               [word, rest @ ..] =>
                    let candidate =
-                     if cur = "" { /*RT-TODO if-then*/ word } else { /*RT-TODO else*/ cur  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  word
+                     if cur = "" { word } else { cur  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  word
                    ;
-                   if text_width candidate <= width { /*RT-TODO if-then*/ go acc candidate rest
-                   } else { /*RT-TODO else*/ if text_width word > width { /*RT-TODO if-then*/
+                   if text_width candidate <= width { go acc candidate rest
+                   } else { if text_width word > width {
                      // hard-split an overlong word
                      let head = take_head width word ;
                      let tail =
-                       crate::string::sub word (crate::string::length head)
-                         (crate::string::length word - crate::string::length head)
+                       crate::string::sub(word, (crate::string::length(head)))
+                         (crate::string::length(word) - crate::string::length(head))
                      ;
-                     go (head /*RT-TODO cons*/ :: (if cur = "" { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ cur /*RT-TODO cons*/ :: acc)) ""
+                     go (head /*RT-TODO cons*/ :: (if cur = "" { acc } else { cur /*RT-TODO cons*/ :: acc)) ""
                        (tail /*RT-TODO cons*/ :: rest)
-                   } else { /*RT-TODO else*/ go (cur /*RT-TODO cons*/ :: acc) word rest
+                   } else { go (cur /*RT-TODO cons*/ :: acc) word rest,
+             }
              ;
              go Vec::new() "" words)
 
@@ -191,47 +194,52 @@ pub fn wrap<T0, T1>(width: T0, s: T1) {
 }
 
 
+}}}}}}}
 pub fn wrap_chars<T0, T1>(width: T0, s: T1) {
-  if width <= 0 { /*RT-TODO if-then*/ Vec::new()
-  } else { /*RT-TODO else*/
+  if width <= 0 { Vec::new()
+  } else {
     let /*RT-TODO rec*/ go acc rest =
-      if rest = "" { /*RT-TODO if-then*/ crate::list::rev acc
-      } else { /*RT-TODO else*/ if text_width rest <= width { /*RT-TODO if-then*/ crate::list::rev (rest /*RT-TODO cons*/ :: acc)
-      } else { /*RT-TODO else*/
+      if rest = "" { crate::list::rev(acc)
+      } else { if text_width rest <= width { crate::list::rev((rest /*RT-TODO cons*/ :: acc))
+      } else {
         let head = take_head width rest ;
         let tail =
-          crate::string::sub rest (crate::string::length head)
-            (crate::string::length rest - crate::string::length head)
+          crate::string::sub(rest, (crate::string::length(head)))
+            (crate::string::length(rest) - crate::string::length(head))
         ;
         go (head /*RT-TODO cons*/ :: acc) tail
     ;
-    match go Vec::new() s /*RT-TODO with*/ Vec::new() -> [ "" ] | lines -> lines
+    match go Vec::new() s { Vec::new() => [ }"" ] | lines -> lines
 }
 
 
-pub fn find_index<T0, T1>(predicate: T0, list: T1) {
-  let /*RT-TODO rec*/ go index = match /*RT-TODO function*/
-    Vec::new() => None
-    item /*RT-TODO cons*/ :: rest => if predicate item { /*RT-TODO if-then*/ Some index } else { /*RT-TODO else*/ go (index + 1) rest
+}}}
+pub fn find_index<T0, T1>(predicate: T0, list_: T1) {
+  let /*RT-TODO rec*/ go index = match arg0 {
+    Vec::new() => None,
+    [item, rest @ ..] => if predicate item { Some index } else { go (index + 1) rest,
+  }
   ;
-  go 0 list
+  go 0 list_
 }
 
 
+}
 pub fn group_thousands<T0>(n: T0) {
   let s = string_of_int (abs n) ;
-  let len = crate::string::length s ;
-  let buf = crate::buffer::create (len + len / 3) ;
-  if n < 0 { /*RT-TODO if-then*/ crate::buffer::add_char buf '-';
+  let len = crate::string::length(s) ;
+  let buf = crate::buffer::create((len + len / 3)) ;
+  if n < 0 { crate::buffer::add_char(buf, '-');
   crate::string::iteri
     (|i, c|
-      if i > 0 && (len - i) % 3 = 0 { /*RT-TODO if-then*/ crate::buffer::add_char buf ',';
-      crate::buffer::add_char buf c)
+      if i > 0 && (len - i) % 3 == 0 { crate::buffer::add_char(buf, ',');
+      crate::buffer::add_char(buf, c))
     s;
-  crate::buffer::contents buf
+  crate::buffer::contents(buf)
 }
 
 
+}}
 pub fn money() {
  crate::tui_util::money
 
@@ -249,16 +257,16 @@ pub enum TodoStatus {
 
 pub struct Todo {
     pub content: String,
-    pub status: todo_status,
+    pub status: TodoStatus,
 }
 
 
-pub fn todo_marker() {
- match /*RT-TODO function*/
-  Completed => "[✓]"
-  In_progress => "[•]"
-  Cancelled => "[-]"
-  Pending => "[ ]"
+pub fn todo_marker<T0>(arg0: T0) { match arg0 {
+  Completed => "[✓]",
+  In_progress => "[•]",
+  Cancelled => "[-]",
+  Pending => "[ ]",
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -274,7 +282,7 @@ pub enum McpStatus {
 
 pub struct McpServer {
     pub name: String,
-    pub status: mcp_status,
+    pub status: McpStatus,
 }
 
 
@@ -312,24 +320,24 @@ pub struct UsageDetail {
     pub u_cache_read: f64,
     pub u_cache_write: f64,
     pub u_cost: f64,
-    pub u_costs: Vec<crate::token_price::Currency ,  f64>,
-    pub u_models: Vec<usage_model>,
-    pub u_compactions: Vec<compaction_entry>,
+    pub u_costs: Vec<(crate::token_price::Currency, f64)>,
+    pub u_models: Vec<UsageModel>,
+    pub u_compactions: Vec<CompactionEntry>,
 }
 
 
-pub fn mcp_status_label() {
- match /*RT-TODO function*/
-  Connected => (crate::i18n::tr "Connected")
-  Pending_mcp => (crate::i18n::tr "Connecting")
-  Failed => (crate::i18n::tr "Error")
-  Disabled => (crate::i18n::tr "Disabled")
-  Needs_auth => (crate::i18n::tr "Sign in")
+pub fn mcp_status_label<T0>(arg0: T0) { match arg0 {
+  Connected => (crate::i18n::tr("Connected")),
+  Pending_mcp => (crate::i18n::tr("Connecting")),
+  Failed => (crate::i18n::tr("Error")),
+  Disabled => (crate::i18n::tr("Disabled")),
+  Needs_auth => (crate::i18n::tr("Sign in")),
   Other_mcp status => status
 
 // Host metric severity, cxu getProgressColor thresholds
 // (user 2026-12-30): <65 ok/green, 65-84 warn/yellow,
 // >=85 bad/red; unavailable stays muted.
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -355,7 +363,7 @@ pub struct Sidebar {
     pub cached_percent: Option<String>,
     pub cold_start: bool,
     pub cost: f64,
-    pub usage_detail: Option<usage_detail>,
+    pub usage_detail: Option<UsageDetail>,
     pub session_id: Option<String>,
     pub usage_open: bool,
     pub compaction_open: bool,
@@ -363,11 +371,11 @@ pub struct Sidebar {
     pub subagent_cost: f64,
     pub limit_left: Option<f64>,
     pub limit_danger: bool,
-    pub mcp: Vec<mcp_server>,
+    pub mcp: Vec<McpServer>,
     pub mcp_open: bool,
-    pub host_rows: Vec<String , Vec<host_level>>,
+    pub host_rows: Vec<String , Vec<HostLevel>>,
     pub host_open: bool,
-    pub todos: Vec<todo>,
+    pub todos: Vec<Todo>,
     pub todo_open: bool,
     pub onboarding: bool,
     pub scroll: i64,
@@ -434,7 +442,7 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
 // and the auto setting shows it only when wide.
 
 
-pub fn sidebar_shown<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ~is_child:_*/, config_hide: T1, wide: T2, s: T3) {
+pub fn sidebar_shown<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern _*/, config_hide: T1, wide: T2, s: T3) {
   s.locked || s.open_ || ((!config_hide) && wide)
 
 // util/connected-provider.ts hasConnectedProvider (sidebar
@@ -448,9 +456,9 @@ pub fn sidebar_shown<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ~is_child:_*/, c
 
 
 pub fn has_connected_provider<T0, T1>(connections: T0, models: T1) {
-  crate::list::exists (|count| count > 0) connections
+  crate::list::exists((|count| count > 0), connections)
   || crate::list::exists
-       (|provider_id,, deprecated|
+       (|(provider_id, deprecated)|
          provider_id != "opencode" && !deprecated)
        models
 }
@@ -458,7 +466,7 @@ pub fn has_connected_provider<T0, T1>(connections: T0, models: T1) {
 
 pub fn styled<T0>(color: T0, s: sidebar) {
   crate::tui_theme::style
-    /*RT-TODO label*/ enabled: (crate::option::value color /*RT-TODO label*/ default: s.color_enabled)
+    , (crate::option::value(color) , s.color_enabled)
 
 // One sidebar line: paddingLeft 2, content, right padding to width,
 // all on background.raised.base. [visible] is the plain text.
@@ -467,26 +475,27 @@ pub fn styled<T0>(color: T0, s: sidebar) {
 
 pub fn sidebar_line<T0, T1, T2, T3, T4, T5, T6, T7, T8>(color: T0, arg1: T1 /*RT-TODO pattern ?(dim = false)*/, arg2: T2 /*RT-TODO pattern ?(strike_from = -1)*/, inner: T3, width: T4, s: T5, fg: T6, bold: T7, visible: T8) {
   let bg = s.theme.background_raised_base ;
-  let inner = max 0 (crate::option::value inner /*RT-TODO label*/ default: (width - 4)) ;
+  let inner = max 0 (crate::option::value(inner) , (width - 4)) ;
   let visible = truncate inner visible ;
   // todo-item.tsx: STRIKETHROUGH covers the content only, not the
 // marker; [strike_from] is its column offset in [visible]
   let head, tail =
-    if strike_from <= 0 { /*RT-TODO if-then*/ ("", visible)
-    } else { /*RT-TODO else*/
+    if strike_from <= 0 { ("", visible)
+    } else {
       let head = truncate strike_from visible ;
       ( head,
-        crate::string::sub visible (crate::string::length head)
-          (crate::string::length visible - crate::string::length head) )
+        crate::string::sub(visible, (crate::string::length(head)))
+          (crate::string::length(visible) - crate::string::length(head)) )
   ;
-  styled ?color s bg (crate::string::make (min 2 width) ' ')
+  styled ?color s bg (crate::string::make((min 2 width), ' '))
    /*RT-TODO concat*/ +  styled ?color s fg bg bold dim head
-   /*RT-TODO concat*/ +  styled ?color s fg bg bold dim /*RT-TODO label*/ strike: (strike_from >= 0) tail
+   /*RT-TODO concat*/ +  styled ?color s fg bg bold dim , (strike_from >= 0) tail
    /*RT-TODO concat*/ +  styled ?color s bg
-      (crate::string::make (max 0 (width - 2 - text_width visible)) ' ')
+      (crate::string::make((max 0 (width - 2 - text_width visible)), ' '))
 }
 
 
+}
 pub fn sidebar_blank<T0, T1, T2>(color: T0, width: T1, s: T2) {
   sidebar_line ?color width s s.theme.text_base false ""
 
@@ -498,21 +507,22 @@ pub fn sidebar_blank<T0, T1, T2>(color: T0, width: T1, s: T2) {
 
 pub fn sidebar_header<T0, T1, T2, T3, T4>(color: T0, inner: T1, width: T2, s: T3, segments: T4) {
   let bg = s.theme.background_raised_base ;
-  let inner = max 0 (crate::option::value inner /*RT-TODO label*/ default: (width - 4)) ;
+  let inner = max 0 (crate::option::value(inner) , (width - 4)) ;
   let visible =
-    truncate inner (crate::string::concat "" (crate::list::map (|text,, _,, _| text) segments))
+    truncate inner (crate::string::concat("", (crate::list::map((|(text, _, _)| text), segments))))
   ;
-  let /*RT-TODO rec*/ paint room = match /*RT-TODO function*/
-    Vec::new() => ""
+  let /*RT-TODO rec*/ paint room = match arg0 {
+    Vec::new() => "",
     (text, fg, bold) /*RT-TODO cons*/ :: rest =>
         let text = truncate room text ;
         styled ?color s fg bg bold text
-         /*RT-TODO concat*/ +  paint (max 0 (room - text_width text)) rest
+         /*RT-TODO concat*/ +  paint (max 0 (room - text_width text)) rest,
+  }
   ;
-  styled ?color s bg (crate::string::make (min 2 width) ' ')
+  styled ?color s bg (crate::string::make((min 2 width), ' '))
    /*RT-TODO concat*/ +  paint inner segments
    /*RT-TODO concat*/ +  styled ?color s bg
-      (crate::string::make (max 0 (width - 2 - text_width visible)) ' ')
+      (crate::string::make((max 0 (width - 2 - text_width visible)), ' '))
 
 // Cache-percent color bands (user 2026-12-31), shared by the
 // Context cached row and the Token usage Cache rate rows
@@ -527,118 +537,127 @@ pub fn sidebar_header<T0, T1, T2, T3, T4>(color: T0, inner: T1, width: T2, s: T3
 
 
 pub fn cache_percent_color<T0, T1>(s: T0, percent: T1) {
-  if percent >= 90.0 { /*RT-TODO if-then*/ s.theme.text_feedback_success.base
-  } else { /*RT-TODO else*/ if percent >= 80.0 { /*RT-TODO if-then*/ s.theme.text_feedback_warning.base
-  } else { /*RT-TODO else*/ if percent >= 70.0 { /*RT-TODO if-then*/ crate::tui_theme::hue_get s.theme.hue.orange 400
-  } else { /*RT-TODO else*/ if percent >= 60.0 { /*RT-TODO if-then*/ s.theme.text_feedback_error.base
-  } else { /*RT-TODO else*/ if percent >= 50.0 { /*RT-TODO if-then*/ crate::tui_theme::hue_get s.theme.hue.purple 400
-  } else { /*RT-TODO else*/ s.theme.text_muted
+  if percent >= 90.0 { s.theme.text_feedback_success.base
+  } else { if percent >= 80.0 { s.theme.text_feedback_warning.base
+  } else { if percent >= 70.0 { crate::tui_theme::hue_get(s.theme.hue.orange, 400)
+  } else { if percent >= 60.0 { s.theme.text_feedback_error.base
+  } else { if percent >= 50.0 { crate::tui_theme::hue_get(s.theme.hue.purple, 400)
+  } else { s.theme.text_muted
 
-// routes/session/sidebar.tsx: the scrollbox content box carries
+// routes/session/sidebar.tsx: the scrollbox content box_ carries
 // paddingRight 1 inside the sidebar padding 2/2, so builtin
 // section rows paint in width-5, not the footer's width-4.
 }
 
 
+}}}}}
 pub fn context_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
   // sidebar_context.rs view/update: the snapshot exists only
 // with usage or a finite positive cost (a non-finite family
 // cost sanitizes to 0), and the spent/subagents rows each
 // need a finite positive amount -- an infinite cost shows
 // no spent row and alone hides the section
-  let spent = crate::float::is_finite s.cost && s.cost > 0.0 ;
-  if s.tokens = None && !spent { /*RT-TODO if-then*/ Vec::new()
-  } else { /*RT-TODO else*/
+  let spent = crate::float::is_finite(s.cost) && s.cost > 0.0 ;
+  if s.tokens == None && !spent { Vec::new()
+  } else {
     let muted = s.theme.text_muted ;
     [
-      sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s s.theme.text_base
-        true "Context";
+      sidebar_line ?color , (width - 5) width s s.theme.text_base
+        true "Context",
     ]
-    /*RT-TODO append*/ + (match s.tokens /*RT-TODO with*/
-       None => Vec::new()
-       Some tokens =>
-           [ sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s muted false
-               ((match s.raw_tokens /*RT-TODO with*/
-                 Some raw => crate::tui_util::grouped_float raw
+    /*RT-TODO append*/ + (match s.tokens {
+       None => Vec::new(),
+       Some(tokens) =>
+           [ sidebar_line ?color , (width - 5) width s muted false
+               ((match s.raw_tokens {
+                 Some(raw) => crate::tui_util::grouped_float(raw),
                  None => group_thousands tokens)
-                 /*RT-TODO concat*/ +  " tokens") ]
-           /*RT-TODO append*/ + (match s.percent /*RT-TODO with*/
-              None => Vec::new()
-              Some percent =>
-                  [ sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s muted false
-                      (string_of_int percent  /*RT-TODO concat*/ +  "{}sed") ])
-           /*RT-TODO append*/ + (match s.cached_percent /*RT-TODO with*/
-              None => Vec::new()
-              Some cached =>
+                 /*RT-TODO concat*/ +  " tokens") ],
+               }
+           /*RT-TODO append*/ + (match s.percent {
+              None => Vec::new(),
+              Some(percent) =>
+                  [ sidebar_line ?color , (width - 5) width s muted false
+                      (string_of_int percent  /*RT-TODO concat*/ +  "{}sed") ]),
+           }
+           /*RT-TODO append*/ + (match s.cached_percent {
+              None => Vec::new(),
+              Some(cached) =>
                   let percent =
-                    if s.cold_start { /*RT-TODO if-then*/ 0.0
-                    } else { /*RT-TODO else*/
-                      crate::option::value (float_of_string_opt cached)
-                        /*RT-TODO label*/ default: 0.0
+                    if s.cold_start { 0.0
+                    } else {
+                      crate::option::value((float_of_string_opt cached))
+                        , 0.0
                   ;
-                  [ sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s
+                  [ sidebar_line ?color , (width - 5) width s
                       (cache_percent_color s percent) false
-                      (if s.cold_start { /*RT-TODO if-then*/ "cold start \u{00b7} 0{}ached"
-                       } else { /*RT-TODO else*/ cached  /*RT-TODO concat*/ +  "{}ached") ]))
-    /*RT-TODO append*/ + (match s.usage_detail /*RT-TODO with*/
-       None => Vec::new()
-       Some d =>
+                      (if s.cold_start { "cold start \u{00b7} 0{}ached"
+                       } else { cached  /*RT-TODO concat*/ +  "{}ached") ])),
+           },
+    }
+    /*RT-TODO append*/ + (match s.usage_detail {
+       None => Vec::new(),
+       Some(d) =>
            // activity counts (user 2026-12-31), Kilo layout:
 // one muted row under cached, wrapping at the
 // painted inner width on a narrow sidebar
            let line =
-             crate::printf::sprintf "{} {} \u{00b7} {} {} \u{00b7} {} {} \u{00b7} {} {}"
-               (group_thousands d.u_thoughts) (crate::i18n::tr "thoughts")
-               (group_thousands d.u_tools) (crate::i18n::tr "tools")
-               (group_thousands d.u_edits) (crate::i18n::tr "edits")
-               (group_thousands d.u_turns) (crate::i18n::tr "turns")
+             crate::printf::sprintf("{} {} \u{00b7} {} {} \u{00b7} {} {} \u{00b7} {} {}")
+               (group_thousands d.u_thoughts) (crate::i18n::tr("thoughts"))
+               (group_thousands d.u_tools) (crate::i18n::tr("tools"))
+               (group_thousands d.u_edits) (crate::i18n::tr("edits"))
+               (group_thousands d.u_turns) (crate::i18n::tr("turns"))
            ;
            crate::list::map
              (|row|
-               sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s muted
+               sidebar_line ?color , (width - 5) width s muted
                  false row)
-             (wrap (max 1 (width - 5)) line))
-    /*RT-TODO append*/ + (match s.session_id /*RT-TODO with*/
-       None | Some "" => Vec::new()
-       Some session_id =>
+             (wrap (max 1 (width - 5)) line)),
+    }
+    /*RT-TODO append*/ + (match s.session_id {
+       None | Some "" => Vec::new(),
+       Some(session_id) =>
            // full session id, never truncated away: wraps
 // (hard-splits) at the inner width when narrow
            crate::list::map
              (|row|
-               sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s muted
+               sidebar_line ?color , (width - 5) width s muted
                  false row)
-             (wrap (max 1 (width - 5)) session_id))
-    /*RT-TODO append*/ + (if spent { /*RT-TODO if-then*/
+             (wrap (max 1 (width - 5)) session_id)),
+    }
+    /*RT-TODO append*/ + (if spent {
          [
-           sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s muted false
-             (money s.cost  /*RT-TODO concat*/ +  " spent");
+           sidebar_line ?color , (width - 5) width s muted false
+             (money s.cost  /*RT-TODO concat*/ +  " spent"),
          ]
-         /*RT-TODO append*/ + (if crate::float::is_finite s.subagent_cost && s.subagent_cost > 0.0 { /*RT-TODO if-then*/
+         /*RT-TODO append*/ + (if crate::float::is_finite(s.subagent_cost) && s.subagent_cost > 0.0 {
               [
-                sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s muted false
-                  (money s.subagent_cost  /*RT-TODO concat*/ +  " subagents");
+                sidebar_line ?color , (width - 5) width s muted false
+                  (money s.subagent_cost  /*RT-TODO concat*/ +  " subagents"),
               ]
-            } else { /*RT-TODO else*/ Vec::new())
-       } else { /*RT-TODO else*/ Vec::new())
+            } else { Vec::new())
+       } else { Vec::new())
 }
 
 
+}}}}}
 pub fn usage_num<T0>(value: T0) {
- crate::tui_util::grouped_float value
+ crate::tui_util::grouped_float(value)
 }
 
 
 pub fn cache_rate_percent<T0, T1, T2>(input: T0, cache_read: T1, cache_write: T2) {
   let denom = input + cache_read + cache_write ;
-  if denom <= 0.0 || !(crate::float::is_finite denom) { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/ Some (cache_read / denom * 100.0)
+  if denom <= 0.0 || !(crate::float::is_finite(denom)) { None
+  } else { Some(cache_read / denom * 100.0)
 }
 
 
+}
 pub fn usage_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
-  match s.usage_detail /*RT-TODO with*/
-  None => Vec::new()
-  Some d =>
+  match s.usage_detail {
+  None => Vec::new(),
+  Some(d) =>
       let muted = s.theme.text_muted ;
       let inner = width - 5 ;
       let row text =
@@ -647,85 +666,87 @@ pub fn usage_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
       // Cache rate rows share the Context cached band colors
 // (user 2026-12-31)
       let cache_rate_row prefix input cache_read cache_write =
-        match cache_rate_percent input cache_read cache_write /*RT-TODO with*/
-        None => Vec::new()
-        Some percent =>
+        match cache_rate_percent input cache_read cache_write {
+        None => Vec::new(),
+        Some(percent) =>
             [
               sidebar_line ?color inner width s
                 (cache_percent_color s percent) false
-                (prefix  /*RT-TODO concat*/ +  crate::printf::sprintf "{}%" percent);
-            ]
+                (prefix  /*RT-TODO concat*/ +  crate::printf::sprintf("{}%", percent)),
+            ],
+        }
       ;
       let header =
         sidebar_header ?color inner width s
           ([
-             ((if s.usage_open { /*RT-TODO if-then*/ "\u{25bc}" } else { /*RT-TODO else*/ "\u{25b6}")  /*RT-TODO concat*/ +  " ",
-              s.theme.text_base, false);
-             (crate::i18n::tr "Token usage", s.theme.text_base, true);
+             ((if s.usage_open { "\u{25bc}" } else { "\u{25b6}")  /*RT-TODO concat*/ +  " ",
+              s.theme.text_base, false),
+             (crate::i18n::tr("Token usage"), s.theme.text_base, true),
            ]
-           /*RT-TODO append*/ + (if s.usage_open { /*RT-TODO if-then*/ Vec::new()
-             } else { /*RT-TODO else*/
+           /*RT-TODO append*/ + (if s.usage_open { Vec::new()
+             } else {
                [
-                 ( crate::printf::sprintf " ({} \u{00b7} {})"
+                 ( crate::printf::sprintf(" ({} \u{00b7} {})")
                      (usage_num
                         (d.u_input + d.u_output + d.u_reasoning
                        + d.u_cache_read + d.u_cache_write))
-                     (crate::token_price::format_totals d.u_costs),
-                   muted, false );
+                     (crate::token_price::format_totals(d.u_costs)),
+                   muted, false ),
                ]))
       ;
-      if !s.usage_open { /*RT-TODO if-then*/ [ header ]
-      } else { /*RT-TODO else*/
-        [ header;
-          row ("Input "  /*RT-TODO concat*/ +  usage_num d.u_input);
-          row ("Output "  /*RT-TODO concat*/ +  usage_num d.u_output);
-          row ("Reasoning "  /*RT-TODO concat*/ +  usage_num d.u_reasoning);
-          row ("Cache read "  /*RT-TODO concat*/ +  usage_num d.u_cache_read);
+      if !s.usage_open { [ header ]
+      } else {
+        [ header,
+          row ("Input "  /*RT-TODO concat*/ +  usage_num d.u_input),
+          row ("Output "  /*RT-TODO concat*/ +  usage_num d.u_output),
+          row ("Reasoning "  /*RT-TODO concat*/ +  usage_num d.u_reasoning),
+          row ("Cache read "  /*RT-TODO concat*/ +  usage_num d.u_cache_read),
           row ("Cache write "  /*RT-TODO concat*/ +  usage_num d.u_cache_write) ]
-        /*RT-TODO append*/ + cache_rate_row "Cache rate " /*RT-TODO label*/ input: d.u_input
-            /*RT-TODO label*/ cache_read: d.u_cache_read
-            /*RT-TODO label*/ cache_write: d.u_cache_write
-        /*RT-TODO append*/ + [ row ("Cost "  /*RT-TODO concat*/ +  crate::token_price::format_totals d.u_costs) ]
-        /*RT-TODO append*/ + (if d.u_models = Vec::new() { /*RT-TODO if-then*/ Vec::new()
-           } else { /*RT-TODO else*/
+        /*RT-TODO append*/ + cache_rate_row "Cache rate " , d.u_input
+            , d.u_cache_read
+            , d.u_cache_write
+        /*RT-TODO append*/ + [ row ("Cost "  /*RT-TODO concat*/ +  crate::token_price::format_totals(d.u_costs)) ]
+        /*RT-TODO append*/ + (if d.u_models = Vec::new() { Vec::new()
+           } else {
              sidebar_line ?color inner width s s.theme.text_base
                true "Models"
              /*RT-TODO cons*/ :: crate::list::concat_map
                   (|m, :, usage_model|
                     [
                       sidebar_line ?color inner width s
-                        s.theme.text_base false m.model_name;
+                        s.theme.text_base false m.model_name,
                       row
-                        (crate::printf::sprintf "  Steps {} \u{00b7} Cost {}"
+                        (crate::printf::sprintf("  Steps {} \u{00b7} Cost {}")
                            m.steps
-                             (crate::token_price::format_money m.model_currency
-                                m.model_cost));
+                             (crate::token_price::format_money(m.model_currency)
+                                m.model_cost)),
                       row
-                        (crate::printf::sprintf "  In {} \u{00b7} Out {}"
+                        (crate::printf::sprintf("  In {} \u{00b7} Out {}")
                            (usage_num m.m_input)
-                           (usage_num m.m_output));
+                           (usage_num m.m_output)),
                       row
-                        (crate::printf::sprintf "  Reason {} \u{00b7} Cache {}"
+                        (crate::printf::sprintf("  Reason {} \u{00b7} Cache {}")
                            (usage_num m.m_reasoning)
                            (usage_num
-                              (m.m_cache_read + m.m_cache_write)));
+                              (m.m_cache_read + m.m_cache_write))),
                     ]
                     /*RT-TODO append*/ + cache_rate_row "  Cache rate "
-                        /*RT-TODO label*/ input: m.m_input
-                        /*RT-TODO label*/ cache_read: m.m_cache_read
-                        /*RT-TODO label*/ cache_write: m.m_cache_write)
+                        , m.m_input
+                        , m.m_cache_read
+                        , m.m_cache_write)
                   d.u_models)
 
 // Local wall-clock label for a compaction entry; the copy
 // text carries the full date so a pasted summary stays
 // identifiable outside the session.
-}
+}}
 
 
+}}}}
 pub fn compaction_time_label<T0>(ms: T0) {
-  let tm = crate::unix::localtime (crate::int64::to_float ms / 1000.0) ;
-  crate::printf::sprintf "{}-{}-{} {}:{}" (tm.crate::unix::tm_year + 1900)
-    (tm.crate::unix::tm_mon + 1) tm.crate::unix::tm_mday tm.crate::unix::tm_hour tm.crate::unix::tm_min
+  let tm = crate::unix::localtime((crate::int64::to_float(ms) / 1000.0)) ;
+  crate::printf::sprintf("{}-{}-{} {}:{}", (tm.crate::unix::tm_year + 1900))
+    (tm.crate::unix::tm_mon + 1) tm.crate::unix::tm_mday(tm.crate)::unix::tm_hour tm.crate::unix::tm_min
 }
 
 
@@ -742,110 +763,113 @@ pub fn compaction_copy_text<T0>(title: T0, entry: compaction_entry) {
 
 
 pub fn compaction_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
-  match s.usage_detail /*RT-TODO with*/
-  Some { u_compactions:  (_ /*RT-TODO cons*/ :: _ as entries); _ } =>
+  match s.usage_detail {
+  Some { u_compactions:  (_ /*RT-TODO cons*/ :: _ as entries), _ } =>
       let muted = s.theme.text_muted ;
       let inner = width - 5 ;
       let header =
         sidebar_header ?color inner width s
           ([
-             ((if s.compaction_open { /*RT-TODO if-then*/ "\u{25bc}" } else { /*RT-TODO else*/ "\u{25b6}")
-               /*RT-TODO concat*/ +  " ", s.theme.text_base, false);
-             (crate::i18n::tr "Compaction", s.theme.text_base, true);
+             ((if s.compaction_open { "\u{25bc}" } else { "\u{25b6}")
+               /*RT-TODO concat*/ +  " ", s.theme.text_base, false),
+             (crate::i18n::tr("Compaction"), s.theme.text_base, true),
            ]
-           /*RT-TODO append*/ + (if s.compaction_open { /*RT-TODO if-then*/ Vec::new()
-              } else { /*RT-TODO else*/
+           /*RT-TODO append*/ + (if s.compaction_open { Vec::new()
+              } else {
                 [
-                  ( crate::printf::sprintf " ({})" (crate::list::length entries),
-                    muted, false );
+                  ( crate::printf::sprintf(" ({})", (crate::list::length(entries))),
+                    muted, false ),
                 ]))
       ;
-      if !s.compaction_open { /*RT-TODO if-then*/ [ header ]
-      } else { /*RT-TODO else*/
+      if !s.compaction_open { [ header ]
+      } else {
         header
         /*RT-TODO cons*/ :: crate::list::concat_map
              (|entry, :, compaction_entry|
                let glyph =
-                 if s.compaction_copied = Some entry.comp_id { /*RT-TODO if-then*/
+                 if s.compaction_copied == Some entry.comp_id {
                    "\u{2713}"
-                 } else { /*RT-TODO else*/ "\u{29c9}"
+                 } else { "\u{29c9}"
                ;
                [
                  sidebar_line ?color inner width s
                    s.theme.text_base false
                    (glyph  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  s.title  /*RT-TODO concat*/ +  " \u{00b7} "
-                    /*RT-TODO concat*/ +  compaction_time_label entry.comp_time_ms);
+                    /*RT-TODO concat*/ +  compaction_time_label entry.comp_time_ms),
                  sidebar_line ?color inner width s muted false
-                   (crate::printf::sprintf "  {} in \u{00b7} {} out"
-                      (crate::tui_util::locale_number entry.comp_input)
-                      (crate::tui_util::locale_number entry.comp_output));
+                   (crate::printf::sprintf("  {} in \u{00b7} {} out")
+                      (crate::tui_util::locale_number(entry.comp_input))
+                      (crate::tui_util::locale_number(entry.comp_output))),
                ])
-             entries
-  _: > Vec::new()
-}
+             entries,
+  _ => Vec::new(),
+}}
 
 
+}}}}
 pub fn limit_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
   // sidebar/limit.tsx: the row shows whenever a limit applies;
 // formatDollars renders NaN/infinity as $NaN/$∞
-  match s.limit_left /*RT-TODO with*/
-  Some left =>
+  match s.limit_left {
+  Some(left) =>
       let fg =
-        if s.limit_danger { /*RT-TODO if-then*/ s.theme.text_feedback_error.base
-        } else { /*RT-TODO else*/ s.theme.text_muted
+        if s.limit_danger { s.theme.text_feedback_error.base
+        } else { s.theme.text_muted
       ;
       [
-        sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s
-          s.theme.text_base true "Limit";
-        sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s fg false
-          (crate::tui_util::format_dollars left  /*RT-TODO concat*/ +  " remaining");
-      ]
-  _: > Vec::new()
+        sidebar_line ?color , (width - 5) width s
+          s.theme.text_base true "Limit",
+        sidebar_line ?color , (width - 5) width s fg false
+          (crate::tui_util::format_dollars(left)  /*RT-TODO concat*/ +  " remaining"),
+      ],
+  _ => Vec::new(),
+}}
+
+
 }
-
-
 pub fn mcp_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
-  let list = s.mcp ;
-  if list = Vec::new() { /*RT-TODO if-then*/ Vec::new()
-  } else { /*RT-TODO else*/
-    let many = crate::list::length list > 2 ;
+  let list_ = s.mcp ;
+  if list_ == Vec::new() { Vec::new()
+  } else {
+    let many = crate::list::length(list_) > 2 ;
     let on =
-      crate::list::length (crate::list::filter (|m| m.status = Connected) list)
+      crate::list::length((crate::list::filter((|m| m.status = Connected), list_)))
     ;
     let bad =
       crate::list::length
         (crate::list::filter
            (|m| m.status = Failed || m.status = Needs_auth)
-           list)
+           list_)
     ;
     let header =
-      (if many { /*RT-TODO if-then*/
-         [ ((if s.mcp_open { /*RT-TODO if-then*/ "▼" } else { /*RT-TODO else*/ "▶")  /*RT-TODO concat*/ +  " ", s.theme.text_base, false) ]
-       } else { /*RT-TODO else*/ Vec::new())
+      (if many {
+         [ ((if s.mcp_open { "▼" } else { "▶")  /*RT-TODO concat*/ +  " ", s.theme.text_base, false) ]
+       } else { Vec::new())
       /*RT-TODO append*/ + [ ("MCP", s.theme.text_base, true) ]
-      /*RT-TODO append*/ + (if !s.mcp_open { /*RT-TODO if-then*/
+      /*RT-TODO append*/ + (if !s.mcp_open {
            [
-             ( crate::printf::sprintf " ({} active{})" on
-                 (if bad > 0 { /*RT-TODO if-then*/
-                    crate::printf::sprintf ", {} error{}" bad
-                      (if bad > 1 { /*RT-TODO if-then*/ "s" } else { /*RT-TODO else*/ "")
-                  } else { /*RT-TODO else*/ ""),
+             ( crate::printf::sprintf(" ({} active{})", on)
+                 (if bad > 0 {
+                    crate::printf::sprintf(", {} error{}", bad)
+                      (if bad > 1 { "s" } else { "")
+                  } else { ""),
                s.theme.text_muted,
-               false );
+               false ),
            ]
-         } else { /*RT-TODO else*/ Vec::new())
+         } else { Vec::new())
     ;
     let rows =
-      if many && !s.mcp_open { /*RT-TODO if-then*/ Vec::new()
-      } else { /*RT-TODO else*/
+      if many && !s.mcp_open { Vec::new()
+      } else {
         crate::list::map
           (|m|
             let dot =
-              match m.status /*RT-TODO with*/
-              Connected => s.theme.text_feedback_success.base
-              Failed => s.theme.text_feedback_error.base
-              Needs_auth => s.theme.text_feedback_warning.base
-              Disabled | Pending_mcp | Other_mcp _ => s.theme.text_muted
+              match m.status {
+              Connected => s.theme.text_feedback_success.base,
+              Failed => s.theme.text_feedback_error.base,
+              Needs_auth => s.theme.text_feedback_warning.base,
+              Disabled | Pending_mcp | Other_mcp _ => s.theme.text_muted,
+              }
             ;
             let label = mcp_status_label m.status ;
             let inner = max 0 (width - 5) ;
@@ -854,15 +878,15 @@ pub fn mcp_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
             let gap = max 1 (inner - 2 - text_width name - text_width label) ;
             let bg = s.theme.background_raised_base ;
             styled ?color s bg "  "
-             /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: dot bg "•"
+             /*RT-TODO concat*/ +  styled ?color s , dot bg "•"
              /*RT-TODO concat*/ +  styled ?color s bg " "
-             /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: s.theme.text_base bg /*RT-TODO label*/ bold: true name
-             /*RT-TODO concat*/ +  styled ?color s bg (crate::string::make gap ' ')
+             /*RT-TODO concat*/ +  styled ?color s , s.theme.text_base bg , true name
+             /*RT-TODO concat*/ +  styled ?color s bg (crate::string::make(gap, ' '))
              /*RT-TODO concat*/ +  styled ?color s
-                /*RT-TODO label*/ fg: 
-                  (if m.status = Failed { /*RT-TODO if-then*/
+                , 
+                  (if m.status = Failed {
                      s.theme.text_feedback_error.base
-                   } else { /*RT-TODO else*/ s.theme.text_muted)
+                   } else { s.theme.text_muted)
                 bg label
              /*RT-TODO concat*/ +  styled ?color s bg
                 (crate::string::make
@@ -870,70 +894,73 @@ pub fn mcp_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
                       (width - 4 - text_width name - gap
                      - text_width label))
                    ' '))
-          list
+          list_
     ;
-    sidebar_header ?color /*RT-TODO label*/ inner: (width - 5) width s header /*RT-TODO cons*/ :: rows
+    sidebar_header ?color , (width - 5) width s header /*RT-TODO cons*/ :: rows
 }
 
 
+}}}}}}}}
 pub fn todo_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
-  let list = s.todos ;
-  if list = Vec::new() { /*RT-TODO if-then*/ Vec::new()
-  } else { /*RT-TODO else*/
-    let many = crate::list::length list > 2 ;
+  let list_ = s.todos ;
+  if list_ == Vec::new() { Vec::new()
+  } else {
+    let many = crate::list::length(list_) > 2 ;
     let remaining =
       crate::list::length
         (crate::list::filter
            (|t, :, todo| t.status = Pending || t.status = In_progress)
-           list)
+           list_)
     ;
     let header =
-      (if many { /*RT-TODO if-then*/
-         [ ((if s.todo_open { /*RT-TODO if-then*/ "▼" } else { /*RT-TODO else*/ "▶")  /*RT-TODO concat*/ +  " ", s.theme.text_base, false) ]
-       } else { /*RT-TODO else*/ Vec::new())
+      (if many {
+         [ ((if s.todo_open { "▼" } else { "▶")  /*RT-TODO concat*/ +  " ", s.theme.text_base, false) ]
+       } else { Vec::new())
       /*RT-TODO append*/ + [ ("Todo", s.theme.text_base, true) ]
-      /*RT-TODO append*/ + (if many && !s.todo_open { /*RT-TODO if-then*/
+      /*RT-TODO append*/ + (if many && !s.todo_open {
            [
-             ( crate::printf::sprintf " ({} remaining)" remaining,
+             ( crate::printf::sprintf(" ({} remaining)", remaining),
                s.theme.text_muted,
-               false );
+               false ),
            ]
-         } else { /*RT-TODO else*/ Vec::new())
+         } else { Vec::new())
     ;
     let rows =
-      if many && !s.todo_open { /*RT-TODO if-then*/ Vec::new()
-      } else { /*RT-TODO else*/
+      if many && !s.todo_open { Vec::new()
+      } else {
         crate::list::concat_map
           (|t, :, todo|
             let fg =
-              match t.status /*RT-TODO with*/
-              In_progress => s.theme.text_feedback_warning.base
-              Cancelled => s.theme.text_faint
-              Pending | Completed => s.theme.text_muted
+              match t.status {
+              In_progress => s.theme.text_feedback_warning.base,
+              Cancelled => s.theme.text_faint,
+              Pending | Completed => s.theme.text_muted,
+              }
             ;
             // marker + space take 4 of the width-5 inner row;
 // wrapping wider would truncate content away
             let inner = max 0 (width - 5 - 4) ;
             wrap inner t.content
-            |> crate::list::mapi (|i, line|
-                   sidebar_line ?color /*RT-TODO label*/ inner: (width - 5) width s fg false
-                     /*RT-TODO label*/ strike_from: 
-                       (if t.status = Cancelled { /*RT-TODO if-then*/ 4 } else { /*RT-TODO else*/ -1)
-                     ((if i = 0 { /*RT-TODO if-then*/ todo_marker t.status  /*RT-TODO concat*/ +  " "
-                       } else { /*RT-TODO else*/ "    ")
+            |> crate::list::mapi((|i, line|)
+                   sidebar_line ?color , (width - 5) width s fg false
+                     , 
+                       (if t.status = Cancelled { 4 } else { -1)
+                     ((if i = 0 { todo_marker t.status  /*RT-TODO concat*/ +  " "
+                       } else { "    ")
                        /*RT-TODO concat*/ +  line)))
-          list
+          list_
     ;
-    sidebar_header ?color /*RT-TODO label*/ inner: (width - 5) width s header /*RT-TODO cons*/ :: rows
+    sidebar_header ?color , (width - 5) width s header /*RT-TODO cons*/ :: rows
 }
 
 
+}}}}}}}
 pub fn host_level_color<T0>(s: T0) {
- match /*RT-TODO function*/
-  Host_ok => s.theme.text_feedback_success.base
-  Host_warn => s.theme.text_feedback_warning.base
-  Host_bad => s.theme.text_feedback_error.base
-  Host_muted => s.theme.text_muted
-  Host_base => s.theme.text_base
-}
+ match arg0 {
+  Host_ok => s.theme.text_feedback_success.base,
+  Host_warn => s.theme.text_feedback_warning.base,
+  Host_bad => s.theme.text_feedback_error.base,
+  Host_muted => s.theme.text_muted,
+  Host_base => s.theme.text_base,
+}}
 

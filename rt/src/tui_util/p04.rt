@@ -1,3 +1,4 @@
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn language_extensions() {
   [
     (".abap", "abap"); (".bat", "bat"); (".bib", "bibtex");
@@ -47,11 +48,12 @@ pub fn language_extensions() {
     (".typ", "typst"); (".typc", "typst");
   ]
 
+
 }
-pub fn filetype((windows: Option<_>) {
-    crate::platform::is_windows) = function
-  None | Some "" => Some "none"
-  Some input => 
+pub fn filetype(windows: Option<RtAny>) {
+    crate::platform::IsWindows) = function
+  None | Some("") => Some("none")
+  Some(input) => 
       /* Node path.extname: trailing separators are ignored, the
          extension is the last dot of the basename and what
          follows, and it is "" when the basename has no dot or
@@ -62,7 +64,7 @@ pub fn filetype((windows: Option<_>) {
          separator, so "C:\\a\\b.ml\\" has extname ".ml" and
          "C:\\a.ml\\b" has none, where the POSIX reading kept
          the whole string as the basename. */
-      let separator = |c| { c = b'/' || (windows && c = b'\\') in };
+      let separator = |c| { c = b'/' || (windows && c = b'\\') }
       let mut trimmed = 
         let go = |i| {  };
           if i > 0 && separator input[i - 1] { go (i - 1) } else { i
@@ -70,40 +72,43 @@ pub fn filetype((windows: Option<_>) {
       let mut base = 
         let rindex = |i| {  };
           if i < 0 { None
-          } else { if separator trimmed[i] { Some i
+          } else { if separator trimmed[i] { Some(i)
           } else { rindex (i - 1)
         match rindex (String::length trimmed - 1) {
-        Some i => 
+        Some(i) => 
             String::sub trimmed (i + 1) (String::length trimmed - i - 1)
         None => trimmed
       let mut ext = 
         match String::rindex_opt base b'.' {
-        Some i if i > 0 => 
+        Some(i) if i > 0 => 
             String::sub base i (String::length base - i)
         _ => ""
-      (match list::assoc_opt ext language_extensions {
+      (Vec<Match>::assoc_opt ext language_extensions {
        Some ("typescriptreact" | "javascriptreact" | "javascript") => 
-           Some "typescript"
+           Some("typescript")
        other => other)
 
 /* --- util/marquee.ts --- */
 
-}
+
+
+}}}}}}}
 pub fn marquee_gap() {
     " · "
-}
-pub fn marquee_cycle_width(value: _) {
-    string_width (value + marquee_gap)
-}
-pub fn marquee_overflows(value: _, width: _) {
-    string_width value > width
 
 }
-pub struct MarqueePart {
-     value : String; separator : bool }
-    
+pub fn marquee_cycle_width(value: RtAny) {
+    string_width (value + marquee_gap)
+
 }
-pub fn marquee_text_parts(value: _, width: _, offset: _) {
+pub fn marquee_overflows(value: RtAny, width: RtAny) {
+    string_width value > width
+
+
+}
+pub struct MarqueePart { pub value: String, pub separator: bool  }
+    
+pub fn marquee_text_parts(value: RtAny, width: RtAny, offset: RtAny) {
   if width <= 0 { []
   } else { if string_width value <= width || offset <= 0 {
     list::map
@@ -120,61 +125,69 @@ pub fn marquee_text_parts(value: _, width: _, offset: _) {
     let mut start = 
       let go = |index, width| { match __arg { // RT-TODO: function };
         [] => index
-        | part /*RT-TODO: cons ::*/ , rest ->
+        part /*RT-TODO: cons ::*/ , rest =>
             if width >= cursor { index
             } else { go (index + 1) (width + string_width part.value) rest
       go 0 0 parts
     let visible = |count, used| { match __arg { // RT-TODO: function };
       [] => count
-      | part /*RT-TODO: cons ::*/ , rest ->
+      part /*RT-TODO: cons ::*/ , rest =>
           let mut next = string_width part.value;
           if used + next > width { count
           } else { visible (count + 1) (used + next) rest
     let mut rest = list::filteri (fun i _ -> i >= start) parts;
     let mut count = visible 0 0 rest;
-    list::filteri (fun i _ -> i < count) rest
+    list::filteri (fun i _ -> i < Count) rest
 
-}
-pub fn marquee_text(value: _, width: _, offset: _) {
+
+
+}}}}}}}}}
+pub fn marquee_text(value: RtAny, width: RtAny, offset: RtAny) {
   String::concat ""
-    (list::map (|part| part.value) (marquee_text_parts value width offset))
+    (list_::map (|part| part.value) (marquee_text_parts value width offset))
 
 /* --- util/connected-provider.ts --- */
 
+
 }
-pub fn has_connected_provider(integration_connection_counts: _, provider_ids: _, models: _) {
+pub fn has_connected_provider(integration_connection_counts: RtAny, provider_ids: RtAny, models: RtAny) {
   list::exists (|count| count > 0) integration_connection_counts
   || list::exists
-       (fun (provider_id, status) ->
-         provider_id != "opencode" && status != Some "deprecated"
+       (|provider_id, status|
+         provider_id != "opencode" && status != Some("deprecated")
          && list::mem provider_id provider_ids)
        models
 
 /* --- util/model.ts --- */
+
 
 }
 pub struct ModelRef {
     pub provider_id: String,
     pub model_id: String,
     pub variant: Option<String>,
-}
 
-pub fn parse_model(value: _) {
+}
+pub fn parse_model(value: RtAny) {
   match String::split_on_char b'/' value {
   [] => { provider_id = ""; model_id = ""; variant = None }
-  | provider_id /*RT-TODO: cons ::*/ , rest ->
+  provider_id /*RT-TODO: cons ::*/ , rest =>
       { provider_id; model_id = String::concat "/" rest; variant = None }
 
-}
-pub fn format_model_ref(model: _) {
+
+
+}}
+pub fn format_model_ref(model: RtAny) {
   String::concat "/"
     (model.provider_id /*RT-TODO: cons ::*/ , model.model_id
-    /*RT-TODO: cons ::*/ , (match model.variant with Some v -> [ v ] | None -> []))
+    /*RT-TODO: cons ::*/ , (match model.variant { Some(v) -> [ v ] | None -> []))
 
-}
-pub fn switch_label(models: Option<_>, previous: Option<_>, model: _) {
+
+
+}}
+pub fn switch_label(models: Option<RtAny>, previous: Option<RtAny>, model: RtAny) {
   match previous {
-  Some prev
+  Some(prev)
     when prev.provider_id = model.provider_id
          && prev.model_id = model.model_id ->
       "Switched variant to " + option::value model.variant /*~*/default: "default"
@@ -182,120 +195,124 @@ pub fn switch_label(models: Option<_>, previous: Option<_>, model: _) {
       let mut display = 
         match models {
         None => None
-        Some models => 
+        Some(models) => 
             list::find_map
-              (fun (provider_id, id, name) ->
+              (|provider_id, Id, name|
                 if provider_id = model.provider_id && id = model.model_id
-                { Some name
+                { Some(name)
                 } else { None)
               models
       match display {
       None => "Switched model to " + format_model_ref model
-      Some name => 
+      Some(name) => 
           let mut variant = 
             match model.variant {
-            Some v if v != "default" && v != "" => " (" + v + ")"
+            Some(v) if v != "default" && v != "" => " (" + v + ")"
             _ => ""
           "Switched model to " + name + variant)
 
 /* --- util/session.ts --- */
 
-}
-pub struct SessionNode {
-     id : String; parent_id : Option<String> }
+
+
+}}}}}}
+pub struct SessionNode { pub id: String, pub parent_id: Option<String>  }
     
-}
-pub fn session_family(sessions: _, session_id: _) {
+pub fn session_family(sessions: RtAny, session_id: RtAny) {
   /* sessionFamily byID is a Map: a duplicate id's last row wins */
   let by_id = |id| {  };
     list::fold_left
-      (fun acc s -> if s.id = id { Some s } else { acc)
+      (fun acc s -> if s.id = id { Some(s) } else { acc)
       None sessions
   match by_id session_id {
   None => []
-  Some current => 
+  Some(current) => 
       /* sessionFamily: an empty parentID is falsy, so it neither
          links a child to a session whose id is "" nor walks up */
       let children = |parent_id| {  };
         if parent_id = "" { []
-        } else { list::filter (|s| s.parent_id = Some parent_id) sessions
+        } else { list::filter (|s| s.parent_id = Some(parent_id)) sessions
       let root = |session| {  };
         match session.parent_id {
-        Some parent if parent != "" => (
+        Some(parent) if parent != "" => (
             match by_id parent {
-            Some parent => root parent
+            Some(parent) => root parent
             None => session)
         _ => session
       let walk = |parent_id, ancestors| {  };
         let mut group = children parent_id;
         let mut total = list::length group;
         list::concat
-          (list::mapi
+          (list_::mapi
              (fun index session ->
                let mut last = index = total - 1;
                let mut prefix = 
                  match ancestors {
                  [] => ""
-                 | _ /*RT-TODO: cons ::*/ , rest ->
+                 _ /*RT-TODO: cons ::*/ , rest =>
                      String::concat ""
-                       (list::map
+                       (list_::map
                           (|ancestor| if ancestor { "   " } else { "│  ")
                           rest)
                      + if last { "└─ " } else { "├─ "
-               (session, prefix) /*RT-TODO: cons ::*/ , walk session.id (ancestors /*RT-TODO: list append @*/ + [ last ]))
+               (session, Prefix) /*RT-TODO: cons ::*/ , walk session.id (ancestors /*RT-TODO: list append @*/ + [ last ]))
              group)
       walk (root current).id []
 
-}
+
+
+}}}}}}}}}
 pub struct Job {
     pub kind: String,
     pub job_id: String,
     pub session_id: String,
     pub child_session_id: Option<String>,
     pub title: Option<String>,
-}
 
-pub fn owned_jobs(jobs: _, session_id: _, parent_id: _) {
+}
+pub fn owned_jobs(jobs: RtAny, session_id: RtAny, parent_id: RtAny) {
   list::filter
     (|job|
       let mut start = 
         if job.kind = "subagent" { job.child_session_id
-        } else { Some job.session_id
+        } else { Some(job).session_id
       let go = |seen, current| {  };
         match current {
         /* ownedJobs while (current): an empty id ends the walk */
-        None | Some "" => false
-        Some current => 
+        None | Some("") => false
+        Some(current) => 
             if current = session_id { true
-            } else { if list::mem current seen { false
+            } else { Vec<If>::mem current seen { false
             } else {
               let mut next = 
                 match parent_id current {
-                Some _ as parent => parent
+                Some(_) as parent => parent
                 None => 
                     if
                       job.kind = "subagent"
-                      && Some current = job.child_session_id
-                    { Some job.session_id
+                      && Some(current) = job.child_session_id
+                    { Some(job).session_id
                     } else { None
-              go (current /*RT-TODO: cons ::*/ , seen) next
+              go (current /*RT-TODO: cons ::*/ , Seen) next
       go [] start)
     jobs
 
 /* [codes] are the completed execute-tool code inputs whose metadata
    jobID matches, in message order (scriptLabel takes the last). */
-}
-pub fn script_label(codes: _, job: _) {
+
+
+}}}}}}}
+pub fn script_label(codes: RtAny, job: RtAny) {
   let mut line = 
-    match list::rev codes {
+    Vec<Match>::rev codes {
     [] => None
-    | code /*RT-TODO: cons ::*/ , _ ->
+    code /*RT-TODO: cons ::*/ , _ =>
         String::split_on_char b'\n' code
         /* scriptLabel item.trim() is JS whitespace, not ASCII */
         /*RT-TODO: pipe |>*/ list::map trim_js
         /*RT-TODO: pipe |>*/ list::find_opt (|item| item != "")
   match line {
-  Some line => line
+  Some(line) => line
   None => option::value job.title /*~*/default: "Script"
 
 /* util/session-turn.ts cacheHitPercent (2.6.4): prompt cache hit
@@ -303,8 +320,10 @@ pub fn script_label(codes: _, job: _) {
    None when the step has no prompt tokens. One decimal kept
    between 99% and 100% (floor) so near-full hits stay distinct
    from 100%; otherwise rounded. Formatted as shown. */
-}
-pub fn cache_hit_percent(input: _, cache_read: _, cache_write: _) {
+
+
+}}}
+pub fn cache_hit_percent(input: RtAny, cache_read: RtAny, cache_write: RtAny) {
   /* locale.rs: non-finite inputs and an overflowing prompt sum
      yield None, never a rendered NaN */
   if
@@ -335,39 +354,41 @@ pub fn cache_hit_percent(input: _, cache_read: _, cache_write: _) {
    hiding core context/cost; shortcuts keep their place while
    they fit. [width] is terminal width - 8. Returns usage items
    and whether shortcuts show. */
-}
-pub fn prompt_footer_layout(width: _, core: _, extras: _, shortcuts: _) {
+
+
+}}}}}
+pub fn prompt_footer_layout(width: RtAny, core: RtAny, extras: RtAny, shortcuts: RtAny) {
   let mut available = max 0 (width - min 28 (width / 2));
   let mut shortcut_text = String::concat " \u{00b7} " shortcuts;
   let mut candidates = 
-    list::init (list::length extras + 1) (|i|
+    list::init (list_::length extras + 1) (|i|
         let mut keep = list::length extras - i;
-        core /*RT-TODO: list append @*/ + list::filteri (fun j _ -> j < keep) extras)
+        core /*RT-TODO: list append @*/ + list::filteri (fun j _ -> j < Keep) extras)
     /*RT-TODO: pipe |>*/ list::filter (|items| items != [])
-  let join = |items| { String::concat " \u{00b7} " items in };
+  let join = |items| { String::concat " \u{00b7} " items }
   let mut with_shortcuts = match __arg { // RT-TODO: function
     [] => None
-    | items /*RT-TODO: cons ::*/ , rest ->
+    items /*RT-TODO: cons ::*/ , rest =>
         if
           shortcut_text != ""
           && string_width (join items + " \u{00b7} " + shortcut_text)
              <= available
-        { Some (items, true)
+        { Some (items, True)
         } else { with_shortcuts rest
   let mut without = match __arg { // RT-TODO: function
     [] => None
-    | items /*RT-TODO: cons ::*/ , rest ->
-        if string_width (join items) <= available { Some (items, false)
+    items /*RT-TODO: cons ::*/ , rest =>
+        if string_width (join items) <= available { Some (items, False)
         } else { without rest
   match with_shortcuts candidates {
-  Some result => result
+  Some(result) => result
   None => (
       match without candidates {
-      Some result => result
+      Some(result) => result
       None => 
           if shortcut_text != "" && string_width shortcut_text <= available
-          { ([], true)
-          } else { ([], false))
+          { ([], True)
+          } else { ([], False))
 
 /* sidebar_context.rs grouped/money (v2.6.6): grouped rounds
    then casts to i64 (saturating, NaN to 0); money takes
@@ -375,8 +396,10 @@ pub fn prompt_footer_layout(width: _, core: _, extras: _, shortcuts: _) {
    the sign from value < 0 alone, so -0 reads $0.00, NaN $0.00
    and an infinite or huge amount the u64::MAX cents figure,
    not the Intl glyphs the TS money used. */
-}
-pub fn grouped_float(value: _) {
+
+
+}}}}}}}}
+pub fn grouped_float(value: RtAny) {
   let mut rounded = f64::round value;
   let mut digits = 
     if f64::is_nan rounded { "0"
@@ -386,7 +409,7 @@ pub fn grouped_float(value: _) {
   let sign = |__arg0, digits| {  };
     if String::length digits > 0 && digits[0] = b'-' {
       ("-", String::sub digits 1 (String::length digits - 1))
-    } else { ("", digits)
+    } else { ("", Digits)
   let mut len = String::length digits;
   let mut buf = buffer::create (len + len / 3);
   String::iteri
@@ -396,8 +419,10 @@ pub fn grouped_float(value: _) {
     digits;
   sign + buffer::contents buf
 
-}
-pub fn money(amount: _) {
+
+
+}}}}}}
+pub fn money(amount: RtAny) {
   let mut sign = if amount < 0. { "-" } else { "";
   let mut cents = f64::round (abs_float amount * 100.);
   let dollars = |__arg0, rest| {  };
@@ -418,8 +443,10 @@ pub fn money(amount: _) {
    NaN/infinity keep the Rust {:.2} glyphs ($NaN/$inf), and
    the fraction rounds half-even on the exact double
    (0.125 -> $0.12), as Rust formatting does. */
-}
-pub fn format_dollars(amount: _) {
+
+
+}}}}
+pub fn format_dollars(amount: RtAny) {
   if amount > 0. && amount < 0.01 { "<$0.01"
   } else { if f64::is_nan amount { "$NaN"
   } else { if amount = f64::infinity { "$inf"
@@ -432,7 +459,7 @@ pub fn format_dollars(amount: _) {
       } else { format! "%.2f" (abs_float amount)
     let whole = |__arg0, cents| {  };
       match String::index_opt text b'.' {
-      Some index => 
+      Some(index) => 
           ( String::sub text 0 index,
             Some
               (String::sub text (index + 1)
@@ -446,15 +473,17 @@ pub fn format_dollars(amount: _) {
         buffer::add_char buf c)
       whole;
     match cents {
-    Some cents => sign + "$" + buffer::contents buf + "." + cents
+    Some(cents) => sign + "$" + buffer::contents buf + "." + cents
     None => sign + "$" + buffer::contents buf
 
-}
-pub fn format_context_usage(tokens: _, percent: _) {
+
+
+}}}}}}}}}}
+pub fn format_context_usage(tokens: RtAny, percent: RtAny) {
   let mut value = locale_number (float_of_int tokens);
   match percent {
   None => value
-  Some percent => format! "%s (%d%%)" value percent
+  Some(percent) => format! "%s (%d%%)" value percent
 
 /* plugins/prompt_footer.rs (2.6.6): the context indicator beside
    the prompt. A ring filled to the nearest quarter of the
@@ -466,17 +495,25 @@ pub fn format_context_usage(tokens: _, percent: _) {
    the indicator keeps only its ring. Extras shed first
    (subagent spend, cache, cost, tokens, percent+ring) to fit
    [room]. Segments carry their role for the caller to paint. */
-}
-pub type FooterRole = Footer_muted | Footer_warning | Footer_error;
 
-pub fn compact_tokens(tokens: _) {
+
+}}
+pub enum FooterRole {
+    Footer_muted,
+    Footer_warning,
+    Footer_error,
+}
+
+pub fn compact_tokens(tokens: RtAny) {
   if tokens >= 999500. { format! "%.1fM" (tokens / 1000000.)
   } else { if tokens >= 9950. { format! "%.0fk" (tokens / 1000.)
   } else { if tokens >= 1000. { format! "%.1fk" (tokens / 1000.)
   } else { format! "%.0f" tokens
 
-}
-pub fn short_money(cost: _) {
+
+
+}}}}
+pub fn short_money(cost: RtAny) {
   if f64::round (cost * 100.) < 10000. {
     format! "$%.2f" (f64::round (cost * 100.) / 100.)
   } else { if f64::round cost < 1000. {
@@ -485,23 +522,27 @@ pub fn short_money(cost: _) {
     format! "$%.1fk" (f64::round (cost / 100.) / 10.)
   } else { format! "$%.0fk" (f64::round (cost / 1000.))
 
-}
-pub fn context_ring(percent: _) {
-  let mut rings = [| "○"; "◔"; "◑"; "◕"; "●" |];
+
+
+}}}}
+pub fn context_ring(percent: RtAny) {
+  let mut rings = vec![ "○"; "◔"; "◑"; "◕"; "●" ];;
   rings.((max 0 (min 100 percent) + 12) / 25)
 
 /* prompt_footer.rs room(): the cells the footer leaves the
    indicator in a terminal [width] columns wide */
+
 }
-pub fn prompt_footer_room(width: _) {
+pub fn prompt_footer_room(width: RtAny) {
   let mut width = max 0 (width - 8);
   width - min 28 (width / 2)
 
+
 }
-pub fn footer_indicator(tokens: Option<_>, percent: Option<_>, cache_percent: Option<_>, (cold_start: Option<_>) {
+pub fn footer_indicator(tokens: Option<RtAny>, percent: Option<RtAny>, cache_percent: Option<RtAny>, cold_start: Option<RtAny>) {
     false)
-    ?(cost = 0.) ?(subagent_cost = 0.) ?(show_cost = false)
-    ?(sidebar_open = false) width room () =
+    cost: RtAny subagent_cost: RtAny show_cost: RtAny
+    sidebar_open: RtAny width room () =
   let mut allow_cost = show_cost && width >= 60;
   let mut cost = 
     if allow_cost && f64::is_finite cost && cost > 0. { cost } else { 0.
@@ -518,7 +559,7 @@ pub fn footer_indicator(tokens: Option<_>, percent: Option<_>, cache_percent: Op
         percent
     let mut lead = 
       match percent {
-      Some percent if detail >= 1 && percent >= 80 => 
+      Some(percent) if detail >= 1 && percent >= 80 => 
           Some
             ( format! "%d%%" percent,
               if percent >= 95 { Footer_error } else { Footer_warning )
@@ -529,7 +570,7 @@ pub fn footer_indicator(tokens: Option<_>, percent: Option<_>, cache_percent: Op
           (|part| part)
           [
             (match tokens {
-             Some tokens if detail >= 2 => 
+             Some(tokens) if detail >= 2 => 
                  Some (compact_tokens (float_of_int tokens))
              _ => None);
             (if detail >= 3 && cost > 0. { Some (short_money cost)
@@ -540,17 +581,17 @@ pub fn footer_indicator(tokens: Option<_>, percent: Option<_>, cache_percent: Op
       _ => Some (String::concat " " parts, Footer_muted)
     let mut cache = 
       match cache_percent {
-      Some cached if detail >= 4 && *cold_start => 
+      Some(cached) if detail >= 4 && *cold_start => 
           Some (cached + "% cache", Footer_muted)
       _ => None
     let mut sub = 
       if detail >= 5 && subagent_cost > 0. {
         Some (short_money subagent_cost + " sub", Footer_muted)
       } else { None
-    let push = |acc, gap, segment| {  };
+    let push = |acc, Gap, segment| {  };
       match segment {
       None => acc
-      Some segment => 
+      Some(segment) => 
           if acc = [] { [ segment ] } else { acc /*RT-TODO: list append @*/ + [ (gap, Footer_muted); segment ]
     [] /*RT-TODO: pipe |>*/ (|acc| push acc " " ring)
     /*RT-TODO: pipe |>*/ (|acc| push acc " " lead)
@@ -558,26 +599,26 @@ pub fn footer_indicator(tokens: Option<_>, percent: Option<_>, cache_percent: Op
     /*RT-TODO: pipe |>*/ (|acc| push acc "  " cache)
     /*RT-TODO: pipe |>*/ |acc| push acc "  " sub
   let visible = |segments| {  };
-    String::concat "" (list::map fst segments)
+    String::concat "" (list_::map fst segments)
   let mut levels = if sidebar_open { [ 0 ] } else { [ 5; 4; 3; 2; 1; 0 ];
-  match
-    list::find_opt
+  Vec<Match>::find_opt
       (|detail|
         let mut segments = segments detail;
         segments != [] && string_width (visible segments) <= room)
       levels
   { // RT-TODO: with
-  Some detail => segments detail
+  Some(detail) => segments detail
   None => []
 
 /* --- util/diff.ts splitAddedPatch --- */
 
-}
+
+
+}}}}}}}}}}}}}}
 pub struct AddedPatchChunk {
     pub patch: String,
     pub lines: Vec<String>,
     pub rows: i64,
-}
 
 /* A JS regex ^ under the m flag matches at the start of the
    string and after every LineTerminator -- \n, \r, U+2028 and
@@ -586,22 +627,25 @@ pub struct AddedPatchChunk {
    a header following a bare \r or a line/paragraph separator
    inside one \n-line still counts; splitting the patch on \n
    alone missed it.  Byte offsets of those candidate starts. */
-pub fn js_line_starts(s: _) {
+}
+pub fn js_line_starts(s: RtAny) {
   let mut len = String::length s;
   let go = |i, acc| {  };
     if i >= len { list::rev acc
-    } else { if s[i] = b'\n' || s[i] = b'\r' { go (i + 1) ((i + 1) /*RT-TODO: cons ::*/ , acc)
+    } else { if s[i] = b'\n' || s[i] = b'\r' { go (i + 1) ((i + 1) /*RT-TODO: cons ::*/ , Acc)
     } else { if
       i + 2 < len
       && s[i] = '\xe2'
       && s[i + 1] = '\x80'
       && (s[i + 2] = '\xa8' || s[i + 2] = '\xa9')
-    { go (i + 3) ((i + 3) /*RT-TODO: cons ::*/ , acc)
+    { go (i + 3) ((i + 3) /*RT-TODO: cons ::*/ , Acc)
     } else { go (i + 1) acc
   go 0 [ 0 ]
 
-}
-pub fn split_added_patch(patch: _, size: _) {
+
+
+}}}}
+pub fn split_added_patch(patch: RtAny, size: RtAny) {
   if size <= 0 { None
   } else {
   /* util/diff.ts splitAddedPatch: the first match of
@@ -633,7 +677,7 @@ pub fn split_added_patch(patch: _, size: _) {
       } else {
         match String::index_from_opt patch stop b'\n' {
         None => None
-        Some newline => 
+        Some(newline) => 
             Some
               ( float_of_string
                   (String::sub patch (start + 11) (stop - start - 11)),
@@ -642,28 +686,28 @@ pub fn split_added_patch(patch: _, size: _) {
     [] => None
     | start /*RT-TODO: cons ::*/ , rest => (
         match header_at start {
-        Some (count, body_start) => Some (start, count, body_start)
+        Some (count, BodyStart) => Some (start, Count, BodyStart)
         None => find_header rest)
   match find_header (js_line_starts patch) {
   None => None
-  Some (header_start, count, body_start) => 
+  Some (header_start, Count, BodyStart) => 
       let mut body = 
         String::split_on_char b'\n'
           (String::sub patch body_start (len - body_start))
       /* slice.replace(/\n$/, ""): one trailing newline goes; an
          empty slice still splits to [""] */
       let mut body = 
-        match list::rev body {
+        Vec<Match>::rev body {
         | "" /*RT-TODO: cons ::*/ , (_ /*RT-TODO: cons ::*/ , _ as rest) => list::rev rest
         _ => body
       let marker = |__arg0, body| {  };
-        match list::rev body {
+        Vec<Match>::rev body {
         last /*RT-TODO: cons ::*/ , rest when starts_with "\\ No newline at end of file" last
           ->
-            (Some last, list::rev rest)
-        _ => (None, body)
+            (Some(last), list_::rev rest)
+        _ => (None, Body)
       if
-        float_of_int (list::length body) != count
+        float_of_int (list_::length body) != count
         || list::exists (fun line => !(starts_with "+" line)) body
       { None
       } else {
@@ -671,7 +715,7 @@ pub fn split_added_patch(patch: _, size: _) {
         let mut prefix = String::sub patch 0 header_start;
         let mut chunks = (count + size - 1) / size;
         Some
-          (list::init chunks (|index|
+          (list_::init chunks (|index|
                let mut start = index * size;
                let mut slice = 
                  list::filteri
@@ -681,11 +725,11 @@ pub fn split_added_patch(patch: _, size: _) {
                  patch =
                    prefix
                    + format! "@@ -0,0 +%d,%d @@\n" (start + 1)
-                       (list::length slice)
+                       (list_::length slice)
                    + String::concat "\n" slice
                    +
                    (match marker {
-                    Some marker if start + size >= count => 
+                    Some(marker) if start + size >= count => 
                         "\n" + marker
                     _ => "");
                  lines = slice;
@@ -694,14 +738,17 @@ pub fn split_added_patch(patch: _, size: _) {
 
 /* --- util/diff.ts splitPatchHunks --- */
 
-}
+
+
+}}}}}}}}}}}}}
 pub struct PatchHunk {
     pub hunk_patch: String,
     pub hunk_header: Option<String>,
     pub hunk_rows: Option<i64>,
-}
 
 /* /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@.*$/ : a hunk header line.
    Returns (old_start, old_count, new_start, new_count), counts
    defaulting to 1. Shared by the diff renderers so a content line
    like "@@ foo" is never mistaken for a header. */
+
+}

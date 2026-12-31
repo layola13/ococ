@@ -3,10 +3,11 @@
 
 pub fn go_upsell_store_to_json<T0>(store: T0) {
   crate::json::object
-    ((match store.last_seen_at /*RT-TODO with*/
-      Some n => [ ("lastSeenAt", crate::json::number (go_upsell_last_seen_text n)) ]
-      None => Vec::new())
-    /*RT-TODO append*/ + if store.dont_show { /*RT-TODO if-then*/ [ ("dontShow", crate::json::bool true) ] } else { /*RT-TODO else*/ Vec::new())
+    ((match store.last_seen_at {
+      Some(n) => [ ("lastSeenAt", crate::json::number((go_upsell_last_seen_text n))) ],
+      None => Vec::new()),
+    }
+    /*RT-TODO append*/ + if store.dont_show { [ ("dontShow", crate::json::bool(true)) ] } else { Vec::new())
 
 // dialogs/go_upsell.rs claim/dont_show_again (and the TS
 // updateGoUpsell drafts in routes/session/index.tsx) mutate the
@@ -20,31 +21,34 @@ pub fn go_upsell_store_to_json<T0>(store: T0) {
 }
 
 
+}
 pub fn go_upsell_store_set<T0, T1, T2>(json: T0, key: T1, value: T2) {
   let fields =
-    match go_upsell_normalize_json json /*RT-TODO with*/
-    Some (crate::json::object fields) => fields
-    _: > Vec::new()
+    match go_upsell_normalize_json json {
+    Some(crate::json::object(fields)) => fields,
+    _ => Vec::new(),
+    }
   ;
-  let /*RT-TODO rec*/ go = match /*RT-TODO function*/
-    Vec::new() => [ (key, value) ]
-    (name, _) /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ name = key =>
+  let /*RT-TODO rec*/ go = match arg0 {
+    Vec::new() => [ (key, value) ],
+    (name, _) /*RT-TODO cons*/ :: rest if name = key =>
         (key, value)
-        /*RT-TODO cons*/ :: crate::list::filter (|name,, _| name != key) rest
-    field /*RT-TODO cons*/ :: rest => field /*RT-TODO cons*/ :: go rest
+        /*RT-TODO cons*/ :: crate::list::filter((|(name, _)| name != key), rest),
+    [field, rest @ ..] => field /*RT-TODO cons*/ :: go rest,
+  }
   ;
-  crate::json::object (go fields)
+  crate::json::object((go fields))
 }
 
 
 pub fn go_upsell_claim_json<T0, T1>(now_ms: T0, json: T1) {
   go_upsell_store_set json "lastSeenAt"
-    (crate::json::number (go_upsell_last_seen_text now_ms))
+    (crate::json::number((go_upsell_last_seen_text now_ms)))
 }
 
 
 pub fn go_upsell_dont_show_json<T0>(json: T0) {
-  go_upsell_store_set json "dontShow" (crate::json::bool true)
+  go_upsell_store_set json "dontShow" (crate::json::bool(true))
 
 // routes/session/index.tsx session.step.failed handler: restore
 // the recalled prompt when free/go limit stops the turn (only
@@ -65,16 +69,17 @@ pub fn limit_restore_decision<T0, T1, T2, T3, T4, T5>(error_type: T0, input_empt
     error_type != "provider.free-limit"
     && error_type != "provider.go-limit"
     && error_type != "provider.go-access"
-  { /*RT-TODO if-then*/ Skip
-  } else { /*RT-TODO else*/ if !(input_empty && mode_normal) { /*RT-TODO if-then*/ Skip
-  } else { /*RT-TODO else*/ if
+  { Skip
+  } else { if !(input_empty && mode_normal) { Skip
+  } else { if
     error_type:  "provider.free-limit" && (!dialog_open)
     && go_upsell_should_show now_ms store
-  { /*RT-TODO if-then*/ Restore_and_offer
-  } else { /*RT-TODO else*/ Restore_only
+  { Restore_and_offer
+  } else { Restore_only
 }
 
 
+}}}
 pub struct GoUpsellAttempt {
     pub go_url: String,
     pub go_instructions: Option<String>,
@@ -82,13 +87,13 @@ pub struct GoUpsellAttempt {
 
 
 pub fn go_upsell_code<T0>(instructions: T0) {
-  let len = crate::string::length instructions ;
+  let len = crate::string::length(instructions) ;
   let is_code_char c =
     (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
   ;
   let /*RT-TODO rec*/ scan i =
-    if i + 9 > len { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/ if
+    if i + 9 > len { None
+    } else { if
       is_code_char instructions.[i]
       && is_code_char instructions.[i + 1]
       && is_code_char instructions.[i + 2]
@@ -98,17 +103,18 @@ pub fn go_upsell_code<T0>(instructions: T0) {
       && is_code_char instructions.[i + 6]
       && is_code_char instructions.[i + 7]
       && is_code_char instructions.[i + 8]
-    { /*RT-TODO if-then*/
+    {
       let tail =
-        if i + 9 < len && is_code_char instructions.[i + 9] { /*RT-TODO if-then*/ 10 } else { /*RT-TODO else*/ 9
+        if i + 9 < len && is_code_char instructions.[i + 9] { 10 } else { 9
       ;
-      Some (crate::string::sub instructions i tail)
-    } else { /*RT-TODO else*/ scan (i + 1)
+      Some(crate::string::sub(instructions, i, tail))
+    } else { scan (i + 1)
   ;
   scan 0
 }
 
 
+}}}
 pub fn go_upsell_has_code<T0>(instructions: T0) {
  go_upsell_code instructions != None
 
@@ -129,7 +135,7 @@ pub struct LimitNotice {
     pub notice_title: String,
     pub notice_body: String,
     pub notice_key: Option<String>,
-    pub notice_links: Vec<String ,  String>,
+    pub notice_links: Vec<(String, String)>,
 }
 
 
@@ -152,7 +158,7 @@ pub struct ModelUsage {
     pub usage_left: f64,
     pub usage_reached: bool,
     pub usage_resets_at: i64,
-    pub usage_limits: Vec<model_limit>,
+    pub usage_limits: Vec<ModelLimit>,
 }
 
 
@@ -165,42 +171,42 @@ pub enum UsageLevel {
 
 
 pub fn served_by_console<T0>(provider: T0) {
-  match provider /*RT-TODO with*/
-  Some (id, Some "opencode") => id != "opencode-go"
-  _: > false
+  match provider {
+  Some(id, Some "opencode") => id != "opencode-go",
+  _ => false
 
 // modelUsage: the limits on a paid model; free models stay
 // usable whatever is spent. The limit closest to running out
 // sets what is left.
-}
+}}
 
 
 pub fn model_usage_of<T1, T2>(info: crate::usage_limits::Info, model: T1, provider: T2) {
   if
     model.limited_cost_input != Vec::new()
-    && crate::list::for_all (|input| input = 0.0) model.limited_cost_input
-  { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
+    && crate::list::for_all((|input| input = 0.0), model.limited_cost_input)
+  { None
+  } else {
     let limits =
       info.budgets
-      |> crate::list::filter_map (|budget, :, crate::usage_limits::budget|
+      |> crate::list::filter_map((|budget, :, crate::usage_limits::budget|)
              let make spent =
                {
-                 limit_budget:  budget;
-                 limit_spent:  spent;
+                 limit_budget:  budget,
+                 limit_spent:  spent,
                  // dialogs/usage.rs (limit - spent).max(0.0):
 // Rust f64::max returns the non-NaN side, so
 // an infinite limit met by infinite spend
 // (1e999 in the payload) leaves 0, not NaN
                  limit_left: 
                    (let left = budget.limit - spent ;
-                    if crate::float::is_nan left { /*RT-TODO if-then*/ 0.0 } else { /*RT-TODO else*/ max 0.0 left);
+                    if crate::float::is_nan(left) { 0.0 } else { max 0.0 left);
                }
              ;
-             if budget.coverage = "all" { /*RT-TODO if-then*/
-               if served_by_console provider { /*RT-TODO if-then*/ Some (make budget.spent)
-               } else { /*RT-TODO else*/ None
-             } else { /*RT-TODO else*/
+             if budget.coverage = "all" {
+               if served_by_console provider { Some(make budget.spent)
+               } else { None
+             } else {
                match
                  crate::list::find_opt
                    (|entry, :, crate::usage_limits::budget_model|
@@ -209,20 +215,20 @@ pub fn model_usage_of<T1, T2>(info: crate::usage_limits::Info, model: T1, provid
                    budget.models
                /*RT-TODO with*/
                None => None
-               Some entry =>
+               Some(entry) =>
                    Some
                      (make
-                        (if budget.per = "model" { /*RT-TODO if-then*/
-                           crate::option::value entry.spent /*RT-TODO label*/ default: 0.0
-                         } else { /*RT-TODO else*/ budget.spent)))
-      |> crate::list::sort (|a, b| compare a.limit_left b.limit_left)
+                        (if budget.per = "model" {
+                           crate::option::value(entry.spent) , 0.0
+                         } else { budget.spent)))
+      |> crate::list::sort((|a, b| compare a.limit_left b.limit_left))
     ;
-    match limits /*RT-TODO with*/
-    Vec::new() => None
-    binding /*RT-TODO cons*/ :: _ =>
+    match limits {
+    Vec::new() => None,
+    [binding, _ @ ..] =>
         Some
           {
-            usage_left:  binding.limit_left;
+            usage_left:  binding.limit_left,
             usage_reached: 
               crate::list::exists
                 (|item| item.limit_spent >= item.limit_budget.limit)
@@ -236,89 +242,96 @@ pub fn model_usage_of<T1, T2>(info: crate::usage_limits::Info, model: T1, provid
 
 // usageLevel: low = what's left won't cover three requests
 // that fill the context, out = won't cover one
-}
+}}
 
 
+}}}}}
 pub fn usage_level_of<T0, T1>(usage: T0, model: T1) {
-  if usage.usage_reached || usage.usage_left <= 0.0 { /*RT-TODO if-then*/ Usage_reached
-  } else { /*RT-TODO else*/
+  if usage.usage_reached || usage.usage_left <= 0.0 { Usage_reached
+  } else {
     let request =
       float_of_int model.limited_context / 1_000_000.
-      * (match model.limited_cost_input /*RT-TODO with*/
-          first /*RT-TODO cons*/ :: _ => first
-          Vec::new() => 0.0)
+      * (match model.limited_cost_input {
+          [first, _ @ ..] => first,
+          Vec::new() => 0.0),
+      }
     ;
-    if usage.usage_left < request { /*RT-TODO if-then*/ Usage_out
-    } else { /*RT-TODO else*/ if usage.usage_left < request * 3.0 { /*RT-TODO if-then*/ Usage_low
-    } else { /*RT-TODO else*/ Usage_plenty
+    if usage.usage_left < request { Usage_out
+    } else { if usage.usage_left < request * 3.0 { Usage_low
+    } else { Usage_plenty
 
 // component/usage.tsx limitLabel: nothing while plenty
 }
 
 
+}}}
 pub fn limit_label<T0, T1>(usage: T0, model: T1) {
-  match usage /*RT-TODO with*/
-  None => None
-  Some usage => (
-      match usage_level_of usage model /*RT-TODO with*/
-      Usage_plenty => None
-      Usage_reached => Some ("Limit reached", true)
+  match usage {
+  None => None,
+  Some(usage) => (
+      match usage_level_of usage model {
+      Usage_plenty => None,
+      Usage_reached => Some("Limit reached", true),
+      }
       level: >
           Some
-            ( crate::tui_util::format_dollars usage.usage_left  /*RT-TODO concat*/ +  " left",
+            ( crate::tui_util::format_dollars(usage.usage_left)  /*RT-TODO concat*/ +  " left",
               level:  Usage_out ))
 
 // util/usage-limits.ts limitScope: who spends from a limit
 // and, when it pools spend across models, which ones
-}
+}}
 
 
 pub fn limit_scope<T1>(budget: crate::usage_limits::Budget, workspace: T1) {
   let who =
-    if budget.scope = "each" { /*RT-TODO if-then*/ "Only you"
-    } else { /*RT-TODO else*/ if budget.shared { /*RT-TODO if-then*/
-      "Everyone in "  /*RT-TODO concat*/ +  crate::option::value workspace /*RT-TODO label*/ default: "the workspace"
-    } else { /*RT-TODO else*/ "You and others"
+    if budget.scope = "each" { "Only you"
+    } else { if budget.shared {
+      "Everyone in "  /*RT-TODO concat*/ +  crate::option::value(workspace) , "the workspace"
+    } else { "You and others"
   ;
-  if budget.per = "model" { /*RT-TODO if-then*/ who
-  } else { /*RT-TODO else*/
+  if budget.per = "model" { who
+  } else {
     let models =
-      if budget.coverage = "all" { /*RT-TODO if-then*/ "All models"
-      } else { /*RT-TODO else*/
+      if budget.coverage = "all" { "All models"
+      } else {
         let vendors =
-          match budget.vendors /*RT-TODO with*/
-          Vec::new() => None
-          [ one ] => Some one
-          [ one; two ] => Some (one  /*RT-TODO concat*/ +  " and "  /*RT-TODO concat*/ +  two)
+          match budget.vendors {
+          Vec::new() => None,
+          [ one ] => Some(one),
+          [ one, two ] => Some(one  /*RT-TODO concat*/ +  " and "  /*RT-TODO concat*/ +  two),
+          }
           many: >
-              let /*RT-TODO rec*/ join = match /*RT-TODO function*/
-                [ last ] => "and "  /*RT-TODO concat*/ +  last
-                head /*RT-TODO cons*/ :: rest => head  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  join rest
-                Vec::new() => ""
+              let /*RT-TODO rec*/ join = match arg0 {
+                [ last ] => "and "  /*RT-TODO concat*/ +  last,
+                [head, rest @ ..] => head  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  join rest,
+                Vec::new() => "",
+              }
               ;
-              Some (join many)
+              Some(join many)
         ;
         let price =
           crate::option::map
             (|at_least|
-              crate::tui_util::format_dollars at_least  /*RT-TODO concat*/ +  " per 1M")
+              crate::tui_util::format_dollars(at_least)  /*RT-TODO concat*/ +  " per 1M")
             budget.input_price_at_least
         ;
-        match (vendors, price) /*RT-TODO with*/
-        Some vendors, Some price => vendors  /*RT-TODO concat*/ +  " models over "  /*RT-TODO concat*/ +  price
-        Some vendors, None => "All "  /*RT-TODO concat*/ +  vendors  /*RT-TODO concat*/ +  " models"
-        None, Some price => "Models over "  /*RT-TODO concat*/ +  price
+        match (vendors, price) {
+        (Some(vendors), Some(price)) => vendors  /*RT-TODO concat*/ +  " models over "  /*RT-TODO concat*/ +  price,
+        Some(vendors), None => "All "  /*RT-TODO concat*/ +  vendors  /*RT-TODO concat*/ +  " models",
+        None, Some(price) => "Models over "  /*RT-TODO concat*/ +  price,
         None, None =>
             let names =
               crate::list::map
                 (|entry, :, crate::usage_limits::budget_model| entry.name)
                 budget.models
             ;
-            if crate::list::length names > 3 { /*RT-TODO if-then*/
-              crate::string::concat ", "
-                (crate::list::filteri (|index, _| index < 3) names)
-               /*RT-TODO concat*/ +  " +"  /*RT-TODO concat*/ +  string_of_int (crate::list::length names - 3)  /*RT-TODO concat*/ +  " more"
-            } else { /*RT-TODO else*/ crate::string::concat ", " names
+            if crate::list::length(names) > 3 {
+              crate::string::concat(", ")
+                (crate::list::filteri((|index, _| index < 3), names))
+               /*RT-TODO concat*/ +  " +"  /*RT-TODO concat*/ +  string_of_int (crate::list::length(names) - 3)  /*RT-TODO concat*/ +  " more"
+            } else { crate::string::concat(", ", names),
+        }
     ;
     who  /*RT-TODO concat*/ +  " · "  /*RT-TODO concat*/ +  models
 
@@ -327,19 +340,20 @@ pub fn limit_scope<T1>(budget: crate::usage_limits::Budget, workspace: T1) {
 }
 
 
+}}}}}
 pub fn go_action_label<T0>(plan: T0) {
- match /*RT-TODO function*/
-  "renew" => "Renew "  /*RT-TODO concat*/ +  plan
-  "pay" => "Pay for next month"
-  "update_payment" => "Update payment method"
-  "resume" => "Resume "  /*RT-TODO concat*/ +  plan
-  "extra_usage" => "Turn on Use balance"
-  "upgrade" => "Upgrade to Go Plus"
+ match arg0 {
+  "renew" => "Renew "  /*RT-TODO concat*/ +  plan,
+  "pay" => "Pay for next month",
+  "update_payment" => "Update payment method",
+  "resume" => "Resume "  /*RT-TODO concat*/ +  plan,
+  "extra_usage" => "Turn on Use balance",
+  "upgrade" => "Upgrade to Go Plus",
   "add_balance" => "Add balance"
   kind: > kind
 
 // util/usage-limits.ts goWindowName
-}
+}}
 
 
 pub fn go_window_name() {
@@ -349,8 +363,8 @@ pub fn go_window_name() {
 
 pub fn month_abbrev() {
   vec![
-    "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct";
-    "Nov"; "Dec";
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+    "Nov", "Dec",
   ]
 
 // util/usage-limits.ts formatDay: "Dec 20"
@@ -358,8 +372,8 @@ pub fn month_abbrev() {
 
 
 pub fn format_day<T0>(ms: T0) {
-  let tm = crate::unix::localtime (ms / 1000.0) ;
-  crate::printf::sprintf "{} {}" month_abbrev.(tm.crate::unix::tm_mon) tm.crate::unix::tm_mday
+  let tm = crate::unix::localtime((ms / 1000.0)) ;
+  crate::printf::sprintf("{} {}", month_abbrev).(tm.crate::unix::tm_mon) tm.crate::unix::tm_mday
 
 // dialogs/usage.rs format_reset: the day, with the time unless
 // it is midnight here, or just the time when that is today; an
@@ -369,28 +383,29 @@ pub fn format_day<T0>(ms: T0) {
 }
 
 
-pub fn format_reset<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now_ms = Unix.gettimeofday () *. 1000.)*/, ms: T1) {
-  match crate::tui_dialog::local_at_opt ms /*RT-TODO with*/
-  None => "Invalid Date"
-  Some (year, month, day, hour, minute) =>
-      let hour12 = match hour % 12 /*RT-TODO with*/ 0 -> 12 | h -> h ;
+pub fn format_reset<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now_ms = Unix.gettimeofday () * 1000.)*/, ms: T1) {
+  match crate::tui_dialog::local_at_opt(ms) {
+  None => "Invalid Date",
+  Some((year, month, day, hour, minute)) =>
+      let hour12 = match hour % 12 { 0 => 12, h => h };
       let time =
-        crate::printf::sprintf "{}:{} {}" hour12 minute
-          (if hour < 12 { /*RT-TODO if-then*/ "AM" } else { /*RT-TODO else*/ "PM")
+        crate::printf::sprintf("{}:{} {}", hour12, minute)
+          (if hour < 12 { "AM" } else { "PM")
       ;
       let today =
-        match crate::tui_dialog::local_at_opt now_ms /*RT-TODO with*/
-        Some (today_year, today_month, today_day, _, _) =>
-            (year, month, day) = (today_year, today_month, today_day)
-        None => false
+        match crate::tui_dialog::local_at_opt(now_ms) {
+        Some((today_year, today_month, today_day, _, _)) =>
+            (year, month, day) = (today_year, today_month, today_day),
+        None => false,
+        }
       ;
-      if today { /*RT-TODO if-then*/ time  /*RT-TODO concat*/ +  " today"
-      } else { /*RT-TODO else*/
+      if today { time  /*RT-TODO concat*/ +  " today"
+      } else {
         let day_text =
-          crate::printf::sprintf "{} {}" month_abbrev.(month - 1) day
+          crate::printf::sprintf("{} {}", month_abbrev).(month - 1) day
         ;
-        if hour = 0 && minute = 0 { /*RT-TODO if-then*/ day_text
-        } else { /*RT-TODO else*/ day_text  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  time
+        if hour == 0 && minute == 0 { day_text
+        } else { day_text  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  time
 
 // util/usage-limits.ts field scans over the raw response body:
 // quoted name, \s*, colon, \s*, quoted non-empty value --
@@ -400,58 +415,61 @@ pub fn format_reset<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now_ms = Unix.gettimeof
 // value shape (goLimitLink org_/wrk_ word chars) skips a value
 // that does not fit and the regex engine moves on to the next
 // field, while refusalReset/goLimitName take the first match.
-}
+}}
 
 
+}}}
 pub fn body_string_fields<T0, T1>(body: T0, name: T1) {
-  match body /*RT-TODO with*/
-  None => Vec::new()
-  Some body =>
+  match body {
+  None => Vec::new(),
+  Some(body) =>
       let needle = "\""  /*RT-TODO concat*/ +  name  /*RT-TODO concat*/ +  "\"" ;
-      let n = crate::string::length body and m = crate::string::length needle ;
+      let n = crate::string::length(body) and m = crate::string::length(needle) ;
       let skip_space j =
         let j = j ;
         let continue = true ;
         while continue && j < n { /*RT-TODO do*/
-          let cp, step = crate::tui_util::decode body j ;
-          if crate::tui_util::is_js_whitespace cp { /*RT-TODO if-then*/ j = j + step
-          } else { /*RT-TODO else*/ continue = false
+          let cp, step = crate::tui_util::decode(body, j) ;
+          if crate::tui_util::is_js_whitespace(cp) { j = j + step
+          } else { continue = false
         };
         j
       ;
       let /*RT-TODO rec*/ scan i acc =
-        if i + m > n { /*RT-TODO if-then*/ crate::list::rev acc
-        } else { /*RT-TODO else*/ if crate::string::sub body i m != needle { /*RT-TODO if-then*/ scan (i + 1) acc
-        } else { /*RT-TODO else*/
+        if i + m > n { crate::list::rev(acc)
+        } else { if crate::string::sub(body, i, m) != needle { scan (i + 1) acc
+        } else {
           let j = skip_space (i + m) ;
-          if j >= n || body.[j] != ':' { /*RT-TODO if-then*/ scan (i + 1) acc
-          } else { /*RT-TODO else*/
+          if j >= n || body.[j] != ':' { scan (i + 1) acc
+          } else {
             let j = skip_space (j + 1) ;
-            if j >= n || body.[j] != '"' { /*RT-TODO if-then*/ scan (i + 1) acc
-            } else { /*RT-TODO else*/
+            if j >= n || body.[j] != '"' { scan (i + 1) acc
+            } else {
               let start = j + 1 ;
-              match crate::string::index_from_opt body start '"' /*RT-TODO with*/
-              Some stop if /*RT-TODO guard*/ stop > start =>
+              match crate::string::index_from_opt(body, start, '"') {
+              Some(stop) if stop > start =>
                   scan (stop + 1)
-                    (crate::string::sub body start (stop - start) /*RT-TODO cons*/ :: acc)
-              _: > scan (i + 1) acc
+                    (crate::string::sub(body, start, (stop - start)) /*RT-TODO cons*/ :: acc),
+              _ => scan (i + 1) acc,
+              }
       ;
-      scan 0 Vec::new()
-}
+      scan 0 Vec::new(),
+}}
 
 
+}}}}
 pub fn body_string_field<T0, T1>(body: T0, name: T1) {
-  match body_string_fields body name /*RT-TODO with*/
-  first /*RT-TODO cons*/ :: _ => Some first
+  match body_string_fields body name {
+  [first, _ @ ..] => Some(first),
   Vec::new() => None
 
 // util/usage-limits.ts refusalReset: Console names it resetsAt in
 // every protocol's error envelope
-}
+}}
 
 
 pub fn refusal_reset_ms<T0>(body: T0) {
-  crate::option::bind (body_string_field body "resetsAt") crate::schema_contracts::parse_iso_ms
+  crate::option::bind((body_string_field body "resetsAt"), crate)::schema_contracts::parse_iso_ms
 
 // util/usage-limits.ts goLimitName / goLimitLink
 }
@@ -466,10 +484,10 @@ pub fn go_limit_link<T0>(body: T0) {
   // the org_/wrk_ shape is inside the regex, so an earlier
 // workspace value that does not fit does not end the scan
   match
-    crate::list::find_opt crate::schema_contracts::go_workspace_valid
+    crate::list::find_opt(crate)::schema_contracts::go_workspace_valid
       (body_string_fields body "workspace")
   /*RT-TODO with*/
-  Some workspace => "https://opencode.ai/console/"  /*RT-TODO concat*/ +  workspace  /*RT-TODO concat*/ +  "/go"
+  Some(workspace) => "https://opencode.ai/console/"  /*RT-TODO concat*/ +  workspace  /*RT-TODO concat*/ +  "/go"
   None => "https://opencode.ai/console"
 }
 
@@ -478,26 +496,29 @@ pub fn limit_notice<T0, T1, T2, T3, T4, T5, T6>(now_ms: T0, workspace_name: T1, 
   // util/usage-limits.ts retryReset: nothing past 45 days, as a
 // bad header
   let reset =
-    match refusal_reset_ms error.response_body /*RT-TODO with*/
-    Some _ as reset => reset
+    match refusal_reset_ms error.response_body {
+    Some _ as reset => reset,
     None => (
-        match error.retryAfterMs /*RT-TODO with*/
-        Some delay if /*RT-TODO guard*/ delay >= 0 && delay <= 45 * 86_400_000 =>
-            Some (base_ms + float_of_int delay)
-        _: > None)
+        match error.retryAfterMs {
+        Some(delay) if delay >= 0 && delay <= 45 * 86_400_000 =>
+            Some(base_ms + float_of_int delay),
+        _ => None),
+        },
+    }
   ;
   let resets =
-    match reset /*RT-TODO with*/
-    None => ""
-    Some at => "Resets "  /*RT-TODO concat*/ +  format_reset ?now_ms at  /*RT-TODO concat*/ +  ". "
+    match reset {
+    None => "",
+    Some(at) => "Resets "  /*RT-TODO concat*/ +  format_reset ?now_ms at  /*RT-TODO concat*/ +  ". ",
+    }
   ;
   let notice title body links =
     Some
       {
-        notice_title:  title;
-        notice_body:  body;
-        notice_key:  Some key;
-        notice_links:  links;
+        notice_title:  title,
+        notice_body:  body,
+        notice_key:  Some(key),
+        notice_links:  links,
       }
   ;
   // component/usage.tsx goNotice
@@ -505,21 +526,21 @@ pub fn limit_notice<T0, T1, T2, T3, T4, T5, T6>(now_ms: T0, workspace_name: T1, 
     // Console's free limit says the workspace has Go while this
 // client is still on a free model: the fix is to pick a Go
 // model, not a step in Console's metadata.
-    if error.type_ = "provider.go-active" { /*RT-TODO if-then*/
+    if error.type_ = "provider.go-active" {
       notice "OpenCode Go is active" "Switch to an OpenCode Go model with" Vec::new()
-    } else { /*RT-TODO else*/
+    } else {
       // Any provider can answer 402 with a body, so only OpenCode
 // Console's own gets Go's wording.
       let funding = error.status = Some 402 && from_console ;
       if
         (!funding) && error.type_ != "provider.go-limit"
         && error.type_ != "provider.go-access"
-      { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/
-        match crate::schema_contracts::go_refusal_decode error.response_body /*RT-TODO with*/
-        None => None
-        Some refusal =>
-            let plan = crate::schema_contracts::go_plan_name refusal.product ;
+      { None
+      } else {
+        match crate::schema_contracts::go_refusal_decode(error.response_body) {
+        None => None,
+        Some(refusal) =>
+            let plan = crate::schema_contracts::go_plan_name(refusal.product) ;
             let links =
               crate::list::filter_map
                 (|action|
@@ -527,40 +548,41 @@ pub fn limit_notice<T0, T1, T2, T3, T4, T5, T6>(now_ms: T0, workspace_name: T1, 
                     (|action, :, crate::schema_contracts::go_action|
                       (go_action_label plan action.kind  /*RT-TODO concat*/ +  ":", action.url))
                     action)
-                [ refusal.action; refusal.secondary ]
+                [ refusal.action, refusal.secondary ]
             ;
             // Console offers no step to a plain member or a service
 // key, only who can take it, so the notice says the
 // same.
-            let admin text = if links != Vec::new() { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ text  /*RT-TODO concat*/ +  " " ;
-            if funding { /*RT-TODO if-then*/
+            let admin = |text| if links != Vec::new() { "" } else { text  /*RT-TODO concat*/ +  " " ;
+            if funding {
               if
                 refusal.source = None
                 || (links = Vec::new() && refusal.workspace = None)
-              { /*RT-TODO if-then*/ None
-              } else { /*RT-TODO else*/
+              { None
+              } else {
                 let title =
-                  if refusal.source = Some "go_balance" { /*RT-TODO if-then*/
+                  if refusal.source = Some "go_balance" {
                     "OpenCode Go limit used up"
-                  } else { /*RT-TODO else*/ "Your balance is empty"
+                  } else { "Your balance is empty"
                 ;
                 let empty =
-                  if refusal.source = Some "go_balance" { /*RT-TODO if-then*/
+                  if refusal.source = Some "go_balance" {
                     "Your balance has run out. "
-                  } else { /*RT-TODO else*/ ""
+                  } else { ""
                 ;
                 notice title
                   (empty
                    /*RT-TODO concat*/ +  admin "An owner or admin can add balance."
                    /*RT-TODO concat*/ +  "Switch to a free model with")
                   links
-            } else { /*RT-TODO else*/ if error.type_ = "provider.go-limit" { /*RT-TODO if-then*/
-              if links = Vec::new() && refusal.workspace = None { /*RT-TODO if-then*/ None
-              } else { /*RT-TODO else*/
+            } else { if error.type_ = "provider.go-limit" {
+              if links == Vec::new() && refusal.workspace == None { None
+              } else {
                 let window =
-                  match go_window_name refusal.limit_name /*RT-TODO with*/
-                  Some window => window  /*RT-TODO concat*/ +  " "
-                  None => ""
+                  match go_window_name refusal.limit_name {
+                  Some(window) => window  /*RT-TODO concat*/ +  " ",
+                  None => "",
+                  }
                 ;
                 notice
                   ("OpenCode "  /*RT-TODO concat*/ +  plan  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  window  /*RT-TODO concat*/ +  "limit reached")
@@ -568,70 +590,75 @@ pub fn limit_notice<T0, T1, T2, T3, T4, T5, T6>(now_ms: T0, workspace_name: T1, 
                    /*RT-TODO concat*/ +  admin "An owner or admin can turn on Use balance."
                    /*RT-TODO concat*/ +  "Switch to a free model with")
                   links
-            } else { /*RT-TODO else*/ if links = Vec::new() { /*RT-TODO if-then*/ None
-            } else { /*RT-TODO else*/
-              let body text = text  /*RT-TODO concat*/ +  " Switch to a free model with" ;
-              match refusal.reason /*RT-TODO with*/
-              Some "ended" =>
+            } else { if links = Vec::new() { None
+            } else {
+              let body = |text| text  /*RT-TODO concat*/ +  " Switch to a free model with" ;
+              match refusal.reason {
+              Some("ended") =>
                   notice
                     ("OpenCode "  /*RT-TODO concat*/ +  plan  /*RT-TODO concat*/ +  " has ended")
                     (body "Your sessions and settings are unchanged.")
-                    links
-              Some "paused" => (
-                  match refusal.resumes_at_ms /*RT-TODO with*/
+                    links,
+              Some("paused") => (
+                  match refusal.resumes_at_ms {
                   None =>
                       notice
                         ("OpenCode "  /*RT-TODO concat*/ +  plan  /*RT-TODO concat*/ +  " is paused")
                         (body "It resumes on its own at the end of the pause.")
-                        links
-                  Some resumes_at =>
+                        links,
+                  Some(resumes_at) =>
                       notice
                         ("OpenCode "  /*RT-TODO concat*/ +  plan  /*RT-TODO concat*/ +  " is paused until "
                          /*RT-TODO concat*/ +  format_day resumes_at)
                         (body "It resumes on its own then.")
-                        links)
-              Some "lapsed" =>
+                        links),
+                  },
+              Some("lapsed") =>
                   notice
                     ("OpenCode "  /*RT-TODO concat*/ +  plan  /*RT-TODO concat*/ +  " is waiting for its renewal")
                     (body
-                       (match refusal.action /*RT-TODO with*/
-                       Some { kind:  "pay"; _ } =>
-                           plan  /*RT-TODO concat*/ +  " comes back as soon as next month is paid."
-                       _: >
+                       (match refusal.action {
+                       Some { kind:  "pay", _ } =>
+                           plan  /*RT-TODO concat*/ +  " comes back as soon as next month is paid.",
+                       _ =>
                            plan
-                            /*RT-TODO concat*/ +  " comes back once the payment method is updated."))
-                    links
-              _: > None
+                            /*RT-TODO concat*/ +  " comes back once the payment method is updated.")),
+                       }
+                    links,
+              _ => None,
+              },
+        }
   ;
-  match go_notice () /*RT-TODO with*/
-  Some _ as found => found
+  match go_notice () {
+  Some _ as found => found,
   None =>
-      if error.type_ = "provider.go-limit" { /*RT-TODO if-then*/
+      if error.type_ = "provider.go-limit" {
         let window =
-          match go_limit_name error.response_body /*RT-TODO with*/
-          Some name => name  /*RT-TODO concat*/ +  " "
-          None => ""
+          match go_limit_name error.response_body {
+          Some(name) => name  /*RT-TODO concat*/ +  " ",
+          None => "",
+          }
         ;
         notice
           ("OpenCode Go "  /*RT-TODO concat*/ +  window  /*RT-TODO concat*/ +  "usage limit reached")
           (resets  /*RT-TODO concat*/ +  "Switch to a free model with")
           [
             ( "Or turn on Extra Usage on your Go page to keep going now:",
-              go_limit_link error.response_body );
+              go_limit_link error.response_body ),
           ]
-      } else { /*RT-TODO else*/ if error.type_ = "provider.model-budget-limit" { /*RT-TODO if-then*/
+      } else { if error.type_ = "provider.model-budget-limit" {
         notice
           (model_name  /*RT-TODO concat*/ +  " usage limit reached")
           (resets  /*RT-TODO concat*/ +  "Switch model with") Vec::new()
-      } else { /*RT-TODO else*/ if error.type_ = "provider.budget-limit" { /*RT-TODO if-then*/
+      } else { if error.type_ = "provider.budget-limit" {
         notice "Usage limit reached"
           (resets  /*RT-TODO concat*/ +  "Paid models are paused. Switch to a free model with")
           Vec::new()
-      } else { /*RT-TODO else*/ if error.status = Some 402 && served { /*RT-TODO if-then*/
+      } else { if error.status = Some 402 && served {
         Some
           {
             notice_title: 
-              crate::option::value workspace_name /*RT-TODO label*/ default: "Your workspace"
+              crate::option::value(workspace_name) , "Your workspace"
                /*RT-TODO concat*/ +  " is out of credits";
             notice_body: 
               "Paid models are paused until an admin adds credits in \
@@ -639,12 +666,13 @@ pub fn limit_notice<T0, T1, T2, T3, T4, T5, T6>(now_ms: T0, workspace_name: T1, 
             notice_key:  None;
             notice_links:  Vec::new();
           }
-      } else { /*RT-TODO else*/ None
+      } else { None
 
 // ---------- DialogWorkspaceFileChanges ----------
-}
+}}
 
 
+}}}}}}}}}}}}}}
 pub struct WorkspaceFileChange {
     pub change_file: String,
     pub change_status: String,
@@ -663,13 +691,13 @@ pub fn workspace_file_changes_message() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn workspace_change_status_label() {
- match /*RT-TODO function*/
-  "added" => "A"
-  "deleted" => "D"
-  _: > "M"
+pub fn workspace_change_status_label<T0>(arg0: T0) { match arg0 {
+  "added" => "A",
+  "deleted" => "D",
+  _ => "M"
 
 // ---------- /btw Answer (feature-plugins/prompt/btw.tsx) ----------
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -694,7 +722,7 @@ pub enum GoalStatus {
 
 pub struct GoalView {
     pub goal_objective: String,
-    pub goal_status: goal_status,
+    pub goal_status: GoalStatus,
     pub goal_reason: Option<String>,
 }
 
@@ -706,29 +734,29 @@ pub fn goal_title() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn goal_footer_label() {
- match /*RT-TODO function*/
-  Goal_active => "◎ goal"
-  Goal_paused => "◎ goal paused"
-  Goal_complete => "◎ goal met"
+pub fn goal_footer_label<T0>(arg0: T0) { match arg0 {
+  Goal_active => "◎ goal",
+  Goal_paused => "◎ goal paused",
+  Goal_complete => "◎ goal met",
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn goal_status_label() {
- match /*RT-TODO function*/
-  Goal_active => "Active"
-  Goal_paused => "Paused"
+pub fn goal_status_label<T0>(arg0: T0) { match arg0 {
+  Goal_active => "Active",
+  Goal_paused => "Paused",
   Goal_complete => "Met"
 
 // actions(): pause/resume by status, clear always
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn goal_actions() {
- match /*RT-TODO function*/
-  Goal_active => [ ("pause", "p"); ("clear", "x") ]
-  Goal_paused => [ ("resume", "r"); ("clear", "x") ]
-  Goal_complete => [ ("clear", "x") ]
+pub fn goal_actions<T0>(arg0: T0) { match arg0 {
+  Goal_active => [ ("pause", "p"), ("clear", "x") ],
+  Goal_paused => [ ("resume", "r"), ("clear", "x") ],
+  Goal_complete => [ ("clear", "x") ],
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -736,7 +764,7 @@ pub fn goal_max_height<T0>(terminal_height: T0) {
   max 3
     (min (terminal_height * 60 / 100)
        (terminal_height
-        - int_of_float (crate::float::ceil (float_of_int terminal_height / 4.0))
+        - int_of_float (crate::float::ceil((float_of_int terminal_height / 4.0)))
         - 8))
 
 // ---------- DialogExecute (routes/session/dialog-execute.tsx) ----------
@@ -771,7 +799,7 @@ pub fn execute_title() {
 
 pub fn execute_max_height<T0>(terminal_height: T0) {
   max 3
-    (int_of_float (crate::float::floor (float_of_int terminal_height * 0.7))
+    (int_of_float (crate::float::floor((float_of_int terminal_height * 0.7)))
     - 6)
 
 // util/execute-output.ts formatExecuteOutput: a JSON result
@@ -785,75 +813,81 @@ pub fn execute_max_height<T0>(terminal_height: T0) {
 
 pub fn format_execute_output<T0>(output: T0) {
   let find needle =
-    let n = crate::string::length output and m = crate::string::length needle ;
+    let n = crate::string::length(output) and m = crate::string::length(needle) ;
     let /*RT-TODO rec*/ go i =
-      if i + m > n { /*RT-TODO if-then*/ None
-      } else { /*RT-TODO else*/ if crate::string::sub output i m = needle { /*RT-TODO if-then*/ Some i
-      } else { /*RT-TODO else*/ go (i + 1)
+      if i + m > n { None
+      } else { if crate::string::sub(output, i, m) = needle { Some(i)
+      } else { go (i + 1)
     ;
     go 0
   ;
   let end_ =
-    match (find "\n\nWarnings:\n", find "\n\nLogs:\n") /*RT-TODO with*/
-    Some a, Some b => Some (min a b)
-    Some _ as v, None | None, (Some _ as v) => v
-    None, None => None
+    match (find "\n\nWarnings:\n", find "\n\nLogs:\n") {
+    (Some(a), Some(b)) => Some(min a b),
+    Some _ as v, None | None, (Some _ as v) => v,
+    None, None => None,
+    }
   ;
   let result, rest =
-    match end_ /*RT-TODO with*/
-    None => (output, None)
-    Some index =>
+    match end_ {
+    None => (output, None),
+    Some(index) =>
         let js_trim text =
           let whitespace cp =
-            crate::list::mem cp
+            crate::list::mem(cp)
               [
-                0x09; 0x0a; 0x0b; 0x0c; 0x0d; 0x20; 0xa0; 0x1680; 0x2000;
-                0x2001; 0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007;
-                0x2008; 0x2009; 0x200a; 0x2028; 0x2029; 0x202f; 0x205f;
-                0x3000; 0xfeff;
+                0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0xa0, 0x1680, 0x2000,
+                0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+                0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f,
+                0x3000, 0xfeff,
               ]
           ;
-          let /*RT-TODO rec*/ drop = match /*RT-TODO function*/
-            cp /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ whitespace cp => drop rest
-            codepoints: > codepoints
+          let /*RT-TODO rec*/ drop = match arg0 {
+            cp /*RT-TODO cons*/ :: rest if whitespace cp => drop rest
+            codepoints: > codepoints,
+          }
           ;
-          let buffer = crate::buffer::create (crate::string::length text) ;
-          crate::fuzzy::codepoints text |> drop |> crate::list::rev |> drop |> crate::list::rev
-          |> crate::list::iter (crate::fuzzy::encode_cp buffer);
-          crate::buffer::contents buffer
+          let buffer = crate::buffer::create((crate::string::length(text))) ;
+          crate::fuzzy::codepoints(text) |> drop |> crate::list::rev |> drop |> crate::list::rev
+          |> crate::list::iter((crate::fuzzy::encode_cp(buffer)));
+          crate::buffer::contents(buffer)
         ;
-        ( crate::string::sub output 0 index,
+        ( crate::string::sub(output, 0, index),
           Some
             (js_trim
-               (crate::string::sub output index (crate::string::length output - index)))
-        )
+               (crate::string::sub(output, index, (crate::string::length(output) - index))))
+        ),
+    }
   ;
   let json =
     if
-      crate::string::length result = 0
+      crate::string::length(result) = 0
       || (result.[0] != '{' && result.[0] != '[')
-    { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/
-      match crate::json::parse_strict result /*RT-TODO with*/
-      Err _ => None
-      Ok value =>
+    { None
+    } else {
+      match crate::json::parse_strict(result) {
+      Err(_) => None,
+      Ok(value) =>
           // JSON.stringify(JSON.parse x, null, 2): JS own-key
 // order, non-finite numbers (1e400) as null
-          let /*RT-TODO rec*/ normalize = match /*RT-TODO function*/
-            crate::json::number text => (
-                match float_of_string_opt text /*RT-TODO with*/
-                Some value if /*RT-TODO guard*/ crate::float::is_finite value =>
-                    crate::json::number (crate::json::js_number_text value)
-                _: > crate::json::null)
-            crate::json::array items => crate::json::array (crate::list::map normalize items)
-            crate::json::object fields =>
+          let /*RT-TODO rec*/ normalize = match arg0 {
+            crate::json::number(text) => (
+                match float_of_string_opt text {
+                Some(value) if crate::float::is_finite(value) =>
+                    crate::json::number((crate::json::js_number_text(value))),
+                _ => crate::json::null),
+                }
+            crate::json::array(items) => crate::json::array((crate::list::map(normalize, items))),
+            crate::json::object(fields) =>
                 crate::json::object
                   (crate::list::map
-                     (|key,, item| (key, normalize item))
-                     (crate::json::js_entries fields))
-            value: > value
+                     (|(key, item)| (key, normalize item))
+                     (crate::json::js_entries(fields)))
+            value: > value,
+          }
           ;
-          Some (crate::json::to_string_pretty (normalize value))
+          Some(crate::json::to_string_pretty((normalize value))),
+      }
   ;
   (json, rest)
 
@@ -870,16 +904,17 @@ pub fn format_execute_output<T0>(output: T0) {
 }
 
 
+}}}
 pub fn execute_wrapped_rows<T0, T1>(text: T0, width: T1) {
-  match text /*RT-TODO with*/
-  None | Some "" => 0
-  Some text =>
+  match text {
+  None | Some "" => 0,
+  Some(text) =>
       let utf16_length line =
         crate::list::fold_left
-          (|acc, cp| acc + if cp >= 0x10000 { /*RT-TODO if-then*/ 2 } else { /*RT-TODO else*/ 1)
-          0 (crate::fuzzy::codepoints line)
+          (|acc, cp| acc + if cp >= 0x10000 { 2 } else { 1)
+          0 (crate::fuzzy::codepoints(line))
       ;
-      crate::string::split_on_char '\n' text
+      crate::string::split_on_char('\n', text)
       |> crate::list::fold_left
            (|acc, line|
              acc + max 1 ((utf16_length line + width - 1) / width))
@@ -891,26 +926,29 @@ pub fn execute_wrapped_rows<T0, T1>(text: T0, width: T1) {
 // the dialog, plain output estimates at the full inner width
 // (no gutter), and the JSON rest estimates at the guttered
 // code width although it word-wraps in the render.
+}}
+
+
 }
-
-
 pub fn execute_dialog_height<T0, T1, T2, T3, T4>(terminal_width: T0, terminal_height: T1, digits: T2, code: T3, output: T4) {
   let width =
     max 20
-      (min (crate::tui_dialog::dialog_width crate::tui_dialog::xlarge)
+      (min (crate::tui_dialog::dialog_width(crate)::tui_dialog::xlarge)
          (terminal_width - 2)
       - (2 * crate::tui_dialog::dialog_inset))
   ;
   let code_width = max 1 (width - digits - 1) ;
   let output_rows =
-    match output /*RT-TODO with*/
-    Some output if /*RT-TODO guard*/ output != "" => (
-        match format_execute_output output /*RT-TODO with*/
-        Some json, rest =>
-            execute_wrapped_rows (Some json) code_width
-            + execute_wrapped_rows rest code_width
-        None, _ => max 1 (execute_wrapped_rows (Some output) width))
-    _: > 1
+    match output {
+    Some(output) if output != "" => (
+        match format_execute_output output {
+        Some(json), rest =>
+            execute_wrapped_rows (Some(json)) code_width
+            + execute_wrapped_rows rest code_width,
+        None, _ => max 1 (execute_wrapped_rows (Some(output)) width)),
+        },
+    _ => 1,
+    }
   ;
   min
     (execute_max_height terminal_height)
@@ -920,12 +958,13 @@ pub fn execute_dialog_height<T0, T1, T2, T3, T4>(terminal_width: T0, terminal_he
 
 pub fn execute_copy_action<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(label = "Code")*/, copied: T1, kind: T2) {
   let name =
-    match kind /*RT-TODO with*/
-    Execute_copy_code => crate::string::lowercase_ascii label
-    Execute_copy_output => "output"
+    match kind {
+    Execute_copy_code => crate::string::lowercase_ascii(label),
+    Execute_copy_output => "output",
+    }
   ;
-  if copied = Some kind { /*RT-TODO if-then*/ ("✓ copied", "")
-  } else { /*RT-TODO else*/
+  if copied == Some kind { ("✓ copied", "")
+  } else {
     ( "copy "  /*RT-TODO concat*/ +  name,
       match kind /*RT-TODO with*/ Execute_copy_code -> "c" | Execute_copy_output -> "o" )
 
@@ -934,6 +973,7 @@ pub fn execute_copy_action<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(label = "Cod
 }
 
 
+}
 pub enum ExportFormat {
     Export_markdown,
     Export_json,

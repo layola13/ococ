@@ -3,9 +3,9 @@
 
 pub fn run<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(agent: T0, model: T1, provider: T2, variant: T3, directory: T4, theme: T5, color_enabled: T6, arg7: T7 /*RT-TODO pattern ?(on_command = fun _ -> true)*/, transport: T8, session: T9) {
   let directory =
-    match directory /*RT-TODO with*/ Some d -> d | None -> crate::sys::getcwd ()
+    match directory { Some(d) => d, None => crate::sys::getcwd(( }))
   ;
-  if !(crate::unix::isatty crate::unix::stdin) { /*RT-TODO if-then*/ {
+  if !(crate::unix::isatty(crate)::unix::stdin) { {
     let tui =
       crate::tui::create ?agent ?model ?provider ?variant directory ?theme
         ?color_enabled session
@@ -13,18 +13,19 @@ pub fn run<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(agent: T0, model: T1, provide
     let state = (create tui) ;
     let session = session ;
     let /*RT-TODO rec*/ lines () =
-      match input_line stdin /*RT-TODO with*/
-      exception End_of_file => 0
+      match input_line stdin {
+      exception End_of_file => 0,
+      }
       line: >
-          let text = crate::string::trim line ;
-          if text = "/clear" || text = "/new" { /*RT-TODO if-then*/ {
+          let text = crate::string::trim(line) ;
+          if text = "/clear" || text = "/new" { {
             // session.clear/session.new: fresh session, same
 // project/location; never send the command itself or
 // the old history to the model
             let fresh =
               crate::session::create_new
                 /*RT-TODO label*/ projectID: session.crate::session::projectID
-                /*RT-TODO label*/ location: session.crate::session::location ()
+                , session.crate::session::location(())
             ;
             session:  fresh;
             let app = state.app ;
@@ -32,8 +33,8 @@ pub fn run<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(agent: T0, model: T1, provide
               create
                 { app.tui /*RT-TODO with*/ crate::tui::session = fresh; input:  "" }
           }
-          } else { /*RT-TODO else*/ if text != "" { /*RT-TODO if-then*/ {
-            crate::session::add_user session text;
+          } else { if text != "" { {
+            crate::session::add_user(session, text);
             let next, _ = drive transport state text ;
             state:  next
           };
@@ -41,60 +42,60 @@ pub fn run<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(agent: T0, model: T1, provide
     ;
     lines ()
   }
-  } else { /*RT-TODO else*/ {
+  } else { {
     let tui =
       crate::tui::create ?agent ?model ?provider ?variant directory ?theme
         ?color_enabled session
     ;
-    let term = crate::tui_notty::create_term () ;
-    let width, height = crate::notty_unix::term::size term ;
+    let term = crate::tui_notty::create_term(()) ;
+    let width, height = crate::notty_unix::term::size(term) ;
     let state = (create width height tui) ;
-    let frame_diff = crate::tui_notty::create_frame_diff () ;
+    let frame_diff = crate::tui_notty::create_frame_diff(()) ;
     let draw () =
-      let width, height = crate::notty_unix::term::size term ;
+      let width, height = crate::notty_unix::term::size(term) ;
       if
         !(crate::tui_notty::write_frame
-             (crate::tui_notty::diff_frame_output frame_diff width height
-                (image_of_state state) /*RT-TODO label*/ cursor: (cursor_of_state state)))
-      { /*RT-TODO if-then*/ crate::tui_notty::invalidate_frame frame_diff
+             (crate::tui_notty::diff_frame_output(frame_diff, width, height)
+                (image_of_state state) , (cursor_of_state state)))
+      { crate::tui_notty::invalidate_frame(frame_diff)
     ;
-    let cleanup () = crate::tui_notty::release_term term ;
+    let cleanup () = crate::tui_notty::release_term(term) ;
     (/*RT-TODO try*/
-       let /*RT-TODO rec*/ loop () =
+       let /*RT-TODO rec*/ loop_ () =
          draw ();
-         let event = crate::notty_unix::term::event term ;
+         let event = crate::notty_unix::term::event(term) ;
          let next, action = step_term_event state (event :> crate::tui_notty::term_event) ;
          state:  next;
-         match action /*RT-TODO with*/
-         Exit => ()
+         match action {
+         Exit => (),
          Continue | Interrupt | Permission_reply _ | Permission_view _ =>
-             loop ()
-         Command command => if on_command command { /*RT-TODO if-then*/ loop ()
+             loop_ (),
+         Command command => if on_command command { loop_ (),
          Submit prompt =>
              let poll_interrupt _ =
-               if crate::notty_unix::term::pending term { /*RT-TODO if-then*/ {
-                 let event = crate::notty_unix::term::event term ;
+               if crate::notty_unix::term::pending(term) { {
+                 let event = crate::notty_unix::term::event(term) ;
                  let next, action = step_term_event state (event :> crate::tui_notty::term_event) ;
                  state:  next;
                  action:  Interrupt
                }
-               } else { /*RT-TODO else*/ false
+               } else { false
              ;
              let next, _ =
                drive
-                 /*RT-TODO label*/ on_render: (|s|
+                 , (|s|
                    state:  s;
                    draw ())
                  poll_interrupt transport state prompt
              ;
              state:  next;
-             loop ()
+             loop_ (),
+         }
        ;
-       loop ()
+       loop_ ()
      /*RT-TODO with*/ e ->
        cleanup ();
        panic! /*RT-TODO raise*/ e);
     cleanup ();
     0
-  }
-}
+}}}}}}}}

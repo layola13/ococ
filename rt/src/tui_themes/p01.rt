@@ -1,24 +1,24 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-/* Built-in themes beyond "opencode", custom theme discovery, system
-   theme generation and the theme list, mirroring opencode.
-   Evidence (original source, read as plain text):
-   - packages/tui/src/theme/v1.ts DEFAULT_THEMES (32 v1 assets) and
-     assets/*.json data transcribed verbatim below;
-   - packages/tui/src/theme/index.ts listThemes priority
-     (defaults < opencode/opencode-classic < custom < system),
-     isThemeSource, hasTheme;
-   - packages/tui/src/theme/discovery.ts (themes/*.json per config
-     directory, sorted, later directories override);
-   - packages/tui/src/theme/system.ts generateSystem/terminalMode;
-   - packages/tui/src/theme/resolve.ts + packages/theme/src/tui/
-     v1-migrate.ts (v1 color resolution and migration to v2 tokens,
-     oklch hue inference/scales, neutral anchors) and color.ts;
-   - packages/tui/src/component/dialog-theme-list.tsx (title "Themes",
-     placeholder "Search themes", names sorted locale base);
-   - packages/tui/src/context/theme.tsx (config theme name/mode,
-     default "opencode", mode lock dark/light else terminal).  */
+// /* Built-in themes beyond "opencode", custom theme discovery, system
+// theme generation and the theme list, mirroring opencode.
+// Evidence (original source, read as plain text):
+// - packages/tui/src/theme/v1.ts DEFAULT_THEMES (32 v1 assets) and
+// assets/*.json data transcribed verbatim below;
+// - packages/tui/src/theme/index.ts listThemes priority
+// (defaults < opencode/opencode-classic < custom < system),
+// isThemeSource, hasTheme;
+// - packages/tui/src/theme/discovery.ts (themes/*.json per config
+// directory, sorted, later directories override);
+// - packages/tui/src/theme/system.ts generateSystem/terminalMode;
+// - packages/tui/src/theme/resolve.ts + packages/theme/src/tui/
+// v1-migrate.ts (v1 color resolution and migration to v2 tokens,
+// oklch hue inference/scales, neutral anchors) and color.ts;
+// - packages/tui/src/component/dialog-theme-list.tsx (title "Themes",
+// placeholder "Search themes", names sorted locale base);
+// - packages/tui/src/context/theme.tsx (config theme name/mode,
+// default "opencode", mode lock dark/light else terminal).  */
 // module T = Tui_theme (alias resolved in port)
 
 pub type Mode = crate::tui_theme::Mode;

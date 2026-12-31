@@ -6,9 +6,9 @@ pub type RtAny = String;
    catalog).
 
    [share v] rebuilds sharing bottom-up: every block whose tag,
-   size and (already canonical) fields equal an earlier block's is
+   size and (already canonical) fields equal an earlier blockRtAny is
    replaced by that earlier block, and equal strings/floats are
-   merged. The value's meaning is unchanged; it only becomes a DAG.
+   merged. The valueRtAny meaning is unchanged; it only becomes a DAG.
 
    Only for values whose types are deeply immutable (records
    without mutable fields, variants, lists, options, strings,
@@ -18,29 +18,30 @@ pub type RtAny = String;
 
    The models.dev catalog decodes to ~12.7 MB of heap of which
    most is repeated: the same capabilities, modality lists, costs,
-   variant option JSON and provider headers on thousands of
+   Option<variant> JSON and provider headers on thousands of
    models. Shared it is ~2.9 MB (measured on the bundled
    snapshot), for ~0.1 s of hashing, and the decoded-catalog cache
    (Marshal keeps sharing) shrinks with it. */
 
 // RT-TODO: nested module/functor
-module H = Hashtbl.Make (struct
-  type t = crate::obj::t
+pub mod h { // RT-TODO functor Hashtbl.Make
+  pub type T = RtAny;
 
-  let equal a b =
+  pub fn equal(a: RtAny, b: RtAny) -> bool {
     crate::obj::tag a = crate::obj::tag b
     && crate::obj::size a = crate::obj::size b
     &&
     if crate::obj::tag a >= crate::obj::no_scan_tag then compare a b = 0
     else
       let n = crate::obj::size a in
-      let rec fields i = i >= n || (crate::obj::field a i == crate::obj::field b i && fields (i + 1)) in
+      let rec fields i = i >= n || ( crate_::obj::field a i == crate::obj::field b i && fields (i + 1)) in
       fields 0
+  }
 
   /* structural, bounded: never depends on addresses, so a moving
      GC between insert and lookup is harmless */
-  let hash a = rt_hashtbl_hash_param 20 100 a
-})
+  pub fn hash(a: RtAny) -> RtAny { rt_hashtbl_hash_param(20, 100, a) }
+}
 
 
 /* [sharer ()] is [share] with a table that outlives one call:
@@ -52,7 +53,7 @@ module H = Hashtbl.Make (struct
 pub fn sharer(arg0: RtAny /* pattern: size = 65536 */, _unit: ()) -> Obj -> Obj {
       let table = crate::h::create size ;
       let go (o : crate::obj::t) : crate::obj::t =
-        if not (crate::obj::is_block o) then o
+        if not ( crate_::obj::is_block o) then o
         else
           let tag = crate::obj::tag o ;
           if
@@ -62,7 +63,7 @@ pub fn sharer(arg0: RtAny /* pattern: size = 65536 */, _unit: ()) -> Obj -> Obj 
           then o
           else {
             /* never write into [o] itself: it may be a structured
-               constant in the binary's static data, which the GC does
+               constant in the binaryRtAny static data, which the GC does
                not scan, so pointing it at a heap block could dangle
                once the catalog is dropped. A changed block is copied. */
             let o =
@@ -97,10 +98,10 @@ pub fn sharer(arg0: RtAny /* pattern: size = 65536 */, _unit: ()) -> Obj -> Obj 
       go
 }
 
-pub fn share(v: a) -> a {
-     crate::obj::obj (sharer () (crate::obj::repr v))
+pub fn share(v: RtAny) -> RtAny {
+     crate::obj::obj (sharer () ( crate_::obj::repr v))
 }
 
-pub fn share_with(f: Obj -> Obj, v: a) -> a {
-     crate::obj::obj (f (crate::obj::repr v))
+pub fn share_with(f: fn(Obj) -> Obj, v: a) -> RtAny {
+     crate::obj::obj (f ( crate_::obj::repr v))
 }

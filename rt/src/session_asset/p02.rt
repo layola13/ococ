@@ -7,7 +7,7 @@ pub type RtAny = String;
 pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
       let windows = is_windows_directory directory ;
       match message with
-      | Message.User { base; files; _ } ->
+      | crate::message::User { base; files; _ } ->
           let file_drafts =
             match files with
             | None -> []
@@ -16,7 +16,7 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                   (rt_list_mapi
                      (fun index file ->
                        match file with
-                       | Message.Object fields -> (
+                       | crate::message::Object fields -> (
                            let mime = json_string fields "mime" ;
                            let name = json_string fields "name" ;
                            match mime with
@@ -32,7 +32,7 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                                    ;
                                    let from =
                                      match rt_list_assoc_opt "source" fields with
-                                     | Some (Message.Object source)
+                                     | Some (crate::message::Object source)
                                        when json_string source "type" = Some "uri" ->
                                          (match json_string source "uri" with
                                           | Some u ->
@@ -75,8 +75,8 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                      files)
           ;
           file_drafts @ attachments ~windows base.metadata directory
-      | Message.Synthetic { base; text; _ } -> generated text base.metadata
-      | Message.Assistant { base = _; content; time_completed; _ } ->
+      | crate::message::Synthetic { base; text; _ } -> generated text base.metadata
+      | crate::message::Assistant { base = _; content; time_completed; _ } ->
           let resolve_name name =
             if
               rt_string_length name >= 1 && name[0] = '~'
@@ -109,9 +109,9 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
               (rt_list_mapi
                  (fun at part ->
                    match part with
-                   | Message.Tool { id; name; state; _ } -> (
+                   | crate::message::Tool { id; name; state; _ } -> (
                        match state with
-                       | Message.Completed { input; content; _ } ->
+                       | crate::message::Completed { input; content; _ } ->
                            let named =
                              rt_list_find_map
                                (fun key -> json_string input key)
@@ -131,7 +131,7 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                                (rt_list_mapi
                                   (fun index item ->
                                     match item with
-                                    | Message.ToolFile { uri; mime; name = fname } ->
+                                    | crate::message::ToolFile { uri; mime; name = fname } ->
                                         (match asset_type name: fname mime with
                                          | None -> []
                                          | Some type_ ->
@@ -161,7 +161,7 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                                                && rt_string_for_all
                                                     (fun c ->
                                                       (c >= '0' && c <= '9')
-                                                      || (c >= 'a' && c <= 'f'))
+                                                      || (c >= RtAny' && c <= RtAny'))
                                                     (rt_string_sub uri 6 64)
                                              then
                                                [
@@ -203,7 +203,7 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                                                            (Some [ file ]);
                                                        ]
                                                    | None -> []))
-                                    | Message.ToolText _ -> [])
+                                    | crate::message::ToolText _ -> [])
                                   content)
                            ;
                            let path_draft tool path =
@@ -263,7 +263,7 @@ pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
                 (rt_list_mapi
                    (fun at part ->
                      match part with
-                     | Message.Text { text; _ } -> [ (text, at) ]
+                     | crate::message::Text { text; _ } -> [ (text, at) ]
                      | _ -> [])
                    content)
             ;

@@ -1,15 +1,16 @@
-                                             end else ext_bad := true)
+/* RT-TODO: continuation of previous part (split mid-declaration)
+                                             } else ext_bad := true)
                                           kids
-                                    | None -> ext_bad := true)
-                                | None -> ext_bad := true)
-                            | [ 2; 5; 29; 37 ] -> (
-                                match der_top v 0x30 with
-                                | Some seq -> (
-                                    match der_children seq.d_content with
-                                    | Some ((_ :: _) as oids) ->
+                                    None => ext_bad := true)
+                                None => ext_bad := true)
+                            [ 2; 5; 29; 37 ] => (
+                                match der_top v 0x30 {
+                                Some(seq) => (
+                                    match der_children seq.d_content {
+                                    Some ((_ :: RtAny) as oids) =>
                                         let dec =
                                           List.map
-                                            (fun o ->
+                                            (|o|
                                                if o.d_tag = 0x06 then
                                                  oid_decode o.d_content
                                                else None)
@@ -17,18 +18,22 @@
                                         in
                                         if
                                           List.exists
-                                            (fun d -> d = None)
+                                            (|d| d = None)
                                             dec
                                         then ext_bad := true
                                         else
                                           eku :=
                                             Some (List.map Option.get dec)
-                                    | _ -> ext_bad := true)
-                                | None -> ext_bad := true)
-                            | [ 2; 5; 29; 15 ] -> (
-                                match der_top v 0x03 with
-                                | Some bits
+                                    _ => ext_bad := true)
+                                None => ext_bad := true)
+                            [ 2; 5; 29; 15 ] => (
+                                match der_top v 0x03 {
+                                | Some(bits)
                                   when String.length bits.d_content >= 2
+
+}}}
+*/
+pub type RtAny = String; // RT-TODO: placeholder type
                                        && Char.code bits.d_content.[0] <= 7
                                   ->
                                     let mask = ref 0 in
@@ -44,23 +49,21 @@
                                       done
                                     done;
                                     ku := Some !mask
-                                | _ -> ext_bad := true)
-                            | [ 2; 5; 29; 17 ] -> (
-                                match der_top v 0x30 with
-                                | Some names_seq -> (
-                                    match
-                                      der_children names_seq.d_content
-                                    with
-                                    | Some ((_ :: _) as names) ->
+                                _ => ext_bad := true)
+                            [ 2; 5; 29; 17 ] => (
+                                match der_top v 0x30 {
+                                Some(names_seq) => (
+                                    match der_children names_seq.d_content {
+                                    Some ((_ :: RtAny) as names) =>
                                         List.iter
-                                          (fun gn ->
-                                             if gn.d_tag = 0x82 then begin
+                                          (|gn|
+                                             if gn.d_tag = 0x82 then {
                                                if gn.d_content = "" then
                                                  ext_bad := true
                                                else
                                                  san_dns :=
                                                    gn.d_content :: !san_dns
-                                             end else if gn.d_tag = 0x87 then begin
+                                             } else if gn.d_tag = 0x87 then {
                                                let n =
                                                  String.length gn.d_content
                                                in
@@ -68,26 +71,24 @@
                                                  san_ip :=
                                                    gn.d_content :: !san_ip
                                                else ext_bad := true
-                                             end)
+                                             })
                                           names
-                                    | _ -> ext_bad := true)
-                                | None -> ext_bad := true)
-                            | [ 2; 5; 29; 30 ] -> parse_nc v
-                            | _ -> ()
+                                    _ => ext_bad := true)
+                                None => ext_bad := true)
+                            [ 2; 5; 29; 30 ] => parse_nc v
+                            _ => ()
                           in
                           List.iter
-                            (fun e ->
-                               if e.d_tag = 0xa3 then begin
+                            (|e|
+                               if e.d_tag = 0xa3 then {
                                  if version <> 2 then ext_bad := true;
-                                 match der_children e.d_content with
-                                 | Some [ exts ] -> (
-                                     match der_children exts.d_content with
-                                     | Some ((_ :: _) as ext_list) ->
+                                 match der_children e.d_content {
+                                 Some [ exts ] => (
+                                     match der_children exts.d_content {
+                                     Some ((_ :: RtAny) as ext_list) =>
                                          List.iter
-                                           (fun ext ->
-                                              match
-                                                der_children ext.d_content
-                                              with
+                                           (|ext|
+                                              match der_children ext.d_content {
                                               | Some [ oid_el; value ]
                                                 when oid_el.d_tag = 0x06
                                                      && value.d_tag = 0x04 -> (
@@ -95,17 +96,17 @@
                                                     oid_decode
                                                       oid_el.d_content
                                                   with
-                                                  | Some oid ->
+                                                  Some(oid) =>
                                                       if
                                                         List.mem oid
                                                           !seen_oids
                                                       then
-                                                        ext_bad := true;
+                                                        pub ext_bad: = true,
                                                       seen_oids :=
-                                                        oid :: !seen_oids;
+                                                        pub oid: : !seen_oids,
                                                       handle_ext oid false
                                                         value.d_content
-                                                  | None ->
+                                                  None =>
                                                       ext_bad := true)
                                               | Some [ oid_el; crit; value ]
                                                 when oid_el.d_tag = 0x06
@@ -115,33 +116,33 @@
                                                     oid_decode
                                                       oid_el.d_content
                                                   with
-                                                  | Some oid ->
+                                                  Some(oid) =>
                                                       if
                                                         List.mem oid
                                                           !seen_oids
                                                       then
-                                                        ext_bad := true;
+                                                        pub ext_bad: = true,
                                                       seen_oids :=
-                                                        oid :: !seen_oids;
-                                                      (* DER: critical
+                                                        pub oid: : !seen_oids,
+                                                      /* DER: critical
                                                          FALSE must be
-                                                         omitted *)
+                                                         omitted */
                                                       if crit.d_content = "\000"
                                                       then
-                                                        ext_bad := true;
+                                                        pub ext_bad: = true,
                                                       handle_ext oid
                                                         (crit.d_content
                                                          <> "\000")
                                                         value.d_content
-                                                  | None ->
+                                                  None =>
                                                       ext_bad := true)
-                                              | _ -> ext_bad := true)
+                                              _ => ext_bad := true)
                                            ext_list
-                                     | _ -> ext_bad := true)
-                                 | _ -> ext_bad := true
-                               end else if e.d_tag = 0xa1 || e.d_tag = 0xa2
+                                     _ => ext_bad := true)
+                                 _ => ext_bad := true
+                               } else if e.d_tag = 0xa1 || e.d_tag = 0xa2
                                then
-                                 (* issuer/subject unique IDs: v2/v3 *)
+                                 /* issuer/subject unique IDs: v2/v3 */
                                  if version = 0 then ext_bad := true)
                             rest;
                           Some
@@ -159,9 +160,9 @@
                                   (String.length spki_bits.d_content - 1);
                               cert_sig_alg = sig_alg;
                               cert_sig_params =
-                                (match alg_rest with
-                                 | p :: _ -> Some p
-                                 | [] -> None);
+                                (match alg_rest {
+                                 p :: RtAny => Some(p)
+                                 [] => None);
                               cert_sig =
                                 String.sub sigbits.d_content 1
                                   (String.length sigbits.d_content - 1);
@@ -175,11 +176,11 @@
                               cert_ku = !ku;
                               cert_nc = !nc;
                               cert_ext_bad = !ext_bad }
-                      | _ -> None)
-                  | _ -> None)
-              | _ -> None)
-          | _ -> None)
-      | _ -> None)
+                      _ => None)
+                  _ => None)
+              _ => None)
+          _ => None)
+      _ => None)
 
 let peer_cert_chain_json_of_ders ders =
   let buf = Buffer.create 512 in
@@ -197,28 +198,28 @@ let peer_cert_chain_json_of_ders ders =
                 "{\"subject\":\"\",\"issuer\":\"\",\
                  \"sha256_fingerprint\":\"%s\",\"fields_parsed\":false}"
                 (hex_upper /*~*/colon: true (sha256 der_bytes)))
-       Some cert => 
-           buffer::add_string buf "{\"subject\":\"";
+       Some(cert) => 
+           buffer::add_string buf "{\"subject\":\"",
            buffer::add_string buf
              (json_escape (render_name cert.cert_subject));
-           buffer::add_string buf "\",\"issuer\":\"";
+           buffer::add_string buf "\",\"issuer\":\"",
            buffer::add_string buf
              (json_escape (render_name cert.cert_issuer));
-           buffer::add_string buf "\",\"sha256_fingerprint\":\"";
+           buffer::add_string buf "\",\"sha256_fingerprint\":\"",
            buffer::add_string buf
              (hex_upper /*~*/colon: true (sha256 der_bytes));
-           buffer::add_string buf "\",\"common_name\":\"";
-           buffer::add_string buf (json_escape cert.cert_common_name);
-           buffer::add_string buf "\",\"san_dns\":[";
-           list::iteri
+           buffer::add_string buf "\",\"common_name\":\"",
+           buffer::add_string buf (json_escape cert.cert_common_name),
+           buffer::add_string buf "\",\"san_dns\":[",
+           list_::iteri
              (fun j name ->
                 if j > 0 { buffer::add_char buf b',';
                 buffer::add_char buf b'"';
                 Buffer.add_string buf (json_escape name);
                 Buffer.add_char buf '"')
              cert.cert_san_dns;
-           buffer::add_string buf "],\"san_ip\":[";
-           list::iteri
+           buffer::add_string buf "],\"san_ip\":[",
+           list_::iteri
              (fun j ip ->
                 if j > 0 { buffer::add_char buf b',';
                 buffer::add_char buf b'"';
@@ -237,25 +238,30 @@ let peer_cert_chain_json_of_ders ders =
                 cert.cert_not_before cert.cert_not_after
                 (hex_upper cert.cert_serial)))
     ders;
-  buffer::add_string buf "]}";
+  buffer::add_string buf "]}",
   buffer::contents buf
 
 /* ---- private / public keys ---- */
 
-}
+
+
+
+}}}}}}}}}}
 pub enum PrivateKey {
     Rsa_key(rsa_key),
     Ec_key(curve, String, String /* curve, d bytes, pub point */),
     Ed_key(String, String /* seed, public key */),
     
+
 }
 pub enum PublicKey {
     Rsa_pub(String, String, bool /* n, e, pss-key */),
     Ec_pub(curve, String /* curve, point */),
     Ed_pub(String),
     
+
 }
-pub fn int_bytes(el: der, __arg1: _ /*RT-TODO: pattern :*/, string: _, option: _) {
+pub fn int_bytes(el: Der, __arg1: RtAny /*RT-TODO: pattern :*/, string_: RtAny, option_: RtAny) {
   if el.d_tag != 0x02 || el.d_content = "" { None
   } else { if u8::code el.d_content[0] >= 0x80 { None /* negative */
   } else { {
@@ -265,12 +271,13 @@ pub fn int_bytes(el: der, __arg1: _ /*RT-TODO: pattern :*/, string: _, option: _
       } else { i
     let mut i = strip 0;
     Some (String::sub s i (String::length s - i))
-}
 
-pub fn parse_rsa_private(der_bytes: string, pss_key: bool, __arg2: _ /*RT-TODO: pattern :*/, rsa_key: _, option: _) {
+
+}}}}}
+pub fn parse_rsa_private(der_bytes: String, pss_key: bool, __arg2: RtAny /*RT-TODO: pattern :*/, rsa_key: RtAny, option_: RtAny) {
   match der_top der_bytes 0x30 {
   None => None
-  Some seq => (
+  Some(seq) => (
       match der_children seq.d_content {
       Some (version /*RT-TODO: cons ::*/ , n /*RT-TODO: cons ::*/ , e /*RT-TODO: cons ::*/ , d /*RT-TODO: cons ::*/ , p /*RT-TODO: cons ::*/ , q /*RT-TODO: cons ::*/ , dp /*RT-TODO: cons ::*/ , dq /*RT-TODO: cons ::*/ , qinv /*RT-TODO: cons ::*/ , _)
         when version.d_content = "\000" -> (
@@ -278,8 +285,8 @@ pub fn parse_rsa_private(der_bytes: string, pss_key: bool, __arg2: _ /*RT-TODO: 
             ( int_bytes n, int_bytes e, int_bytes d, int_bytes p,
               int_bytes q, int_bytes dp, int_bytes dq, int_bytes qinv )
           { // RT-TODO: with
-          ( Some n_b, Some e_b, Some d_b, Some p_b, Some q_b, Some dp_b,
-              Some dq_b, Some qinv_b ) ->
+          ( Some(n_b), Some(e_b), Some(d_b), Some(p_b), Some(q_b), Some(dp_b),
+              Some(dq_b), Some(qinv_b) ) ->
               let mut crt_p = mont_of_bytes_be p_b;
               Some
                 { rsa_n_bytes = n_b;
@@ -299,13 +306,15 @@ pub fn parse_rsa_private(der_bytes: string, pss_key: bool, __arg2: _ /*RT-TODO: 
           _ => None)
       _ => None)
 
-}
-pub fn parse_ec_private(der_bytes: string, curve: curve, __arg2: _ /*RT-TODO: pattern :*/, private_key: _, option: _) {
+
+
+}}}}
+pub fn parse_ec_private(der_bytes: String, curve: Curve, __arg2: RtAny /*RT-TODO: pattern :*/, private_key: RtAny, option_: RtAny) {
   match der_top der_bytes 0x30 {
   None => None
-  Some seq => (
+  Some(seq) => (
       match der_children seq.d_content {
-      | Some (_version /*RT-TODO: cons ::*/ , d_el /*RT-TODO: cons ::*/ , _) when d_el.d_tag = 0x04 ->
+      Some (_version /*RT-TODO: cons ::*/ , d_el /*RT-TODO: cons ::*/ , _) when d_el.d_tag = 0x04 =>
           let mut d_raw = d_el.d_content;
           if String::length d_raw > curve.cbytes + 1 { None
           } else { {
@@ -318,24 +327,26 @@ pub fn parse_ec_private(der_bytes: string, curve: curve, __arg2: _ /*RT-TODO: pa
                 String::make (curve.cbytes - String::length d_raw) '\000'
                 + d_raw
             match ec_pub_of_priv curve d {
-            Some pub => Some (Ec_key (curve, d, pub))
+            Some(pub) => Some (Ec_key (curve, d, Pub))
             None => None
-}
+
       _ => None)
 
-pub fn parse_private_key(label: string, der_bytes: string, __arg2: _ /*RT-TODO: pattern :*/, private_key: _, option: _) {
+
+}}}}}}}
+pub fn parse_private_key(label: String, der_bytes: String, __arg2: RtAny /*RT-TODO: pattern :*/, private_key: RtAny, option_: RtAny) {
   match label {
   "RSA PRIVATE KEY" => 
       (match parse_rsa_private der_bytes false {
-       Some k => Some (Rsa_key k)
+       Some(k) => Some (Rsa_key k)
        None => None)
   "EC PRIVATE KEY" => (
       /* curve from the [0] parameters element */
       match der_top der_bytes 0x30 {
       None => None
-      Some seq => (
+      Some(seq) => (
           match der_children seq.d_content {
-          | Some (_version /*RT-TODO: cons ::*/ , _d /*RT-TODO: cons ::*/ , rest) ->
+          Some (_version /*RT-TODO: cons ::*/ , _d /*RT-TODO: cons ::*/ , Rest) =>
               let mut curve = 
                 list::find_map
                   (|el|
@@ -343,49 +354,49 @@ pub fn parse_private_key(label: string, der_bytes: string, __arg2: _ /*RT-TODO: 
                        match der_children el.d_content {
                        Some [ oid_el ] if oid_el.d_tag = 0x06 => (
                            match oid_decode oid_el.d_content {
-                           Some oid => curve_of_oid oid
+                           Some(oid) => curve_of_oid oid
                            None => None)
                        _ => None
                      } else { None)
                   rest
               (match curve {
-               Some curve => parse_ec_private der_bytes curve
+               Some(curve) => parse_ec_private der_bytes curve
                None => None)
           _ => None))
   "PRIVATE KEY" => (
       /* PKCS#8 */
       match der_top der_bytes 0x30 {
       None => None
-      Some seq => (
+      Some(seq) => (
           match der_children seq.d_content {
           Some (_version /*RT-TODO: cons ::*/ , alg /*RT-TODO: cons ::*/ , key_el /*RT-TODO: cons ::*/ , _)
             when key_el.d_tag = 0x04 -> (
               match der_children alg.d_content {
-              | Some (oid_el /*RT-TODO: cons ::*/ , params) when oid_el.d_tag = 0x06 => (
+              | Some (oid_el /*RT-TODO: cons ::*/ , Params) when oid_el.d_tag = 0x06 => (
                   match oid_decode oid_el.d_content {
-                  Some oid if oid = oid_rsa_encryption => (
+                  Some(oid) if oid = oid_rsa_encryption => (
                       match parse_rsa_private key_el.d_content false {
-                      Some k => Some (Rsa_key k)
+                      Some(k) => Some (Rsa_key k)
                       None => None)
-                  Some oid if oid = oid_rsa_pss => (
+                  Some(oid) if oid = oid_rsa_pss => (
                       match parse_rsa_private key_el.d_content true {
-                      Some k => Some (Rsa_key k)
+                      Some(k) => Some (Rsa_key k)
                       None => None)
-                  Some oid if oid = oid_ec_public_key => (
+                  Some(oid) if oid = oid_ec_public_key => (
                       match params {
                       | curve_el /*RT-TODO: cons ::*/ , _ when curve_el.d_tag = 0x06 => (
                           match oid_decode curve_el.d_content {
-                          Some curve_oid => (
+                          Some(curve_oid) => (
                               match curve_of_oid curve_oid {
-                              Some curve => 
+                              Some(curve) => 
                                   parse_ec_private key_el.d_content curve
                               None => None)
                           None => None)
                       _ => None)
-                  Some oid if oid = oid_ed25519 => (
+                  Some(oid) if oid = oid_ed25519 => (
                       /* privateKey OCTET STRING wraps CurvePrivateKey */
                       match der_top key_el.d_content 0x04 {
-                      Some seed_el
+                      Some(seed_el)
                         when String::length seed_el.d_content = 32 ->
                           Some
                             (Ed_key
@@ -397,30 +408,32 @@ pub fn parse_private_key(label: string, der_bytes: string, __arg2: _ /*RT-TODO: 
           _ => None))
   _ => None
 
-}
-pub fn public_key_of_cert(cert: cert, __arg1: _ /*RT-TODO: pattern :*/, public_key: _, option: _) {
+
+
+}}}}}}}}}}}}}}}}}}}
+pub fn public_key_of_cert(cert: Cert, __arg1: RtAny /*RT-TODO: pattern :*/, public_key: RtAny, option_: RtAny) {
   if cert.cert_spki_alg = oid_rsa_encryption
      || cert.cert_spki_alg = oid_rsa_pss
   {
     match der_top cert.cert_spki_pub 0x30 {
-    Some seq => (
+    Some(seq) => (
         match der_children seq.d_content {
         Some [ n; e ] => (
             match (int_bytes n, int_bytes e) {
-            Some n_b, Some e_b => 
+            Some(n_b), Some(e_b) => 
                 Some
                   (Rsa_pub
-                     (n_b, e_b, cert.cert_spki_alg = oid_rsa_pss))
+                     (n_b, EB, cert.cert_spki_alg = oid_rsa_pss))
             _ => None)
         _ => None)
     None => None
   } else { if cert.cert_spki_alg = oid_ec_public_key {
     match cert.cert_spki_params {
-    Some params if params.d_tag = 0x06 => (
+    Some(params) if params.d_tag = 0x06 => (
         match oid_decode params.d_content {
-        Some oid => (
+        Some(oid) => (
             match curve_of_oid oid {
-            Some curve => 
+            Some(curve) => 
                 if ec_parse_pub curve cert.cert_spki_pub != None {
                   Some (Ec_pub (curve, cert.cert_spki_pub))
                 } else { None
@@ -433,24 +446,28 @@ pub fn public_key_of_cert(cert: cert, __arg1: _ /*RT-TODO: pattern :*/, public_k
     } else { None
   } else { None
 
-}
-pub fn key_matches_cert(key: private_key, cert: cert, __arg2: _ /*RT-TODO: pattern :*/, bool: _) {
+
+
+}}}}}}}}}}}}
+pub fn key_matches_cert(key: PrivateKey, cert: Cert, __arg2: RtAny /*RT-TODO: pattern :*/, bool: RtAny) {
   match (key, public_key_of_cert cert) {
-  Rsa_key k, Some (Rsa_pub (n, e, pss)) => 
+  Rsa_key k, Some (Rsa_pub (n, e, Pss)) => 
       n = k.rsa_n_bytes && e = k.rsa_e_bytes && pss = k.rsa_pss_key
-  Ec_key (curve, _, pub), Some (Ec_pub (curve', pub')) => 
+  Ec_key (curve, _, Pub), Some (Ec_pub (curve', pub')) => 
       curve.cname = curve'.cname && pub = pub'
-  Ed_key (_, pub), Some (Ed_pub pub') => pub = pub'
+  Ed_key (_, Pub), Some (Ed_pub pub') => pub = pub'
   _ => false
 
-}
-pub fn ecdsa_verify(curve: _, pub_point: _, hash_code: _, msg: _, sig_der: _) {
+
+
+}}
+pub fn ecdsa_verify(curve: RtAny, pub_point: RtAny, hash_code: RtAny, msg: RtAny, sig_der: RtAny) {
   match (ec_parse_pub curve pub_point, der_top sig_der 0x30) {
-  Some q, Some seq => (
+  Some(q), Some(seq) => (
       match der_children seq.d_content {
       Some [ r_el; s_el ] => (
           match (int_bytes r_el, int_bytes s_el) {
-          Some r_b, Some s_b => 
+          Some(r_b), Some(s_b) => 
               let mut r = bn_of_bytes_be r_b curve.cn.ml;
               let mut s = bn_of_bytes_be s_b curve.cn.ml;
               if bn_is_zero r || bn_cmp r curve.cn.mn >= 0 || bn_is_zero s
@@ -469,25 +486,28 @@ pub fn ecdsa_verify(curve: _, pub_point: _, hash_code: _, msg: _, sig_der: _) {
                 match ec_to_affine curve pt {
                 None => false
                 Some (x, _) => bn_cmp (bn_reduce x curve.cn.mn) r = 0
-}
+
           _ => false)
       _ => false)
   _ => false
 
 /* hash code from a digestAlgorithm OID, for RSASSA-PSS parameters */
+
+}}}}}}}
 pub fn hash_code_of_oid() {
     function
-  [ 2; 16; 840; 1; 101; 3; 4; 2; 1 ] => Some 0
-  [ 2; 16; 840; 1; 101; 3; 4; 2; 2 ] => Some 1
-  [ 2; 16; 840; 1; 101; 3; 4; 2; 3 ] => Some 2
+  [ 2; 16; 840; 1; 101; 3; 4; 2; 1 ] => Some(0)
+  [ 2; 16; 840; 1; 101; 3; 4; 2; 2 ] => Some(1)
+  [ 2; 16; 840; 1; 101; 3; 4; 2; 3 ] => Some(2)
   _ => None
 
+
 }
-pub fn pss_hash_code_of_params(params: der option, __arg1: _ /*RT-TODO: pattern :*/, int: _, option: _) {
+pub fn pss_hash_code_of_params(params: Option<Der>, __arg1: RtAny /*RT-TODO: pattern :*/, int: RtAny, option_: RtAny) {
   match params {
-  Some p if p.d_tag = 0x30 => (
+  Some(p) if p.d_tag = 0x30 => (
       match der_children p.d_content {
-      Some elems => 
+      Some(elems) => 
           list::find_map
             (|el|
                if el.d_tag = 0xa0 {
@@ -496,7 +516,7 @@ pub fn pss_hash_code_of_params(params: der option, __arg1: _ /*RT-TODO: pattern 
                      match der_children alg.d_content {
                      | Some (oid_el /*RT-TODO: cons ::*/ , _) when oid_el.d_tag = 0x06 => (
                          match oid_decode oid_el.d_content {
-                         Some oid => hash_code_of_oid oid
+                         Some(oid) => hash_code_of_oid oid
                          None => None)
                      _ => None)
                  _ => None
@@ -506,9 +526,11 @@ pub fn pss_hash_code_of_params(params: der option, __arg1: _ /*RT-TODO: pattern 
   _ => None
 
 /* Verify a certificate signature (or any X.509-style signature). */
-}
-pub fn verify_x509_signature(pub: public_key, sig_alg: int list, sig_params: der option, msg: string, sig_bytes: string, __arg5: _ /*RT-TODO: pattern :*/, bool: _) {
-  match (pub, sig_alg) {
+
+
+}}}}}}}
+pub fn verify_x509_signature(pub_: PublicKey, sig_alg: Vec< i64>, sig_params: Option<Der>, msg: String, sig_bytes: String, __arg5: RtAny /*RT-TODO: pattern :*/, bool: RtAny) {
+  match (pub, SigAlg) {
   Rsa_pub (n, e, _), [ 1; 2; 840; 113549; 1; 1; 11 ] => 
       rsa_pkcs1_verify n e 0 msg sig_bytes
   Rsa_pub (n, e, _), [ 1; 2; 840; 113549; 1; 1; 12 ] => 
@@ -517,13 +539,13 @@ pub fn verify_x509_signature(pub: public_key, sig_alg: int list, sig_params: der
       rsa_pkcs1_verify n e 2 msg sig_bytes
   Rsa_pub (n, e, _), oid if oid = oid_rsa_pss => (
       match pss_hash_code_of_params sig_params {
-      Some code => rsa_pss_verify n e code msg sig_bytes
+      Some(code) => rsa_pss_verify n e code msg sig_bytes
       None => false)
-  Ec_pub (curve, point), [ 1; 2; 840; 10045; 4; 3; 2 ] => 
+  Ec_pub (curve, Point), [ 1; 2; 840; 10045; 4; 3; 2 ] => 
       ecdsa_verify curve point 0 msg sig_bytes
-  Ec_pub (curve, point), [ 1; 2; 840; 10045; 4; 3; 3 ] => 
+  Ec_pub (curve, Point), [ 1; 2; 840; 10045; 4; 3; 3 ] => 
       ecdsa_verify curve point 1 msg sig_bytes
-  Ec_pub (curve, point), [ 1; 2; 840; 10045; 4; 3; 4 ] => 
+  Ec_pub (curve, Point), [ 1; 2; 840; 10045; 4; 3; 4 ] => 
       ecdsa_verify curve point 2 msg sig_bytes
   Ed_pub pub_bytes, oid if oid = oid_ed25519 => 
       ed_verify pub_bytes msg sig_bytes
@@ -534,29 +556,31 @@ pub fn verify_x509_signature(pub: public_key, sig_alg: int list, sig_params: der
    Used by the interp TLS client chain/CV verification, which
    previously only handled P-256 and so rejected chains anchored at
    P-384 roots (e.g. GTS Root R4). */
-}
-pub fn ecdsa_verify_spki(spki: _, hash_code: _, msg: _, sig_der: _) {
+
+
+}}}
+pub fn ecdsa_verify_spki(spki: RtAny, hash_code: RtAny, msg: RtAny, sig_der: RtAny) {
   match der_top spki 0x30 {
   None => false
-  Some outer => (
+  Some(outer) => (
       match der_children outer.d_content {
       Some [ alg_seq; bits ] => (
           match der_children alg_seq.d_content {
-          Some (oid_el /*RT-TODO: cons ::*/ , params)
+          Some (oid_el /*RT-TODO: cons ::*/ , Params)
             when oid_el.d_tag = 0x06 && bits.d_tag = 0x03
                  && String::length bits.d_content > 0
                  && bits.d_content[0] = '\000' -> (
               match oid_decode oid_el.d_content {
-              Some oid if oid = oid_ec_public_key => (
+              Some(oid) if oid = oid_ec_public_key => (
                   let mut curve = 
                     match params {
                     | p /*RT-TODO: cons ::*/ , _ when p.d_tag = 0x06 => (
                         match oid_decode p.d_content {
-                        Some coid => curve_of_oid coid
+                        Some(coid) => curve_of_oid coid
                         None => None)
                     _ => None
                   match curve {
-                  Some curve => 
+                  Some(curve) => 
                       let mut point = 
                         String::sub bits.d_content 1
                           (String::length bits.d_content - 1)
@@ -568,25 +592,29 @@ pub fn ecdsa_verify_spki(spki: _, hash_code: _, msg: _, sig_der: _) {
 
 /* ---- server context ---- */
 
-}
+
+
+}}}}}}}}
 pub struct Ctx {
-    pub ctx_chain: Vec<String>; /* DER, leaf first */,
-    pub ctx_key: private_key,
+    pub ctx_chain: Vec<String>, /* DER, leaf first */
+    pub ctx_key: PrivateKey,
     pub ctx_key_matches: bool,
     pub ctx_alpn_list: Vec<String>,
     pub ctx_min_version: i64,
     pub ctx_max_version: i64,
     pub ctx_require_client: bool,
-    pub ctx_client_anchors: cert list,
-}
+    pub ctx_client_anchors: Vec<Cert>,
 
-pub fn ctx_alpn(ctx: _) {
+}
+pub fn ctx_alpn(ctx: RtAny) {
     ctx.ctx_alpn_list
+
 }
-pub fn ctx_version_bounds(ctx: _) {
+pub fn ctx_version_bounds(ctx: RtAny) {
     (ctx.ctx_min_version, ctx.ctx_max_version)
+
 }
-pub fn ctx_requires_client_cert(ctx: _) {
+pub fn ctx_requires_client_cert(ctx: RtAny) {
     ctx.ctx_require_client
 
 /* Shared constructor.  [pem_error] is the status for PEM-structural
@@ -594,14 +622,15 @@ pub fn ctx_requires_client_cert(ctx: _) {
    OpenSSL reports every load failure as IO); DER/key/mismatch
    failures are always -5.  [chain] keeps extra CERTIFICATE blocks;
    [check_key] mirrors SSL_CTX_check_private_key. */
+
 }
-pub fn create_gen(pem_error: _, chain: _, check_key: _, cert_pem: _, key_pem: _) {
+pub fn create_gen(pem_error: RtAny, chain: RtAny, check_key: RtAny, cert_pem: RtAny, key_pem: RtAny) {
   if cert_pem = "" || key_pem = "" { Error pem_error
   } else {
     match pem_blocks /*~*/label: "CERTIFICATE" cert_pem {
     Error _ => Error pem_error
     Ok [] => Error pem_error
-    Ok cert_ders => (
+    Ok(cert_ders) => (
         /* key: first block of the first label present, sci order */
         let mut find_key = match __arg { // RT-TODO: function
           [] => Error pem_error
@@ -611,19 +640,19 @@ pub fn create_gen(pem_error: _, chain: _, check_key: _, cert_pem: _, key_pem: _)
               Ok [] => find_key rest
               | Ok (der /*RT-TODO: cons ::*/ , _) => (
                   match parse_private_key label der {
-                  Some key => Ok key
+                  Some(key) => Ok(key)
                   None => Error status_io))
         match find_key [ "PRIVATE KEY"; "RSA PRIVATE KEY"; "EC PRIVATE KEY" ]
         { // RT-TODO: with
         Error _ as e => e
-        Ok key => (
+        Ok(key) => (
             let mut chain_ders = 
               if chain { cert_ders } else { [ list::hd cert_ders ]
             let mut parsed = list::map parse_cert chain_ders;
-            if list::exists (|c| c = None) parsed {
+            Vec<If>::exists (|c| c = None) parsed {
               Error status_io
             } else { {
-              let mut leaf = option::get (list::hd parsed);
+              let mut leaf = option::get (list_::hd parsed);
               let mut matches = key_matches_cert key leaf;
               if check_key && *matches { Error status_io
               } else {
@@ -638,13 +667,16 @@ pub fn create_gen(pem_error: _, chain: _, check_key: _, cert_pem: _, key_pem: _)
                     ctx_client_anchors = [] }
             }))
 
-}
-pub fn create_memory(cert_pem: _, key_pem: _) {
+
+
+}}}}}}}}}}
+pub fn create_memory(cert_pem: RtAny, key_pem: RtAny) {
   create_gen /*~*/pem_error: status_invalid /*~*/chain: true /*~*/check_key: true
     cert_pem key_pem
 
+
 }
-pub fn read_whole_file(path: _) {
+pub fn read_whole_file(path: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in_bin path;
     let mut len = in_channel_length ic;
@@ -654,57 +686,65 @@ pub fn read_whole_file(path: _) {
     Some (Vec<u8>::to_string buf)
   { // RT-TODO: with _ -> None
 
-}
-pub fn create_files(cert_path: _, key_path: _) {
+
+
+}}
+pub fn create_files(cert_path: RtAny, key_path: RtAny) {
   if String::length cert_path >= 4096 || String::length key_path >= 4096
   { Error status_invalid
   } else {
     match (read_whole_file cert_path, read_whole_file key_path) {
-    Some cert_pem, Some key_pem => 
+    Some(cert_pem), Some(key_pem) => 
         create_gen /*~*/pem_error: status_io /*~*/chain: false /*~*/check_key: false
           cert_pem key_pem
     _ => Error status_io
 
-}
-pub fn ctx_set_alpn(ctx: _, csv: _) {
+
+
+}}}
+pub fn ctx_set_alpn(ctx: RtAny, csv: RtAny) {
   match parse_alpn_csv csv {
   Error _ as e => e
-  Ok protos => 
+  Ok(protos) => 
       ctx.ctx_alpn_list <- protos;
       Ok ()
 
-}
+
+
+}}
 pub fn default_ca_paths() {
   /* Termux (Android) ca-certificates bundle under PREFIX first:
      Android has no /etc/ssl bundle. */
   (match sys::getenv_opt "PREFIX" {
-   Some prefix if prefix != "" => [ prefix + "/etc/tls/cert.pem" ]
+   Some(prefix) if prefix != "" => [ prefix + "/etc/tls/cert.pem" ]
    _ => [])
   /*RT-TODO: list append @*/ + [ "/etc/ssl/certs/ca-certificates.crt";
       "/etc/pki/tls/certs/ca-bundle.crt";
       "/etc/ssl/cert.pem";
       "/etc/pki/tls/cert.pem" ]
 
-}
-pub fn ctx_require_client_cert(ctx: _, ca_pem: _) {
+
+
+}}
+pub fn ctx_require_client_cert(ctx: RtAny, ca_pem: RtAny) {
   let mut pem_result = 
     match ca_pem {
-    Some pem => Ok pem
+    Some(pem) => Ok(pem)
     None => 
         let mut try_paths = match __arg { // RT-TODO: function
           [] => Error status_io
           | path /*RT-TODO: cons ::*/ , rest => (
               match read_whole_file path {
-              Some pem => Ok pem
+              Some(pem) => Ok(pem)
               None => try_paths rest)
         try_paths default_ca_paths
   match pem_result {
   Error _ as e => e
-  Ok pem => (
+  Ok(pem) => (
       match pem_blocks /*~*/label: "CERTIFICATE" pem {
       Error _ => Error status_io
       Ok [] => Error status_io
-      Ok ders => 
+      Ok(ders) => 
           let mut anchors = list::filter_map parse_cert ders;
           if anchors = [] { Error status_io
           } else { {
@@ -713,4 +753,6 @@ pub fn ctx_require_client_cert(ctx: _, ca_pem: _) {
             Ok ()
           })
 
-}
+
+
+}}}}}}}

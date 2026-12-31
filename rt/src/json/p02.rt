@@ -9,8 +9,8 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
       let len = rt_string_length(input);
       let pos = Box::new(0);
       let fail_at = |offset, message|
-        let line = Box::new(1) and line_start == Box::new(0);
-        for i == 0 to min offset len - 1 {
+        let line = Box::new(1); let line_start = Box::new(0);
+        for i in 0..=min offset len - 1 {
           if input.as_bytes()[(i) as usize] == b'\n' /*record*/ { {
             *line += 1,
             *line_start = i + 1
@@ -24,9 +24,9 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
       let fail = |message| fail_at((*pos), message);
       // Allocation-free peek: [Some c] per character allocated a
 //     block on every step of the catalog decode. 
-      let at_end() == (*pos) >= len;
+      let at_end = || (*pos) >= len;
       let peek_is = |c| (*pos) < len && input.as_bytes()[((*pos)) as usize] == c;
-      let /*rec*/ skip_space_and_comments() ==
+      let skip_space_and_comments = ||
         // A leading UTF-8 BOM is accepted by jsonc-parser/Bun.
         if
           (*pos) == 0 && len >= 3 && input.as_bytes()[(0) as usize] == b'\xef' && input.as_bytes()[(1) as usize] == b'\xbb'
@@ -53,7 +53,7 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
         { {
           let start = (*pos);
           *pos = (*pos) + 2;
-          let /*rec*/ scan() ==
+          let scan = ||
             if (*pos) + 1 >= len { fail_at(start, "Unterminated comment")
             } else { if input.as_bytes()[((*pos)) as usize] == b'*' && input.as_bytes()[((*pos) + 1) as usize] == b'/' /*record*/ {
               *pos = (*pos) + 2
@@ -91,10 +91,10 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
           rt_buffer_add_char(buf) (rt_char_chr((0x80 | (code & 0x3F))))
         }
     ;
-      let parse_hex4() ==
+      let parse_hex4 = ||
         if (*pos) + 4 > len /*record*/ { fail("Invalid unicode escape"),
         let value = Box::new(0);
-        for i == 0 to 3 {
+        for i in 0..=3 {
           let c = input.as_bytes()[((*pos) + i) as usize];
           let digit =
             match c {
@@ -114,10 +114,10 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
         (*value)
         } /*close-if*/
     ;
-      let parse_string() ==
+      let parse_string = || {
         expect_char(b'"');
         let buf = rt_buffer_create(64);
-        let /*rec*/ loop() ==
+        let loop_ = || {
           // Copy the plain run in one substring instead of a
 //         peek/alloc/add_char per character. 
           let start = (*pos);
@@ -309,7 +309,7 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
                    _ => { fail("Invalid escape sequence")),
                   } /*close-arm*/
                   } /*close-match*/
-                  loop())
+                  loop_())
                 } /*close-if*/
             } /*close-arm*/
             _ => { fail("Control character in string")
@@ -317,10 +317,10 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
             } /*close-match*/
           } /*close-if*/
           } /*close-if*/
-    ;
-        loop()
-    ;
-      let parse_number() ==
+    };
+        loop_()
+    };
+      let parse_number = || {
         let start = (*pos);
         let digit_at = |i| i < len && input.as_bytes()[(i) as usize] >= b'0' && input.as_bytes()[(i) as usize] <= b'9';
         if peek_is(b'-') /*record*/ { *pos += 1,
@@ -335,7 +335,7 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
              }
            } /*close-arm*/
            } /*close-match*/
-         | _ -> fail_at(start, "Invalid number")),
+         _ => { fail_at(start, "Invalid number") } }),
         } /*close-if*/
         if peek_is(b'.') { {
           *pos += 1,
@@ -345,7 +345,7 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
           }
           } /*close-if*/
         },
-        (match if at_end() then b'\x00' else input.as_bytes()[((*pos)) as usize] {
+        (match if at_end() { b'\x00' } else { input.as_bytes()[((*pos)) as usize] } {
          b'e' | b'E' => { 
              *pos += 1,
              (if peek_is(b'+') || peek_is(b'-') { *pos += 1),
@@ -359,10 +359,10 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
          _ => { ()),
         } /*close-arm*/
         } /*close-match*/
-        Number (rt_string_sub(input, start, ((*pos) - start)))
+        Number(rt_string_sub(input, start, ((*pos) - start)))
         } /*close-if*/
         } /*close-if*/
-    ;
+    };
       let parse_literal = |word, value|
         let start = (*pos);
         if (*pos) + rt_string_length(word) <= len
@@ -382,7 +382,7 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
           let /*rec*/ has_dup = match __arg { /*function*/
             [] => { false
             } /*close-arm*/
-            (key, _) /*::*/ + rest => { 
+            [(key, _), rest @ ..] => { 
                 rt_list_exists((|(k, _)| rt_string_equal(k, key)), rest) || has_dup(rest)
           } /*close-arm*/
           } /*close-function*/
@@ -404,10 +404,10 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
         }
         } else { {
           let seen = rt_hashtbl_create(64);
-          let order = ref Vec::new();
+          let order = Box::new(Vec::new());
           rt_list_iter
             (|(key, value)|
-              if !(rt_hashtbl_mem(seen, key)) /*record*/ { *order = key /*:: cons*/ + (*order),
+              if !(rt_hashtbl_mem(seen, key)) /*record*/ { *order = vec![key] + (*order);
               rt_hashtbl_replace(seen, key, value))
               } /*close-if*/
             fields;
@@ -475,14 +475,14 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
                   skip_space_and_comments(),
                   if peek_is(b']') && !strict { {
                     *pos += 1,
-                    Array (rt_list_rev((value /*:: cons*/ + acc)))
+                    Array (rt_list_rev((vec![value] + acc)))
                   }
-                  } else { items((value /*:: cons*/ + acc))
+                  } else { items((vec![value] + acc))
                   } /*close-if*/
               } /*close-arm*/
               b']' => { 
                   *pos += 1,
-                  Array (rt_list_rev((value /*:: cons*/ + acc)))
+                  Array (rt_list_rev((vec![value] + acc)))
               } /*close-arm*/
               _ => { fail("Expected ',' or ']'")
               } /*close-arm*/
@@ -518,14 +518,14 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
                   skip_space_and_comments(),
                   if peek_is(b'}') && !strict { {
                     *pos += 1,
-                    Object (dedup_fields (rt_list_rev(((key, value) /*:: cons*/ + acc))))
+                    Object (dedup_fields (rt_list_rev((vec![(key, value)] + acc))))
                   }
-                  } else { fields(((key, value) /*:: cons*/ + acc))
+                  } else { fields((vec![(key, value)] + acc))
                   } /*close-if*/
               } /*close-arm*/
               b'}' => { 
                   *pos += 1,
-                  Object (dedup_fields (rt_list_rev(((key, value) /*:: cons*/ + acc))))
+                  Object (dedup_fields (rt_list_rev((vec![(key, value)] + acc))))
               } /*close-arm*/
               _ => { fail("Expected ',' or '}'")
               } /*close-arm*/
@@ -546,7 +546,7 @@ pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types fo
       } /*close-arm*/
       } /*close-try*/
 }
-
+}}}}}}}}}}}}}}}}}}}}}}}}
 pub fn parse(input: RtTodo) { // RT-TODO: signature types for parse
      parse_gen(false, input)
 }
@@ -620,15 +620,15 @@ pub fn js_number_text(value: &str) { // RT-TODO: signature types for js_number_t
 //   zeros) first in ascending numeric order, then the remaining
 //   string keys in insertion order. A duplicate key keeps its
 //   first position and takes the last value, as object
-//   construction does. 
+//   construction does.
+}}}}}
 pub fn js_entries(fields: RtTodo) { // RT-TODO: signature types for js_entries
       let index_of = |key|
         let len = rt_string_length(key);
         if
           len == 0 || len > 10
           || (len > 1 && key.as_bytes()[(0) as usize] == b'0')
-          || not
-               (rt_string_for_all((|c| c >= b'0' && c <= b'9'), key))
+          || !               (rt_string_for_all((|c| c >= b'0' && c <= b'9'), key))
         { None
         } else {
           let value = rt_int64_of_string(key);
@@ -659,7 +659,8 @@ pub fn js_entries(fields: RtTodo) { // RT-TODO: signature types for js_entries
 
 // Finite numbers normalize to the JS double text; non-finite
 //   source text (1e400) is kept so schema finite checks still
-//   reject it instead of seeing null. 
+//   reject it instead of seeing null.
+}
 pub fn normalize_js_numbers(__arg: RtTodo) { // RT-TODO: signature types for normalize_js_numbers
     match __arg /*record*/ { /*function*/
       Number(text) => { (

@@ -1,31 +1,34 @@
-pub fn turn_fail_tool(publisher: _, id: _, error: _, metadata: Option<_>) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn turn_fail_tool(publisher: RtAny, id: RtAny, error: RtAny, metadata: Option<RtAny>) {
   match hashtbl::find_opt publisher.tools id {
-  Some tool if *tool.settled => 
+  Some(tool) if *tool.settled => 
       tool.settled <- true;
       let mut metadata = 
-        match (tool.progress, metadata) {
+        match (tool.progress, Metadata) {
         None, metadata => metadata
-        Some progress, None => Some progress
-        Some progress, Some own => 
+        Some(progress), None => Some(progress)
+        Some(progress), Some(own) => 
             Some
-              (list::filter
-                 (fun (key, _) -> !(list::mem_assoc key own))
+              (list_::filter
+                 (|key, _| !(list_::mem_assoc key own))
                  progress
               /*RT-TODO: list append @*/ + own)
       tool_failed publisher.producer /*~*/session_id: publisher.session_id
         /*~*/assistant_message_id: publisher.assistant_message_id id error
         /*?*/metadata: 
-          (option::map
+          (option_::map
              (|fields|
-               crate::session_cmd::json_of_message_json (crate::message::Object fields))
+               crate::session_cmd::json_of_message_json (crate::message::Object(fields)))
              metadata)
         /*~*/executed: tool.provider_executed ()
   _ => ()
 
 /* publish-stream-event INPUT_FAILURES wording. */
-}
-pub fn turn_input_failure(raw: _, reason: _) {
-  let type_ = |__arg0, message| {  };
+
+
+}}}
+pub fn turn_input_failure(raw: RtAny, reason: RtAny) {
+  pub fn type_(__arg0: RtAny, message: RtAny) {  };
     match reason {
     Malformed => 
         ( "tool.input-json",
@@ -54,10 +57,12 @@ pub fn turn_input_failure(raw: _, reason: _) {
          } else { "")
   { crate::message::type_; message; status = None; retryAfterMs = None; response_body = None }
 
-}
-pub fn turn_start_tool_input(publisher: _, id: _, name: _, provider_executed: _) {
+
+
+}}}}}
+pub fn turn_start_tool_input(publisher: RtAny, id: RtAny, name: RtAny, provider_executed: RtAny) {
   match hashtbl::find_opt publisher.tools id {
-  Some tool => if tool.name = name { Some tool } else { None
+  Some(tool) => if tool.name = name { Some(tool) } else { None
   None => 
       turn_start_assistant publisher;
       let mut tool = 
@@ -72,21 +77,23 @@ pub fn turn_start_tool_input(publisher: _, id: _, name: _, provider_executed: _)
           received = false;
           malformed_raw = None;
         }
-      hashtbl::replace publisher.tools id tool;
+      hashtbl::replace publisher.tools id tool,
       turn_flush_pending publisher;
       tool_input_started publisher.producer
         /*~*/session_id: publisher.session_id
         /*~*/assistant_message_id: publisher.assistant_message_id id name;
-      Some tool
+      Some(tool)
 
-}
-pub fn turn_end_tool_input(publisher: _, id: _, value: _) {
+
+
+}}}
+pub fn turn_end_tool_input(publisher: RtAny, id: RtAny, value: RtAny) {
   match hashtbl::find_opt publisher.tools id {
-  Some tool if tool.input_open => 
+  Some(tool) if tool.input_open => 
       tool.input_open <- false;
       let mut text = 
         option::value value
-          /*~*/default: (String::concat "" (list::rev tool.input_text))
+          /*~*/default: (String::concat "" (list_::rev tool.input_text))
       tool_input_ended publisher.producer /*~*/session_id: publisher.session_id
         /*~*/assistant_message_id: publisher.assistant_message_id id text
   _ => ()
@@ -94,17 +101,19 @@ pub fn turn_end_tool_input(publisher: _, id: _, value: _) {
 /* Held deltas flush on a 100ms timer while the step runs, as the
    original fragment timers do. One thread per publisher, ending
    when the turn closes. */
-}
-pub fn turn_arm_delta_timer(publisher: _) {
+
+
+}}
+pub fn turn_arm_delta_timer(publisher: RtAny) {
   ignore
     (thread::create
        (||
          let loop = || {  };
-           thread::delay 0.1;
-           mutex::lock publisher.mutex;
+           thread::delay 0.1,
+           mutex::lock publisher.mutex,
            let mut closed = publisher.closed;
            if *closed { turn_flush_pending publisher;
-           mutex::unlock publisher.mutex;
+           mutex::unlock publisher.mutex,
            if *closed { loop ()
          loop ())
        ())
@@ -112,10 +121,12 @@ pub fn turn_arm_delta_timer(publisher: _) {
 /* execution.ts started, then the drain promotes the admitted
    inbox items (session.inbox.delivered, inbox.ts publish) before
    the first step. */
-}
-pub fn turn_begin(publisher: _, (inbox_ids: Option<_>) {
+
+
+}}}
+pub fn turn_begin(publisher: RtAny, inbox_ids: Option<RtAny>) {
     []) () =
-  mutex::lock publisher.mutex;
+  mutex::lock publisher.mutex,
   execution_started publisher.producer /*~*/session_id: publisher.session_id;
   list::iter
     (|inbox_id|
@@ -123,22 +134,24 @@ pub fn turn_begin(publisher: _, (inbox_ids: Option<_>) {
         inbox_id)
     inbox_ids;
   turn_fork_start_snapshot publisher;
-  mutex::unlock publisher.mutex;
+  mutex::unlock publisher.mutex,
   turn_arm_delta_timer publisher
 
 /* Steers promoted at a step boundary while the turn runs. */
+
 }
-pub fn turn_inbox_delivered(publisher: _, inbox_ids: _) {
-  mutex::lock publisher.mutex;
-  list::iter
+pub fn turn_inbox_delivered(publisher: RtAny, inbox_ids: RtAny) {
+  mutex::lock publisher.mutex,
+  list_::iter
     (|inbox_id|
       inbox_delivered publisher.producer /*~*/session_id: publisher.session_id
         inbox_id)
     inbox_ids;
   mutex::unlock publisher.mutex
 
+
 }
-pub fn turn_rotate_assistant(publisher: _) {
+pub fn turn_rotate_assistant(publisher: RtAny) {
   publisher.assistant_message_id <- crate::message::create_id ();
   publisher.step_started <- false;
   publisher.first_token <- false;
@@ -146,7 +159,7 @@ pub fn turn_rotate_assistant(publisher: _) {
   publisher.started_at <- crate::message::now_ms ();
   publisher.next_text_ordinal <- 0;
   publisher.next_reasoning_ordinal <- 0;
-  hashtbl::clear publisher.tools;
+  hashtbl::clear publisher.tools,
   turn_fork_start_snapshot publisher
 
 /* runner/retry.ts wait: RetryScheduled at now+delay for the
@@ -154,15 +167,16 @@ pub fn turn_rotate_assistant(publisher: _) {
    carries the retry (Step.Started first, step.ts); after output
    the step terminal settles and a fresh assistant message takes
    over, the schedule still naming the settled one. */
+
 }
-pub fn turn_retry_scheduled(publisher: _, attempt: _, delay_ms: _, error: _, fresh_assistant: _) {
-  mutex::lock publisher.mutex;
-  let mut assistant_message_id = publisher.assistant_message_id;
+pub fn turn_retry_scheduled(publisher: RtAny, attempt: RtAny, delay_ms: RtAny, error: RtAny, fresh_assistant: RtAny) {
+  mutex::lock publisher.mutex,
+  let assistant_message_id = publisher.assistant_message_id;
   if fresh_assistant { {
     turn_flush_fragments publisher;
-    if publisher.failure = None { publisher.failure <- Some error;
+    if publisher.failure = None { publisher.failure <- Some(error);
     turn_publish_step_terminal publisher
-}
+
   } else { turn_start_assistant publisher;
   retry_scheduled publisher.producer /*~*/session_id: publisher.session_id
     assistant_message_id attempt
@@ -175,8 +189,10 @@ pub fn turn_retry_scheduled(publisher: _, attempt: _, delay_ms: _, error: _, fre
    then rotate the assistant message id (each step is its own
    assistant message in the original). The first step keeps the
    caller's id so the settled final message matches. */
-pub fn turn_step_start(publisher: _, index: _) {
-  mutex::lock publisher.mutex;
+
+}}}}}
+pub fn turn_step_start(publisher: RtAny, index: RtAny) {
+  mutex::lock publisher.mutex,
   /* A fresh-assistant retry already rotated the assistant in
      turn_retry_scheduled; its Step_start must not rotate again. */
   if index > 1 && publisher.step_started { {
@@ -186,11 +202,11 @@ pub fn turn_step_start(publisher: _, index: _) {
       hashtbl::fold
         (fun id tool acc ->
           match tool.malformed_raw {
-          Some raw if *tool.settled => (id, raw) /*RT-TODO: cons ::*/ , acc
+          Some(raw) if *tool.settled => (id, Raw) /*RT-TODO: cons ::*/ , acc
           _ => acc)
         publisher.tools []
     list::iter
-      (fun (id, raw) ->
+      (|id, raw|
         turn_fail_tool publisher id (turn_input_failure raw Malformed) ())
       malformed;
     turn_publish_step_terminal publisher;
@@ -198,9 +214,11 @@ pub fn turn_step_start(publisher: _, index: _) {
   };
   mutex::unlock publisher.mutex
 
-}
-pub fn turn_publish_event(publisher: _, event: Turn.event) {
-  mutex::lock publisher.mutex;
+
+
+}}}
+pub fn turn_publish_event(publisher: RtAny, event: crate::turn::Event) {
+  mutex::lock publisher.mutex,
   (match event {
    crate::turn::Step_start { index } => 
        /* Handled by turn_step_start from the caller, which knows
@@ -217,25 +235,25 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
          turn_start_assistant publisher;
          text_started publisher.producer /*~*/session_id: publisher.session_id
            /*~*/assistant_message_id: publisher.assistant_message_id ordinal
-}
+
    crate::turn::Text_delta { id; text; native } => (
        match hashtbl::find_opt publisher.text_fragments id {
-       Some fragment => 
+       Some(fragment) => 
            fragment.values <- text /*RT-TODO: cons ::*/ , fragment.values;
            fragment.pending <- fragment.pending + text;
            fragment.native <- merge_native fragment.native native
        None => ())
    crate::turn::Text_end { id; text; native } => (
        match hashtbl::find_opt publisher.text_fragments id {
-       Some fragment => 
+       Some(fragment) => 
            turn_flush_pending publisher;
-           hashtbl::remove publisher.text_fragments id;
+           hashtbl::remove publisher.text_fragments id,
            text_ended publisher.producer /*~*/session_id: publisher.session_id
              /*~*/assistant_message_id: publisher.assistant_message_id
              /*~*/ordinal: fragment.ordinal
              /*~*/text: 
-               (option::value text
-                  /*~*/default: (String::concat "" (list::rev fragment.values)))
+               (option_::value text
+                  /*~*/default: (String::concat "" (list_::rev fragment.values)))
              /*?*/native: 
                (json_of_native (merge_native fragment.native native))
              ()
@@ -256,23 +274,23 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
        }
    crate::turn::Reasoning_delta { id; text; native } => (
        match hashtbl::find_opt publisher.reasoning_fragments id {
-       Some fragment => 
+       Some(fragment) => 
            fragment.values <- text /*RT-TODO: cons ::*/ , fragment.values;
            fragment.pending <- fragment.pending + text;
            fragment.native <- merge_native fragment.native native
        None => ())
    crate::turn::Reasoning_end { id; text; native } => (
        match hashtbl::find_opt publisher.reasoning_fragments id {
-       Some fragment => 
+       Some(fragment) => 
            turn_flush_pending publisher;
-           hashtbl::remove publisher.reasoning_fragments id;
+           hashtbl::remove publisher.reasoning_fragments id,
            reasoning_ended publisher.producer
              /*~*/session_id: publisher.session_id
              /*~*/assistant_message_id: publisher.assistant_message_id
              /*~*/ordinal: fragment.ordinal
              /*~*/text: 
-               (option::value text
-                  /*~*/default: (String::concat "" (list::rev fragment.values)))
+               (option_::value text
+                  /*~*/default: (String::concat "" (list_::rev fragment.values)))
              /*?*/native: 
                (json_of_native (merge_native fragment.native native))
              ()
@@ -281,10 +299,10 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
        turn_first_token publisher;
        ignore
          (turn_start_tool_input publisher id name
-            /*~*/provider_executed: (providerExecuted = Some true))
+            /*~*/provider_executed: (providerExecuted = Some(true)))
    crate::turn::Tool_input_delta { id; name; text; _ } => (
        match hashtbl::find_opt publisher.tools id {
-       Some tool if tool.name = name && tool.input_open => 
+       Some(tool) if tool.name = name && tool.input_open => 
            tool.received <- true;
            tool.input_text <- text /*RT-TODO: cons ::*/ , tool.input_text;
            tool_input_delta publisher.producer
@@ -300,25 +318,25 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
           turn_start_tool_input publisher id name
             /*~*/provider_executed: false
         { // RT-TODO: with
-        Some tool if *tool.called && *tool.settled => 
+        Some(tool) if *tool.called && *tool.settled => 
             if tool.input_open {
-              turn_end_tool_input publisher id /*~*/value: (Some raw);
-            tool.malformed_raw <- Some raw
+              turn_end_tool_input publisher id /*~*/value: (Some(raw));
+            tool.malformed_raw <- Some(raw)
         _ => ())
    crate::turn::Tool_call { id; name; input; providerExecuted; native; _ } => 
        turn_first_token publisher;
        (match
           turn_start_tool_input publisher id name
-            /*~*/provider_executed: (providerExecuted = Some true)
+            /*~*/provider_executed: (providerExecuted = Some(true))
         { // RT-TODO: with
-        Some tool if tool.name = name && *tool.called => 
+        Some(tool) if tool.name = name && *tool.called => 
             if tool.input_open {
               turn_end_tool_input publisher id /*~*/value: None;
             tool.called <- true;
-            tool.provider_executed <- providerExecuted = Some true;
+            tool.provider_executed <- providerExecuted = Some(true);
             let mut input = 
               match input {
-              crate::message::Object _ => 
+              crate::message::Object(_) => 
                   crate::session_cmd::json_of_message_json input
               other => 
                   crate::json::Object
@@ -331,44 +349,44 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
         _ => ())
    crate::turn::Tool_progress { id; metadata } => (
        match hashtbl::find_opt publisher.tools id {
-       Some tool if tool.called && *tool.settled => 
-           tool.progress <- Some metadata;
+       Some(tool) if tool.called && *tool.settled => 
+           tool.progress <- Some(metadata);
            tool_progress publisher.producer
              /*~*/session_id: publisher.session_id
              /*~*/assistant_message_id: publisher.assistant_message_id id
              /*~*/metadata: 
                (crate::session_cmd::json_of_message_json
-                  (crate::message::Object metadata))
+                  (crate::message::Object(metadata)))
        _ => ())
    crate::turn::Tool_result { id; name; result; providerExecuted; native; metadata; _ } => (
        match hashtbl::find_opt publisher.tools id {
-       Some tool if tool.called && tool.name = name => (
+       Some(tool) if tool.called && tool.name = name => (
            let mut executed = 
-             providerExecuted = Some true || tool.provider_executed
+             providerExecuted = Some(true) || tool.provider_executed
            let field = |key| {  };
              match result {
-             crate::message::Object fields => list::assoc_opt key fields
+             crate::message::Object(fields) => list::assoc_opt key fields
              _ => None
            match field "type" {
            Some (crate::message::String "error") => 
                if *tool.settled { {
                  let mut message = 
                    match field "value" {
-                   Some (crate::message::Object fields) => (
-                       match list::assoc_opt "error" fields {
-                       Some (crate::message::Object error_fields) => (
+                   Some (crate::message::Object(fields)) => (
+                       Vec<Match>::assoc_opt "error" fields {
+                       Some (crate::message::Object(error_fields)) => (
                            match
-                             ( list::assoc_opt "type" error_fields,
-                               list::assoc_opt "message" error_fields )
+                             ( list_::assoc_opt "type" error_fields,
+                               list_::assoc_opt "message" error_fields )
                            { // RT-TODO: with
-                           Some (crate::message::String type_),
-                             Some (crate::message::String message) ->
+                           Some (crate::message::String(type_)),
+                             Some (crate::message::String(message)) ->
                                { crate::message::type_; message; status = None; retryAfterMs = None; response_body = None }
                            _ => 
                                {
-                                 crate::message::type_ = "tool.execution";
+                                 crate::message::type_ = "tool.execution",
                                  message =
-                                   crate::json::to_string
+                                   crate::json::Jsono_string
                                      (crate::session_cmd::json_of_message_json
                                         result);
                                  status = None;
@@ -376,28 +394,28 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
                                })
                        _ => 
                            {
-                             crate::message::type_ = "tool.execution";
+                             crate::message::type_ = "tool.execution",
                              message =
                                (match field "value" {
-                                Some (crate::message::String text) => text
-                                Some value => 
-                                    crate::json::to_string
+                                Some (crate::message::String(text)) => text
+                                Some(value) => 
+                                    crate::json::Jsono_string
                                       (crate::session_cmd::json_of_message_json
                                          value)
                                 None => "");
                              status = None;
                              retryAfterMs = None; response_body = None;
                            })
-                   Some (crate::message::String text) => 
+                   Some (crate::message::String(text)) => 
                        {
-                         crate::message::type_ = "tool.execution";
+                         crate::message::type_ = "tool.execution",
                          message = text;
                          status = None;
                          retryAfterMs = None; response_body = None;
                        }
                    _ => 
                        {
-                         crate::message::type_ = "tool.execution";
+                         crate::message::type_ = "tool.execution",
                          message = "";
                          status = None;
                          retryAfterMs = None; response_body = None;
@@ -410,24 +428,24 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
                  tool.settled <- true;
                  let mut content = 
                    match (field "type", field "value") {
-                   Some (crate::message::String "content"), Some (crate::message::Array items) => 
+                   Some (crate::message::String "content"), Some (crate::message::Array(items)) => 
                        list::map crate::session_cmd::json_of_message_json items
-                   Some (crate::message::String "text"), Some (crate::message::String text) => 
+                   Some (crate::message::String "text"), Some (crate::message::String(text)) => 
                        [
                          crate::json::Object
                            [
                              ("type", crate::json::String "text");
-                             ("text", crate::json::String text);
+                             ("text", crate::json::String(text));
                            ];
                        ]
-                   _, Some value => 
+                   _, Some(value) => 
                        [
                          crate::json::Object
                            [
                              ("type", crate::json::String "text");
                              ( "text",
                                crate::json::String
-                                 (crate::json::to_string
+                                 (crate::json::Jsono_string
                                     (crate::session_cmd::json_of_message_json
                                        value)) );
                            ];
@@ -438,10 +456,10 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
                    /*~*/assistant_message_id: publisher.assistant_message_id
                    id content
                    /*?*/metadata: 
-                     (option::map
+                     (option_::map
                         (|fields|
                           crate::session_cmd::json_of_message_json
-                            (crate::message::Object fields))
+                            (crate::message::Object(fields)))
                         metadata)
                    executed /*?*/native: (json_of_native native) ()
                })
@@ -451,28 +469,30 @@ pub fn turn_publish_event(publisher: _, event: Turn.event) {
        turn_start_assistant publisher;
        turn_flush_fragments publisher;
        if publisher.pending_finish = None {
-         publisher.pending_finish <- Some (finish, usage, native);
+         publisher.pending_finish <- Some (finish, Usage, Native);
        if finish.reason = crate::turn::Content_filter {
          publisher.failure <-
            Some
              {
-               crate::message::type_ = "provider.content-filter";
+               crate::message::type_ = "provider.content-filter",
                message =
                  (match finish.detail {
-                  Some detail => 
+                  Some(detail) => 
                       "Provider blocked the response: " + detail
                   None => "Provider blocked the response");
                status = None;
                retryAfterMs = None; response_body = None;
              }
-   crate::turn::Compaction _ | crate::turn::Raw _ => ());
+   crate::turn::Compaction _ | crate::turn::Raw(_) => ()),
   mutex::unlock publisher.mutex
 
 /* Turn end (step.ts settlement + llm.ts idle): streamed marker,
    malformed/incomplete tool settlement, step terminal, then
    execution succeeded/failed and idle status. */
-pub fn turn_finish(publisher: _, outcome: _) {
-  mutex::lock publisher.mutex;
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn turn_finish(publisher: RtAny, outcome: RtAny) {
+  mutex::lock publisher.mutex,
   if *publisher.closed { {
     publisher.closed <- true;
     if publisher.step_started && *publisher.streamed { {
@@ -489,29 +509,29 @@ pub fn turn_finish(publisher: _, outcome: _) {
                if tool.settled { acc
                } else {
                  match tool.malformed_raw {
-                 Some raw => (id, turn_input_failure raw Malformed) /*RT-TODO: cons ::*/ , acc
+                 Some(raw) => (id, turn_input_failure raw Malformed) /*RT-TODO: cons ::*/ , acc
                  None => 
                      if tool.called { acc
                      } else {
                        let mut raw = 
-                         String::concat "" (list::rev tool.input_text)
+                         String::concat "" (list_::rev tool.input_text)
                        let mut reason = 
                          match publisher.pending_finish {
                          Some (details, _, _)
                            when details.crate::turn::reason = crate::turn::Length ->
                              Length
                          _ => Incomplete
-                       (id, turn_input_failure raw reason) /*RT-TODO: cons ::*/ , acc)
+                       (id, turn_input_failure raw reason) /*RT-TODO: cons ::*/ , Acc)
              publisher.tools []
          list::iter
-           (fun (id, error) -> turn_fail_tool publisher id error ())
+           (|id, error| turn_fail_tool publisher id error ())
            pending
      Error error => 
-         if publisher.failure = None { publisher.failure <- Some error;
+         if publisher.failure = None { publisher.failure <- Some(error);
          let mut uncalled = 
            hashtbl::fold
              (fun id tool acc ->
-               if (*tool.settled) && *tool.called { id /*RT-TODO: cons ::*/ , acc
+               if /*tool.settled) && *tool.called { id /*RT-TODO: cons ::*/ , acc
                } else { acc)
              publisher.tools []
          list::iter
@@ -535,17 +555,17 @@ pub fn turn_finish(publisher: _, outcome: _) {
 /* --- handler wrapper --- */
 
 }
-pub fn response_data(response: _) {
+pub fn response_data(response: RtAny) {
   match crate::json::parse response.crate::http_server::body {
-  Ok json => crate::json::find "data" json
+  Ok(json) => crate::json::find "data" json
   Error _ => None
 
 }
-pub fn handler(ctx: _, producer: _, request: Http_server.request, route: Protocol.route, params: _) {
+pub fn handler(ctx: RtAny, producer: RtAny, request: Http_server.request, route: Protocol.route, params: RtAny) {
   let mut session_id = list::assoc_opt "sessionID" params;
   let mut before = 
     match session_id {
-    Some id => crate::session_store::get ctx.crate::server_handlers::store id
+    Some(id) => crate::session_store::get ctx.crate::server_handlers::store id
     None => None
   let mut previous_agent = option::bind before (|s| s.crate::session::agent);
   let mut previous_model = option::bind before (|s| s.crate::session::model);
@@ -559,27 +579,27 @@ pub fn handler(ctx: _, producer: _, request: Http_server.request, route: Protoco
      publishing again (session.ts: existing -> return, no event). */
   let mut body_id = 
     match crate::json::parse request.crate::http_server::body {
-    Ok json => (
+    Ok(json) => (
         match crate::json::find "id" json {
-        Some (crate::json::String id) => Some id
+        Some (crate::json::String(id)) => Some(id)
         _ => None)
     Error _ => None
   let mut already_existed = 
     match (route.operation, body_id, session_id) {
-    "session.create", Some id, _ => 
+    "session.create", Some(id), _ => 
         crate::session_store::get ctx.crate::server_handlers::store id != None
-    ("session.prompt" | "session.synthetic" | "session.compact"), Some id, Some sid
+    ("session.prompt" | "session.synthetic" | "session.compact"), Some(id), Some(sid)
       -> (
         match crate::session_store::get ctx.store sid {
-        Some session => 
+        Some(session) => 
             list::exists
               (|message| crate::message::id message = id)
               (session.crate::session::messages_rev)
             || (match crate::session_deep::find_inbox ctx.deep id {
-                Some item => item.crate::session_deep::session_id = sid
+                Some(item) => item.crate::session_deep::session_id = sid
                 None => false)
         None => false)
-    "session.compact", None, Some sid => 
+    "session.compact", None, Some(sid) => 
         /* One pending compaction per session: a repeat compact
            returns the pending item without a second admission. */
         list::exists
@@ -588,39 +608,39 @@ pub fn handler(ctx: _, producer: _, request: Http_server.request, route: Protoco
     _ => false
   let mut response = crate::server_handlers::handler ctx request route params;
   (match response {
-   Some response if response.crate::http_server::status < 300 && *already_existed => (
+   Some(response) if response.crate::http_server::status < 300 && *already_existed => (
        match (route.operation, session_id) {
        "session.create", _ => (
            match response_data response {
-           Some data => (
+           Some(data) => (
                match crate::json::find "id" data {
-               Some (crate::json::String id) => (
+               Some (crate::json::String(id)) => (
                    match crate::session_store::get ctx.store id {
-                   Some session => 
+                   Some(session) => 
                        let mut project_id = 
                          match crate::json::find "projectID" data {
-                         Some (crate::json::String project_id) => Some project_id
+                         Some (crate::json::String(project_id)) => Some(project_id)
                          _ => None
                        session_created producer ?project_id session
                    None => ())
                _ => ())
            None => ())
-       "session.remove", Some id => session_deleted producer /*~*/session_id: id
-       "session.update", Some id => (
+       "session.remove", Some(id) => session_deleted producer /*~*/session_id: id
+       "session.update", Some(id) => (
            /* Session.rename publishes unconditionally: a PATCH
               carrying a non-empty title emits session.renamed
               even when the title is unchanged; metadata-only
               updates do not. */
            let mut requested_title = 
              match crate::json::parse request.crate::http_server::body {
-             Ok json => (
+             Ok(json) => (
                  match crate::json::find "title" json {
-                 Some (crate::json::String title) if title != "" => Some title
+                 Some (crate::json::String(title)) if title != "" => Some(title)
                  _ => None)
              Error _ => None
            ignore previous_title;
            (match requested_title {
-            Some title => session_renamed producer /*~*/session_id: id title
+            Some(title) => session_renamed producer /*~*/session_id: id title
             None => ());
            /* handlers/session.ts order after rename: setMetadata,
               setPermissions, archive/unarchive. Metadata and
@@ -630,7 +650,7 @@ pub fn handler(ctx: _, producer: _, request: Http_server.request, route: Protoco
               publish only on a real transition. */
            let mut payload = 
              match crate::json::parse request.crate::http_server::body {
-             Ok json => json
+             Ok(json) => json
              Error _ => crate::json::Object []
            (match crate::json::find "metadata" payload {
             Some (crate::json::Object _ as metadata) => 
@@ -643,51 +663,51 @@ pub fn handler(ctx: _, producer: _, request: Http_server.request, route: Protoco
                     (crate::server_handlers::permissions_ruleset permissions)
             _ => ());
            match crate::session_store::get ctx.store id {
-           Some session => (
+           Some(session) => (
                match (previous_archived, session.crate::session::time_archived) {
-               None, Some _ => session_archived producer /*~*/session_id: id
-               Some _, None => session_unarchived producer /*~*/session_id: id
+               None, Some(_) => session_archived producer /*~*/session_id: id
+               Some(_), None => session_unarchived producer /*~*/session_id: id
                _ => ())
            None => ())
-       "session.switchAgent", Some id => (
+       "session.switchAgent", Some(id) => (
            match crate::session_store::get ctx.store id {
-           Some { crate::session::agent = Some agent; _ }
-             when previous_agent != Some agent ->
+           Some { crate::session::agent = Some(agent); _ }
+             when previous_agent != Some(agent) ->
                session_agent_selected producer /*~*/session_id: id agent
                  /*?*/previous: previous_agent ()
            _ => ())
-       "session.switchModel", Some id => (
+       "session.switchModel", Some(id) => (
            match crate::session_store::get ctx.store id {
-           Some { crate::session::model = Some model; _ } => 
+           Some { crate::session::model = Some(model); _ } => 
                session_model_selected producer /*~*/session_id: id model
                  /*?*/previous: previous_model ()
            _ => ())
-       "session.revert.stage", Some id => (
+       "session.revert.stage", Some(id) => (
            match response_data response {
-           Some revert => revert_staged producer /*~*/session_id: id revert
+           Some(revert) => revert_staged producer /*~*/session_id: id revert
            None => ())
-       "session.revert.clear", Some id => 
+       "session.revert.clear", Some(id) => 
            /* revert.ts clear: no event when nothing was staged. */
            if previous_revert_to != None {
              revert_cleared producer /*~*/session_id: id
-       "session.revert.commit", Some id => 
+       "session.revert.commit", Some(id) => 
            option::iter
              (|to_| revert_committed producer /*~*/session_id: id to_)
              previous_revert_to
-       (("session.prompt" | "session.synthetic" | "session.compact") as op), Some id => (
+       (("session.prompt" | "session.synthetic" | "session.compact") as op), Some(id) => (
            /* Admission commits a staged revert first; its
               committed event precedes inbox.enqueued. */
            (match previous_revert_to {
-            Some to_
+            Some(to_)
               when (match crate::session_store::get ctx.store id {
-                    Some s => s.crate::session::revert = None
+                    Some(s) => s.crate::session::revert = None
                     None => false) ->
                 revert_committed producer /*~*/session_id: id to_
             _ => ());
            match response_data response {
-           Some item => (
+           Some(item) => (
                match crate::json::find "id" item {
-               Some (crate::json::String inbox_id) => 
+               Some (crate::json::String(inbox_id)) => 
                    /* Admission already published it before the wake
                       when the hook is wired; publish here otherwise. */
                    if hashtbl::mem producer.enqueued_seen (id, inbox_id)
@@ -706,3 +726,12 @@ pub fn handler(ctx: _, producer: _, request: Http_server.request, route: Protoco
 /* --- serve --- */
 
 }
+
+}}}}}}}}}}
+}}}}}}}}}}
+}}}}}}}}}}
+}}}}}}}}}}
+}}}}}}}}}}
+}}}}}}}}}}
+}}}}}}}}}}
+}}}}}}}}}}

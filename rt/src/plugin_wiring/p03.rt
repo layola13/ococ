@@ -7,7 +7,7 @@ pub type RtAny = String;
    registered here, callbacks invoked in the plugin process
    through Plugin_js.artifact_call (bytes base64 on the wire). */
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAny, list: RtAny) -> RtAny {
+pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAny, list_: RtAny) -> RtAny {
       rt_list_concat_map
         (fun (plugin, (loaded : crate::plugin_js::loaded)) ->
           match (plugin : loaded_plugin).host with
@@ -20,10 +20,10 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                       provider_id: info.artifact_id ~op ~input
                   ;
                   let target_input (target : crate::artifact_provider::target) =
-                    Json.Object
+                    crate::json::Object
                       ([
-                         ("id", Json.String target.id);
-                         ("title", Json.String target.title);
+                         ("id", crate::json::String target.id);
+                         ("title", crate::json::String target.title);
                        ]
                       @
                       match target.receipt with
@@ -31,37 +31,37 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                       | None -> [])
                   ;
                   let publish_input (input : crate::artifact_provider::publish_input) =
-                    Json.Object
+                    crate::json::Object
                       ([
-                         ("id", Json.String input.id);
-                         ("title", Json.String input.title);
-                         ("entry", Json.String input.entry);
-                         ("visibility", Json.String input.visibility);
-                         ("destination", Json.String input.destination);
+                         ("id", crate::json::String input.id);
+                         ("title", crate::json::String input.title);
+                         ("entry", crate::json::String input.entry);
+                         ("visibility", crate::json::String input.visibility);
+                         ("destination", crate::json::String input.destination);
                          ("manifest", input.manifest);
                          ( "assets",
-                           Json.Object
+                           crate::json::Object
                              (rt_list_map
                                 (fun (path, bytes) ->
                                   ( path,
-                                    Json.Object
+                                    crate::json::Object
                                       [
                                         ( "bytesBase64",
-                                          Json.String
-                                            (crate::catalog_fetch::base64_encode bytes)
+                                          crate::json::String
+                                            ( crate_::catalog_fetch::base64_encode bytes)
                                         );
                                         ( "contentType",
-                                          Json.String
-                                            (rt_option_value (crate::mime::file_media_type bytes path) default: "application/octet-stream") );
+                                          crate::json::String
+                                            (rt_option_value ( crate_::mime::file_media_type bytes path) default: "application/octet-stream") );
                                       ] ))
                                 input.assets) );
                          ( "serverFiles",
-                           Json.Object
+                           crate::json::Object
                              (rt_list_map
                                 (fun (path, bytes) ->
                                   ( path,
-                                    Json.String
-                                      (crate::catalog_fetch::base64_encode bytes) ))
+                                    crate::json::String
+                                      ( crate_::catalog_fetch::base64_encode bytes) ))
                                 input.server_files) );
                        ]
                       @ (match input.receipt with
@@ -70,7 +70,7 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                       @
                       match input.session_id with
                       | Some session_id ->
-                          [ ("sessionID", Json.String session_id) ]
+                          [ ("sessionID", crate::json::String session_id) ]
                       | None -> [])
                   ;
                   let published result =
@@ -79,7 +79,7 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                         {
                           crate::artifact_provider::url =
                             (match crate::json::find "url" json with
-                             | Some (Json.String url) -> Some url
+                             | Some (crate::json::String url) -> Some url
                              | _ -> None);
                           receipt = crate::json::find "receipt" json;
                         })
@@ -97,7 +97,7 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                         match call "destination" (target_input target) with
                         | Ok json -> (
                             match crate::json::find "destination" json with
-                            | Some (Json.String destination) -> Ok destination
+                            | Some (crate::json::String destination) -> Ok destination
                             | _ ->
                                 Error
                                   "Artifact provider returned no destination")
@@ -116,8 +116,8 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                         else
                           match
                             call "read"
-                              (Json.Object
-                                 ([ ("id", Json.String id) ]
+                              (crate::json::Object
+                                 ([ ("id", crate::json::String id) ]
                                  @
                                  match receipt with
                                  | Some receipt -> [ ("receipt", receipt) ]
@@ -126,15 +126,15 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                           | Error _ as error -> error
                           | Ok json -> (
                               match crate::json::find "files" json with
-                              | Some (Json.Object fields) ->
+                              | Some (crate::json::Object fields) ->
                                   Ok
                                     (rt_list_filter_map
                                        (fun (path, value) ->
                                          match value with
-                                         | Json.String encoded ->
+                                         | crate::json::String encoded ->
                                              rt_option_map
                                                (fun bytes -> (path, bytes))
-                                               (crate::catalog_fetch::base64_decode
+                                               ( crate_::catalog_fetch::base64_decode
                                                   encoded)
                                          | _ -> None)
                                        fields)
@@ -143,8 +143,8 @@ pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAn
                       (fun id receipt ->
                         match
                           call "delete"
-                            (Json.Object
-                               ([ ("id", Json.String id) ]
+                            (crate::json::Object
+                               ([ ("id", crate::json::String id) ]
                                @
                                match receipt with
                                | Some receipt -> [ ("receipt", receipt) ]
@@ -173,39 +173,39 @@ pub fn artifact_default(wiring: RtAny) -> RtAny {
    string}) is one text part; {content: [...]} parts pass through
    text/file shapes; anything else is kept as structured output. */
 // RT-TODO: compile-loop fix: closure, match arms/application
-pub fn normalize_result(result: Json) -> Message.Vec<tool_content> * Message.Option<json> {
-      let text_part text = [ Message.ToolText { text } ] ;
+pub fn normalize_result( result_: Json) -> (Vec<tool_content>, Option<json>) {
+      let text_part text = [ crate::message::ToolText { text } ] ;
       match result with
-      | Json.String text -> (text_part text, None)
-      | Json.Object _ -> (
+      | crate::json::String text -> (text_part text, None)
+      | crate::json::Object _ -> (
           let output =
             match crate::json::find "output" result with
             | Some value -> Some (message_of_json value)
             | None -> None
           ;
           match crate::json::find "content" result with
-          | Some (Json.String text) -> (text_part text, output)
-          | Some (Json.Array parts) ->
+          | Some (crate::json::String text) -> (text_part text, output)
+          | Some (crate::json::Array parts) ->
               let content =
                 rt_list_filter_map
                   (fun part ->
                     match crate::json::find "type" part with
-                    | Some (Json.String "text") -> (
+                    | Some (crate::json::String "text") -> (
                         match crate::json::find "text" part with
-                        | Some (Json.String text) ->
-                            Some (Message.ToolText { text })
+                        | Some (crate::json::String text) ->
+                            Some (crate::message::ToolText { text })
                         | _ -> None)
-                    | Some (Json.String "file") -> (
-                        match (crate::json::find "uri" part, crate::json::find "mime" part) with
-                        | Some (Json.String uri), Some (Json.String mime) ->
+                    | Some (crate::json::String "file") -> (
+                        match ( crate_::json::find "uri" part, crate_::json::find "mime" part) with
+                        | Some (crate::json::String uri), Some (crate::json::String mime) ->
                             Some
-                              (Message.ToolFile
+                              (crate::message::ToolFile
                                  {
                                    uri;
                                    mime;
                                    name =
                                      (match crate::json::find "name" part with
-                                      | Some (Json.String name) -> Some name
+                                      | Some (crate::json::String name) -> Some name
                                       | _ -> None);
                                  })
                         | _ -> None)
@@ -218,7 +218,7 @@ pub fn normalize_result(result: Json) -> Message.Vec<tool_content> * Message.Opt
                  | [] ->
                      text_part
                        (match output with
-                        | Some (Message.String text) -> text
+                        | Some (crate::message::String text) -> text
                         | Some value -> crate::json::to_string (json_of_message value)
                         | None -> crate::json::to_string result)
                  | _ -> content),
@@ -226,11 +226,11 @@ pub fn normalize_result(result: Json) -> Message.Vec<tool_content> * Message.Opt
           | _ ->
               ( text_part
                   (match output with
-                   | Some (Message.String text) -> text
+                   | Some (crate::message::String text) -> text
                    | _ -> crate::json::to_string result),
                 Some (message_of_json result) ))
       | other ->
-          (text_part (crate::json::to_string other), Some (message_of_json other))
+          (text_part ( crate_::json::to_string other), Some (message_of_json other))
 }
 
 /* Permission resources for a plugin tool call: a multiplexed
@@ -247,17 +247,17 @@ pub fn normalize_result(result: Json) -> Message.Vec<tool_content> * Message.Opt
 // RT-TODO: compile-loop fix: closure, function pattern match, list append, match arms/application
 pub fn permission_resources(input: MessageJson) -> RtAny {
       let action_of = function
-        | Message.Object fields -> (
+        | crate::message::Object fields -> (
             match rt_list_assoc_opt "action" fields with
-            | Some (Message.String action) when action != "" -> Some action
+            | Some (crate::message::String action) when action != "" -> Some action
             | _ -> None)
         | _ -> None
       ;
       let actions =
         match input with
-        | Message.Object fields -> (
+        | crate::message::Object fields -> (
             match rt_list_assoc_opt "parallel" fields with
-            | Some (Message.Array items) ->
+            | Some (crate::message::Array items) ->
                 rt_list_filter_map action_of items
             | _ -> (
                 match action_of input with
@@ -283,13 +283,13 @@ pub fn permission_resources(input: MessageJson) -> RtAny {
    execute.before hooks (a hook rejection never asks) and before
    the host call, settling deny/decline like a built-in leaf. */
 // RT-TODO: compile-loop fix: exception handling, labelled arguments, match arms/application
-pub fn execute_plugin_tool(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext, call: Tool_loopCall) -> Tool_loop.Option<settled> {
+pub fn execute_plugin_tool(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext, call: Tool_loopCall) -> Option<settled> {
       match find_plugin_tool wiring call.name with
       | None -> None
       | Some tool ->
           Some
             (if call.provider_executed then
-               crate::tool_loop::settle call (Tool_loop.Failed crate::tool_loop::result_missing)
+               crate::tool_loop::settle call (crate::tool_loop::Failed crate::tool_loop::result_missing)
              else if
                context.last_step && Some call.name != context.ends_turn_tool
              then
@@ -305,46 +305,46 @@ pub fn execute_plugin_tool(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopC
                      let resources = permission_resources call.input ;
                      try
                        ignore
-                         (crate::tool_loop::authorize context call
+                         ( crate_::tool_loop::authorize context call
                             action: 
                               (rt_option_value tool.info.permission
                                  default: tool.info.name)
                             ~resources save: (Some resources));
                        None
                      with
-                     | Tool_loop.Blocked_call blocked ->
+                     | crate::tool_loop::Blocked_call blocked ->
                          Some
-                           (crate::tool_loop::failed call "permission.rejected"
-                              (crate::permission::blocked_message blocked))
-                     | Tool_loop.Corrected_call feedback ->
+                           ( crate_::tool_loop::failed call "permission.rejected"
+                              ( crate_::permission::blocked_message blocked))
+                     | crate::tool_loop::Corrected_call feedback ->
                          Some
-                           (crate::tool_loop::failed call "permission.rejected"
+                           ( crate_::tool_loop::failed call "permission.rejected"
                               feedback)
-                     | Tool_loop.Declined_call ->
-                         Some (crate::tool_loop::settle call Tool_loop.Declined)
-                     | Tool_loop.Interrupted_call ->
+                     | crate::tool_loop::Declined_call ->
+                         Some ( crate_::tool_loop::settle call crate::tool_loop::Declined)
+                     | crate::tool_loop::Interrupted_call ->
                          Some
-                           (crate::tool_loop::settle call
-                              (Tool_loop.Failed
+                           ( crate_::tool_loop::settle call
+                              (crate::tool_loop::Failed
                                  crate::tool_loop::tools_interrupted))
                    with
                    | Some settled -> settled
                    | None ->
                    let tool_context =
-                     Json.Object
+                     crate::json::Object
                        [
-                         ("sessionID", Json.String context.session_id);
-                         ("callID", Json.String call.id);
-                         ("directory", Json.String context.cwd);
+                         ("sessionID", crate::json::String context.session_id);
+                         ("callID", crate::json::String call.id);
+                         ("directory", crate::json::String context.cwd);
                          ( "agent",
                            match context.agent_id with
-                           | Some agent -> Json.String agent
-                           | None -> Json.Null );
+                           | Some agent -> crate::json::String agent
+                           | None -> crate::json::Null );
                          ( "messageID",
                            match context.message_id with
-                           | Some id -> Json.String id
-                           | None -> Json.Null );
-                         ("codemode", Json.Bool context.codemode);
+                           | Some id -> crate::json::String id
+                           | None -> crate::json::Null );
+                         ("codemode", crate::json::Bool context.codemode);
                        ]
                    ;
                    match
@@ -357,29 +357,29 @@ pub fn execute_plugin_tool(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopC
                    | Ok result ->
                        let content, output = normalize_result result ;
                        crate::tool_loop::settle call
-                         (Tool_loop.Completed
+                         (crate::tool_loop::Completed
                             { content; metadata = None; output })))
 }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn content_json(content: RtAny) -> RtAny {
-      Json.Array
+      crate::json::Array
         (rt_list_map
            (fun part ->
              match part with
-             | Message.ToolText { text } ->
-                 Json.Object
-                   [ ("type", Json.String "text"); ("text", Json.String text) ]
-             | Message.ToolFile { uri; mime; name } ->
-                 Json.Object
+             | crate::message::ToolText { text } ->
+                 crate::json::Object
+                   [ ("type", crate::json::String "text"); ("text", crate::json::String text) ]
+             | crate::message::ToolFile { uri; mime; name } ->
+                 crate::json::Object
                    ([
-                      ("type", Json.String "file");
-                      ("uri", Json.String uri);
-                      ("mime", Json.String mime);
+                      ("type", crate::json::String "file");
+                      ("uri", crate::json::String uri);
+                      ("mime", crate::json::String mime);
                     ]
                    @
                    match name with
-                   | Some name -> [ ("name", Json.String name) ]
+                   | Some name -> [ ("name", crate::json::String name) ]
                    | None -> []))
            content)
 }
@@ -387,29 +387,29 @@ pub fn content_json(content: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
 pub fn content_of_json() -> RtAny {
      function
-      | Json.Array items ->
+      | crate::json::Array items ->
           rt_list_filter_map
             (fun item ->
-              match (crate::json::find "type" item, crate::json::find "text" item) with
-              | Some (Json.String "text"), Some (Json.String text) ->
-                  Some (Message.ToolText { text })
-              | Some (Json.String "file"), _ -> (
-                  match (crate::json::find "uri" item, crate::json::find "mime" item) with
-                  | Some (Json.String uri), Some (Json.String mime) ->
+              match ( crate_::json::find "type" item, crate_::json::find "text" item) with
+              | Some (crate::json::String "text"), Some (crate::json::String text) ->
+                  Some (crate::message::ToolText { text })
+              | Some (crate::json::String "file"), _ -> (
+                  match ( crate_::json::find "uri" item, crate_::json::find "mime" item) with
+                  | Some (crate::json::String uri), Some (crate::json::String mime) ->
                       Some
-                        (Message.ToolFile
+                        (crate::message::ToolFile
                            {
                              uri;
                              mime;
                              name =
                                (match crate::json::find "name" item with
-                                | Some (Json.String name) -> Some name
+                                | Some (crate::json::String name) -> Some name
                                 | _ -> None);
                            })
                   | _ -> None)
               | _ -> None)
             items
-      | Json.String text -> [ Message.ToolText { text } ]
+      | crate::json::String text -> [ crate::message::ToolText { text } ]
       | _ -> []
 }
 
@@ -424,17 +424,17 @@ pub fn content_of_json() -> RtAny {
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
 pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext, call: Tool_loopCall) -> Tool_loopSettled {
       let hook_event name input =
-        Json.Object
+        crate::json::Object
           ([
-             ("tool", Json.String name);
-             ("sessionID", Json.String context.session_id);
-             ("callID", Json.String call.id);
-             ("codemode", Json.Bool context.codemode);
+             ("tool", crate::json::String name);
+             ("sessionID", crate::json::String context.session_id);
+             ("callID", crate::json::String call.id);
+             ("codemode", crate::json::Bool context.codemode);
              ("input", json_of_message input);
            ]
           @
           match context.agent_id with
-          | Some agent -> [ ("agent", Json.String agent) ]
+          | Some agent -> [ ("agent", crate::json::String agent) ]
           | None -> [])
       ;
       match
@@ -450,7 +450,7 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
           ;
           let renamed =
             match crate::json::find "tool" mutated with
-            | Some (Json.String name) when name != "" -> name
+            | Some (crate::json::String name) when name != "" -> name
             | _ -> call.name
           ;
           let dispatch = { call with name = renamed; input } ;
@@ -459,7 +459,7 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
             | Some settled -> settled
             | None -> crate::tool_loop::execute_call context dispatch
           ;
-          /* settle under the model's call name with the mutated input */
+          /* settle under the modelRtAny call name with the mutated input */
           let settled =
             if renamed = call.name then settled
             else
@@ -468,11 +468,11 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
           ;
           let after_fields =
             match settled.outcome with
-            | Tool_loop.Completed { content; metadata; output } ->
+            | crate::tool_loop::Completed { content; metadata; output } ->
                 [
-                  ("status", Json.String "completed");
+                  ("status", crate::json::String "completed");
                   ( "result",
-                    Json.Object
+                    crate::json::Object
                       ((match output with
                         | Some output -> [ ("output", json_of_message output) ]
                         | None -> [])
@@ -482,7 +482,7 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
                       | Some metadata ->
                           [
                             ( "metadata",
-                              Json.Object
+                              crate::json::Object
                                 (rt_list_map
                                    (fun (key, value) ->
                                      (key, json_of_message value))
@@ -494,28 +494,28 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
                     | Some output -> json_of_message output
                     | None -> content_json content );
                 ]
-            | Tool_loop.Failed error ->
+            | crate::tool_loop::Failed error ->
                 [
-                  ("status", Json.String "error");
+                  ("status", crate::json::String "error");
                   ( "error",
-                    Json.Object [ ("message", Json.String error.message) ] );
-                  ("output", Json.String error.message);
+                    crate::json::Object [ ("message", crate::json::String error.message) ] );
+                  ("output", crate::json::String error.message);
                 ]
-            | Tool_loop.Declined ->
+            | crate::tool_loop::Declined ->
                 [
-                  ("status", Json.String "error");
+                  ("status", crate::json::String "error");
                   ( "error",
-                    Json.Object
+                    crate::json::Object
                       [
                         ( "message",
-                          Json.String crate::tool_loop::declined_error.message );
+                          crate::json::String crate::tool_loop::declined_error.message );
                       ] );
-                  ("output", Json.String crate::tool_loop::declined_error.message);
+                  ("output", crate::json::String crate::tool_loop::declined_error.message);
                 ]
           ;
           let after_event =
             match hook_event renamed input with
-            | Json.Object fields -> Json.Object (fields @ after_fields)
+            | crate::json::Object fields -> crate::json::Object (fields @ after_fields)
             | other -> other
           ;
           (match
@@ -523,15 +523,15 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
                after_event
            with
            | Ok mutated -> (
-               /* complete(): the after hook's result is what settles */
-               match (settled.outcome, crate::json::find "result" mutated) with
-               | Tool_loop.Completed _, Some (Json.Object _ as result) ->
+               /* complete(): the after hookRtAny result is what settles */
+               match (settled.outcome, crate_::json::find "result" mutated) with
+               | crate::tool_loop::Completed _, Some (crate::json::Object _ as result) ->
                    let content =
                      match crate::json::find "content" result with
                      | Some content -> content_of_json content
                      | None -> (
                          match settled.outcome with
-                         | Tool_loop.Completed { content; _ } -> content
+                         | crate::tool_loop::Completed { content; _ } -> content
                          | _ -> [])
                    ;
                    let output =
@@ -541,7 +541,7 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
                    ;
                    let metadata =
                      match crate::json::find "metadata" result with
-                     | Some (Json.Object fields) ->
+                     | Some (crate::json::Object fields) ->
                          Some
                            (rt_list_map
                               (fun (key, value) ->
@@ -550,7 +550,7 @@ pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext,
                      | _ -> None
                    ;
                    crate::tool_loop::settle settled.call
-                     (Tool_loop.Completed { content; metadata; output })
+                     (crate::tool_loop::Completed { content; metadata; output })
                | _ -> settled)
            | Error _ -> settled)
 }
@@ -568,12 +568,12 @@ pub fn codemode_hooks(wiring: RtAny, session_id: RtAny, odemode_exec: RtAny, hoo
           Some
             (fun (invocation : crate::codemode_exec::tool_invocation) ->
               let event =
-                Json.Object
+                crate::json::Object
                   [
-                    ("tool", Json.String invocation.name);
-                    ("sessionID", Json.String session_id);
-                    ("callID", Json.String invocation.key);
-                    ("codemode", Json.Bool true);
+                    ("tool", crate::json::String invocation.name);
+                    ("sessionID", crate::json::String session_id);
+                    ("callID", crate::json::String invocation.key);
+                    ("codemode", crate::json::Bool true);
                     ("input", json_of_message invocation.input);
                   ]
               ;
@@ -587,51 +587,51 @@ pub fn codemode_hooks(wiring: RtAny, session_id: RtAny, odemode_exec: RtAny, hoo
             (fun (invocation : crate::codemode_exec::tool_invocation) result ->
               let output =
                 match result with
-                | Codemode_exec.Success_result value -> json_of_message value
-                | Codemode_exec.Failure_result diagnostic ->
-                    Json.String diagnostic.message
-                | Codemode_exec.Interrupted_result ->
-                    Json.String crate::tool_loop::declined_error.message
+                | crate::codemode_exec::Success_result value -> json_of_message value
+                | crate::codemode_exec::Failure_result diagnostic ->
+                    crate::json::String diagnostic.message
+                | crate::codemode_exec::Interrupted_result ->
+                    crate::json::String crate::tool_loop::declined_error.message
               ;
               let status, extra =
                 match result with
-                | Codemode_exec.Success_result value ->
+                | crate::codemode_exec::Success_result value ->
                     ( "completed",
                       [
                         ( "result",
-                          Json.Object
+                          crate::json::Object
                             [ ("output", json_of_message value) ] );
                       ] )
-                | Codemode_exec.Failure_result diagnostic ->
+                | crate::codemode_exec::Failure_result diagnostic ->
                     ( "error",
                       [
                         ( "error",
-                          Json.Object
+                          crate::json::Object
                             [
-                              ("message", Json.String diagnostic.message);
+                              ("message", crate::json::String diagnostic.message);
                             ] );
                       ] )
-                | Codemode_exec.Interrupted_result ->
+                | crate::codemode_exec::Interrupted_result ->
                     ( "error",
                       [
                         ( "error",
-                          Json.Object
+                          crate::json::Object
                             [
                               ( "message",
-                                Json.String
+                                crate::json::String
                                   crate::tool_loop::declined_error.message );
                             ] );
                       ] )
               ;
               let event =
-                Json.Object
+                crate::json::Object
                   ([
-                     ("tool", Json.String invocation.name);
-                     ("sessionID", Json.String session_id);
-                     ("callID", Json.String invocation.key);
-                     ("codemode", Json.Bool true);
+                     ("tool", crate::json::String invocation.name);
+                     ("sessionID", crate::json::String session_id);
+                     ("callID", crate::json::String invocation.key);
+                     ("codemode", crate::json::Bool true);
                      ("input", json_of_message invocation.input);
-                     ("status", Json.String status);
+                     ("status", crate::json::String status);
                      ("output", output);
                    ]
                   @ extra)
@@ -643,7 +643,7 @@ pub fn codemode_hooks(wiring: RtAny, session_id: RtAny, odemode_exec: RtAny, hoo
       }
 }
 
-/* A step's calls concurrently, sharing Tool_loop's decline
+/* A stepRtAny calls concurrently, sharing Tool_loopRtAny decline
    settlement. */
 pub fn execute_calls(timeout_ms: RtAny, wiring: RtAny, context: RtAny, calls: RtAny) -> RtAny {
       crate::tool_loop::reset_declined context;
@@ -670,8 +670,8 @@ pub fn settle_turn(wiring: RtAny, context: RtAny, turn: RtAny) -> RtAny {
 pub struct Generation {
     pub id: String,
     pub revision: String,
-    pub source: Plugin.Option<source>,
-    pub features: Plugin.Option<features>,
+    pub source: Option<source>,
+    pub features: Option<features>,
 }
 
 pub enum LoadOutcome {
@@ -683,8 +683,8 @@ pub enum LoadOutcome {
 
 pub struct ResolveResult {
     pub plugins: Vec<generation>,
-    pub packages: (String * generation) list,
-    pub failures: Plugin.Vec<info>,
+    pub packages: Vec<(String, generation)>,
+    pub failures: Vec<info>,
     pub pending: Vec<String>,
 }
 
@@ -712,14 +712,14 @@ pub fn resolve(pre: RtAny, post: RtAny, guarded: RtAny, running: RtAny, load: Rt
       let disable id = enabled = rt_list_filter (fun other -> other != id) *enabled ;
       rt_list_iter
         (function
-          | Plugin.Remove target ->
+          | crate::plugin::Remove target ->
               if target = "*" then failures = [];
               plugins ()
               |> rt_list_filter (fun plugin ->
                      selector_matches target plugin.id
                      && not (rt_list_mem plugin.id guarded))
               |> rt_list_iter (fun plugin -> disable plugin.id)
-          | Plugin.Add { target; _ } ->
+          | crate::plugin::Add { target; _ } ->
               let matched =
                 rt_list_filter
                   (fun plugin -> selector_matches target plugin.id)
@@ -746,9 +746,9 @@ pub fn resolve(pre: RtAny, post: RtAny, guarded: RtAny, running: RtAny, load: Rt
                         {
                           crate::plugin::id = None;
                           source =
-                            (if is_local_path target then Plugin.Local target
+                            (if is_local_path target then crate::plugin::Local target
                              else
-                               Plugin.Package
+                               crate::plugin::Package
                                  {
                                    target;
                                    version = None;
@@ -809,7 +809,7 @@ pub fn resolve(pre: RtAny, post: RtAny, guarded: RtAny, running: RtAny, load: Rt
               (fun plugin ->
                 {
                   crate::plugin::id = Some plugin.id;
-                  source = rt_option_value plugin.source default: Plugin.Builtin;
+                  source = rt_option_value plugin.source default: crate::plugin::Builtin;
                   features =
                     rt_option_value plugin.features
                       default: { crate::plugin::no_features with server = true };
@@ -830,8 +830,8 @@ pub fn resolve(pre: RtAny, post: RtAny, guarded: RtAny, running: RtAny, load: Rt
 pub struct GenerationDef {
     pub def_id: String,
     pub def_revision: String,
-    pub def_load: () -> (a, String) result,
-    pub def_close: a -> (),
+    pub def_load: () -> Result<a, String>,
+    pub def_close: fn(a) -> (),
 }
 
 pub struct Slot {
@@ -842,7 +842,7 @@ pub struct Slot {
 }
 
 pub struct Registry {
-    pub slots: a Vec<slot>,
+    pub slots: Vec<slot>,
 }
 
 pub fn create_registry(_unit: ()) -> RtAny {

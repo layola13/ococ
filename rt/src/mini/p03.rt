@@ -473,13 +473,13 @@ pub fn footer_statusline_policy(width: _, mono: _, _unit: (), status: _, escape:
                                 let selected = (|selected| match escape {
                                     Some(escape) => (replace)(selected, (action)(Group_escape, escape, false)),
                                     None => selected,
-                                })((|selected| match status {
+                                })(|selected| match status {
                                     Some(text, _) if (text != "") => (replace)(selected, (mk_group)(Group_status, text, Tone_status)),
                                     _ => selected,
-                                })((|selected| match (nonempty)(spinner) {
+                                }(|selected| match (nonempty)(spinner) {
                                     Some(spinner) => (replace)(selected, (mk_group)(Group_spinner, spinner, Tone_text)),
                                     None => selected,
-                                })(Vec::new())));
+                                }(Vec::new())));
                                 if (!(fits)(selected)) {
                                     selected
                                 } else {

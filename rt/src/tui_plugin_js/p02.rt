@@ -1,276 +1,197 @@
 // Ported from lib/tui_plugin_js.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn load(_arg /* RT-TODO: param pattern version = "2.6.6" */: _, on_reverse: _, entry: _) /* RT-TODO: labelled/optional params */ {
-  match resolve_entry entry { /* RT-TODO: match arms close */
-  | None -> Error ("TUI plugin entry not found: " + entry)
-  | Some resolved -> (
-      /* OCaml TUI plugin: the executable itself speaks the
+// Compile/fix round 1 (parse/shape): see p01 header note. RtAny here is
+// this module's own placeholder alias.
+pub type RtAny = String;
+
+// RT-TODO: labelled/optional param version = "2.6.6"
+// RT-TODO: labelled/optional params (positional here)
+pub fn load(version: RtAny, on_reverse: RtAny, entry: RtAny) -> RtAny {
+    match resolve_entry(entry) {
+        None => Error((("TUI plugin entry not found: " + entry))),
+        Some(resolved) => {
+            {
+                /* OCaml TUI plugin: the executable itself speaks the
          ready/dispatch/slot_render/cleanup NDJSON protocol.
          JS/TS (and any other non-executable) entries fail with
          an explicit migration error: never a silent skip and
          never a Bun/Node spawn, with no legacy opt-in. */
-      let program_args =
-        if not (sys_file_exists resolved) {
-          Error ("TUI plugin entry not found: " + resolved)
-        } else {
-          match crate::plugin_ocaml::classify resolved { /* RT-TODO: match arms close */
-          | crate::plugin_ocaml::Ocaml_executable ->
-              Ok (resolved, [| resolved; version |])
-          | crate::plugin_ocaml::Ocaml_source ->
-              Error (crate::plugin_ocaml::source_error resolved)
-          | crate::plugin_ocaml::Js_entry | crate::plugin_ocaml::Other ->
-              Error (crate::plugin_ocaml::tui_migration_error resolved)
-      ;
-      match program_args { /* RT-TODO: match arms close */
-      | Error _ as error -> error
-      | Ok (runtime, argv) ->
-      /* Not open_process_args_full: its parent ends are not
+                let program_args = if !((sys_file_exists(resolved))) {
+                    Error((("TUI plugin entry not found: " + resolved)))
+                } else {
+                    match crate::plugin_ocaml::classify(resolved) {
+                        crate::plugin_ocaml::Ocaml_executable => Ok((resolved, vec![resolved, version])),
+                        crate::plugin_ocaml::Ocaml_source => Error((crate::plugin_ocaml::source_error(resolved))),
+                        crate::plugin_ocaml::Js_entry | crate::plugin_ocaml::Other => Error((crate::plugin_ocaml::tui_migration_error(resolved))),
+                    }
+                };
+                match program_args {
+                    error @ Error(_) => error,
+                    Ok((runtime, argv)) => {
+                        /* Not open_process_args_full: its parent ends are not
          close-on-exec, so the long-lived host (and any concurrent
          spawn) inherits the stdin write end and host stdin never
          reaches EOF. Cloexec pipes dup onto stdio in the child. */
-      let stdin_read, stdin_write = unix_pipe ~cloexec:true () ;
-      let stdout_read, stdout_write = unix_pipe ~cloexec:true () ;
-      let stderr_read, stderr_write = unix_pipe ~cloexec:true () ;
-      let pid =
-        crate::platform::process::create_process_env runtime argv
-          /* hand plugins the host binary path: a plugin that
+                        let (stdin_read, stdin_write) = unix_pipe(true, ());
+                        let (stdout_read, stdout_write) = unix_pipe(true, ());
+                        let (stderr_read, stderr_write) = unix_pipe(true, ());
+                        let pid = crate::platform::process::create_process_env(runtime, argv, (array_append((unix_environment(())), vec![
+                            /* hand plugins the host binary path: a plugin that
              spawns serve (cxu-web on) must not guess from PATH
              or a fixed install name -- install.sh puts the
              binary at ~/.local/bin/opencode, which may not be
              on PATH at all (user 2026-12-30: /cxu-web on
              silently rolled back to off) */
-          (array_append (unix_environment ())
-             [| "OCOC_BIN=" + sys_executable_name |])
-          stdin_read stdout_write stderr_write
-      ;
-      list_iter unix_close [ stdin_read; stdout_write; stderr_write ];
-      let ic = unix_in_channel_of_descr stdout_read ;
-      let oc = unix_out_channel_of_descr stdin_write ;
-      let _ec = unix_in_channel_of_descr stderr_read ;
-      /* drain stderr so a chatty/crashing host cannot block on a
+("OCOC_BIN=" + sys_executable_name),
+                        ])), stdin_read, stdout_write, stderr_write);
+                        list_iter(unix_close, vec![stdin_read, stdout_write, stderr_write]);
+                        let ic = unix_in_channel_of_descr(stdout_read);
+                        let oc = unix_out_channel_of_descr(stdin_write);
+                        let _ec = unix_in_channel_of_descr(stderr_read);
+                        /* drain stderr so a chatty/crashing host cannot block on a
          full pipe while we wait for its stdout protocol lines */
-      ignore
-        (thread_create
-           (|() ->
-             /* RT-TODO: try -> Result match */ (
-               while true do
-                 ignore (input_line _ec)
-               done
-             { /* RT-TODO: match arms close */ End_of_file | Sys_error _ -> ())
-           ());
-      /* setup may ui.dialog.show before the TUI exists: queue
+                        ignore((thread_create((|| {
+                            /* RT-TODO: try -> Result match */ rt_try(|| {
+                                while true {
+                                    ignore((input_line(_ec)))
+                                }
+                            }, |__exn| match __exn {
+                                    End_of_file | Sys_error(_) => (),
+                                })
+                        }), ())));
+                        /* setup may ui.dialog.show before the TUI exists: queue
          the fire-and-forget show for the TUI to present after
          startup (the original shows it during activation).
          Awaited alert/confirm/prompt/select during setup would
          block host activation before ready, so answer undefined
          at once instead of deadlocking; dialog.set records
          presentation */
-      let pending_dialogs = ref [] ;
-      let panel_state = ref None ;
-      let panel_events = ref [] ;
-      let inbuf = ref "" ;
-      let pending_lines = ref [] ;
-      let read_mutex = std::sync::Mutex::new(()) ;
-      let dialog_size = ref "medium" ;
-      let dialog_centered = ref false ;
-      let rec read_ready () =
-        match host_read_line ~read_mutex ic inbuf pending_lines { /* RT-TODO: match arms close */
-        | Some line -> (
-            match crate::json::parse line { /* RT-TODO: match arms close */
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "dialog" ->
-                let seq =
-                  match list_assoc_opt "seq" fields { /* RT-TODO: match arms close */
-                  | Some (crate::json::Number n) ->
-                      int_of_string_opt n |> option_value ~default:0
-                  | _ -> 0
-                ;
-                let request =
-                  dialog_request_of_fields ~size:*dialog_size
-                    ~centered:*dialog_centered fields
-                ;
-                if request.kind = "show" {
-                  pending_dialogs =
-                    *pending_dialogs + [ (seq, request) ]
-                } else { {
-                  output_string oc
-                    (crate::json::to_string
-                       (crate::json::Object
-                          [
-                            ("type", crate::json::String "dialog_result");
-                            ("seq", crate::json::Number (string_of_int seq));
-                            ("value", crate::json::Null);
-                          ])
-                    + "\n");
-                  flush oc
-                };
-                read_ready ()
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "panel_open" ->
-                /* ui.panel.open during setup: record it like the
+                        let mut pending_dialogs = Box::new(vec![]);
+                        let mut panel_state = Box::new(None);
+                        let mut panel_events = Box::new(vec![]);
+                        let mut inbuf = Box::new("");
+                        let mut pending_lines = Box::new(vec![]);
+                        let read_mutex = std::sync::Mutex::new(());
+                        let mut dialog_size = Box::new("medium");
+                        let mut dialog_centered = Box::new(false);
+                        let read_ready = || {
+                            match host_read_line(read_mutex, ic, inbuf, pending_lines) {
+                                Some(line) => {
+                                    (match crate::json::parse(line) {
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog")) => {
+                                            let seq = match list_assoc_opt("seq", fields) { Some(crate::json::Number(n)) => option_value(0, int_of_string_opt(n)), _ => 0, };
+                                            let request = dialog_request_of_fields((*dialog_size), (*dialog_centered), fields);
+                                            if (request.kind == "show") {
+                                                (*pending_dialogs) = ((*pending_dialogs) + vec![(seq, request)])
+                                            } else {
+                                                {
+                                                    output_string(oc, ((crate::json::to_string((crate::json::Object(vec![
+                                                        ("type", crate::json::String("dialog_result")),
+                                                        ("seq", crate::json::Number((string_of_int(seq)))),
+                                                        ("value", crate::json::Null),
+                                                    ]))) + "\n")));
+                                                    flush(oc)
+                                                }
+                                            };
+                                            read_ready(())
+                                        },
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("panel_open")) => {
+                                            /* ui.panel.open during setup: record it like the
                    mid-run path instead of dropping it */
-                panel_state =
-                  Some
-                    ( option_value (string_field fields "name")
-                        ~default:"",
-                      option_value
-                        (string_field fields "presentation")
-                        ~default:"panel" );
-                read_ready ()
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "panel_close" ->
-                panel_state = None;
-                panel_events: *panel_events + [ Panel_close ];
-                read_ready ()
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "panel_focus" ->
-                panel_events = *panel_events + [ Panel_focus ];
-                read_ready ()
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "panel_toggle" ->
-                let presentation =
-                  option_value (string_field fields "presentation")
-                    ~default:"panel"
-                ;
-                (match *panel_state { /* RT-TODO: match arms close */
-                 | Some (name, _) ->
-                     panel_state = Some (name, presentation)
-                 | None -> ());
-                panel_events:
-                  *panel_events + [ Panel_toggle presentation ];
-                read_ready ()
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "dialog_set" ->
-                dialog_size =
-                  option_value (string_field fields "size")
-                    ~default:"medium";
-                dialog_centered:
-                  (match list_assoc_opt "centered" fields { /* RT-TODO: match arms close */
-                   | Some (crate::json::Bool b) -> b
-                   | _ -> false);
-                read_ready ()
-            | Ok (crate::json::Object fields)
-              when string_field fields "type" = Some "dialog_clear" ->
-                /* clear during setup closes the queued show */
-                (match list_rev *pending_dialogs { /* RT-TODO: match arms close */
-                 | (seq, _) :: rest ->
-                     pending_dialogs = list_rev rest;
-                     output_string oc
-                       (crate::json::to_string
-                          (crate::json::Object
-                             [
-                               ("type", crate::json::String "dialog_result");
-                               ("seq", crate::json::Number (string_of_int seq));
-                               ("value", crate::json::Null);
-                             ])
-                       + "\n");
-                     flush oc
-                 | [] -> ());
-                read_ready ()
-            | _ ->
-                if service_reverse_line ~oc ~on_reverse line {
-                  read_ready ()
-                } else { Some line)
-        | None -> None
-      ;
-      (match read_ready () { /* RT-TODO: match arms close */
-       | None ->
-           Error ("TUI plugin exited loading " + entry)
-       | Some line -> (
-           match crate::json::parse line { /* RT-TODO: match arms close */
-           | Ok (crate::json::Object fields) -> (
-               match string_field fields "type" { /* RT-TODO: match arms close */
-               | Some "ready" ->
-                   Ok
-                     {
-                       plugin_id:
-                         option_value (string_field fields "id")
-                           ~default:entry;
-                       entry;
-                       commands:
-                         commands_of_json
-                           (option_value
-                              (list_assoc_opt "commands" fields)
-                              ~default:crate::json::Null);
-                       bindings:
-                         bindings_of_json
-                           (option_value
-                              (list_assoc_opt "bindings" fields)
-                              ~default:crate::json::Null);
-                       modes:
-                         strings_of_json
-                           (option_value
-                              (list_assoc_opt "modes" fields)
-                              ~default:crate::json::Null);
-                       pending_dialogs: *pending_dialogs;
-                       dialog_size: *dialog_size;
-                       dialog_centered: *dialog_centered;
-                       panel_state: *panel_state;
-                       panel_events: *panel_events;
-                       pending_toasts: [];
-                       pending_theme: None;
-                       pending_layout: None;
-                       pending_mode: None;
-                       pending_permission: None;
-                       pending_model: None;
-                       pending_compaction_model: None;
-                       pending_call_limit: None;
-                       pending_rotate_upstream: None;
-                       pending_priten_auto: None;
-                       pending_open_session: None;
-                       toasts:
-                         toasts_of_json
-                           (option_value
-                              (list_assoc_opt "toasts" fields)
-                              ~default:crate::json::Null);
-                       slots:
-                         strings_of_json
-                           (option_value
-                              (list_assoc_opt "slots" fields)
-                              ~default:crate::json::Null);
-                       slot_texts:
-                         slot_texts_of_json
-                           (option_value
-                              (list_assoc_opt "slotTexts" fields)
-                              ~default:crate::json::Null);
-                       pages:
-                         strings_of_json
-                           (option_value
-                              (list_assoc_opt "pages" fields)
-                              ~default:crate::json::Null);
-                       oc;
-                       ic;
-                       inbuf;
-                       pending_lines;
-                       pid;
-                       alive: true;
-                       on_reverse;
-                       request_mutex: std::sync::Mutex::new(());
-                       next_request_id: 1;
-                       write_mutex: std::sync::Mutex::new(());
-                       read_mutex;
-                     }
-               | _ ->
-                   Error
-                     (option_value (string_field fields "message")
-                        ~default:("TUI plugin failed to load: " + entry)))
-           | _ -> Error ("TUI plugin protocol error: " + entry))))
-
+                                            (*panel_state) = Some((option_value((string_field(fields, "name")), ""), option_value((string_field(fields, "presentation")), "panel")));
+                                            read_ready(())
+                                        },
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("panel_close")) => { (*panel_state) = None; (*panel_events) = ((*panel_events) + vec![Panel_close]); read_ready(()) },
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("panel_focus")) => { (*panel_events) = ((*panel_events) + vec![Panel_focus]); read_ready(()) },
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("panel_toggle")) => {
+                                            let presentation = option_value((string_field(fields, "presentation")), "panel");
+                                            (match (*panel_state) { Some((name, _)) => (*panel_state) = Some((name, presentation)), None => (), });
+                                            (*panel_events) = ((*panel_events) + vec![Panel_toggle(presentation)]);
+                                            read_ready(())
+                                        },
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog_set")) => {
+                                            (*dialog_size) = option_value((string_field(fields, "size")), "medium");
+                                            (*dialog_centered) = (match list_assoc_opt("centered", fields) { Some(crate::json::Bool(b)) => b, _ => false, });
+                                            read_ready(())
+                                        },
+                                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog_clear")) => {
+                                            /* clear during setup closes the queued show */
+                                            (match list_rev((*pending_dialogs)) {
+                                                [(seq, _), rest @ ..] => {
+                                                    (*pending_dialogs) = list_rev(rest);
+                                                    output_string(oc, ((crate::json::to_string((crate::json::Object(vec![
+                                                        ("type", crate::json::String("dialog_result")),
+                                                        ("seq", crate::json::Number((string_of_int(seq)))),
+                                                        ("value", crate::json::Null),
+                                                    ]))) + "\n")));
+                                                    flush(oc)
+                                                },
+                                                [] => (),
+                                            });
+                                            read_ready(())
+                                        },
+                                        _ => if service_reverse_line(oc, on_reverse, line) { read_ready(()) } else { Some(line) },
+                                    })
+                                },
+                                None => None,
+                            }
+                        };
+                        (match read_ready(()) {
+                            None => Error((("TUI plugin exited loading " + entry))),
+                            Some(line) => {
+                                (match crate::json::parse(line) {
+                                    Ok(crate::json::Object(fields)) => {
+                                        (match string_field(fields, "type") {
+                                            Some("ready") => {
+                                                Ok(Loaded {
+                                                    plugin_id: option_value((string_field(fields, "id")), entry),
+                                                    entry,
+                                                    commands: commands_of_json((option_value((list_assoc_opt("commands", fields)), crate::json::Null))),
+                                                    bindings: bindings_of_json((option_value((list_assoc_opt("bindings", fields)), crate::json::Null))),
+                                                    modes: strings_of_json((option_value((list_assoc_opt("modes", fields)), crate::json::Null))),
+                                                    pending_dialogs: (*pending_dialogs),
+                                                    dialog_size: (*dialog_size),
+                                                    dialog_centered: (*dialog_centered),
+                                                    panel_state: (*panel_state),
+                                                    panel_events: (*panel_events), pending_toasts: vec![],
+                                                    pending_theme: None, pending_layout: None,
+                                                    pending_mode: None, pending_permission: None,
+                                                    pending_model: None, pending_compaction_model: None,
+                                                    pending_call_limit: None,
+                                                    pending_rotate_upstream: None,
+                                                    pending_priten_auto: None, pending_open_session: None,
+                                                    toasts: toasts_of_json((option_value((list_assoc_opt("toasts", fields)), crate::json::Null))),
+                                                    slots: strings_of_json((option_value((list_assoc_opt("slots", fields)), crate::json::Null))),
+                                                    slot_texts: slot_texts_of_json((option_value((list_assoc_opt("slotTexts", fields)), crate::json::Null))),
+                                                    pages: strings_of_json((option_value((list_assoc_opt("pages", fields)), crate::json::Null))),
+                                                    oc, ic, inbuf, pending_lines, pid, alive: true,
+                                                    on_reverse, request_mutex: std::sync::Mutex::new(()),
+                                                    next_request_id: 1,
+                                                    write_mutex: std::sync::Mutex::new(()), read_mutex,
+                                                })
+                                            },
+                                            _ => Error((option_value((string_field(fields, "message")), (("TUI plugin failed to load: " + entry))))),
+                                        })
+                                    },
+                                    _ => Error((("TUI plugin protocol error: " + entry))),
+                                })
+                            },
+                        })
+                    },
+                }
+            }
+        },
+    }
+}
 /* One plugin round-trip; ui.dialog requests arriving mid-run are
    answered through [on_dialog] (None answers undefined) and the
    run continues until its result line. */
+pub fn send_dialog_result(loaded: RtAny, seq: RtAny, answer: RtAny) -> RtAny {
+    write_line(loaded, ((crate::json::to_string((crate::json::Object(vec![
+        ("type", crate::json::String("dialog_result")),
+        ("seq", crate::json::Number((string_of_int(seq)))),
+        ("value", answer),
+    ]))) + "\n")))
 }
-pub fn send_dialog_result(loaded: _, seq: _, answer: _) {
-  write_line loaded
-    (crate::json::to_string
-       (crate::json::Object
-          [
-            ("type", crate::json::String "dialog_result");
-            ("seq", crate::json::Number (string_of_int seq));
-            ("value", answer);
-          ])
-    + "\n")
-
 /* Present one dialog and answer it. If the presenter
    raises (draw/step bug, terminal teardown), still answer
    Null before re-raising: the plugin is parked in
@@ -278,26 +199,37 @@ pub fn send_dialog_result(loaded: _, seq: _, answer: _) {
    wedges every later dispatch/slot poll behind it until
    the 120s deadline. The command then finishes and its
    late dispatch_result is dropped as stale by reqId. */
+pub fn present_dialog(loaded: RtAny, on_dialog: RtAny, seq: RtAny, request: RtAny) -> RtAny {
+    let answer = match on_dialog {
+        None => crate::json::Null,
+        Some(handler) => {
+            (/* RT-TODO: try -> Result match */ rt_try(|| {
+                handler(request)
+            }, |__exn| match __exn {
+                    exn => {
+                        (/* RT-TODO: try -> Result match */ rt_try(|| {
+                            send_dialog_result(loaded, seq, crate::json::Null)
+                        }, |__exn| match __exn {
+                                _ => (),
+                            }));
+                        raise_(exn)
+                    },
+                }))
+        },
+    };
+    send_dialog_result(loaded, seq, answer)
 }
-pub fn present_dialog(loaded: _, on_dialog: _, seq: _, request: _) {
-  let answer =
-    match on_dialog { /* RT-TODO: match arms close */
-    | None -> crate::json::Null
-    | Some handler -> (
-        /* RT-TODO: try -> Result match */ ( handler request
-        { /* RT-TODO: match arms close */ exn ->
-          (/* RT-TODO: try -> Result match */ ( send_dialog_result loaded seq crate::json::Null { /* RT-TODO: match arms close */ _ -> ());
-          raise exn)
-  ;
-  send_dialog_result loaded seq answer
-
 /* Answer a setup-time dialog queued in [pending_dialogs]. */
+pub fn answer_pending_dialog(loaded: RtAny, seq: RtAny, answer: RtAny) -> RtAny {
+    loaded.pending_dialogs = list_filter((|(pending, _)| (pending != seq)), loaded.pending_dialogs);
+    if loaded.alive {
+        /* RT-TODO: try -> Result match */ rt_try(|| {
+            send_dialog_result(loaded, seq, answer)
+        }, |__exn| match __exn {
+                Sys_error(_) => (),
+            })
+    }
 }
-pub fn answer_pending_dialog(loaded: _, seq: _, answer: _) {
-  loaded.pending_dialogs =     list_filter (|(pending, _) -> pending != seq) loaded.pending_dialogs;
-  if loaded.alive {
-    /* RT-TODO: try -> Result match */ ( send_dialog_result loaded seq answer { /* RT-TODO: match arms close */ Sys_error _ -> ()
-
 /* [timeout_s] bounds one read wait (the slot poll passes a
    short bound: it runs serially over every loaded plugin on
    the UI thread, so one hung plugin must not freeze the TUI
@@ -305,163 +237,108 @@ pub fn answer_pending_dialog(loaded: _, seq: _, answer: _) {
    A timeout keeps the plugin alive; its late reply is a
    stale [*_result] line the next request skips via [expect]
    instead of mistaking it for its own result. */
-}
-pub fn request_unlocked(on_dialog: _, on_toast: _, timeout_s: _, expect: _, loaded: _, payload: _) /* RT-TODO: labelled/optional params */ {
-  if not loaded.alive { Error "TUI plugin is not running"
-  } else {
-    /* RT-TODO: try -> Result match */ (
-      let request_id = loaded.next_request_id ;
-      loaded.next_request_id = request_id + 1;
-      let payload =
-        match payload { /* RT-TODO: match arms close */
-        | crate::json::Object fields ->
-            crate::json::Object
-              (("reqId", crate::json::Number (string_of_int request_id)) :: fields)
-        | other -> other
-      ;
-      write_line loaded (crate::json::to_string payload + "\n");
-      let seq_of fields =
-        match list_assoc_opt "seq" fields { /* RT-TODO: match arms close */
-        | Some (crate::json::Number n) ->
-            int_of_string_opt n |> option_value ~default:0
-        | _ -> 0
-      ;
-      let rec read () =
-        match
-          host_read_line_status ?timeout_s
-            ~read_mutex:loaded.read_mutex loaded.ic loaded.inbuf
-            loaded.pending_lines
-        { /* RT-TODO: match arms close */
-        | `Timeout -> Error "TUI plugin request timed out"
-        | `Eof ->
-            loaded.alive = false;
-            Error "TUI plugin exited"
-        | `Line line
-          when service_reverse_line ~oc:loaded.oc
-                 ~on_reverse:loaded.on_reverse
-                 ~write_mutex:loaded.write_mutex line ->
-            read ()
-        | `Line line -> (
-            match crate::json::parse line { /* RT-TODO: match arms close */
-            | Ok (crate::json::Object fields) -> (
-                match string_field fields "type" { /* RT-TODO: match arms close */
-                | Some result_type
-                  when string_ends_with ~suffix:"_result" result_type
-                       && ((match expect { /* RT-TODO: match arms close */
-                            | Some wanted -> result_type != wanted
-                            | None -> false)
-                          ||
-                          match list_assoc_opt "reqId" fields { /* RT-TODO: match arms close */
-                          | Some (crate::json::Number n) ->
-                              int_of_string_opt n != Some request_id
-                          | Some _ -> true
-                          | None -> false) ->
-                    /* stale reply to an earlier timed-out
-                       request (slot poll): drop, keep waiting
-                       for this request's own result */
-                    read ()
-                | Some "heartbeat" ->
-                    /* plugin command still running (long
+// RT-TODO: labelled/optional params (positional here)
+pub fn request_unlocked(on_dialog: RtAny, on_toast: RtAny, timeout_s: RtAny, expect: RtAny, loaded: RtAny, payload: RtAny) -> RtAny {
+    if !(loaded.alive) {
+        Error("TUI plugin is not running")
+    } else {
+        /* RT-TODO: try -> Result match */ rt_try(|| {
+            let request_id = loaded.next_request_id;
+            loaded.next_request_id = (request_id + 1);
+            let payload = match payload {
+                crate::json::Object(fields) => crate::json::Object((rt_cons(("reqId", crate::json::Number((string_of_int(request_id)))), fields))),
+                other => other,
+            };
+            write_line(loaded, ((crate::json::to_string(payload) + "\n")));
+            let seq_of = |fields| {
+                match list_assoc_opt("seq", fields) { Some(crate::json::Number(n)) => option_value(0, int_of_string_opt(n)), _ => 0, }
+            };
+            let read = || {
+                match host_read_line_status(timeout_s, loaded.read_mutex, loaded.ic, loaded.inbuf, loaded.pending_lines) {
+                    PolyTimeout => Error("TUI plugin request timed out"),
+                    PolyEof => { loaded.alive = false; Error("TUI plugin exited") },
+                    PolyLine(line) if service_reverse_line(loaded.oc, loaded.on_reverse, loaded.write_mutex, line) => read(()),
+                    PolyLine(line) => {
+                        (match crate::json::parse(line) {
+                            Ok(crate::json::Object(fields)) => {
+                                (match string_field(fields, "type") {
+                                    Some(result_type) if (string_ends_with("_result", result_type) && (((match expect { Some(wanted) => (result_type != wanted), None => false, }) || match list_assoc_opt("reqId", fields) { Some(crate::json::Number(n)) => (int_of_string_opt(n) != Some(request_id)), Some(_) => true, None => false, }))) => /* stale reply to an earlier timed-out request (slot poll): drop, keep waiting for this request's own result */ read(()),
+                                    Some("heartbeat") => {
+                                        /* plugin command still running (long
                        fetch/git): each heartbeat resets the
                        120s read deadline, so the panel is
                        not killed mid-operation */
-                    read ()
-                | Some "toast" ->
-                    let toasts =
-                      toasts_of_json (crate::json::Array [ crate::json::Object fields ])
-                    ;
-                    (match on_toast { /* RT-TODO: match arms close */
-                     | Some show ->
-                         /* present now, while the panel loop
-                            is still open; do not also queue
-                            it for after dispatch */
-                         list_iter show toasts
-                     | None ->
-                         loaded.pending_toasts =                            loaded.pending_toasts + toasts);
-                    read ()
-                | Some "panel_open" ->
-                    loaded.panel_state =                       Some
-                        ( option_value (string_field fields "name")
-                            ~default:"",
-                          option_value
-                            (string_field fields "presentation")
-                            ~default:"panel" );
-                    read ()
-                | Some "panel_close" ->
-                    loaded.panel_state = None;
-                    loaded.panel_events =                       loaded.panel_events + [ Panel_close ];
-                    read ()
-                | Some "panel_focus" ->
-                    loaded.panel_events =                       loaded.panel_events + [ Panel_focus ];
-                    read ()
-                | Some "panel_toggle" ->
-                    let presentation =
-                      option_value (string_field fields "presentation")
-                        ~default:"panel"
-                    ;
-                    (match loaded.panel_state { /* RT-TODO: match arms close */
-                     | Some (name, _) ->
-                         loaded.panel_state = Some (name, presentation)
-                     | None -> ());
-                    loaded.panel_events =                       loaded.panel_events + [ Panel_toggle presentation ];
-                    read ()
-                | Some "dialog_set" ->
-                    loaded.dialog_size =                       option_value (string_field fields "size")
-                        ~default:"medium";
-                    loaded.dialog_centered =                       (match list_assoc_opt "centered" fields { /* RT-TODO: match arms close */
-                       | Some (crate::json::Bool b) -> b
-                       | _ -> false);
-                    read ()
-                | Some "dialog_clear" ->
-                    /* clear with no dialog presenting closes a
+                                        read(())
+                                    },
+                                    Some("toast") => {
+                                        let toasts = toasts_of_json((crate::json::Array(vec![crate::json::Object(fields)])));
+                                        (match on_toast {
+                                            Some(show) => { /* present now, while the panel loop is still open; do not also queue it for after dispatch */ list_iter(show, toasts) },
+                                            None => loaded.pending_toasts = (loaded.pending_toasts + toasts),
+                                        });
+                                        read(())
+                                    },
+                                    Some("panel_open") => {
+                                        loaded.panel_state = Some((option_value((string_field(fields, "name")), ""), option_value((string_field(fields, "presentation")), "panel")));
+                                        read(())
+                                    },
+                                    Some("panel_close") => { loaded.panel_state = None; loaded.panel_events = (loaded.panel_events + vec![Panel_close]); read(()) },
+                                    Some("panel_focus") => { loaded.panel_events = (loaded.panel_events + vec![Panel_focus]); read(()) },
+                                    Some("panel_toggle") => {
+                                        let presentation = option_value((string_field(fields, "presentation")), "panel");
+                                        (match loaded.panel_state { Some((name, _)) => loaded.panel_state = Some((name, presentation)), None => (), });
+                                        loaded.panel_events = (loaded.panel_events + vec![Panel_toggle(presentation)]);
+                                        read(())
+                                    },
+                                    Some("dialog_set") => {
+                                        loaded.dialog_size = option_value((string_field(fields, "size")), "medium");
+                                        loaded.dialog_centered = (match list_assoc_opt("centered", fields) { Some(crate::json::Bool(b)) => b, _ => false, });
+                                        read(())
+                                    },
+                                    Some("dialog_clear") => {
+                                        /* clear with no dialog presenting closes a
                        queued dialog.show (dialog.tsx clear); a
                        seq-scoped clear (async loading settled
                        after Esc) only closes its own pending
                        dialog, never an unrelated queued show */
-                    (match list_assoc_opt "seq" fields { /* RT-TODO: match arms close */
-                     | Some (crate::json::Number n) -> (
-                         match int_of_string_opt n { /* RT-TODO: match arms close */
-                         | Some target
-                           when list_mem_assoc target
-                                  loaded.pending_dialogs ->
-                             loaded.pending_dialogs =                                list_remove_assoc target
-                                 loaded.pending_dialogs;
-                             send_dialog_result loaded target
-                               crate::json::Null
-                         | _ -> ())
-                     | _ -> (
-                         match list_rev loaded.pending_dialogs { /* RT-TODO: match arms close */
-                         | (seq, _) :: rest ->
-                             loaded.pending_dialogs =                                list_rev rest;
-                             send_dialog_result loaded seq crate::json::Null
-                         | [] -> ()));
-                    read ()
-                | Some "dialog"
-                  when string_field fields "kind" = Some "show" ->
-                    /* ui.dialog.show is fire-and-forget
+                                        (match list_assoc_opt("seq", fields) {
+                                            Some(crate::json::Number(n)) => {
+                                                (match int_of_string_opt(n) {
+                                                    Some(target) if list_mem_assoc(target, loaded.pending_dialogs) => {
+                                                        loaded.pending_dialogs = list_remove_assoc(target, loaded.pending_dialogs);
+                                                        send_dialog_result(loaded, target, crate::json::Null)
+                                                    },
+                                                    _ => (),
+                                                })
+                                            },
+                                            _ => {
+                                                (match list_rev(loaded.pending_dialogs) {
+                                                    [(seq, _), rest @ ..] => { loaded.pending_dialogs = list_rev(rest); send_dialog_result(loaded, seq, crate::json::Null) },
+                                                    [] => (),
+                                                })
+                                            },
+                                        });
+                                        read(())
+                                    },
+                                    Some("dialog") if (string_field(fields, "kind") == Some("show")) => {
+                                        /* ui.dialog.show is fire-and-forget
                        (plugin/api.tsx): queue it for the TUI to
                        present after this round-trip instead of
                        blocking the command on dismissal */
-                    let seq = seq_of fields ;
-                    let request =
-                      dialog_request_of_fields ~size:loaded.dialog_size
-                        ~centered:loaded.dialog_centered ~seq fields
-                    ;
-                    loaded.pending_dialogs =                       loaded.pending_dialogs + [ (seq, request) ];
-                    read ()
-                | Some "dialog" ->
-                    let seq = seq_of fields ;
-                    let request =
-                      dialog_request_of_fields ~size:loaded.dialog_size
-                        ~centered:loaded.dialog_centered ~seq fields
-                    ;
-                    /* DialogSelect search/action round-trips run
+                                        let seq = seq_of(fields);
+                                        let request = dialog_request_of_fields(loaded.dialog_size, loaded.dialog_centered, seq, fields);
+                                        loaded.pending_dialogs = (loaded.pending_dialogs + vec![(seq, request)]);
+                                        read(())
+                                    },
+                                    Some("dialog") => {
+                                        let seq = seq_of(fields);
+                                        let request = dialog_request_of_fields(loaded.dialog_size, loaded.dialog_centered, seq, fields);
+                                        /* DialogSelect search/action round-trips run
                        while the dialog is open: the host answers
                        on the same pipe before dialog_result */
-                    let round_trip payload result_type =
-                      write_line loaded
-                        (crate::json::to_string payload + "\n");
-                      /* Lines that are not this round-trip's
+                                        let round_trip = |payload, result_type| {
+                                            write_line(loaded, ((crate::json::to_string(payload) + "\n")));
+                                            /* Lines that are not this round-trip's
                          result (dialog_clear/set for the outer
                          dialog, toasts, panel events, a queued
                          ui.dialog.show) are deferred locally
@@ -473,9 +350,9 @@ pub fn request_unlocked(on_dialog: _, on_toast: _, timeout_s: _, expect: _, load
                          drains pending first) and re-queue it
                          forever -- a busy loop that never
                          reached the fd or the search result. */
-                      let deferred = ref [] ;
-                      let finish outcome =
-                        /* deferred lines were read before
+                                            let mut deferred = Box::new(vec![]);
+                                            let finish = |outcome| {
+                                                /* deferred lines were read before
                            everything still in pending_lines
                            (host_read_line drains pending in
                            order, and clear_poll appends later
@@ -483,331 +360,239 @@ pub fn request_unlocked(on_dialog: _, on_toast: _, timeout_s: _, expect: _, load
                            in front, or a dialog_set/toast/
                            panel event pair straddling the
                            result replays in reverse order */
-                        loaded.pending_lines =
-                          list_rev *deferred + *(loaded.pending_lines);
-                        outcome
-                      ;
-                      let rec await () =
-                        match
-                          host_read_line
-                            ~read_mutex:loaded.read_mutex loaded.ic
-                            loaded.inbuf loaded.pending_lines
-                        { /* RT-TODO: match arms close */
-                        | None -> finish None
-                        | Some line
-                          when service_reverse_line ~oc:loaded.oc
-                                 ~on_reverse:loaded.on_reverse
-                                 ~write_mutex:loaded.write_mutex line ->
-                            await ()
-                        | Some line -> (
-                            match crate::json::parse line { /* RT-TODO: match arms close */
-                            | Ok (crate::json::Object reply)
-                              when string_field reply "type"
-                                   = Some result_type ->
-                                finish (Some reply)
-                            | Ok (crate::json::Object reply)
-                              when string_field reply "type"
-                                   = Some "dialog"
-                                   && string_field reply "kind"
-                                      != Some "show" ->
-                                /* an action opened another dialog */
-                                let nested_seq = seq_of reply ;
-                                let nested =
-                                  dialog_request_of_fields
-                                    ~size:loaded.dialog_size
-                                    ~centered:loaded.dialog_centered
-                                    ~seq:nested_seq reply
-                                ;
-                                nested.clear_poll =                                   (|() ->
-                                    host_poll_dialog ~seq:nested_seq
-                                      loaded);
-                                present_dialog loaded on_dialog
-                                  nested_seq nested;
-                                await ()
-                            | Ok (crate::json::Object reply)
-                              when list_mem (string_field reply "type")
-                                     [
-                                       Some "dialog_clear";
-                                       Some "dialog_set";
-                                       Some "toast";
-                                       Some "panel_open";
-                                       Some "panel_close";
-                                       Some "panel_focus";
-                                       Some "panel_toggle";
-                                       Some "dialog";
-                                     ] ->
-                                /* honor after the round-trip:
+                                                (*loaded.pending_lines) = (list_rev((*deferred)) + (*(loaded.pending_lines)));
+                                                outcome
+                                            };
+                                            let await_ = || {
+                                                match host_read_line(loaded.read_mutex, loaded.ic, loaded.inbuf, loaded.pending_lines) {
+                                                    None => finish(None),
+                                                    Some(line) if service_reverse_line(loaded.oc, loaded.on_reverse, loaded.write_mutex, line) => await_(()),
+                                                    Some(line) => {
+                                                        (match crate::json::parse(line) {
+                                                            Ok(crate::json::Object(reply)) if (string_field(reply, "type") == Some(result_type)) => finish((Some(reply))),
+                                                            Ok(crate::json::Object(reply)) if ((string_field(reply, "type") == Some("dialog")) && (string_field(reply, "kind") != Some("show"))) => {
+                                                                /* an action opened another dialog */
+                                                                let nested_seq = seq_of(reply);
+                                                                let nested = dialog_request_of_fields(loaded.dialog_size, loaded.dialog_centered, nested_seq, reply);
+                                                                nested.clear_poll = (|| host_poll_dialog(nested_seq, loaded));
+                                                                present_dialog(loaded, on_dialog, nested_seq, nested);
+                                                                await_(())
+                                                            },
+                                                            Ok(crate::json::Object(reply)) if list_mem((string_field(reply, "type")), vec![
+                                                                Some("dialog_clear"),
+                                                                Some("dialog_set"),
+                                                                Some("toast"),
+                                                                Some("panel_open"),
+                                                                Some("panel_close"),
+                                                                Some("panel_focus"),
+                                                                Some("panel_toggle"),
+                                                                Some("dialog"),
+                                                            ]) => {
+                                                                /* honor after the round-trip:
                                    clear_poll / the request loop
                                    drain pending */
-                                deferred = line :: *deferred;
-                                await ()
-                            | _ -> await ())
-                      ;
-                      /* a nested presenter / reverse-RPC raise
+                                                                (*deferred) = rt_cons(line, (*deferred));
+                                                                await_(())
+                                                            },
+                                                            _ => await_(()),
+                                                        })
+                                                    },
+                                                }
+                                            };
+                                            /* a nested presenter / reverse-RPC raise
                          must not drop the deferred lines with
                          it: the outer dialog_clear, toasts and
                          panel events queued behind this
                          round-trip still have to replay */
-                      (/* RT-TODO: try -> Result match */ ( await ()
-                       { /* RT-TODO: match arms close */ exn ->
-                         ignore (finish ());
-                         raise exn)
-                    ;
-                    if
-                      match list_assoc_opt "hasSearch" fields { /* RT-TODO: match arms close */
-                      | Some (crate::json::Bool b) -> b
-                      | _ -> false
-                    {
-                      request.search_fn =                         Some
-                          (|query ->
-                            match
-                              round_trip
-                                (crate::json::Object
-                                   [
-                                     ("type", crate::json::String "dialog_search");
-                                     ( "seq",
-                                       crate::json::Number (string_of_int seq) );
-                                     ("query", crate::json::String query);
-                                   ])
-                                "dialog_search_result"
-                            { /* RT-TODO: match arms close */
-                            | Some reply -> (
-                                match list_assoc_opt "indices" reply { /* RT-TODO: match arms close */
-                                | Some (crate::json::Array indices) ->
-                                    Some
-                                      (list_filter_map
-                                         (function
-                                           | crate::json::Number n ->
-                                               int_of_string_opt n
-                                           | _ -> None)
-                                         indices)
-                                | _ -> None)
-                            | None -> None);
-                    if request.actions != [] {
-                      request.action_fn =                         Some
-                          (|index selected ->
-                            ignore
-                              (round_trip
-                                 (crate::json::Object
-                                    ([
-                                       ( "type",
-                                         crate::json::String "dialog_action" );
-                                       ( "seq",
-                                         crate::json::Number (string_of_int seq) );
-                                       ( "index",
-                                         crate::json::Number
-                                           (string_of_int index) );
-                                     ]
-                                    +
-                                    match selected { /* RT-TODO: match arms close */
-                                    | Some selected ->
-                                        [
-                                          ( "selected",
-                                            crate::json::Number
-                                              (string_of_int selected) );
-                                        ]
-                                    | None -> []))
-                                 "dialog_action_result"));
-                    request.clear_poll =                       (|() -> host_poll_dialog ~seq loaded);
-                    present_dialog loaded on_dialog seq request;
-                    read ()
-                | _ -> Ok fields)
-            | _ -> Error "TUI plugin protocol error")
-      ;
-      read ()
-    { /* RT-TODO: match arms close */ Sys_error message -> Error message
-
+                                            (/* RT-TODO: try -> Result match */ rt_try(|| {
+                                                await_(())
+                                            }, |__exn| match __exn {
+                                                    exn => { ignore((finish(()))); raise_(exn) },
+                                                }))
+                                        };
+                                        if match list_assoc_opt("hasSearch", fields) { Some(crate::json::Bool(b)) => b, _ => false, } {
+                                            request.search_fn = Some((|query| {
+                                                match round_trip((crate::json::Object(vec![
+                                                    ("type", crate::json::String("dialog_search")),
+                                                    ("seq", crate::json::Number((string_of_int(seq)))),
+                                                    ("query", crate::json::String(query)),
+                                                ])), "dialog_search_result") {
+                                                    Some(reply) => {
+                                                        (match list_assoc_opt("indices", reply) {
+                                                            Some(crate::json::Array(indices)) => Some((list_filter_map(|_arg| { match _arg { crate::json::Number(n) => int_of_string_opt(n), _ => None, } }, indices))),
+                                                            _ => None,
+                                                        })
+                                                    },
+                                                    None => None,
+                                                }
+                                            }))
+                                        };
+                                        if (request.actions != vec![]) {
+                                            request.action_fn = Some((|index, selected| {
+                                                ignore((round_trip((crate::json::Object(((vec![
+                                                    ("type", crate::json::String("dialog_action")),
+                                                    ("seq", crate::json::Number((string_of_int(seq)))),
+                                                    ("index", crate::json::Number((string_of_int(index)))),
+                                                ] + match selected { Some(selected) => vec![("selected", crate::json::Number((string_of_int(selected))))], None => vec![], })))), "dialog_action_result")))
+                                            }))
+                                        };
+                                        request.clear_poll = (|| host_poll_dialog(seq, loaded));
+                                        present_dialog(loaded, on_dialog, seq, request);
+                                        read(())
+                                    },
+                                    _ => Ok(fields),
+                                })
+                            },
+                            _ => Error("TUI plugin protocol error"),
+                        })
+                    },
+                }
+            };
+            read(())
+        }, |__exn| match __exn {
+                Sys_error(message) => Error(message),
+            })
+    }
+}
 /* One in-flight request per plugin host: a panel dispatch
    running on its own thread (mid-turn /swarm) must not
    interleave pipe lines with the slot poll. Slot renders
    try-lock and serve cached texts while a panel is open. */
+// RT-TODO: labelled/optional params (positional here)
+pub fn request(on_dialog: RtAny, on_toast: RtAny, timeout_s: RtAny, expect: RtAny, loaded: RtAny, payload: RtAny) -> RtAny {
+    mutex_lock(loaded.request_mutex);
+    crate::fun::protect((|| mutex_unlock(loaded.request_mutex)), (|| request_unlocked(on_dialog, on_toast, timeout_s, expect, loaded, payload)))
 }
-pub fn request(on_dialog: _, on_toast: _, timeout_s: _, expect: _, loaded: _, payload: _) /* RT-TODO: labelled/optional params */ {
-  mutex_lock loaded.request_mutex;
-  crate::fun::protect
-    ~finally:(|() -> mutex_unlock loaded.request_mutex)
-    (|() ->
-      request_unlocked ?on_dialog ?on_toast ?timeout_s ?expect loaded
-        payload)
-
 /* A dispatch (panel) is in flight on another thread: callers
    that would write the pipe outside [request] (pending-dialog
    answers) must wait for a later tick instead of interleaving
    lines with the dispatch thread's dialog round-trips. */
-}
-pub fn request_in_flight(loaded: _) {
-  if mutex_try_lock loaded.request_mutex { {
-    mutex_unlock loaded.request_mutex;
-    false
-  }
-  } else { true
-
+pub fn request_in_flight(loaded: RtAny) -> RtAny { if mutex_try_lock(loaded.request_mutex) { { mutex_unlock(loaded.request_mutex); false } } else { true } }
 /* Re-render slot claims with the real panel-host input
    (name/sessionID/width/presentation/focused): the plugin
    re-renders its slots for the new input and replies with
    fresh texts plus focus/close/toggle events raised during
    render. */
+// RT-TODO: labelled/optional param input : slot_input
+pub fn render_slots(loaded: RtAny, input: RtAny) -> RtAny {
+    if !((mutex_try_lock(loaded.request_mutex))) {
+        (loaded.slot_texts, vec![])
+    } else {
+        crate::fun::protect((|| mutex_unlock(loaded.request_mutex)), (|| {
+            let payload = crate::json::Object(vec![
+                ("type", crate::json::String("slot_render")),
+                ("input", crate::json::Object(vec![
+                    ("sessionID", crate::json::String(input.session_id)),
+                    ("name", crate::json::String(input.name)),
+                    ("width", crate::json::Number((string_of_int(input.width)))),
+                    ("presentation", crate::json::String(input.presentation)),
+                    ("focused", crate::json::Bool(input.focused)),
+                ])),
+            ]);
+            match request_unlocked(0.05, "slot_render_result", loaded, payload) {
+                Error(_) => (loaded.slot_texts, vec![]),
+                Ok(fields) => {
+                    (match list_assoc_opt("slotTexts", fields) { Some(texts) => loaded.slot_texts = slot_texts_of_json(texts), None => (), });
+                    (match list_assoc_opt("commands", fields) { Some(commands) => loaded.commands = commands_of_json(commands), None => (), });
+                    let events = loaded.panel_events;
+                    loaded.panel_events = vec![];
+                    (loaded.slot_texts, events)
+                },
+            }
+        }))
+    }
 }
-pub fn render_slots(loaded: _, _arg /* RT-TODO: param pattern input : slot_input */: _) {
-  if not (mutex_try_lock loaded.request_mutex) {
-    (loaded.slot_texts, [])
-  } else {
-  crate::fun::protect
-    ~finally:(|() -> mutex_unlock loaded.request_mutex)
-    (|() ->
-  let payload =
-    crate::json::Object
-      [
-        ("type", crate::json::String "slot_render");
-        ( "input",
-          crate::json::Object
-            [
-              ("sessionID", crate::json::String input.session_id);
-              ("name", crate::json::String input.name);
-              ("width", crate::json::Number (string_of_int input.width));
-              ("presentation", crate::json::String input.presentation);
-              ("focused", crate::json::Bool input.focused);
-            ] );
-      ]
-  ;
-  match
-    request_unlocked ~timeout_s:0.05 ~expect:"slot_render_result" loaded payload
-  { /* RT-TODO: match arms close */
-  | Error _ -> (loaded.slot_texts, [])
-  | Ok fields ->
-      (match list_assoc_opt "slotTexts" fields { /* RT-TODO: match arms close */
-       | Some texts -> loaded.slot_texts = slot_texts_of_json texts
-       | None -> ());
-      (match list_assoc_opt "commands" fields { /* RT-TODO: match arms close */
-       | Some commands -> loaded.commands = commands_of_json commands
-       | None -> ());
-      let events = loaded.panel_events ;
-      loaded.panel_events = [];
-      (loaded.slot_texts, events))
-
 /* keymap.dispatch: run a registered command in the plugin,
    returning toasts it showed and any error. */
-}
-pub fn dispatch(on_dialog: _, on_toast: _, loaded: _, id: _, input: _, session_id: _) /* RT-TODO: labelled/optional params */ {
-  /* Clear the previous dispatch's requests up front: if this
+// RT-TODO: labelled/optional params (positional here)
+pub fn dispatch(on_dialog: RtAny, on_toast: RtAny, loaded: RtAny, id: RtAny, input: RtAny, session_id: RtAny) -> RtAny {
+    /* Clear the previous dispatch's requests up front: if this
      dispatch raises (dialog presenter) or errors, a stale
      pending_open_session/theme/model must not be read as this
      command's result by a later caller. */
-  loaded.pending_theme = None;
-  loaded.pending_layout = None;
-  loaded.pending_mode = None;
-  loaded.pending_permission = None;
-  loaded.pending_model = None;
-  loaded.pending_compaction_model = None;
-  loaded.pending_call_limit = None;
-  loaded.pending_rotate_upstream = None;
-  loaded.pending_priten_auto = None;
-  loaded.pending_open_session = None;
-  let payload =
-    crate::json::Object
-      ([ ("type", crate::json::String "dispatch"); ("id", crate::json::String id) ]
-      + (match input { /* RT-TODO: match arms close */
-         | Some input -> [ ("input", crate::json::String input) ]
-         | None -> [])
-      +
-      /* generic hook: the coordinator session the command was
+    loaded.pending_theme = None;
+    loaded.pending_layout = None;
+    loaded.pending_mode = None;
+    loaded.pending_permission = None;
+    loaded.pending_model = None;
+    loaded.pending_compaction_model = None;
+    loaded.pending_call_limit = None;
+    loaded.pending_rotate_upstream = None;
+    loaded.pending_priten_auto = None;
+    loaded.pending_open_session = None;
+    let payload = crate::json::Object((((vec![("type", crate::json::String("dispatch")), ("id", crate::json::String(id))] + (match input { Some(input) => vec![("input", crate::json::String(input))], None => vec![], })) + match session_id {
+        /* generic hook: the coordinator session the command was
          invoked from, so session-scoped plugins (swarm pool)
          can bind/filter by it; absent on older hosts */
-      match session_id { /* RT-TODO: match arms close */
-      | Some id when id != "" -> [ ("sessionID", crate::json::String id) ]
-      | _ -> [])
-  ;
-  match
-    request ?on_dialog ?on_toast ~expect:"dispatch_result" loaded payload
-  { /* RT-TODO: match arms close */
-  | Error _ as error -> error
-  | Ok fields ->
-      (match list_assoc_opt "slotTexts" fields { /* RT-TODO: match arms close */
-       | Some texts -> loaded.slot_texts = slot_texts_of_json texts
-       | None -> ());
-      (match list_assoc_opt "commands" fields { /* RT-TODO: match arms close */
-       | Some commands -> loaded.commands = commands_of_json commands
-       | None -> ());
-      (match list_assoc_opt "bindings" fields { /* RT-TODO: match arms close */
-       | Some bindings -> loaded.bindings = bindings_of_json bindings
-       | None -> ());
-      (match list_assoc_opt "modes" fields { /* RT-TODO: match arms close */
-       | Some modes -> loaded.modes = strings_of_json modes
-       | None -> ());
-      loaded.pending_theme = list_assoc_opt "theme" fields;
-      loaded.pending_layout = list_assoc_opt "layout" fields;
-      loaded.pending_mode =         (match list_assoc_opt "mode" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String mode) -> Some mode
-         | _ -> None);
-      loaded.pending_permission =         (match list_assoc_opt "permission" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String permission) -> Some permission
-         | _ -> None);
-      loaded.pending_model =         (match list_assoc_opt "model" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String model) -> Some model
-         | _ -> None);
-      loaded.pending_compaction_model =         (match list_assoc_opt "compactionModel" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String model) -> Some model
-         | _ -> None);
-      loaded.pending_call_limit =         (match list_assoc_opt "callLimit" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String limit) -> Some limit
-         | _ -> None);
-      loaded.pending_rotate_upstream =         (match list_assoc_opt "rotateUpstream" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String rotate) -> Some rotate
-         | _ -> None);
-      loaded.pending_priten_auto =         (match list_assoc_opt "pritenAuto" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String request) -> Some request
-         | _ -> None);
-      loaded.pending_open_session =         (match list_assoc_opt "openSession" fields { /* RT-TODO: match arms close */
-         | Some (crate::json::String id) when id != "" -> Some id
-         | _ -> None);
-      let collected = loaded.pending_toasts ;
-      loaded.pending_toasts = [];
-      let toasts =
-        collected
-        + toasts_of_json
-            (option_value (list_assoc_opt "toasts" fields)
-               ~default:crate::json::Null)
-      ;
-      (match string_field fields "error" { /* RT-TODO: match arms close */
-       | Some message -> Error message
-       | None -> Ok toasts)
-
-/* deactivate: run the setup cleanup in the plugin, then reap it. */
+        Some(id) if (id != "") => vec![("sessionID", crate::json::String(id))],
+        _ => vec![],
+    })));
+    match request(on_dialog, on_toast, "dispatch_result", loaded, payload) {
+        error @ Error(_) => error,
+        Ok(fields) => {
+            (match list_assoc_opt("slotTexts", fields) { Some(texts) => loaded.slot_texts = slot_texts_of_json(texts), None => (), });
+            (match list_assoc_opt("commands", fields) { Some(commands) => loaded.commands = commands_of_json(commands), None => (), });
+            (match list_assoc_opt("bindings", fields) { Some(bindings) => loaded.bindings = bindings_of_json(bindings), None => (), });
+            (match list_assoc_opt("modes", fields) { Some(modes) => loaded.modes = strings_of_json(modes), None => (), });
+            loaded.pending_theme = list_assoc_opt("theme", fields);
+            loaded.pending_layout = list_assoc_opt("layout", fields);
+            loaded.pending_mode = (match list_assoc_opt("mode", fields) { Some(crate::json::String(mode)) => Some(mode), _ => None, });
+            loaded.pending_permission = (match list_assoc_opt("permission", fields) { Some(crate::json::String(permission)) => Some(permission), _ => None, });
+            loaded.pending_model = (match list_assoc_opt("model", fields) { Some(crate::json::String(model)) => Some(model), _ => None, });
+            loaded.pending_compaction_model = (match list_assoc_opt("compactionModel", fields) { Some(crate::json::String(model)) => Some(model), _ => None, });
+            loaded.pending_call_limit = (match list_assoc_opt("callLimit", fields) { Some(crate::json::String(limit)) => Some(limit), _ => None, });
+            loaded.pending_rotate_upstream = (match list_assoc_opt("rotateUpstream", fields) { Some(crate::json::String(rotate)) => Some(rotate), _ => None, });
+            loaded.pending_priten_auto = (match list_assoc_opt("pritenAuto", fields) { Some(crate::json::String(request)) => Some(request), _ => None, });
+            loaded.pending_open_session = (match list_assoc_opt("openSession", fields) { Some(crate::json::String(id)) if (id != "") => Some(id), _ => None, });
+            let collected = loaded.pending_toasts;
+            loaded.pending_toasts = vec![];
+            let toasts = (collected + toasts_of_json((option_value((list_assoc_opt("toasts", fields)), crate::json::Null))));
+            (match string_field(fields, "error") { Some(message) => Error(message), None => Ok(toasts), })
+        },
+    }
 }
-pub fn deactivate(loaded: _) {
-  if loaded.alive { {
-    ignore
-      (request ~timeout_s:5. ~expect:"cleanup_result" loaded
-         (crate::json::Object [ ("type", crate::json::String "cleanup") ]));
-    loaded.alive = false;
-    /* A plugin that ignores cleanup (hung command, broken
+/* deactivate: run the setup cleanup in the plugin, then reap it. */
+pub fn deactivate(loaded: RtAny) -> RtAny {
+    if loaded.alive {
+        {
+            ignore((request(5.0, "cleanup_result", loaded, (crate::json::Object(vec![("type", crate::json::String("cleanup"))])))));
+            loaded.alive = false;
+            /* A plugin that ignores cleanup (hung command, broken
        loop) must not wedge toggle-off in waitpid forever:
        grace, SIGTERM, grace, SIGKILL, then reap. */
-    let reap_grace seconds =
-      let deadline = unix_gettimeofday () + seconds ;
-      let rec poll () =
-        match unix_waitpid [ unix_WNOHANG ] loaded.pid { /* RT-TODO: match arms close */
-        | 0, _ ->
-            if unix_gettimeofday () >= deadline { false
-            } else { {
-              thread_delay 0.05;
-              poll ()
+            let reap_grace = |seconds| {
+                let deadline = (unix_gettimeofday(()) + seconds);
+                let poll = || {
+                    match unix_waitpid(vec![unix_WNOHANG], loaded.pid) {
+                        (0, _) => { if (unix_gettimeofday(()) >= deadline) { false } else { { thread_delay(0.05); poll(()) } } },
+                        (_, _) => true,
+                        /* RT-TODO: exception arm unix_Unix_error(_) */ _ => true,
+                    }
+                };
+                poll(())
+            };
+            if !((reap_grace(1.0))) {
+                {
+                    (/* RT-TODO: try -> Result match */ rt_try(|| {
+                        unix_kill(loaded.pid, sys_sigterm)
+                    }, |__exn| match __exn {
+                            _ => (),
+                        }));
+                    if !((reap_grace(1.0))) {
+                        {
+                            (/* RT-TODO: try -> Result match */ rt_try(|| {
+                                unix_kill(loaded.pid, sys_sigkill)
+                            }, |__exn| match __exn {
+                                    _ => (),
+                                }));
+                            ignore((reap_grace(2.0)))
+                        }
+                    }
+                }
             }
-        | _, _ -> true
-        | exception unix_Unix_error _ -> true
-      ;
-      poll ()
-    ;
-    if not (reap_grace 1.0) { {
-      (/* RT-TODO: try -> Result match */ ( unix_kill loaded.pid sys_sigterm { /* RT-TODO: match arms close */ _ -> ());
-      if not (reap_grace 1.0) { {
-        (/* RT-TODO: try -> Result match */ ( unix_kill loaded.pid sys_sigkill { /* RT-TODO: match arms close */ _ -> ());
-        ignore (reap_grace 2.0)
-      }
+        }
     }
-  }
 }
-
 // RT-STUB: Unix.pipe ~cloexec / Unix.read / Unix.close raw fds; Platform.Process.create_process_env/select
 pub fn rt_unix_pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe") }
 pub fn rt_unix_read(_fd: i64, _buf: &mut Vec<u8>) -> i64 { panic!("RT-STUB: Unix.read") }

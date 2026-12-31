@@ -2,48 +2,48 @@
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 pub fn syntax_keywords() {
 [
-    "let"; "in"; "fun"; "function"; "return"; "if"; "then"; "else";
-    "match"; "with"; "module"; "type"; "const"; "var"; "class";
-    "new"; "for"; "while"; "do"; "done"; "begin"; "end"; "try";
-    "exception"; "raise"; "async"; "await"; "yield"; "switch";
-    "case"; "break"; "continue"; "def"; "elif"; "pass"; "lambda";
-    "fn"; "pub"; "struct"; "impl"; "enum"; "trait"; "package";
-    "go"; "defer"; "select"; "interface"; "extends"; "public";
-    "private"; "static"; "of"; "and"; "or"; "not"; "when"; "val";
-    "rec"; "mutable"; "ref"; "open"; "include"; "typeof";
-    "instanceof"; "void"; "delete"; "in"; "is"; "as"; "where";
-    "guard"; "defer"; "fallthrough"; "goto"; "sizeof"; "using";
-    "namespace"; "template"; "typename"; "virtual"; "override";
-    "final"; "abstract"; "readonly"; "declare"; "keyof"; "infer";
-    "satisfies"; "asserts"; "get"; "set"; "constructor";
+    "let", "in", "fun", "function", "return", "if", "then", "else",
+    "match", "with", "module", "type", "const", "var", "class",
+    "new", "for", "while", "do", "done", "begin", "end", "try",
+    "exception", "raise", "async", "await", "yield", "switch",
+    "case", "break", "continue", "def", "elif", "pass", "lambda",
+    "fn", "pub", "struct", "impl", "enum", "trait", "package",
+    "go", "defer", "select", "interface", "extends", "public",
+    "private", "static", "of", "and", "or", "not", "when", "val",
+    "rec", "mutable", "ref", "open", "include", "typeof",
+    "instanceof", "void", "delete", "in", "is", "as", "where",
+    "guard", "defer", "fallthrough", "goto", "sizeof", "using",
+    "namespace", "template", "typename", "virtual", "override",
+    "final", "abstract", "readonly", "declare", "keyof", "infer",
+    "satisfies", "asserts", "get", "set", "constructor",
   ]
 
 /* keyword.import / keyword.export: keyword color, not italic */
 }
 pub fn syntax_import_keywords() {
-[ "import"; "from"; "export"; "require"; "use"; "mod"; "extern" ]
+[ "import", "from", "export", "require", "use", "mod", "extern" ]
 
 /* type.builtin / variable.builtin: feedback.error */
 }
 pub fn syntax_builtins() {
 [
-    "string"; "number"; "boolean"; "any"; "unknown"; "never";
-    "object"; "symbol"; "bigint"; "undefined"; "this"; "self";
-    "super"; "console"; "Math"; "JSON"; "Promise"; "Array";
-    "Object"; "String"; "Number"; "Boolean"; "Error"; "Map";
-    "Set"; "Date"; "RegExp"; "globalThis"; "process"; "Buffer";
-    "int"; "float"; "double"; "char"; "bool"; "long"; "short";
-    "unsigned"; "size_t"; "i32"; "i64"; "u32"; "u64"; "f32";
-    "f64"; "usize"; "isize"; "str"; "String"; "Vec"; "Option";
-    "Result"; "Some"; "None"; "Ok"; "Err";
+    "string", "number", "boolean", "any", "unknown", "never",
+    "object", "symbol", "bigint", "undefined", "this", "self",
+    "super", "console", "Math", "JSON", "Promise", "Array",
+    "Object", "String", "Number", "Boolean", "Error", "Map",
+    "Set", "Date", "RegExp", "globalThis", "process", "Buffer",
+    "int", "float", "double", "char", "bool", "long", "short",
+    "unsigned", "size_t", "i32", "i64", "u32", "u64", "f32",
+    "f64", "usize", "isize", "str", "String", "Vec", "Option",
+    "Result", "Some", "None", "Ok", "Err",
   ]
 
 /* boolean / constant: number color */
 }
 pub fn syntax_constants() {
 [
-    "true"; "false"; "null"; "nil"; "True"; "False"; "None";
-    "undefined"; "NaN"; "Infinity";
+    "true", "false", "null", "nil", "True", "False", "None",
+    "undefined", "NaN", "Infinity",
   ]
 
 /* Fence info string -> canonical language (opentui <code
@@ -52,146 +52,146 @@ pub fn syntax_constants() {
 }
 pub fn normalize_syntax_lang() {
 match _arg { /* RT-TODO: function arms/close */
-  None => None
-  Some raw =>       let raw =
+  None => None,
+  Some(raw) =>       let raw =
         let t = trim raw;
         let cut =
           let /* RT-TODO: local rec fn */ go i =
             if i >= string_length t { i
-            } } else { if t.[i] = ' ' || t.[i] = '\t' { i
+            } else { if t[i] = ' ' || t[i] = '\t' { i
             } else { go (i + 1);
           go 0;
         string_lowercase_ascii (string_sub t 0 cut);
       let raw =
         match string_split_on_char '{' raw { /* RT-TODO: match arms/close */
-        first  /* RT-TODO: cons */ +  _ => first
+        first  /* RT-TODO: cons */ +  _ => first,
         Vec::new() => raw;
       (match raw { /* RT-TODO: match arms/close */
-       "" | "text" | "txt" | "plain" | "plaintext" | "none" => None
-       "ts" | "tsx" | "typescript" => Some "typescript"
-       "js" | "jsx" | "javascript" | "mjs" | "cjs" => Some "javascript"
-       "py" | "python" | "python3" => Some "python"
-       "sh" | "bash" | "zsh" | "shell" | "console" | "fish" => Some "bash"
-       "ps1" | "powershell" | "pwsh" => Some "powershell"
-       "yml" | "yaml" => Some "yaml"
-       "json" | "jsonc" | "json5" => Some raw
-       "md" | "markdown" | "mdx" => Some "markdown"
-       "diff" | "patch" => Some "diff"
-       "rs" | "rust" => Some "rust"
-       "ml" | "ocaml" => Some "ocaml"
-       "rb" | "ruby" => Some "ruby"
-       "golang" | "go" => Some "go"
-       "c" | "h" => Some "c"
-       "cpp" | "c++" | "cc" | "cxx" | "hpp" => Some "cpp"
-       "cs" | "csharp" => Some "csharp"
-       "kt" | "kotlin" => Some "kotlin"
-       "html" | "xml" | "svg" | "vue" | "svelte" => Some "html"
-       "css" | "scss" | "less" => Some raw
-       "sql" | "mysql" | "postgres" | "postgresql" | "sqlite" => Some "sql"
+       "" | "text" | "txt" | "plain" | "plaintext" | "none" => None,
+       "ts" | "tsx" | "typescript" => Some("typescript"),
+       "js" | "jsx" | "javascript" | "mjs" | "cjs" => Some("javascript"),
+       "py" | "python" | "python3" => Some("python"),
+       "sh" | "bash" | "zsh" | "shell" | "console" | "fish" => Some("bash"),
+       "ps1" | "powershell" | "pwsh" => Some("powershell"),
+       "yml" | "yaml" => Some("yaml"),
+       "json" | "jsonc" | "json5" => Some(raw),
+       "md" | "markdown" | "mdx" => Some("markdown"),
+       "diff" | "patch" => Some("diff"),
+       "rs" | "rust" => Some("rust"),
+       "ml" | "ocaml" => Some("ocaml"),
+       "rb" | "ruby" => Some("ruby"),
+       "golang" | "go" => Some("go"),
+       "c" | "h" => Some("c"),
+       "cpp" | "c++" | "cc" | "cxx" | "hpp" => Some("cpp"),
+       "cs" | "csharp" => Some("csharp"),
+       "kt" | "kotlin" => Some("kotlin"),
+       "html" | "xml" | "svg" | "vue" | "svelte" => Some("html"),
+       "css" | "scss" | "less" => Some(raw),
+       "sql" | "mysql" | "postgres" | "postgresql" | "sqlite" => Some("sql")
        "toml" | "ini" | "conf" | "dockerfile" | "makefile" | "make"
        "lua" | "haskell" | "hs" | "java" | "php" | "swift" | "scala"
        "r" | "julia" | "elixir" | "erlang" | "perl" | "vim" | "graphql"
        "proto" | "protobuf" | "zig" | "nim" | "dart" | "groovy"
        /* parsers-config.ts filetypes with no alias above */
-       "hcl" | "clojure" | "nix" | "fsharp" | "agda" =>            Some raw
+       "hcl" | "clojure" | "nix" | "fsharp" | "agda" =>            Some(raw),
        _ => None)
-}
+}}}}}}}
 pub fn syntax_lang_keywords() {
 match _arg { /* RT-TODO: function arms/close */
-  Some "python" =>       [ "and"; "as"; "assert"; "async"; "await"; "break"; "class";
-        "continue"; "def"; "del"; "elif"; "else"; "except"; "finally";
-        "for"; "from"; "global"; "if"; "import"; "in"; "is"; "lambda";
-        "nonlocal"; "not"; "or"; "pass"; "raise"; "return"; "try";
-        "while"; "with"; "yield"; "match"; "case" ]
-  Some ("bash" | "powershell") =>       [ "if"; "then"; "else"; "elif"; "fi"; "for"; "while"; "until";
-        "do"; "done"; "case"; "esac"; "function"; "return"; "local";
-        "export"; "in"; "select"; "time"; "coproc" ]
-  Some ("javascript" | "typescript") =>       [ "async"; "await"; "break"; "case"; "catch"; "class"; "const";
-        "continue"; "debugger"; "default"; "delete"; "do"; "else";
-        "export"; "extends"; "finally"; "for"; "function"; "if";
-        "import"; "in"; "instanceof"; "let"; "new"; "of"; "return";
-        "static"; "super"; "switch"; "this"; "throw"; "try"; "typeof";
-        "var"; "void"; "while"; "yield"; "interface"; "type"; "enum";
-        "namespace"; "declare"; "readonly"; "abstract"; "implements";
-        "keyof"; "infer"; "satisfies"; "as"; "is"; "get"; "set" ]
-  Some "go" =>       [ "break"; "case"; "chan"; "const"; "continue"; "default"; "defer";
-        "else"; "fallthrough"; "for"; "func"; "go"; "goto"; "if";
-        "import"; "interface"; "map"; "package"; "range"; "return";
-        "select"; "struct"; "switch"; "type"; "var" ]
-  Some "rust" =>       [ "as"; "async"; "await"; "break"; "const"; "continue"; "crate";
-        "dyn"; "else"; "enum"; "extern"; "fn"; "for"; "if"; "impl";
-        "in"; "let"; "loop"; "match"; "mod"; "move"; "mut"; "pub";
-        "ref"; "return"; "self"; "static"; "struct"; "super"; "trait";
-        "type"; "unsafe"; "use"; "where"; "while" ]
-  Some "ocaml" =>       [ "and"; "as"; "assert"; "begin"; "class"; "constraint"; "do";
-        "done"; "downto"; "else"; "end"; "exception"; "external";
-        "for"; "fun"; "function"; "functor"; "if"; "in"; "include";
-        "inherit"; "initializer"; "lazy"; "let"; "match"; "method";
-        "module"; "mutable"; "new"; "nonrec"; "object"; "of"; "open";
-        "or"; "private"; "rec"; "sig"; "struct"; "then"; "to"; "try";
-        "type"; "val"; "virtual"; "when"; "while"; "with" ]
-  Some "sql" =>       [ "select"; "from"; "where"; "insert"; "into"; "update"; "delete";
-        "create"; "table"; "drop"; "alter"; "join"; "left"; "right";
-        "inner"; "outer"; "on"; "group"; "by"; "order"; "limit";
-        "offset"; "having"; "union"; "all"; "distinct"; "as"; "and";
-        "or"; "not"; "null"; "primary"; "key"; "values"; "set";
-        "case"; "when"; "then"; "else"; "end"; "between"; "like";
-        "in"; "is"; "exists"; "index"; "view"; "begin"; "commit";
-        "rollback"; "transaction" ]
-  Some "ruby" =>       [ "alias"; "and"; "begin"; "break"; "case"; "class"; "def";
-        "defined"; "do"; "else"; "elsif"; "end"; "ensure"; "for"; "if";
-        "in"; "module"; "next"; "not"; "or"; "redo"; "rescue"; "retry";
-        "return"; "self"; "super"; "then"; "undef"; "unless"; "until";
-        "when"; "while"; "yield"; "require"; "attr_accessor" ]
-  Some "lua" =>       [ "and"; "break"; "do"; "else"; "elseif"; "end"; "for";
-        "function"; "goto"; "if"; "in"; "local"; "not"; "or"; "repeat";
-        "return"; "then"; "until"; "while" ]
-  Some "clojure" =>       [ "def"; "defn"; "defmacro"; "let"; "if"; "when"; "cond"; "case";
-        "fn"; "loop"; "recur"; "do"; "quote"; "var"; "try"; "catch";
-        "finally"; "throw"; "ns"; "require"; "import"; "in-ns"; "refer" ]
-  Some "nix" =>       [ "let"; "in"; "if"; "then"; "else"; "with"; "rec"; "inherit";
-        "import"; "assert"; "or" ]
-  Some "hcl" =>       [ "resource"; "data"; "variable"; "output"; "provider"; "module";
-        "terraform"; "locals"; "true"; "false"; "null"; "for"; "in";
-        "if"; "else"; "endif"; "endfor" ]
-  Some ("fsharp" | "agda") =>       [ "let"; "in"; "fun"; "function"; "match"; "with"; "module";
-        "type"; "open"; "namespace"; "member"; "abstract"; "new";
-        "mutable"; "rec"; "and"; "or"; "not"; "if"; "then"; "else";
-        "elif"; "for"; "while"; "do"; "done"; "begin"; "end"; "try";
-        "finally"; "exception"; "raise"; "async"; "await"; "yield";
-        "return"; "val"; "private"; "internal"; "public"; "static";
-        "override"; "inherit"; "data"; "where"; "postulate"; "record";
-        "Set"; "Prop" ]
+  Some("python") =>       [ "and", "as", "assert", "async", "await", "break", "class",
+        "continue", "def", "del", "elif", "else", "except", "finally",
+        "for", "from", "global", "if", "import", "in", "is", "lambda",
+        "nonlocal", "not", "or", "pass", "raise", "return", "try",
+        "while", "with", "yield", "match", "case" ]
+  Some ("bash" | "powershell") =>       [ "if", "then", "else", "elif", "fi", "for", "while", "until",
+        "do", "done", "case", "esac", "function", "return", "local",
+        "export", "in", "select", "time", "coproc" ]
+  Some ("javascript" | "typescript") =>       [ "async", "await", "break", "case", "catch", "class", "const",
+        "continue", "debugger", "default", "delete", "do", "else",
+        "export", "extends", "finally", "for", "function", "if",
+        "import", "in", "instanceof", "let", "new", "of", "return",
+        "static", "super", "switch", "this", "throw", "try", "typeof",
+        "var", "void", "while", "yield", "interface", "type", "enum",
+        "namespace", "declare", "readonly", "abstract", "implements",
+        "keyof", "infer", "satisfies", "as", "is", "get", "set" ]
+  Some("go") =>       [ "break", "case", "chan", "const", "continue", "default", "defer",
+        "else", "fallthrough", "for", "func", "go", "goto", "if",
+        "import", "interface", "map", "package", "range", "return",
+        "select", "struct", "switch", "type", "var" ]
+  Some("rust") =>       [ "as", "async", "await", "break", "const", "continue", "crate",
+        "dyn", "else", "enum", "extern", "fn", "for", "if", "impl",
+        "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+        "ref", "return", "self", "static", "struct", "super", "trait",
+        "type", "unsafe", "use", "where", "while" ]
+  Some("ocaml") =>       [ "and", "as", "assert", "begin", "class", "constraint", "do",
+        "done", "downto", "else", "end", "exception", "external",
+        "for", "fun", "function", "functor", "if", "in", "include",
+        "inherit", "initializer", "lazy", "let", "match", "method",
+        "module", "mutable", "new", "nonrec", "object", "of", "open",
+        "or", "private", "rec", "sig", "struct", "then", "to", "try",
+        "type", "val", "virtual", "when", "while", "with" ]
+  Some("sql") =>       [ "select", "from", "where", "insert", "into", "update", "delete",
+        "create", "table", "drop", "alter", "join", "left", "right",
+        "inner", "outer", "on", "group", "by", "order", "limit",
+        "offset", "having", "union", "all", "distinct", "as", "and",
+        "or", "not", "null", "primary", "key", "values", "set",
+        "case", "when", "then", "else", "end", "between", "like",
+        "in", "is", "exists", "index", "view", "begin", "commit",
+        "rollback", "transaction" ]
+  Some("ruby") =>       [ "alias", "and", "begin", "break", "case", "class", "def",
+        "defined", "do", "else", "elsif", "end", "ensure", "for", "if",
+        "in", "module", "next", "not", "or", "redo", "rescue", "retry",
+        "return", "self", "super", "then", "undef", "unless", "until",
+        "when", "while", "yield", "require", "attr_accessor" ]
+  Some("lua") =>       [ "and", "break", "do", "else", "elseif", "end", "for",
+        "function", "goto", "if", "in", "local", "not", "or", "repeat",
+        "return", "then", "until", "while" ]
+  Some("clojure") =>       [ "def", "defn", "defmacro", "let", "if", "when", "cond", "case",
+        "fn", "loop", "recur", "do", "quote", "var", "try", "catch",
+        "finally", "throw", "ns", "require", "import", "in-ns", "refer" ]
+  Some("nix") =>       [ "let", "in", "if", "then", "else", "with", "rec", "inherit",
+        "import", "assert", "or" ]
+  Some("hcl") =>       [ "resource", "data", "variable", "output", "provider", "module",
+        "terraform", "locals", "true", "false", "null", "for", "in",
+        "if", "else", "endif", "endfor" ]
+  Some ("fsharp" | "agda") =>       [ "let", "in", "fun", "function", "match", "with", "module",
+        "type", "open", "namespace", "member", "abstract", "new",
+        "mutable", "rec", "and", "or", "not", "if", "then", "else",
+        "elif", "for", "while", "do", "done", "begin", "end", "try",
+        "finally", "exception", "raise", "async", "await", "yield",
+        "return", "val", "private", "internal", "public", "static",
+        "override", "inherit", "data", "where", "postulate", "record",
+        "Set", "Prop" ]
   Some ("c" | "cpp" | "java" | "csharp" | "kotlin" | "swift"
-         "scala" | "php" | "dart" | "groovy" | "zig") =>       syntax_keywords
-  Some _ => syntax_keywords
+         "scala" | "php" | "dart" | "groovy" | "zig") =>       syntax_keywords,
+  Some(_) => syntax_keywords,
   None => Vec::new()
-}
-pub fn syntax_line(lang: _, color: _, theme: _, line: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn syntax_line<T0, T1, T2, T3>(lang: T0, color: T1, theme: T2, line: T3) /* RT-TODO: labelled/optional params */ {
 let lang = normalize_syntax_lang lang;
   let syn = theme.crate::tui_theme::syntax;
   let md = theme.crate::tui_theme::markdown;
   let error_fg = theme.crate::tui_theme::text_feedback_error.base;
   let buf = buffer_create (string_length line * 2);
-  let emit ?(bold = false) ?(italic = false) ?bg fg text =
+  let emit ?(bold = false) ?(italic = false) bg fg text =
     if text != "" {
       buffer_add_string buf
-        (crate::tui_theme::style ~enabled:color ~fg ?bg ~bold ~italic text);
+        (crate::tui_theme::style color fg bg bold italic text);
   let n = string_length line;
-  let is_ident_start c =
+  let is_ident_start = |c|
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_' || c = '$'
     || char_code c >= 0x80;
-  let is_ident c = is_ident_start c || (c >= '0' && c <= '9') || c = '\'';
+  let is_ident = |c| is_ident_start c || (c >= '0' && c <= '9') || c = '\'';
   /* previous significant word, for function-definition names */
-  let mut prev_word = "";
-  let mut prev_char = ' ';
+  let mut = |prev_word| "";
+  let mut = |prev_char| ' ';
   let keywords = syntax_lang_keywords lang;
   let hash_comment =
     match lang { /* RT-TODO: match arms/close */
     Some
         ("python" | "bash" | "powershell" | "ruby" | "perl" | "yaml"
         "toml" | "r" | "julia" | "elixir" | "makefile" | "make"
-        "dockerfile" | "ini" | "conf" | "vim" | "hcl" | "nix") =>         true
+        "dockerfile" | "ini" | "conf" | "vim" | "hcl" | "nix") =>         true,
     _ => false;
   let slash_comment =
     match lang { /* RT-TODO: match arms/close */
@@ -199,61 +199,61 @@ let lang = normalize_syntax_lang lang;
         ("javascript" | "typescript" | "java" | "c" | "cpp" | "go"
         "rust" | "php" | "swift" | "kotlin" | "scala" | "csharp"
         "scss" | "less" | "jsonc" | "json5" | "dart" | "groovy"
-        "zig" | "proto" | "protobuf" | "fsharp" | "hcl") =>         true
+        "zig" | "proto" | "protobuf" | "fsharp" | "hcl") =>         true,
     _ => false;
   let dash_comment =
     match lang { /* RT-TODO: match arms/close */
-    Some ("sql" | "lua" | "haskell" | "hs" | "agda") => true
+    Some ("sql" | "lua" | "haskell" | "hs" | "agda") => true,
     _ => false;
-  let semicolon_comment = lang = Some "clojure";
+  let semicolon_comment = lang = Some("clojure");
   let block_comment =
     match lang { /* RT-TODO: match arms/close */
     Some
         ("javascript" | "typescript" | "java" | "c" | "cpp" | "go"
         "rust" | "php" | "swift" | "kotlin" | "scala" | "csharp"
         "css" | "scss" | "less" | "sql" | "jsonc" | "json5" | "dart"
-        "groovy" | "zig" | "proto" | "protobuf") =>         true
+        "groovy" | "zig" | "proto" | "protobuf") =>         true,
     _ => false;
   /* whole-line languages: diff hunks, markdown source, plain */
   /* diff.plus/minus/delta (syntax.ts): diff text color on the
      matching diff background; context lines are delta. */
   let whole_line =
     match lang { /* RT-TODO: match arms/close */
-    None => Some (md.code_block, false, None)
-    Some "diff" =>         let d = theme.crate::tui_theme::diff;
+    None => Some (md.code_block, false, None),
+    Some("diff") =>         let d = theme.crate::tui_theme::diff;
         if starts_with "@@" line {
           Some (theme.crate::tui_theme::text_feedback_info.base, true, None)
-        } } else { if
+        } else { if
           starts_with "diff " line || starts_with "index " line
           || starts_with "--- " line || starts_with "+++ " line
           || starts_with "Binary " line
-        then Some (theme.crate::tui_theme::text_muted, true, None)
-        } } else { if starts_with "+" line {
-          Some (d.text_added, false, Some d.background_added)
-        } } else { if starts_with "-" line {
-          Some (d.text_removed, false, Some d.background_removed)
-        } else { Some (d.text_context, false, Some d.background_context)
-    Some "markdown" =>         let t = trim line;
+        { Some (theme.crate::tui_theme::text_muted, true, None) }
+        else { if starts_with "+" line {
+          Some (d.text_added, false, Some(d).background_added)
+        } else { if starts_with "-" line {
+          Some (d.text_removed, false, Some(d).background_removed)
+        } else { Some (d.text_context, false, Some(d).background_context }
+    Some("markdown") =>         let t = trim line;
         if starts_with "#" t { Some (md.heading, true, None)
-        } } else { if starts_with "```" t || starts_with "~~~" t {
+        } else { if starts_with "```" t || starts_with "~~~" t {
           Some (theme.crate::tui_theme::text_muted, false, None)
-        } } else { if starts_with ">" t { Some (md.block_quote, false, None)
+        } else { if starts_with ">" t { Some (md.block_quote, false, None)
         } else { None
     _ => None;
   let /* RT-TODO: local rec fn */ go i =
     if i < n {
-      let c = line.[i];
+      let c = line[i];
       if
-        (slash_comment && c = '/' && i + 1 < n && line.[i + 1] = '/')
+        (slash_comment && c = '/' && i + 1 < n && line[i + 1] = '/')
         || (hash_comment && c = '#'
-           && (i = 0 || line.[i - 1] = ' ' || line.[i - 1] = '\t'
-              || lang = Some "bash"))
-        || (dash_comment && c = '-' && i + 1 < n && line.[i + 1] = '-'
-           && (i + 2 >= n || line.[i + 2] = ' ' || lang = Some "sql"))
+           && (i = 0 || line[i - 1] = ' ' || line[i - 1] = '\t'
+              || lang = Some("bash")))
+        || (dash_comment && c = '-' && i + 1 < n && line[i + 1] = '-'
+           && (i + 2 >= n || line[i + 2] = ' ' || lang = Some("sql")))
         || (semicolon_comment && c = ';')
-        || (lang = Some "html" && c = '<'
+        || (lang = Some("html") && c = '<'
            && starts_with "<!--" (string_sub line i (min 4 (n - i))))
-      then
+      {
         let text = string_sub line i (n - i);
         /* comment.error/warning/todo/note (syntax.ts): only the
            tag word takes the feedback color (bold italic), the
@@ -261,12 +261,12 @@ let lang = normalize_syntax_lang lang;
            warning, FIXME/XXX error. */
         let tags =
           [
-            ("FIXME", theme.crate::tui_theme::text_feedback_error.base);
-            ("XXX", theme.crate::tui_theme::text_feedback_error.base);
-            ("HACK", theme.crate::tui_theme::text_feedback_warning.base);
-            ("WARNING", theme.crate::tui_theme::text_feedback_warning.base);
-            ("TODO", theme.crate::tui_theme::text_feedback_info.base);
-            ("NOTE", theme.crate::tui_theme::text_feedback_info.base);
+            ("FIXME", theme.crate::tui_theme::text_feedback_error.base),
+            ("XXX", theme.crate::tui_theme::text_feedback_error.base),
+            ("HACK", theme.crate::tui_theme::text_feedback_warning.base),
+            ("WARNING", theme.crate::tui_theme::text_feedback_warning.base),
+            ("TODO", theme.crate::tui_theme::text_feedback_info.base),
+            ("NOTE", theme.crate::tui_theme::text_feedback_info.base),
           ];
         let /* RT-TODO: local rec fn */ emit_comment pos =
           if pos < string_length text {
@@ -278,14 +278,14 @@ let lang = normalize_syntax_lang lang;
                     && string_sub text pos lt = tag
                     && (pos = 0
                        || not
-                            (is_ident text.[pos - 1]))
+                            (is_ident text[pos - 1]))
                     && (pos + lt = string_length text
-                       || not (is_ident text.[pos + lt]))
-                  then Some (tag, fg)
-                  } else { None)
+                       || !(is_ident text[pos + lt]))
+                  { Some (tag, fg) }
+                  else { None }
                 tags;
             match hit { /* RT-TODO: match arms/close */
-            Some (tag, fg) =>                 emit ~italic:true ~bold:true fg tag;
+            Some (tag, fg) =>                 emit true true fg tag;
                 emit_comment (pos + string_length tag)
             None =>                 let /* RT-TODO: local rec fn */ run m =
                   if m < string_length text {
@@ -294,41 +294,41 @@ let lang = normalize_syntax_lang lang;
                         (|(tag, _)|                           let lt = string_length tag;
                           m + lt <= string_length text
                           && string_sub text m lt = tag
-                          && (m = 0 || not (is_ident text.[m - 1]))
+                          && (m = 0 || !(is_ident text[m - 1]))
                           && (m + lt = string_length text
-                             || not (is_ident text.[m + lt])))
+                             || !(is_ident text[m + lt])))
                         tags;
-                    if at_tag { m } else { run (m + 1)
-                  } else { m;
+                    if at_tag { m } else { run (m + 1 }
+                  else { m;
                 let m = run (pos + 1);
-                emit ~italic:true syn.comment
+                emit true syn.comment
                   (string_sub text pos (m - pos));
                 emit_comment m;
         emit_comment 0
-      } } else { if block_comment && c = '/' && i + 1 < n && line.[i + 1] = '*' { {
+      } else { if block_comment && c = '/' && i + 1 < n && line[i + 1] = '*' { {
         let /* RT-TODO: local rec fn */ stop j =
           if j + 1 >= n { n
-          } } else { if line.[j] = '*' && line.[j + 1] = '/' { j + 2
+          } else { if line[j] = '*' && line[j + 1] = '/' { j + 2
           } else { stop (j + 1);
         let j = stop (i + 2);
-        emit ~italic:true syn.comment (string_sub line i (j - i));
+        emit true syn.comment (string_sub line i (j - i));
         prev_char = '/';
         go j
-      }
-      } } else { if
-        (lang = Some "ocaml" || lang = Some "fsharp") && c = '('
-        && i + 1 < n && line.[i + 1] = '*'
-      then {
+}
+      else { if
+        (lang = Some("ocaml") || lang = Some("fsharp")) && c = '('
+        && i + 1 < n && line[i + 1] = '*'
+      { { }
         let /* RT-TODO: local rec fn */ stop j =
           if j + 1 >= n { n
-          } } else { if line.[j] = '*' && line.[j + 1] = ')' { j + 2
+          } else { if line[j] = '*' && line[j + 1] = ')' { j + 2
           } else { stop (j + 1);
         let j = stop (i + 2);
-        emit ~italic:true syn.comment (string_sub line i (j - i));
+        emit true syn.comment (string_sub line i (j - i));
         prev_char = ')';
         go j
-      }
-      } } else { if c = '"' || c = '\'' { {
+}
+      else { if c = '"' || c = '\'' { {
         let /* RT-TODO: local rec fn */ stop j =
           if j >= n { n
           } } else { if line.[j] = '\\' { stop (j + 2)
@@ -386,7 +386,7 @@ let lang = normalize_syntax_lang lang;
               if k >= n { n
               } } else { if line.[k] = '{' { depth (k + 1) (d + 1)
               } } else { if line.[k] = '}' {
-                if d = 1 { k } else { depth (k + 1) (d - 1)
+                if d = 1 { k } else { depth (k + 1) (d - 1 }
               } else { depth (k + 1) d;
             let k = depth (j + 2) 1;
             buffer_add_string buf
@@ -537,7 +537,7 @@ let lang = normalize_syntax_lang lang;
           then
             if list_mem prev_word [ "function"; "fn"; "def"; "func" ] {
               (syn.function_, false, false)
-            } else { (syn.type_, false, true)
+            } else { (syn.type_, false, true }
           } } else { if prev_char = '.' { (syn.variable, false, false)
           } } else { if c >= 'A' && c <= 'Z' { (syn.type_, false, false)
           } } else { if next_nonspace = Some ':' && prev_char != '?' {
@@ -601,68 +601,68 @@ let lang = normalize_syntax_lang lang;
            operator, attribute values string */
         let /* RT-TODO: local rec fn */ scan j =
           if j < n && line.[j] != '>' {
-            if line.[j] = '"' || line.[j] = '\'' { {
-              let q = line.[j];
+            if line.[j] = '"' || line[j] = '\'' { {
+              let q = line[j];
               let /* RT-TODO: local rec fn */ stop k =
                 if k >= n { n
-                } } else { if line.[k] = q { k + 1
+                } else { if line[k] = q { k + 1
                 } else { stop (k + 1);
               let k = stop (j + 1);
               emit syn.string_ (string_sub line j (k - j));
               scan k
-            } } } else { if is_ident_start line.[j] { {
+            } } else { if is_ident_start line[j] { {
               let /* RT-TODO: local rec fn */ stop k =
-                if k < n && (is_ident line.[k] || line.[k] = '-') {
+                if k < n && (is_ident line[k] || line[k] == '-') {
                   stop (k + 1)
                 } else { k;
               let k = stop j;
               let word = string_sub line j (k - j);
               let after =
                 let /* RT-TODO: local rec fn */ f m =
-                  if m < n && line.[m] = ' ' { f (m + 1) } else { m;
+                  if m < n && line[m] == ' ' { f (m + 1) } else { m;
                 f k;
-              if after < n && line.[after] = '=' {
+              if after < n && line[after] == '=' {
                 emit syn.keyword word
               } else {
                 emit theme.crate::tui_theme::text_feedback_error.base word;
               scan k
-            } } else { {
-              emit syn.operator (string_make 1 line.[j]);
+            } else { {
+              emit syn.operator (string_make 1 line[j]);
               scan (j + 1)
-            }
-          } else { j;
+}
+          else { j;
         emit syn.operator "<";
         let j = scan (i + 1);
         if j < n { emit syn.operator ">";
         prev_word = "";
         prev_char = '>';
         go (min n (j + 1))
-      }
-      } } else { if
+}
+      else { if
         c = '/'
-        && (lang = Some "javascript" || lang = Some "typescript")
-        && i + 1 < n && line.[i + 1] != '/' && line.[i + 1] != '*'
-        && line.[i + 1] != ' ' && line.[i + 1] != '='
+        && (lang = Some("javascript") || lang = Some("typescript"))
+        && i + 1 < n && line[i + 1] != '/' && line[i + 1] != '*'
+        && line[i + 1] != ' ' && line[i + 1] != '='
         && ((string_contains "=(:,[!&|?;{}+-*%<>^~:" prev_char
            || (prev_char = ' ' && prev_word = ""))
            || list_mem prev_word
-                [ "return"; "typeof"; "case"; "in"; "of"; "new";
-                  "delete"; "void"; "instanceof"; "yield"; "await";
-                  "else"; "do" ])
-      then {
+                [ "return", "typeof", "case", "in", "of", "new",
+                  "delete", "void", "instanceof", "yield", "await",
+                  "else", "do" ])
+      { { }
         /* string.regexp: keyword color (syntax.ts). A slash in
            operand position opens a regex literal; after a value
            it is division and falls through to operator. */
         let /* RT-TODO: local rec fn */ scan j in_class =
           if j >= n { None
-          } } else { if line.[j] = '\\' { scan (j + 2) in_class
-          } } else { if line.[j] = '[' { scan (j + 1) true
-          } } else { if line.[j] = ']' { scan (j + 1) false
-          } } else { if line.[j] = '/' && not in_class { Some j
+          } else { if line[j] = '\\' { scan (j + 2) in_class
+          } else { if line[j] = '[' { scan (j + 1) true
+          } else { if line[j] = ']' { scan (j + 1) false
+          } else { if line[j] = '/' && !in_class { Some(j)
           } else { scan (j + 1) in_class;
         match scan (i + 1) false { /* RT-TODO: match arms/close */
-        Some close when close > i + 1 =>             let /* RT-TODO: local rec fn */ flags j =
-              if j < n && line.[j] >= 'a' && line.[j] <= 'z' {
+        Some(close) if close > i + 1 =>             let /* RT-TODO: local rec fn */ flags j =
+              if j < n && line[j] >= 'a' && line[j] <= 'z' {
                 flags (j + 1)
               } else { j;
             let j = flags (close + 1);
@@ -674,188 +674,189 @@ let lang = normalize_syntax_lang lang;
             prev_word = "";
             prev_char = '/';
             go (i + 1)
-      }
-      } } else { if
-        c = '#' && lang = Some "rust" && i + 1 < n
-        && (line.[i + 1] = '['
-           || (line.[i + 1] = '!' && i + 2 < n && line.[i + 2] = '['))
-      then {
+}
+      else { if
+        c = '#' && lang = Some("rust") && i + 1 < n
+        && (line[i + 1] = '['
+           || (line[i + 1] = '!' && i + 2 < n && line[i + 2] = '['))
+      { { }
         /* attribute: feedback.warning, whole #[...] group */
         let /* RT-TODO: local rec fn */ scan j depth =
           if j >= n { n
-          } } else { if line.[j] = '[' { scan (j + 1) (depth + 1)
-          } } else { if line.[j] = ']' {
-            if depth <= 1 { j + 1 } else { scan (j + 1) (depth - 1)
-          } else { scan (j + 1) depth;
-        let j = scan i 0;
+          } else { if line[j] = '[' { scan (j + 1) (depth + 1)
+          } else { if line[j] = ']' {
+            if depth <= 1 { j + 1 } else { scan (j + 1) (depth - 1 }
+          else { scan (j + 1) depth,
+        let j = scan i 0,
         emit theme.crate::tui_theme::text_feedback_warning.base
-          (string_sub line i (j - i));
-        prev_word = "";
-        prev_char = ']';
+          (string_sub line i (j - i)),
+        prev_word = "",
+        prev_char = ']',
         go j
-      }
-      } } else { if
+}
+      else { if
         c = '#'
-        && (lang = Some "c" || lang = Some "cpp")
-        && i + 1 < n && is_ident_start line.[i + 1]
+        && (lang = Some("c") || lang = Some("cpp"))
+        && i + 1 < n && is_ident_start line[i + 1]
         && (let /* RT-TODO: local rec fn */ only_space k =
-              k >= i || ((line.[k] = ' ' || line.[k] = '\t') && only_space (k + 1));
+              k >= i || ((line[k] = ' ' || line[k] = '\t') && only_space (k + 1)),
             only_space 0)
-      then {
+      { { }
         /* keyword.directive: keyword italic; the rest of the
            line (header string, macro body) tokenizes normally */
         let /* RT-TODO: local rec fn */ stop j =
-          if j < n && is_ident line.[j] { stop (j + 1) } else { j;
-        let j = stop (i + 1);
-        let word = string_sub line (i + 1) (j - i - 1);
+          if j < n && is_ident line[j] { stop (j + 1) } else { j,
+        let j = stop (i + 1),
+        let word = string_sub line (i + 1) (j - i - 1),
         if
           list_mem word
-            [ "include"; "define"; "undef"; "ifdef"; "ifndef"; "if";
-              "elif"; "else"; "endif"; "pragma"; "error"; "warning";
-              "line"; "import"; "embed" ]
-        then {
-          emit ~italic:true syn.keyword (string_sub line i (j - i));
-          prev_word = word;
-          prev_char = '#';
+            [ "include", "define", "undef", "ifdef", "ifndef", "if",
+              "elif", "else", "endif", "pragma", "error", "warning",
+              "line", "import", "embed" ]
+        { { }
+          emit true syn.keyword (string_sub line i (j - i)),
+          prev_word = word,
+          prev_char = '#',
           go j
-        }
-        } else { {
-          emit md.code_block "#";
-          prev_word = "";
-          prev_char = '#';
+}
+        else { {
+          emit md.code_block "#",
+          prev_word = "",
+          prev_char = '#',
           go (i + 1)
-        }
-      }
-      } } else { if
+}}
+      else { if
         c = ':'
-        && (lang = Some "ruby" || lang = Some "elixir")
-        && i + 1 < n && is_ident_start line.[i + 1]
-        && not (i > 0 && line.[i - 1] = ':')
+        && (lang = Some("ruby") || lang = Some("elixir"))
+        && i + 1 < n && is_ident_start line[i + 1]
+        && !(i > 0 && line[i - 1] = ':')
         && ((string_contains "=(:,[!&|?;{}+-*%<>^~:" prev_char
            || (prev_char = ' ' && prev_word = ""))
            || list_mem prev_word
-                [ "return"; "when"; "if"; "unless"; "while"; "until";
-                  "and"; "or"; "not"; "case"; "then"; "do"; "yield";
+                [ "return", "when", "if", "unless", "while", "until",
+                  "and", "or", "not", "case", "then", "do", "yield",
                   "raise" ])
-      then {
+      { { }
         /* symbol: string color (syntax.ts) */
         let /* RT-TODO: local rec fn */ stop j =
-          if j < n && is_ident line.[j] { stop (j + 1) } else { j;
-        let j = stop (i + 1);
+          if j < n && is_ident line[j] { stop (j + 1) } else { j,
+        let j = stop (i + 1),
         let j =
-          if j < n && (line.[j] = '?' || line.[j] = '!' || line.[j] = '=')
-             && lang = Some "ruby"
-          then j + 1
-          } else { j;
-        emit syn.string_ (string_sub line i (j - i));
-        prev_word = "";
-        prev_char = 'a';
+          if j < n && (line[j] == '?' || line[j] = '!' || line[j] = '=')
+             && lang = Some("ruby")
+          { j + 1 }
+          else { j,
+        emit syn.string_ (string_sub line i (j - i)),
+        prev_word = "",
+        prev_char = 'a',
         go j
-      }
-      } } else { if string_contains "+-*/%=<>!&|?:~^@" c { {
+}
+      else { if string_contains "+-*/%=<>!&|?:~^@" c { {
         /* operator run: =>, ==, &&, ->, ::, ... */
         let /* RT-TODO: local rec fn */ stop j =
-          if j < n && string_contains "+-*/%=<>!&|?:~^" line.[j] {
+          if j < n && string_contains "+-*/%=<>!&|?:~^" line[j] {
             stop (j + 1)
-          } else { j;
-        let j = if c = '@' { i + 1 } else { stop i;
-        emit syn.operator (string_sub line i (j - i));
-        prev_word = "";
-        prev_char = c;
+          } else { j,
+        let j = if c = '@' { i + 1 } else { stop i,
+        emit syn.operator (string_sub line i (j - i)),
+        prev_word = "",
+        prev_char = c,
         go j
-      }
-      } } else { if string_contains ",;." c { {
-        emit syn.operator (string_make 1 c);
-        prev_word = "";
-        prev_char = c;
-        go (i + 1)
-      }
-      } } else { if string_contains "()[]{}" c { {
-        emit syn.punctuation (string_make 1 c);
-        prev_word = "";
-        prev_char = c;
-        go (i + 1)
-      }
-      } else { {
-        emit md.code_block (string_make 1 c);
-        if c != ' ' && c != '\t' { {
-          prev_word = "";
-          prev_char = c
-        };
-        go (i + 1)
-      };
-  (match whole_line { /* RT-TODO: match arms/close */
-   Some (fg, bold, bg) => emit ~bold ?bg fg line
-   None => go 0);
-  buffer_contents buf
 }
-pub fn heading_level(line: _) {
+      else { if string_contains ",;." c { {
+        emit syn.operator (string_make 1 c),
+        prev_word = "",
+        prev_char = c,
+        go (i + 1)
+}
+      else { if string_contains "()[]{}" c { {
+        emit syn.punctuation (string_make 1 c),
+        prev_word = "",
+        prev_char = c,
+        go (i + 1)
+}
+      else { {
+        emit md.code_block (string_make 1 c),
+        if c != ' ' && c != '\t' { {
+          prev_word = "",
+          prev_char = c
+        },
+        go (i + 1)
+      },
+  (match whole_line { /* RT-TODO: match arms/close */
+   Some (fg, bold, bg) => emit bold bg fg line,
+   None => go 0),
+  buffer_contents buf
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}
+pub fn heading_level<T0>(line: T0) {
 let indent =
     let /* RT-TODO: local rec fn */ go i =
-      if i < string_length line && line.[i] = ' ' && i < 3 { go (i + 1)
-      } else { i;
-    go 0;
+      if i < string_length line && line[i] == ' ' && i < 3 { go (i + 1)
+      } else { i,
+    go 0,
   let /* RT-TODO: local rec fn */ count i =
-    if i < string_length line && line.[i] = '#' { count (i + 1) } else { i;
-  let level = count indent - indent;
+    if i < string_length line && line[i] == '#' { count (i + 1) } else { i,
+  let level = count indent - indent,
   if
     level >= 1 && level <= 6
     && (string_length line = indent + level
-       || line.[indent + level] = ' '
-       || line.[indent + level] = '\t')
-  then
+       || line[indent + level] = ' '
+       || line[indent + level] = '\t')
+  {
     let raw =
       trim
         (string_sub line (indent + level)
-           (string_length line - indent - level));
+           (string_length line - indent - level)),
     /* closing sequence of #'s is concealed */
     let raw =
-      let len = string_length raw;
+      let len = string_length raw,
       let /* RT-TODO: local rec fn */ hashes i =
-        if i >= 0 && raw.[i] = '#' { hashes (i - 1) } else { i;
-      let e = hashes (len - 1);
+        if i >= 0 && raw[i] == '#' { hashes (i - 1) } else { i,
+      let e = hashes (len - 1),
       if len > 0 && e < 0 { "" /* "# #" / "## ##": closing sequence only */
-      } } else { if e < len - 1 && e >= 0 && (raw.[e] = ' ' || raw.[e] = '\t') {
+      } else { if e < len - 1 && e >= 0 && (raw[e] = ' ' || raw[e] = '\t') {
         trim (string_sub raw 0 e)
-      } else { raw;
+      } else { raw,
     Some (level, raw)
   } else { None
 
 /* thematic break: ---, ***, ___, - - -, * * * (3+ of the same
    marker, spaces allowed between) */
-}
-pub fn leading_spaces(line: _) {
+}}}}}}}
+pub fn leading_spaces<T0>(line: T0) {
 let /* RT-TODO: local rec fn */ go i =
-    if i < string_length line && line.[i] = ' ' { go (i + 1) } else { i;
+    if i < string_length line && line[i] == ' ' { go (i + 1) } else { i,
   go 0
-}
-pub fn is_hr(line: _) {
+}}
+pub fn is_hr<T0>(line: T0) {
 if leading_spaces line > 3 { false
   } else {
-  let t = trim line;
-  let n = string_length t;
+  let t = trim line,
+  let n = string_length t,
   if n < 3 { false
   } else {
-    let marker = t.[0];
+    let marker = t[0],
     if marker != '-' && marker != '*' && marker != '_' { false
     } else {
       let /* RT-TODO: local rec fn */ go i count =
         if i >= n { count >= 3
-        } } else { if t.[i] = marker { go (i + 1) (count + 1)
-        } } else { if t.[i] = ' ' || t.[i] = '\t' { go (i + 1) count
-        } else { false;
+        } else { if t[i] = marker { go (i + 1) (count + 1)
+        } else { if t[i] = ' ' || t[i] = '\t' { go (i + 1) count
+        } else { false,
       go 0 0
 
 /* setext heading underline: === (h1) / --- (h2) under a paragraph */
-}
-pub fn setext_level(line: _) {
+}}}}}}}
+pub fn setext_level<T0>(line: T0) {
 if leading_spaces line > 3 { None
   } else {
-  let t = trim line;
-  let n = string_length t;
-  if n = 0 { None
-  } } else { if t.[0] = '=' && string_for_all (|c| c = '=') t { Some 1
-  } } else { if t.[0] = '-' && string_for_all (|c| c = '-') t { Some 2
+  let t = trim line,
+  let n = string_length t,
+  if n == 0 { None
+  } else { if t[0] = '=' && string_for_all (|c| c = '=') t { Some(1)
+  } else { if t[0] = '-' && string_for_all (|c| c = '-') t { Some(2)
   } else { None
 
 /* A list item with its content indent (CommonMark): the
@@ -873,3 +874,5 @@ if leading_spaces line > 3 { None
    marker+1.  Returns (indent, kind, item text, content
    indent, inner first line). */
 }
+
+}}}}

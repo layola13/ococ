@@ -11,7 +11,7 @@ pub fn field(name: RtAny, json: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn string_field(name: RtAny, json: RtAny) -> RtAny {
-      match field name json with Some (Json.String s) -> Some s | _ -> None
+      match field name json with Some (crate::json::String s) -> Some s | _ -> None
 }
 
 // RT-TODO: compile-loop fix: match arms/application
@@ -23,7 +23,7 @@ pub fn has_non_space(s: RtAny) -> RtAny {
       go 0
 }
 
-/* --- agent.ts Agent.Color: arbitrary string at the public boundary.
+/* --- agent.ts crate::agent::Color: arbitrary string at the public boundary.
    (Config agent colors are the hex-restricted schema in
    config/agent.ts; see Config.valid_color.) --- */
 pub fn agent_color_encode(color: RtAny) -> RtAny {
@@ -40,13 +40,13 @@ pub fn automation_model_valid(model: RtAny) -> RtAny {
 
 pub enum AutomationTarget {
     Session_target(String),
-    Subagent_target({ subagent : String; model : Option<String> }),
+    Subagent_target { subagent: String, model: Option<String> },
 }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn automation_target_decode(json: RtAny) -> RtAny {
       match json with
-      | Json.Object fields ->
+      | crate::json::Object fields ->
           let keys = rt_list_map fst fields ;
           let only allowed = rt_list_for_all (fun k -> rt_list_mem k allowed) keys ;
           (match (string_field "session" json, string_field "subagent" json) with
@@ -60,7 +60,7 @@ pub fn automation_target_decode(json: RtAny) -> RtAny {
                else
                  (match field "model" json with
                   | None -> Ok (Subagent_target { subagent; model = None })
-                  | Some (Json.String model) when automation_model_valid model ->
+                  | Some (crate::json::String model) when automation_model_valid model ->
                       Ok (Subagent_target { subagent; model = Some model })
                   | Some _ -> Error "invalid automation target model")
            | _ -> Error "invalid automation target")
@@ -70,35 +70,35 @@ pub fn automation_target_decode(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
 pub fn automation_target_encode() -> RtAny {
      function
-      | Session_target session -> Json.Object [ ("session", Json.String session) ]
+      | Session_target session -> crate::json::Object [ ("session", crate::json::String session) ]
       | Subagent_target { subagent; model } ->
-          Json.Object
-            ([ ("subagent", Json.String subagent) ]
+          crate::json::Object
+            ([ ("subagent", crate::json::String subagent) ]
             @ (match model with
-               | Some model -> [ ("model", Json.String model) ]
+               | Some model -> [ ("model", crate::json::String model) ]
                | None -> []))
 }
 
-/* Trigger.Event round-trip: args omitted when absent. */
+/* crate::trigger::Event round-trip: args omitted when absent. */
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn automation_trigger_encode(json: RtAny) -> RtAny {
       match json with
-      | Json.Object fields ->
-          Json.Object (rt_list_filter (fun (_, v) -> v != Json.Null) fields)
+      | crate::json::Object fields ->
+          crate::json::Object (rt_list_filter (fun (_, v) -> v != crate::json::Null) fields)
       | other -> other
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn automation_trigger_decode(json: RtAny) -> RtAny {
       match (string_field "type" json, json) with
-      | Some "event", Json.Object _ -> (
+      | Some "event", crate::json::Object _ -> (
           match (string_field "server" json, string_field "event" json) with
           | Some server, Some event when server != "" && event != "" -> (
               match field "args" json with
-              | None | Some (Json.Object _) -> Ok json
+              | None | Some (crate::json::Object _) -> Ok json
               | Some _ -> Error "invalid automation trigger args")
           | _ -> Error "invalid automation trigger")
-      | Some ("at" | "every" | "cron"), Json.Object _ -> Ok json
+      | Some ("at" | "every" | "cron"), crate::json::Object _ -> Ok json
       | _ -> Error "invalid automation trigger"
 }
 
@@ -107,42 +107,42 @@ pub fn automation_trigger_decode(json: RtAny) -> RtAny {
 pub fn automation_code_result_decode(json: RtAny) -> RtAny {
       let invalid = Error "invalid automation code result" ;
       match json with
-      | Json.Null -> Ok json
-      | Json.Object fields ->
+      | crate::json::Null -> Ok json
+      | crate::json::Object fields ->
           let keys = rt_list_map fst fields ;
           if not (rt_list_for_all (fun k -> rt_list_mem k [ "state"; "done"; "send" ]) keys)
           then invalid
           else
             let done_ok =
               match field "done" json with
-              | None | Some (Json.Bool _) -> true
+              | None | Some (crate::json::Bool _) -> true
               | Some _ -> false
             ;
             let send_ok =
               match field "send" json with
               | None -> true
-              | Some (Json.Object send_fields) ->
+              | Some (crate::json::Object send_fields) ->
                   let send_keys = rt_list_map fst send_fields ;
                   rt_list_for_all (fun k -> rt_list_mem k [ "prompt"; "to" ]) send_keys
                   &&
-                  (match string_field "prompt" (Json.Object send_fields) with
+                  (match string_field "prompt" (crate::json::Object send_fields) with
                    | Some prompt -> has_non_space prompt
                    | None -> false)
                   &&
-                  (match field "to" (Json.Object send_fields) with
+                  (match field "to" (crate::json::Object send_fields) with
                    | None -> true
-                   | Some (Json.Object to_fields) ->
+                   | Some (crate::json::Object to_fields) ->
                        let to_keys = rt_list_map fst to_fields ;
                        rt_list_for_all (fun k -> rt_list_mem k [ "subagent"; "model" ])
                          to_keys
                        &&
-                       (match string_field "subagent" (Json.Object to_fields) with
+                       (match string_field "subagent" (crate::json::Object to_fields) with
                         | Some subagent -> has_non_space subagent
                         | None -> false)
                        &&
-                       (match field "model" (Json.Object to_fields) with
+                       (match field "model" (crate::json::Object to_fields) with
                         | None -> true
-                        | Some (Json.String model) -> automation_model_valid model
+                        | Some (crate::json::String model) -> automation_model_valid model
                         | Some _ -> false)
                    | Some _ -> false)
               | Some _ -> false
@@ -176,7 +176,7 @@ pub fn is_workspace_id(s: RtAny) -> RtAny {
         i >= n
         ||
         (match s[i] with
-         | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> go (i + 1)
+         | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | RtAny' | '-' -> go (i + 1)
          | _ -> false)
       ;
       go 4
@@ -207,7 +207,7 @@ pub fn vcs_base_decode(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match
 pub fn vcs_mode_decode() -> RtAny {
      function
-      | Json.String mode when rt_list_mem mode vcs_modes -> Ok mode
+      | crate::json::String mode when rt_list_mem mode vcs_modes -> Ok mode
       | _ -> Error "invalid vcs mode"
 }
 
@@ -218,7 +218,7 @@ pub fn worktree_create_input_decode(json: RtAny) -> RtAny {
       | None -> Error "worktree create requires projectID"
       | Some _ ->
           let fields =
-            match json with Json.Object fields -> fields | _ -> []
+            match json with crate::json::Object fields -> fields | _ -> []
           ;
           if rt_list_mem_assoc "strategy" fields || rt_list_mem_assoc "location" fields
           then Error "worktree strategy is configuration-owned"
@@ -242,16 +242,16 @@ pub fn worktree_directory_decode(json: RtAny) -> RtAny {
 /* OperationError: forceRequired omitted when absent. */
 // RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
 pub fn worktree_operation_error_encode(message: RtAny, force_required: RtAny, _unit: ()) -> RtAny {
-      Json.Object
-        ([ ("message", Json.String message) ]
+      crate::json::Object
+        ([ ("message", crate::json::String message) ]
         @ (match force_required with
-           | Some value -> [ ("forceRequired", Json.Bool value) ]
+           | Some value -> [ ("forceRequired", crate::json::Bool value) ]
            | None -> []))
 }
 
 /* --- session-error.ts: open envelope, future fields dropped --- */
 pub fn session_error_identifier() -> RtAny {
-     "Session.StructuredError"
+     "crate::session::StructuredError"
 }
 
 // RT-TODO: compile-loop fix: list append, match arms/application
@@ -264,7 +264,7 @@ pub fn session_error_decode(json: RtAny) -> RtAny {
             | Some value -> (
                 match crate::json::as_int value with
                 | Some n when n >= 100 && n <= 599 ->
-                    Ok [ ("status", Json.Number (string_of_int n)) ]
+                    Ok [ ("status", crate::json::Number (string_of_int n)) ]
                 | _ -> Error "invalid session error status")
           ;
           let response =
@@ -276,7 +276,7 @@ pub fn session_error_decode(json: RtAny) -> RtAny {
                     Ok
                       [
                         ( "response",
-                          Json.Object [ ("body", Json.String body) ] );
+                          crate::json::Object [ ("body", crate::json::String body) ] );
                       ]
                 | None -> Error "invalid session error response")
           ;
@@ -286,14 +286,14 @@ pub fn session_error_decode(json: RtAny) -> RtAny {
             | Some value -> (
                 match crate::json::as_int value with
                 | Some n when n >= 0 ->
-                    Ok [ ("retryAfterMs", Json.Number (string_of_int n)) ]
+                    Ok [ ("retryAfterMs", crate::json::Number (string_of_int n)) ]
                 | _ -> Error "invalid session error retryAfterMs")
           ;
           (match (status, response, retry) with
            | Ok status, Ok response, Ok retry ->
                Ok
-                 (Json.Object
-                    ([ ("type", Json.String type_); ("message", Json.String message) ]
+                 (crate::json::Object
+                    ([ ("type", crate::json::String type_); ("message", crate::json::String message) ]
                     @ status @ response @ retry))
            | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e)
       | _ -> Error "session error requires type and message"
@@ -307,16 +307,16 @@ pub fn finish_reasons() -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match
 pub fn finish_reason_decode() -> RtAny {
      function
-      | Json.String reason when rt_list_mem reason finish_reasons -> Ok reason
+      | crate::json::String reason when rt_list_mem reason finish_reasons -> Ok reason
       | _ -> Error "invalid finish reason"
 }
 
-/* session-event.ts Step.Failed: finish may only be content-filter */
+/* session-event.ts crate::step::Failed: finish may only be content-filter */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn step_failed_decode(json: RtAny) -> RtAny {
       match field "finish" json with
       | None -> Ok json
-      | Some (Json.String "content-filter") -> Ok json
+      | Some (crate::json::String "content-filter") -> Ok json
       | Some _ -> Error "failed step finish must be content-filter"
 }
 
@@ -324,7 +324,7 @@ pub fn step_failed_decode(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match
 pub fn reasoning_field_decode() -> RtAny {
      function
-      | Json.String field when field != "" -> Ok field
+      | crate::json::String field when field != "" -> Ok field
       | _ -> Error "invalid reasoning field"
 }
 
@@ -344,7 +344,7 @@ pub fn model_compatibility_fields() -> RtAny {
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn model_compatibility_decode(json: RtAny) -> RtAny {
       match json with
-      | Json.Object fields ->
+      | crate::json::Object fields ->
           if
             rt_list_for_all
               (fun (k, _) -> rt_list_mem k model_compatibility_fields)
@@ -354,7 +354,7 @@ pub fn model_compatibility_decode(json: RtAny) -> RtAny {
       | _ -> Error "invalid model compatibility"
 }
 
-/* Provider.Compaction */
+/* crate::provider::Compaction */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn provider_compaction_decode(json: RtAny) -> RtAny {
       match string_field "type" json with
@@ -362,7 +362,7 @@ pub fn provider_compaction_decode(json: RtAny) -> RtAny {
       | _ -> Error "invalid provider compaction"
 }
 
-/* Model.Realtime / RealtimeAuth */
+/* crate::model::Realtime / RealtimeAuth */
 pub fn realtime_auth_values() -> RtAny {
      [ "ephemeral"; "none"; "direct" ]
 }
@@ -374,7 +374,7 @@ pub fn model_realtime_decode(json: RtAny) -> RtAny {
       | Some _ -> (
           match field "auth" json with
           | None -> Ok json
-          | Some (Json.String auth) when rt_list_mem auth realtime_auth_values ->
+          | Some (crate::json::String auth) when rt_list_mem auth realtime_auth_values ->
               Ok json
           | Some _ -> Error "invalid realtime auth")
 }
@@ -422,11 +422,11 @@ pub fn policy_decode(json: RtAny) -> RtAny {
             else (action, resource)
           ;
           Ok
-            (Json.Object
+            (crate::json::Object
                [
-                 ("action", Json.String action);
-                 ("resource", Json.String resource);
-                 ("effect", Json.String effect);
+                 ("action", crate::json::String action);
+                 ("resource", crate::json::String resource);
+                 ("effect", crate::json::String effect);
                ])
       | _ -> Error "invalid policy statement"
 }
@@ -434,16 +434,16 @@ pub fn policy_decode(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
 pub fn policies_decode(json: RtAny) -> RtAny {
       match json with
-      | Json.Array items ->
+      | crate::json::Array items ->
           let go acc = function
-            | [] -> Ok (Json.Array (rt_list_rev acc))
+            | [] -> Ok (crate::json::Array (rt_list_rev acc))
             | item :: rest -> (
                 match policy_decode item with
                 | Ok decoded -> go (decoded :: acc) rest
                 | Error e -> Error e)
           ;
           go [] items
-      | _ -> Error "policies must be an array"
+      | _ -> Error "policies must be Vec<an>"
 }
 
 /* config.ts worktree: directory-only, non-blank */
@@ -458,8 +458,8 @@ pub fn config_worktree_decode(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn config_websearch_decode() -> RtAny {
      function
-      | Json.Bool false -> Ok (Json.Bool false)
-      | Json.Object _ as json -> (
+      | crate::json::Bool false -> Ok (crate::json::Bool false)
+      | crate::json::Object _ as json -> (
           match string_field "provider" json with
           | Some provider when provider != "" -> Ok json
           | _ -> Error "invalid websearch selection")
@@ -479,7 +479,7 @@ pub fn flag_registry_contains(name: RtAny) -> RtAny {
 
 pub struct EventDefinition {
     pub type_: String,
-    pub durable: (String * i64) option,
+    pub durable: Option<(String, i64)>,
     // RT-TODO field: /* aggregate, version */
 }
 
@@ -531,10 +531,10 @@ pub fn event_durable_map(definitions: RtAny) -> RtAny {
 /* event-log.ts Synced marker */
 // RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
 pub fn event_log_synced_encode(aggregate_id: RtAny, seq: RtAny, _unit: ()) -> RtAny {
-      Json.Object
-        ([ ("type", Json.String "log.synced"); ("aggregateID", Json.String aggregate_id) ]
+      crate::json::Object
+        ([ ("type", crate::json::String "log.synced"); ("aggregateID", crate::json::String aggregate_id) ]
         @ (match seq with
-           | Some seq -> [ ("seq", Json.Number (string_of_int seq)) ]
+           | Some seq -> [ ("seq", crate::json::Number (string_of_int seq)) ]
            | None -> []))
 }
 
@@ -571,7 +571,7 @@ pub fn legacy_transient_event_types() -> RtAny {
 pub fn mcp_resource_catalog_decode(json: RtAny) -> RtAny {
       let entries name required =
         match field name json with
-        | Some (Json.Array items) ->
+        | Some (crate::json::Array items) ->
             rt_list_for_all
               (fun item ->
                 rt_list_for_all
@@ -590,7 +590,7 @@ pub fn mcp_resource_catalog_decode(json: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn mcp_resource_content_decode(json: RtAny) -> RtAny {
       match (string_field "server" json, string_field "uri" json, field "contents" json) with
-      | Some _, Some _, Some (Json.Array contents)
+      | Some _, Some _, Some (crate::json::Array contents)
         when rt_list_for_all
                (fun item ->
                  match string_field "type" item with
@@ -664,7 +664,7 @@ pub fn go_workspace_valid(workspace: RtAny) -> RtAny {
           i >= rt_string_length workspace
           ||
           (match workspace[i] with
-           | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> go (i + 1)
+           | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | RtAny' | '-' -> go (i + 1)
            | _ -> false)
         ;
         go (rt_string_length prefix)
@@ -704,7 +704,7 @@ pub fn parse_iso_ms(s: RtAny) -> RtAny {
                     (rt_string_sub (d + "000") 0 3)
               else 0
             ;
-            /* days from civil (Howard Hinnant's algorithm) */
+            /* days from civil (Howard HinnantRtAny algorithm) */
             let y = if month <= 2 then year - 1 else year ;
             let era = (if y >= 0 then y else y - 399) / 400 ;
             let yoe = y - (era * 400) ;
@@ -728,7 +728,7 @@ pub fn go_refusal_decode(body: RtAny) -> RtAny {
           | Error _ -> None
           | Ok json -> (
               match field "metadata" json with
-              | Some (Json.Object _ as metadata) ->
+              | Some (crate::json::Object _ as metadata) ->
                   let lenient_string name = string_field name metadata ;
                   let reason =
                     match lenient_string "reason" with

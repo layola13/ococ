@@ -17,17 +17,21 @@
    secrets never appear in argv on the sqrequest engine, and
    token-exchange bodies go through stdin on both engines. */
 
-pub type Getenv = String -> Option<String>;
+pub type RtAny = String; // RT-TODO: placeholder type
+pub type Getenv = RtAny;
 
-pub fn env(getenv: _, name: _) {
-  match getenv name with Some value when value != "" -> Some value | _ -> None
+pub fn env(getenv: RtAny, name: RtAny) {
+  match getenv name { Some(value) when value != "" -> Some(value) | _ -> None
 
-}
-pub fn home(getenv: _) {
+
+
+}}
+pub fn home(getenv: RtAny) {
     option::value (env getenv "HOME") /*~*/default: ""
 
+
 }
-pub fn read_file(path: _) {
+pub fn read_file(path: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in_bin path;
     fun_mod::protect
@@ -42,30 +46,33 @@ pub fn read_file(path: _) {
         Some (buffer::contents buf))
   { // RT-TODO: with _ -> None
 
-}
-pub fn write_temp(content: _) {
+
+
+}}}
+pub fn write_temp(content: RtAny) {
   let mut path = filename::temp_file "opencode-cred-" ".tmp";
   let mut fd = unix::openfile path [ unix::O_CLOEXEC; unix::O_WRONLY; unix::O_TRUNC ] 0o600;
-  unix::fchmod fd 0o600;
-  crate::http_server::write_all fd content;
-  unix::close fd;
+  unix::fchmod fd 0o600,
+  crate::http_server::write_all fd content,
+  unix::close fd,
   path
 
 /* Run a command, feeding [input] on stdin, capturing stdout. */
+
 }
-pub fn run((input: Option<_>) {
+pub fn run(input: Option<RtAny>) {
     "") argv =
   /*RT-TODO: try*/
-    let stdin_r = |__arg0, stdin_w| { unix::pipe /*~*/cloexec: true () in };
-    let stdout_r = |__arg0, stdout_w| { unix::pipe /*~*/cloexec: true () in };
-    let stderr_r = |__arg0, stderr_w| { unix::pipe /*~*/cloexec: true () in };
+    let stdin_r = |__arg0, stdin_w| { unix::pipe /*~*/cloexec: true () }
+    let stdout_r = |__arg0, stdout_w| { unix::pipe /*~*/cloexec: true () }
+    let stderr_r = |__arg0, stderr_w| { unix::pipe /*~*/cloexec: true () }
     list::iter unix::set_close_on_exec [ stdin_w; stdout_r; stderr_r ];
     let mut pid = 
-      crate::platform::process::create_process (list::hd argv) (array::of_list argv) stdin_r stdout_w
+      crate::platform::process::create_process (list_::hd argv) (array::of_list argv) stdin_r stdout_w
         stderr_w
-    unix::close stdin_r;
-    unix::close stdout_w;
-    unix::close stderr_w;
+    unix::close stdin_r,
+    unix::close stdout_w,
+    unix::close stderr_w,
     /* Writer thread: inline write-then-read deadlocks when the
        child fills stdout/stderr before consuming a >4KiB stdin. */
     let mut writer = 
@@ -89,36 +96,39 @@ pub fn run((input: Option<_>) {
         match unix::read fd chunk 0 (Vec<u8>::length chunk) {
         0 => ()
         n => 
-            buffer::add_subbytes buf chunk 0 n;
+            buffer::add_subbytes buf chunk 0 n,
             loop ()
       loop ();
-      unix::close fd;
+      unix::close fd,
       buffer::contents buf
     let mut err_text = ref "";
     let mut err_thread = 
       thread::create (|| err_text = read_all stderr_r) ()
     let mut out = read_all stdout_r;
-    thread::join writer;
-    thread::join err_thread;
+    thread::join writer,
+    thread::join err_thread,
     ignore *err_text;
-    let _ = |__arg0, status| { unix::waitpid [] pid in };
-    match status with unix::WEXITED 0 -> Ok out | _ -> Error out
+    let _ = |__arg0, status| { unix::waitpid [] pid }
+    match status { unix::WEXITED 0 -> Ok(out) | _ -> Error out
   { // RT-TODO: with unix::Unix_error (err, _, _) -> Error (unix::error_message err)
 
 /* Http_engine: status + body. [timeout] seconds, no redirects
    (metadata/token endpoints answer directly, as curl did). */
-}
-pub fn http((timeout: Option<_>) {
-    10) ?(headers = []) ?body meth url =
+
+
+
+}}}}}}}
+pub fn http(timeout: Option<RtAny>) {
+    10) headers: RtAny ?body meth url =
   let curl_argv = |_config| {  };
     let mut header_args = 
       list::concat_map
-        (fun (name, value) -> [ "-H"; name + ": " + value ])
+        (|name, value| [ "-H"; name + ": " + value ])
         headers
     [ "curl"; "-sS"; "-i"; "--max-time"; string_of_int timeout; "-X"; meth ]
     /*RT-TODO: list append @*/ + header_args
     /*RT-TODO: list append @*/ + (match body {
-       Some _ => [ "-H"; "expect:"; "--data-binary"; "@-" ]
+       Some(_) => [ "-H"; "expect:"; "--data-binary"; "@-" ]
        None => 
            /* Bodyless POST/PUT/PATCH still sends Content-Length: 0
               like fetch (2.6.1 #72112). */
@@ -133,23 +143,23 @@ pub fn http((timeout: Option<_>) {
       ()
   { // RT-TODO: with
   Error message => Error message
-  Ok collected if collected.status != unix::WEXITED 0 => 
+  Ok(collected) if collected.status != unix::WEXITED 0 => 
       Error
         (if collected.raw != "" { collected.raw } else { collected.stderr)
-  Ok collected => 
+  Ok(collected) => 
       let mut raw = collected.raw;
       (
       /* Skip intermediate header blocks (proxy CONNECT, 1xx). */
       let parse = |raw| {  };
         match String::index_opt raw b'\n' {
         None => Error "malformed HTTP response"
-        Some line_end => (
+        Some(line_end) => (
             let mut line = String::trim (String::sub raw 0 line_end);
             match String::split_on_char b' ' line {
             | _version /*RT-TODO: cons ::*/ , code /*RT-TODO: cons ::*/ , _ => (
                 match int_of_string_opt code {
                 None => Error "malformed HTTP response"
-                Some status => 
+                Some(status) => 
                     let mut header_end = 
                       let find = |i| {  };
                         if
@@ -165,7 +175,7 @@ pub fn http((timeout: Option<_>) {
                       find 0
                     (match header_end {
                      None => Error "malformed HTTP response"
-                     Some start => 
+                     Some(start) => 
                          let mut body = 
                            String::sub raw start (String::length raw - start)
                          if
@@ -177,12 +187,14 @@ pub fn http((timeout: Option<_>) {
                                    12
                                  = "established")
                          { parse body
-                         } else { Ok (status, body)))
+                         } else { Ok (status, Body)))
             _ => Error "malformed HTTP response")
       parse raw)
 
-}
-pub fn url_encode(s: _) {
+
+
+}}}}}}}}}}}}}
+pub fn url_encode(s: RtAny) {
   let mut buf = buffer::create (String::length s);
   String::iter
     (|c|
@@ -193,62 +205,70 @@ pub fn url_encode(s: _) {
         || c = b'-' || c = b'_' || c = b'.' || c = b'~'
       { buffer::add_char buf c
       } else { printf::bprintf buf "%%%02X" (u8::code c))
-    s;
-  buffer::contents buf
+    s, buffer::contents buf
+
+ }
 
 }
-pub fn form_encode(pairs: _) {
+pub fn form_encode(pairs: RtAny) {
   pairs
-  /*RT-TODO: pipe |>*/ list::map (fun (k, v) -> url_encode k + "=" + url_encode v)
+  /*RT-TODO: pipe |>*/ list::map (|k, v| url_encode k + "=" + url_encode v)
   /*RT-TODO: pipe |>*/ String::concat "&"
 
-}
-pub fn json_string(json: _, name: _) {
-  match crate::json::find name json with Some (crate::json::String value) -> Some value | _ -> None
 
 }
-pub fn parse_json(text: _) {
-  match crate::json::parse text with Ok json -> Some json | Error _ -> None
+pub fn json_string(json: RtAny, name: RtAny) {
+  match crate::json::find name json { Some (crate::json::String(value)) -> Some(value) | _ -> None
+
+
+
+}}
+pub fn parse_json(text: RtAny) {
+  match crate::json::parse text { Ok(json) -> Some(json) | Error _ -> None
 
 /* ---------- AWS ---------- */
 
-}
-pub type AwsCredentials = crate::provider_bedrock::credentials;
 
-pub fn aws_of_json(region: _, json: _) {
+
+}}
+pub type AwsCredentials = crate::provider_bedrock::Credentials;
+
+pub fn aws_of_json(region: RtAny, json: RtAny) {
   let mut access = 
     match json_string json "AccessKeyId" {
-    Some _ as v => v
+    Some(_) as v => v
     None => json_string json "accessKeyId"
   let mut secret = 
     match json_string json "SecretAccessKey" {
-    Some _ as v => v
+    Some(_) as v => v
     None => json_string json "secretAccessKey"
-  match (access, secret) {
-  Some access_key_id, Some secret_access_key
+  match (access, Secret) {
+  Some(access_key_id), Some(secret_access_key)
     when access_key_id != "" && secret_access_key != "" ->
       Some
         {
-          crate::provider_bedrock::region;
+          crate::provider_bedrock::Region,
           access_key_id;
           secret_access_key;
           session_token =
             (match json_string json "Token" {
-             Some _ as v => v
+             Some(_) as v => v
              None => (
                  match json_string json "SessionToken" {
-                 Some _ as v => v
+                 Some(_) as v => v
                  None => json_string json "sessionToken"));
         }
   _ => None
 
 /* INI profile sections; config file sections are [profile name]
    except [default]. Returns merged key/value pairs for [profile]. */
-}
-pub fn ini_profile(config_file: _, profile: _, path: _) {
+
+
+}}}}}}
+pub fn ini_profile(config_file: RtAny, profile: RtAny, path: RtAny) {
   match read_file path {
   None => []
-  Some text => 
+  Some(text) => 
       let mut section = ref "";
       let mut values = ref [];
       list::iter
@@ -262,12 +282,12 @@ pub fn ini_profile(config_file: _, profile: _, path: _) {
                  && String::sub inner 0 8 = "profile "
               { String::trim (String::sub inner 8 (String::length inner - 8))
               } else { inner
-}
+
           } else { if *section = profile && line != "" && line[0] != b'#'
                   && line[0] != b';'
           {
             match String::index_opt line b'=' {
-            Some i => 
+            Some(i) => 
                 values =
                   ( String::trim (String::sub line 0 i),
                     String::trim
@@ -277,7 +297,9 @@ pub fn ini_profile(config_file: _, profile: _, path: _) {
         (String::split_on_char b'\n' text);
       list::rev *values
 
-pub fn aws_profile_values(getenv: _, profile: _) {
+
+}}}}}}}
+pub fn aws_profile_values(getenv: RtAny, profile: RtAny) {
   let mut credentials_path = 
     option::value (env getenv "AWS_SHARED_CREDENTIALS_FILE")
       /*~*/default: (filename::concat (home getenv) ".aws/credentials")
@@ -288,47 +310,53 @@ pub fn aws_profile_values(getenv: _, profile: _) {
   ini_profile /*~*/config_file: false profile credentials_path
   /*RT-TODO: list append @*/ + ini_profile /*~*/config_file: true profile config_path
 
+
 }
-pub fn xml_field(text: _, name: _) {
+pub fn xml_field(text: RtAny, name: RtAny) {
   let mut open_tag = "<" + name + ">" and close_tag = "</" + name + ">";
   let find = |needle, from| {  };
     let mut n = String::length needle and len = String::length text;
     let go = |i| {  };
       if i + n > len { None
-      } else { if String::sub text i n = needle { Some i
+      } else { if String::sub text i n = needle { Some(i)
       } else { go (i + 1)
     go from
   match find open_tag 0 {
   None => None
-  Some i => (
+  Some(i) => (
       let mut start = i + String::length open_tag;
       match find close_tag start {
       None => None
-      Some j => Some (String::sub text start (j - start)))
+      Some(j) => Some (String::sub text start (j - start)))
 
-}
-pub fn aws_of_sts_xml(region: _, text: _) {
+
+
+}}}}}
+pub fn aws_of_sts_xml(region: RtAny, text: RtAny) {
   match
     ( xml_field text "AccessKeyId",
       xml_field text "SecretAccessKey",
       xml_field text "SessionToken" )
   { // RT-TODO: with
-  Some access_key_id, Some secret_access_key, session_token => 
+  Some(access_key_id), Some(secret_access_key), session_token => 
       Some
         {
-          crate::provider_bedrock::region;
+          crate::provider_bedrock::Region,
           access_key_id;
           secret_access_key;
           session_token;
         }
   _ => None
 
-}
-pub fn sts_endpoint(getenv: _, region: _) {
+
+
+}}
+pub fn sts_endpoint(getenv: RtAny, region: RtAny) {
   option::value (env getenv "AWS_ENDPOINT_URL_STS")
     /*~*/default: 
-      (option::value (env getenv "AWS_ENDPOINT_URL")
+      (option_::value (env getenv "AWS_ENDPOINT_URL")
          /*~*/default: (format! "https://sts.%s.amazonaws.com" region))
+
 
 }
 pub fn datetime_now() {
@@ -336,24 +364,25 @@ pub fn datetime_now() {
   format! "%04d%02d%02dT%02d%02d%02dZ" (tm.tm_year + 1900)
     (tm.tm_mon + 1) tm.tm_mday tm.tm_hour tm.tm_min tm.tm_sec
 
+
 }
-pub fn aws_web_identity(getenv: _, region: _) {
+pub fn aws_web_identity(getenv: RtAny, region: RtAny) {
   match
     ( env getenv "AWS_WEB_IDENTITY_TOKEN_FILE",
       env getenv "AWS_ROLE_ARN" )
   { // RT-TODO: with
-  Some token_file, Some role_arn => (
+  Some(token_file), Some(role_arn) => (
       match read_file token_file {
       None => None
-      Some token => 
+      Some(token) => 
           let mut body = 
             form_encode
               [
                 ("Action", "AssumeRoleWithWebIdentity");
                 ("Version", "2011-06-15");
-                ("RoleArn", role_arn);
+                ("RoleArn", RoleArn);
                 ( "RoleSessionName",
-                  option::value (env getenv "AWS_ROLE_SESSION_NAME")
+                  option_::value (env getenv "AWS_ROLE_SESSION_NAME")
                     /*~*/default: "opencode" );
                 ("WebIdentityToken", String::trim token);
               ]
@@ -363,20 +392,22 @@ pub fn aws_web_identity(getenv: _, region: _) {
                  [ ("content-type", "application/x-www-form-urlencoded") ]
                body (sts_endpoint getenv region)
            { // RT-TODO: with
-           Ok (200, text) => aws_of_sts_xml region text
+           Ok (200, Text) => aws_of_sts_xml region text
            _ => None))
   _ => None
 
-}
-pub fn aws_sso(getenv: _, region: _, profile: _, values: _) {
-  let get = |name| { list::assoc_opt name values in };
+
+
+}}}}
+pub fn aws_sso(getenv: RtAny, region: RtAny, profile: RtAny, values: RtAny) {
+  let get = |name| { list::assoc_opt name values }
   match
     ( get "sso_start_url",
       get "sso_account_id",
       get "sso_role_name",
       get "sso_region" )
   { // RT-TODO: with
-  Some start_url, Some account_id, Some role_name, sso_region => 
+  Some(start_url), Some(account_id), Some(role_name), sso_region => 
       let mut sso_region = option::value sso_region /*~*/default: region;
       let mut cache_dir = filename::concat (home getenv) ".aws/sso/cache";
       let mut token = 
@@ -385,10 +416,10 @@ pub fn aws_sso(getenv: _, region: _, profile: _, values: _) {
           /*RT-TODO: pipe |>*/ list::find_map (|name|
                  if filename::check_suffix name ".json" {
                    match read_file (filename::concat cache_dir name) {
-                   Some text => (
+                   Some(text) => (
                        match parse_json text {
-                       Some json
-                         when json_string json "startUrl" = Some start_url ->
+                       Some(json)
+                         when json_string json "startUrl" = Some(start_url) ->
                            json_string json "accessToken"
                        _ => None)
                    None => None
@@ -396,21 +427,21 @@ pub fn aws_sso(getenv: _, region: _, profile: _, values: _) {
         { // RT-TODO: with _ -> None
       (match token {
        None => None
-       Some token => 
+       Some(token) => 
            let mut url = 
              format!
                "https://portal.sso.%s.amazonaws.com/federation/credentials?account_id=%s&role_name=%s"
                sso_region (url_encode account_id) (url_encode role_name)
            (match
               http /*~*/meth: "GET"
-                /*~*/headers: [ ("x-amz-sso_bearer_token", token) ]
+                /*~*/headers: [ ("x-amz-sso_bearer_token", Token) ]
                 url
             { // RT-TODO: with
-            Ok (200, text) => (
+            Ok (200, Text) => (
                 match parse_json text {
-                Some json => (
+                Some(json) => (
                     match crate::json::find "roleCredentials" json {
-                    Some role => aws_of_json region role
+                    Some(role) => aws_of_json region role
                     None => None)
                 None => None)
             _ => None))
@@ -418,27 +449,29 @@ pub fn aws_sso(getenv: _, region: _, profile: _, values: _) {
       ignore profile;
       None
 
-}
-pub fn aws_assume_role(getenv: _, region: _, values: _, source: _) {
-  let get = |name| { list::assoc_opt name values in };
+
+
+}}}}}}}}}}
+pub fn aws_assume_role(getenv: RtAny, region: RtAny, values: RtAny, source: RtAny) {
+  let get = |name| { list::assoc_opt name values }
   match get "role_arn" {
   None => None
-  Some role_arn => 
+  Some(role_arn) => 
       let mut body = 
         form_encode
           ([
              ("Action", "AssumeRole");
              ("Version", "2011-06-15");
-             ("RoleArn", role_arn);
+             ("RoleArn", RoleArn);
              ( "RoleSessionName",
-               option::value (get "role_session_name") /*~*/default: "opencode" );
+               option_::value (get "role_session_name") /*~*/default: "opencode" ),
            ]
           /*RT-TODO: list append @*/ + (match get "external_id" {
-             Some external_id => [ ("ExternalId", external_id) ]
+             Some(external_id) => [ ("ExternalId", ExternalId) ]
              None => [])
           /*RT-TODO: list append @*/ +
           match get "mfa_serial" {
-          Some serial => [ ("SerialNumber", serial) ]
+          Some(serial) => [ ("SerialNumber", Serial) ]
           None => [])
       let mut url = sts_endpoint getenv region;
       let mut headers = 
@@ -447,83 +480,89 @@ pub fn aws_assume_role(getenv: _, region: _, values: _, source: _) {
           body /*~*/credentials: source /*~*/datetime: (datetime_now ()) /*~*/service: "sts"
           ()
       (match http /*~*/meth: "POST" headers body url {
-       Ok (200, text) => aws_of_sts_xml region text
+       Ok (200, Text) => aws_of_sts_xml region text
        _ => None)
 
-}
-pub fn aws_shared(getenv: _, region: _, profile: _, depth: _) {
+
+
+}}}}}
+pub fn aws_shared(getenv: RtAny, region: RtAny, profile: RtAny, depth: RtAny) {
   if depth > 5 { None
   } else {
     let mut values = aws_profile_values getenv profile;
-    let get = |name| { list::assoc_opt name values in };
+    let get = |name| { list::assoc_opt name values }
     match (get "aws_access_key_id", get "aws_secret_access_key") {
-    Some access_key_id, Some secret_access_key
+    Some(access_key_id), Some(secret_access_key)
       when access_key_id != "" && secret_access_key != "" ->
         let mut static = 
           {
-            crate::provider_bedrock::region;
+            crate::provider_bedrock::Region,
             access_key_id;
             secret_access_key;
             session_token = get "aws_session_token";
           }
         if get "role_arn" != None {
           match aws_assume_role getenv region values static {
-          Some _ as assumed => assumed
-          None => Some static
-        } else { Some static
+          Some(_) as assumed => assumed
+          None => Some(static)
+        } else { Some(static)
     _ => (
         match get "credential_process" {
-        Some command => (
+        Some(command) => (
             match run [ "/bin/sh"; "-c"; command ] {
-            Ok out => (
+            Ok(out) => (
                 match parse_json (String::trim out) {
-                Some json => aws_of_json region json
+                Some(json) => aws_of_json region json
                 None => None)
             Error _ => None)
         None => (
             match aws_sso getenv region profile values {
-            Some _ as sso => sso
+            Some(_) as sso => sso
             None => (
                 match (get "role_arn", get "source_profile") {
-                Some _, Some source_profile => (
+                Some(_), Some(source_profile) => (
                     match aws_shared getenv region source_profile (depth + 1) {
-                    Some source => aws_assume_role getenv region values source
+                    Some(source) => aws_assume_role getenv region values source
                     None => None)
                 _ => None)))
 
-}
-pub fn aws_container(getenv: _, region: _) {
+
+
+}}}}}}}}}}}
+pub fn aws_container(getenv: RtAny, region: RtAny) {
   let mut uri = 
     match env getenv "AWS_CONTAINER_CREDENTIALS_FULL_URI" {
-    Some _ as uri => uri
+    Some(_) as uri => uri
     None => 
         option::map
           (|relative| "http://169.254.170.2" + relative)
           (env getenv "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
   match uri {
   None => None
-  Some uri => 
+  Some(uri) => 
       let mut token = 
         match env getenv "AWS_CONTAINER_AUTHORIZATION_TOKEN" {
-        Some _ as token => token
+        Some(_) as token => token
         None => (
             match env getenv "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE" {
-            Some path => option::map String::trim (read_file path)
+            Some(path) => option::map String::trim (read_file path)
             None => None)
       let mut headers = 
         match token {
-        Some token => [ ("authorization", token) ]
+        Some(token) => [ ("authorization", Token) ]
         None => []
       (match http /*~*/timeout: 5 /*~*/meth: "GET" headers uri {
-       Ok (200, text) => (
+       Ok (200, Text) => (
            match parse_json text {
-           Some json => aws_of_json region json
+           Some(json) => aws_of_json region json
            None => None)
        _ => None)
 
-}
-pub fn aws_imds(getenv: _, region: _) {
-  if env getenv "AWS_EC2_METADATA_DISABLED" = Some "true" { None
+
+
+}}}}}}}}
+pub fn aws_imds(getenv: RtAny, region: RtAny) {
+  if env getenv "AWS_EC2_METADATA_DISABLED" = Some("true") { None
   } else {
     let mut base = 
       option::value (env getenv "AWS_EC2_METADATA_SERVICE_ENDPOINT")
@@ -534,44 +573,46 @@ pub fn aws_imds(getenv: _, region: _) {
           /*~*/headers: [ ("x-aws-ec2-metadata-token-ttl-seconds", "21600") ]
           (base + "/latest/api/token")
       { // RT-TODO: with
-      Ok (200, text) => Some (String::trim text)
+      Ok (200, Text) => Some (String::trim text)
       _ => None
     let mut headers = 
       match token {
-      Some token => [ ("x-aws-ec2-metadata-token", token) ]
+      Some(token) => [ ("x-aws-ec2-metadata-token", Token) ]
       None => []
     match
       http /*~*/timeout: 2 /*~*/meth: "GET" headers
         (base + "/latest/meta-data/iam/security-credentials/")
     { // RT-TODO: with
-    Ok (200, role) => (
+    Ok (200, Role) => (
         let mut role = String::trim role;
         match
           http /*~*/timeout: 2 /*~*/meth: "GET" headers
             (base + "/latest/meta-data/iam/security-credentials/" + role)
         { // RT-TODO: with
-        Ok (200, text) => (
+        Ok (200, Text) => (
             match parse_json text {
-            Some json => aws_of_json region json
+            Some(json) => aws_of_json region json
             None => None)
         _ => None)
     _ => None
 
 /* fromNodeProviderChain order: env, SSO (profile), web identity,
    shared INI, container, instance metadata. */
-}
-pub fn aws_default_chain(getenv: _, region: _, profile: Option<_>) {
+
+
+}}}}}}}
+pub fn aws_default_chain(getenv: RtAny, region: RtAny, profile: Option<RtAny>) {
   let mut profile = 
     option::value profile
-      /*~*/default: (option::value (env getenv "AWS_PROFILE") /*~*/default: "default")
+      /*~*/default: (option_::value (env getenv "AWS_PROFILE") /*~*/default: "default")
   let mut from_env = 
     match
       (env getenv "AWS_ACCESS_KEY_ID", env getenv "AWS_SECRET_ACCESS_KEY")
     { // RT-TODO: with
-    Some access_key_id, Some secret_access_key => 
+    Some(access_key_id), Some(secret_access_key) => 
         Some
           {
-            crate::provider_bedrock::region;
+            crate::provider_bedrock::Region,
             access_key_id;
             secret_access_key;
             session_token = env getenv "AWS_SESSION_TOKEN";
@@ -591,12 +632,15 @@ pub fn aws_default_chain(getenv: _, region: _, profile: Option<_>) {
 
 /* ---------- Google ADC ---------- */
 
-}
+
+
+}}
 pub fn google_scope() {
     "https://www.googleapis.com/auth/cloud-platform"
 
+
 }
-pub fn base64url(s: _) {
+pub fn base64url(s: RtAny) {
   let mut alphabet = 
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   let mut buf = buffer::create ((String::length s + 2) / 3 * 4);
@@ -605,57 +649,63 @@ pub fn base64url(s: _) {
       let mut a = u8::code s[i];
       let mut b = if i + 1 < String::length s { u8::code s[i + 1] } else { 0;
       let mut c = if i + 2 < String::length s { u8::code s[i + 2] } else { 0;
-      buffer::add_char buf alphabet[a >> 2];
-      buffer::add_char buf alphabet[((a & 3) << 4) | (b >> 4)];
+      buffer::add_char buf alphabet[a >> 2],
+      buffer::add_char buf alphabet[((a & 3) << 4) | (b >> 4)],
       if i + 1 < String::length s {
-        buffer::add_char buf alphabet[((b & 15) << 2) | (c >> 6)];
+        buffer::add_char buf alphabet[((b & 15) << 2) | (c >> 6)],
       if i + 2 < String::length s { buffer::add_char buf alphabet[c & 63];
       go (i + 3)
-}
+
   go 0;
   buffer::contents buf
   /*RT-TODO: pipe |>*/ String::map (function b'+' -> b'-' | b'/' -> b'_' | c -> c)
 
-pub fn token_of_response(text: _) {
+
+}}}}}}}
+pub fn token_of_response(text: RtAny) {
   match parse_json text {
-  Some json => json_string json "access_token"
+  Some(json) => json_string json "access_token"
   None => None
 
-}
-pub fn google_post_form(url: _, pairs: _) {
+
+
+}}
+pub fn google_post_form(url: RtAny, pairs: RtAny) {
   match
     http /*~*/meth: "POST"
       /*~*/headers: [ ("content-type", "application/x-www-form-urlencoded") ]
       /*~*/body: (form_encode pairs) url
   { // RT-TODO: with
-  Ok (200, text) => token_of_response text
+  Ok (200, Text) => token_of_response text
   _ => None
 
-}
-pub fn google_from_json(getenv: _, json: _) {
+
+
+}}
+pub fn google_from_json(getenv: RtAny, json: RtAny) {
   match json_string json "type" {
-  Some "authorized_user" => (
+  Some("authorized_user") => (
       match
         ( json_string json "client_id",
           json_string json "client_secret",
           json_string json "refresh_token" )
       { // RT-TODO: with
-      Some client_id, Some client_secret, Some refresh_token => 
+      Some(client_id), Some(client_secret), Some(refresh_token) => 
           google_post_form "https://oauth2.googleapis.com/token"
             [
               ("grant_type", "refresh_token");
-              ("client_id", client_id);
-              ("client_secret", client_secret);
-              ("refresh_token", refresh_token);
+              ("client_id", ClientId);
+              ("client_secret", ClientSecret);
+              ("refresh_token", RefreshToken);
             ]
       _ => None)
-  Some "service_account" => (
+  Some("service_account") => (
       match
         ( json_string json "client_email",
           json_string json "private_key",
           json_string json "token_uri" )
       { // RT-TODO: with
-      Some client_email, Some private_key, token_uri => 
+      Some(client_email), Some(private_key), token_uri => 
           let mut token_uri = 
             option::value token_uri /*~*/default: "https://oauth2.googleapis.com/token"
           let mut now = int_of_float (unix::time ());
@@ -664,20 +714,20 @@ pub fn google_from_json(getenv: _, json: _) {
               ([ ("alg", crate::json::String "RS256"); ("typ", crate::json::String "JWT") ]
               /*RT-TODO: list append @*/ +
               match json_string json "private_key_id" {
-              Some kid => [ ("kid", crate::json::String kid) ]
+              Some(kid) => [ ("kid", crate::json::String(kid)) ]
               None => [])
           let mut claims = 
             crate::json::Object
               [
-                ("iss", crate::json::String client_email);
-                ("scope", crate::json::String google_scope);
-                ("aud", crate::json::String token_uri);
+                ("iss", crate::json::String(client_email));
+                ("scope", crate::json::String(google_scope));
+                ("aud", crate::json::String(token_uri));
                 ("iat", crate::json::Number (string_of_int now));
                 ("exp", crate::json::Number (string_of_int (now + 3600)));
               ]
           let mut signing_input = 
-            base64url (crate::json::to_string header)
-            + "." + base64url (crate::json::to_string claims)
+            base64url (crate::json::Jsono_string(header))
+            + "." + base64url (crate::json::Jsono_string(claims))
           let mut key_path = write_temp private_key;
           let mut signed = 
             run /*~*/input: signing_input
@@ -685,27 +735,27 @@ pub fn google_from_json(getenv: _, json: _) {
           (/*RT-TODO: try*/ sys::remove key_path { // RT-TODO: with _ -> ());
           (match signed {
            Error _ => None
-           Ok signature => 
+           Ok(signature) => 
                let mut assertion = 
                  signing_input + "." + base64url signature
                google_post_form token_uri
                  [
                    ( "grant_type",
                      "urn:ietf:params:oauth:grant-type:jwt-bearer" );
-                   ("assertion", assertion);
+                   ("assertion", Assertion);
                  ])
       _ => None)
-  Some "impersonated_service_account" => (
+  Some("impersonated_service_account") => (
       match
         ( json_string json "service_account_impersonation_url",
           crate::json::find "source_credentials" json )
       { // RT-TODO: with
-      Some url, Some source => (
+      Some(url), Some(source) => (
           match google_from_json getenv source {
           None => None
-          Some source_token => 
+          Some(source_token) => 
               let mut body = 
-                crate::json::to_string
+                crate::json::Jsono_string
                   (crate::json::Object
                      [
                        ("scope", crate::json::Array [ crate::json::String google_scope ]);
@@ -720,47 +770,47 @@ pub fn google_from_json(getenv: _, json: _) {
                      ]
                    body url
                { // RT-TODO: with
-               Ok (200, text) => token_of_response text
+               Ok (200, Text) => token_of_response text
                _ => None))
       _ => None)
-  Some "external_account" => (
+  Some("external_account") => (
       match
         ( json_string json "audience",
           json_string json "subject_token_type",
           crate::json::find "credential_source" json )
       { // RT-TODO: with
-      Some audience, Some subject_token_type, Some source => 
+      Some(audience), Some(subject_token_type), Some(source) => 
           let mut subject_token = 
             match json_string source "file" {
-            Some file => option::map String::trim (read_file file)
+            Some(file) => option::map String::trim (read_file file)
             None => (
                 match json_string source "url" {
-                Some url => (
+                Some(url) => (
                     let mut headers = 
                       match crate::json::find "headers" source {
-                      Some (crate::json::Object fields) => 
+                      Some (crate::json::Object(fields)) => 
                           list::filter_map
                             (match __arg { // RT-TODO: function
-                              name, crate::json::String value => Some (name, value)
+                              name, crate::json::String(value) => Some (name, Value)
                               _ => None)
                             fields
                       _ => []
                     match http /*~*/meth: "GET" headers url {
-                    Ok (200, text) => (
+                    Ok (200, Text) => (
                         match json_string source "format" {
-                        Some "json" => (
+                        Some("json") => (
                             match
                               ( parse_json text,
                                 json_string source "subject_token_field_name" )
                             { // RT-TODO: with
-                            Some doc, Some field => json_string doc field
+                            Some(doc), Some(field) => json_string doc field
                             _ => None)
                         _ => Some (String::trim text))
                     _ => None)
                 None => None)
           (match subject_token {
            None => None
-           Some subject_token => 
+           Some(subject_token) => 
                let mut sts_url = 
                  option::value (json_string json "token_url")
                    /*~*/default: "https://sts.googleapis.com/v1/token"
@@ -768,14 +818,16 @@ pub fn google_from_json(getenv: _, json: _) {
                  [
                    ( "grant_type",
                      "urn:ietf:params:oauth:grant-type:token-exchange" );
-                   ("audience", audience);
-                   ("scope", google_scope);
+                   ("audience", Audience);
+                   ("scope", GoogleScope);
                    ( "requested_token_type",
                      "urn:ietf:params:oauth:token-type:access_token" );
-                   ("subject_token", subject_token);
-                   ("subject_token_type", subject_token_type);
+                   ("subject_token", SubjectToken);
+                   ("subject_token_type", SubjectTokenType);
                  ])
       _ => None)
   _ => None
 
-}
+
+
+}}}}}}}}}}}}}}}}}}}

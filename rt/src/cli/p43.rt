@@ -22,7 +22,7 @@ pub fn tunnel_hostname(paths: RtAny, route: RtAny) -> RtAny {
           match crate::json::parse contents with
           | Ok json -> (
               match crate::json::find "hostname" json with
-              | Some (Json.String hostname) -> Some (route + "." + hostname)
+              | Some (crate::json::String hostname) -> Some (route + "." + hostname)
               | _ -> None)
           | Error _ -> None)
 }
@@ -37,7 +37,7 @@ pub fn percent_encode(value: RtAny) -> RtAny {
       rt_string_iter
         (fun c ->
           match c with
-          | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
+          | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | '-' | RtAny' | '.' | '~' ->
               rt_buffer_add_char buf c
           | c -> crate::printf::bprintf buf "%%%02X" (rt_char_code c))
         value;
@@ -136,18 +136,18 @@ pub fn api_command(args: RtAny) -> RtAny {
                             | Ok json -> (
                                 let found = ref None in
                                 (match Json.find "paths" json with
-                                 | Some (Json.Object paths) ->
+                                 | Some (crate::json::Object paths) ->
                                      List.iter
                                        (fun (path, operations) ->
                                          match operations with
-                                         | Json.Object operations ->
+                                         | crate::json::Object operations ->
                                              List.iter
                                                (fun (method_, op) ->
                                                  if
                                                    !found = None
                                                    && List.mem method_ api_methods
                                                    && Json.find "operationId" op
-                                                      = Some (Json.String operation)
+                                                      = Some (crate::json::String operation)
                                                  then
                                                    found :=
                                                      Some
@@ -405,7 +405,7 @@ pub fn pair_command(args: RtAny) -> RtAny {
                               url))))
            | None -> ());
           require_positionals ~help:pair_help ~max:0 parsed;
-          let paths = Platform.Paths.current () in
+          let paths = crate::platform::Paths.current () in
           let config =
             match Service.read_config paths () with
             | Ok config -> config
@@ -493,10 +493,10 @@ pub fn pair_command(args: RtAny) -> RtAny {
                             match crate::json::parse body with
                             | Ok json -> (
                                 match crate::json::find "urls" json with
-                                | Some (Json.Array items) ->
+                                | Some (crate::json::Array items) ->
                                     rt_list_filter_map
                                       (function
-                                        | Json.String url -> Some url | _ -> None)
+                                        | crate::json::String url -> Some url | _ -> None)
                                       items
                                 | _ -> [])
                             | Error _ -> [])
@@ -565,10 +565,10 @@ pub fn pair_command(args: RtAny) -> RtAny {
                                     ( Json.find "code" json,
                                       Json.find "expires_in" json )
                                   with
-                                  | Some (Json.String code), expires ->
+                                  | Some (crate::json::String code), expires ->
                                       let expires_in =
                                         match expires with
-                                        | Some (Json.Number n) ->
+                                        | Some (crate::json::Number n) ->
                                             int_of_float (float_of_string n)
                                         | _ -> 0
                                       in
@@ -617,20 +617,20 @@ pub fn pair_command(args: RtAny) -> RtAny {
                                        | _ ->
                                            let payload =
                                              crate::json::to_string
-                                               (Json.Object
+                                               (crate::json::Object
                                                   [
-                                                    ("code", Json.String code);
+                                                    ("code", crate::json::String code);
                                                     ( "urls",
-                                                      Json.Array
+                                                      crate::json::Array
                                                         (rt_list_map
                                                            (fun url ->
-                                                             Json.String url)
+                                                             crate::json::String url)
                                                            remote_urls) );
                                                   ])
                                            in
                                            print_newline ();
                                            rt_string_split_on_char '\n'
-                                             (crate::qr::render_unicode_compact border: 2
+                                             ( crate_::qr::render_unicode_compact border: 2
                                                 payload)
                                            |> rt_list_iter (fun line ->
                                                   print_endline ("  " + line)));
@@ -684,10 +684,10 @@ pub fn pair_command(args: RtAny) -> RtAny {
                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])))))
 }
 
-/* --- machine execution (handlers/machine/*.ts) --- */
+/* --- machine execution (handlers/machine/* .ts) --- */
 
 pub fn machine_report_error(name: RtAny, error: RtAny) -> RtAny {
-      prerr_endline (crate::machine::format_error ?name error);
+      prerr_endline ( crate_::machine::format_error ?name error);
       1
 }
 
@@ -697,7 +697,7 @@ pub fn machine_report_error(name: RtAny, error: RtAny) -> RtAny {
 pub fn machine_client(parsed: RtAny) -> RtAny {
       if has_bool parsed "--standalone" then
         Error
-          (crate::machine::plain_error
+          ( crate_::machine::plain_error
              "--standalone starts a server for this command only; a machine needs one that keeps running.")
       else
         let paths = crate::platform::paths::current () ;
@@ -709,7 +709,7 @@ pub fn machine_client(parsed: RtAny) -> RtAny {
         ;
         if server = None && disabled then
           Error
-            (crate::machine::plain_error
+            ( crate_::machine::plain_error
                "Managing machines requires the background service; run `opencode service unset disabled` first.")
         else if
           /* The server gates every machine route on the machines
@@ -722,7 +722,7 @@ pub fn machine_client(parsed: RtAny) -> RtAny {
           &&
           let _paths, _config, entries = load_config_only () ;
           not
-            (crate::server_seed::resolve_flags channel: app_channel entries
+            ( crate_::server_seed::resolve_flags channel: app_channel entries
              |> rt_list_assoc_opt "machines"
              |> rt_option_map (fun (state : crate::server_seed::flag_state) ->
                     state.enabled)
@@ -741,11 +741,11 @@ pub fn machine_client(parsed: RtAny) -> RtAny {
             crate::service::resolve_connection paths ?server standalone: false ~version
               ()
           with
-          | Error message -> Error (crate::machine::plain_error message)
+          | Error message -> Error ( crate_::machine::plain_error message)
           | Ok connection ->
               Ok
-                (crate::machine::http_client
-                   endpoint: (crate::service::connection_endpoint connection))
+                ( crate_::machine::http_client
+                   endpoint: ( crate_::service::connection_endpoint connection))
 }
 
 /* Shared parse/validate for machine subcommands: help/version,
@@ -755,7 +755,7 @@ pub fn machine_parse(help: RtAny, command: RtAny, value_flags: RtAny, bool_flags
       let invalid flag value expected =
         error_exit help
           (format! "Invalid value for flag %s: %s. %s" flag
-             (crate::json::to_string (Json.String value)) expected)
+             ( crate_::json::to_string (crate::json::String value)) expected)
       ;
       if has_help args then {
         print_string help;
@@ -780,7 +780,7 @@ pub fn machine_parse(help: RtAny, command: RtAny, value_flags: RtAny, bool_flags
                         parsed with
                         values =
                           ("--server", inferred)
-                          :: List.remove_assoc "--server" parsed.values;
+                          :: crate::list::Remove_assoc "--server" parsed.values;
                       }
                     in
                     Ok parsed)
@@ -808,7 +808,7 @@ pub fn machine_parse(help: RtAny, command: RtAny, value_flags: RtAny, bool_flags
                                  parsed with
                                  values =
                                    ("--url", url)
-                                   :: List.remove_assoc "--url" parsed.values;
+                                   :: crate::list::Remove_assoc "--url" parsed.values;
                                })
                      | None -> Ok parsed))
             |> function
@@ -856,7 +856,7 @@ pub fn machine_add_command(args: RtAny) -> RtAny {
                   | Error error -> machine_report_error ~name error
                   | Ok invited ->
                       print_string
-                        (crate::machine::format_add name: invited.name
+                        ( crate_::machine::format_add name: invited.name
                            join: invited.join expires: invited.expires
                            reach: (rt_option_value invited.reach default: reach)
                            tty: (rt_unix_isatty rt_unix_stdout)
@@ -868,7 +868,7 @@ pub fn machine_add_command(args: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn machine_list_command(args: RtAny) -> RtAny {
       match
-        machine_parse help: machine_list_help command: "opencode machine list"
+        machine_parse help: machine_list_help command: "opencode Vec<machine>"
           value_flags: [] bool_flags: [] max_positionals: 0 args
       with
       | Error code -> code
@@ -879,7 +879,7 @@ pub fn machine_list_command(args: RtAny) -> RtAny {
               match crate::machine::list client with
               | Error error -> machine_report_error error
               | Ok machines ->
-                  print_endline (crate::machine::format_list machines);
+                  print_endline ( crate_::machine::format_list machines);
                   0))
 }
 

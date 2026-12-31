@@ -7,27 +7,27 @@
    jsonSchemaToTypeScript, inputProperties, stringParameter,
    isEmptyInput for raw JSON Schema inputs). Effect-schema inputs
    reach this layer already encoded as JSON Schema documents.  */
-pub fn contains(text: _, needle: _) {
+pub fn contains<Tg0, Tg1>(text: Tg0, needle: Tg1) {
     {
-        fn go(i: _) {
+        fn go<Tg0>(i: Tg0) {
             (((i + (needle.len() as i64)) <= (text.len() as i64)) && ((text[(i) as usize..((i) + ((needle.len() as i64))) as usize].to_string() == needle) || (go)((i + 1))))
         }
         ((needle == "") || (go)(0))
     }
 }
 
-pub fn ends_with(text: _, suffix: _) {
+pub fn ends_with<Tg0, Tg1>(text: Tg0, suffix: Tg1) {
     (((text.len() as i64) >= (suffix.len() as i64)) && (text[(((text.len() as i64) - (suffix.len() as i64))) as usize..((((text.len() as i64) - (suffix.len() as i64))) + ((suffix.len() as i64))) as usize].to_string() == suffix))
 }
 
-pub fn identifier_segment(name: _) {
+pub fn identifier_segment<Tg0>(name: Tg0) {
     {
         let len = (name.len() as i64);
         (((len > 0) && {
             let c = name[(0) as usize];
             (((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || (c == b'_')) || (c == b'$'))
         }) && {
-            fn go(i: _) {
+            fn go<Tg0>(i: Tg0) {
                 ((i >= len) || {
                     let c = name[(i) as usize];
                     (((((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'_')) || (c == b'$')) && (go)((i + 1)))
@@ -38,7 +38,7 @@ pub fn identifier_segment(name: _) {
     }
 }
 
-pub fn render_key(name: _) {
+pub fn render_key<Tg0>(name: Tg0) {
     if (identifier_segment)(name) {
         name
     } else {
@@ -46,32 +46,32 @@ pub fn render_key(name: _) {
     }
 }
 
-pub fn field(name: _, __arg: _) {
+pub fn field<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
     match __arg {
         crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
         _ => None,
     }
 }
 
-pub fn string_field(name: _, schema: _) {
+pub fn string_field<Tg0, Tg1>(name: Tg0, schema: Tg1) {
     match (field)(name, schema) {
         Some(crate::message::Message::String(s)) => Some(s),
         _ => None,
     }
 }
 
-pub fn render_literal(value: _) {
+pub fn render_literal<Tg0>(value: Tg0) {
     crate::codemode::json_compact(value)
 }
 
 // #/$defs/<name> and #/definitions/<name>, URI-fragment decoded
-pub fn definition_name(ref_: _) {
+pub fn definition_name<Tg0>(ref_: Tg0) {
     {
-        fn unescape(token: _) {
+        fn unescape<Tg0>(token: Tg0) {
             {
                 let mut buf = String::with_capacity(((token.len() as i64)) as usize);
                 {
-                    fn go(i: _) {
+                    fn go<Tg0>(i: Tg0) {
                         if (i < (token.len() as i64)) {
                             if ((token[(i) as usize] == b'~') && ((i + 1) < (token.len() as i64))) {
                                 {
@@ -104,7 +104,7 @@ pub fn definition_name(ref_: _) {
     }
 }
 
-pub fn effect_number_sentinel(schema: _) {
+pub fn effect_number_sentinel<Tg0>(schema: Tg0) {
     (((string_field)("type", schema) == Some("string")) && match (field)("enum", schema) {
         Some(crate::message::Message::Array(values @ [_, _ @ ..])) => values.iter().cloned().all(|__arg| match __arg {
             crate::message::Message::String("NaN" | "Infinity" | "-Infinity") => true,
@@ -118,7 +118,7 @@ pub fn annotation_keywords() {
     vec!["title", "description", "default", "examples", "readOnly", "writeOnly"]
 }
 
-pub fn is_effect_empty_struct(schema: _) {
+pub fn is_effect_empty_struct<Tg0>(schema: Tg0) {
     (match (field)("not", schema) {
         Some(crate::message::Message::Object([("type", crate::message::Message::String("null"))])) => true,
         _ => false,
@@ -131,7 +131,7 @@ pub fn is_effect_empty_struct(schema: _) {
     })
 }
 
-pub fn intersection(members: _) {
+pub fn intersection<Tg0>(members: Tg0) {
     match members.iter().cloned().filter(|x| (|member| (member != "unknown"))(x.clone())).collect::<Vec<_>>() {
         [] => "unknown",
         [only] => only,
@@ -151,9 +151,9 @@ pub struct Context {
     pub pretty: bool,
 }
 
-pub fn definitions_of(schema: _) {
+pub fn definitions_of<Tg0>(schema: Tg0) {
     {
-        fn collect(name: _) {
+        fn collect<Tg0>(name: Tg0) {
             match (field)(name, schema) {
                 Some(crate::message::Message::Object(fields)) => fields,
                 _ => Vec::new(),
@@ -163,13 +163,13 @@ pub fn definitions_of(schema: _) {
     }
 }
 
-pub fn has_unresolved_ref(schema: _, definitions: _) {
+pub fn has_unresolved_ref<Tg0, Tg1>(schema: Tg0, definitions: Tg1) {
     {
         let mut clean = Box::new(Vec::new());
         {
             let mut cycles = Box::new(0);
             {
-                fn visit(schema: _, seen: _, visited: _) {
+                fn visit<Tg0, Tg1, Tg2>(schema: Tg0, seen: Tg1, visited: Tg2) {
                     if visited.iter().cloned().any(|other| (other == schema)) {
                         {
                             { *cycles += 1; };
@@ -196,7 +196,7 @@ pub fn has_unresolved_ref(schema: _, definitions: _) {
                                         } else {
                                             {
                                                 let children = {
-                                                    fn list(name: _) {
+                                                    fn list<Tg0>(name: Tg0) {
                                                         match (field)(name, schema) {
                                                             Some(crate::message::Message::Array(items)) => items,
                                                             _ => Vec::new(),
@@ -236,7 +236,7 @@ pub fn has_unresolved_ref(schema: _, definitions: _) {
     }
 }
 
-pub fn number_text(__arg: _) {
+pub fn number_text<Tg0>(__arg: Tg0) {
     match __arg {
         crate::message::Message::Int(n) => Some((n).to_string()),
         crate::message::Message::Float(f) => Some(if ((f == (f).round()) && ((f).abs() < 1e15)) {
@@ -248,11 +248,11 @@ pub fn number_text(__arg: _) {
     }
 }
 
-pub fn doc_tags(schema: _) {
+pub fn doc_tags<Tg0>(schema: Tg0) {
     {
         let mut tags = Box::new(Vec::new());
         {
-            fn push(tag: _) {
+            fn push<Tg0>(tag: Tg0) {
                 { *tags = { let mut v = (*tags).clone(); v.extend(vec![tag]); v }; }
             }
             {
@@ -276,7 +276,7 @@ pub fn doc_tags(schema: _) {
                                     (push)("@integer");
                                 };
                                 {
-                                    fn number_tag(name: _, label: _, skip: _) {
+                                    fn number_tag<Tg0, Tg1, Tg2>(name: Tg0, label: Tg1, skip: Tg2) {
                                         match (field)(name, schema) {
                                             Some(value) => match (number_text)(value) {
                                                 Some(text) if (!(skip)(value)) => (push)(format!("{}{}", label, format!("{}{}", " ", text))),
@@ -348,9 +348,9 @@ pub fn doc_tags(schema: _) {
     }
 }
 
-pub fn trim_end(text: _) {
+pub fn trim_end<Tg0>(text: Tg0) {
     {
-        fn go(i: _) {
+        fn go<Tg0>(i: Tg0) {
             if ((i > 0) && (((text[((i - 1)) as usize] == b' ') || (text[((i - 1)) as usize] == b'\t')) || (text[((i - 1)) as usize] == b'\r'))) {
                 (go)((i - 1))
             } else {
@@ -361,11 +361,11 @@ pub fn trim_end(text: _) {
     }
 }
 
-pub fn is_blank(text: _) {
+pub fn is_blank<Tg0>(text: Tg0) {
     (crate::codemode::trim(text) == "")
 }
 
-pub fn doc_lines(schema: _, width: _) {
+pub fn doc_lines<Tg0, Tg1>(schema: Tg0, width: Tg1) {
     {
         let summary = (doc_tags)(schema).join(&" ");
         {
@@ -374,7 +374,7 @@ pub fn doc_lines(schema: _, width: _) {
                 None => Vec::new(),
             }.iter().cloned().map(trim_end).collect::<Vec<_>>();
             {
-                fn drop_blank(__arg: _) {
+                fn drop_blank<Tg0>(__arg: Tg0) {
                     match __arg {
                         [line, rest @ ..] if (is_blank)(line) => (drop_blank)(rest),
                         lines => lines,
@@ -407,11 +407,11 @@ pub fn doc_lines(schema: _, width: _) {
     }
 }
 
-pub fn replace_all(text: _, from: _, into: _) {
+pub fn replace_all<Tg0, Tg1, Tg2>(text: Tg0, from: Tg1, into: Tg2) {
     {
         let mut buf = String::with_capacity(((text.len() as i64)) as usize);
         {
-            fn go(i: _) {
+            fn go<Tg0>(i: Tg0) {
                 if (i >= (text.len() as i64)) {
                     ()
                 } else {
@@ -436,7 +436,7 @@ pub fn replace_all(text: _, from: _, into: _) {
     }
 }
 
-pub fn jsdoc(schema: _, pad: _) {
+pub fn jsdoc<Tg0, Tg1>(schema: Tg0, pad: Tg1) {
     {
         let mut content = Box::new((doc_lines)(schema, (pad.len() as i64)));
         {
@@ -449,7 +449,7 @@ pub fn jsdoc(schema: _, pad: _) {
                 _ => Vec::new(),
             };
             {
-                fn append(label: _, child: _) {
+                fn append<Tg0, Tg1>(label: Tg0, child: Tg1) {
                     { for (i, x) in (doc_lines)(child, (((pad.len() as i64) + (label.len() as i64)) + 2)).iter().cloned().enumerate() { (|index, line| { *content = { let mut v = (*content).clone(); v.extend(vec![if (index == 0) {
                         format!("{}{}", label, format!("{}{}", ": ", line))
                     } else {
@@ -504,7 +504,7 @@ pub fn jsdoc(schema: _, pad: _) {
     }
 }
 
-pub fn without(schema: _, keys: _) {
+pub fn without<Tg0, Tg1>(schema: Tg0, keys: Tg1) {
     match schema {
         crate::message::Message::Object(fields) => crate::message::Message::Object(fields.iter().cloned().filter(|x| (|__p0| {
             let (key, _) = __p0;
@@ -514,7 +514,7 @@ pub fn without(schema: _, keys: _) {
     }
 }
 
-pub fn render(schema: _, ctx: _, depth: _, seen: _) {
+pub fn render<Tg0, Tg1, Tg2, Tg3>(schema: Tg0, ctx: Tg1, depth: Tg2, seen: Tg3) {
     if (depth > max_render_depth) {
         "unknown"
     } else {
@@ -539,7 +539,7 @@ pub fn render(schema: _, ctx: _, depth: _, seen: _) {
         }
     }
 }
-pub fn render_rest(schema: _, ctx: _, depth: _, seen: _) {
+pub fn render_rest<Tg0, Tg1, Tg2, Tg3>(schema: Tg0, ctx: Tg1, depth: Tg2, seen: Tg3) {
     {
         let listed = match (field)("anyOf", schema) {
             Some(crate::message::Message::Array(items)) => Some(items),
@@ -586,7 +586,7 @@ pub fn render_rest(schema: _, ctx: _, depth: _, seen: _) {
         }
     }
 }
-pub fn render_typed(schema: _, ctx: _, depth: _, seen: _) {
+pub fn render_typed<Tg0, Tg1, Tg2, Tg3>(schema: Tg0, ctx: Tg1, depth: Tg2, seen: Tg3) {
     match (field)("type", schema) {
         Some(crate::message::Message::Array(types)) => types.iter().cloned().filter_map(|__arg| match __arg {
             crate::message::Message::String(type_) => Some((render)(crate::message::Message::Object({ let mut v = vec![("type", crate::message::Message::String(type_))]; v.extend(match schema {
@@ -617,7 +617,7 @@ pub fn render_typed(schema: _, ctx: _, depth: _, seen: _) {
         },
     }
 }
-pub fn render_object(schema: _, ctx: _, depth: _, seen: _) {
+pub fn render_object<Tg0, Tg1, Tg2, Tg3>(schema: Tg0, ctx: Tg1, depth: Tg2, seen: Tg3) {
     {
         let required = match (field)("required", schema) {
             Some(crate::message::Message::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
@@ -637,7 +637,7 @@ pub fn render_object(schema: _, ctx: _, depth: _, seen: _) {
                     _ => None,
                 };
                 {
-                    fn field_text(__p0: _) {
+                    fn field_text<Tg0>(__p0: Tg0) {
                         let (name, value) = __p0;
                         format!("{}{}", (render_key)(name), format!("{}{}", if required.contains(&name) {
                             ""
@@ -682,7 +682,7 @@ pub fn render_object(schema: _, ctx: _, depth: _, seen: _) {
     }
 }
 
-pub fn to_typescript(schema: _, pretty: _) {
+pub fn to_typescript<Tg0, Tg1>(schema: Tg0, pretty: Tg1) {
     let pretty = pretty.unwrap_or(false);
     (render)(schema, Context { definitions: Vec::new(), pretty }, 0, Vec::new())
 }
@@ -695,7 +695,7 @@ pub struct InputProperty {
 }
 
 // inputDocument: a root $ref resolves into its definition
-pub fn input_document(schema: _) {
+pub fn input_document<Tg0>(schema: Tg0) {
     {
         let definitions = (definitions_of)(schema);
         match (string_field)("$ref", schema) {
@@ -711,7 +711,7 @@ pub fn input_document(schema: _) {
     }
 }
 
-pub fn input_properties(schema: _) {
+pub fn input_properties<Tg0>(schema: Tg0) {
     match (input_document)(schema) {
         None => Vec::new(),
         Some(schema, _) => {
@@ -733,13 +733,13 @@ pub fn input_properties(schema: _) {
     }
 }
 
-pub fn is_empty_input(schema: _) {
+pub fn is_empty_input<Tg0>(schema: Tg0) {
     ((to_typescript)(schema) == "{}")
 }
 
 /* A freeform tool whose input is one required string field takes
    that string directly: tools.patch(patchText: string).  */
-pub fn string_parameter(freeform: _, schema: _) {
+pub fn string_parameter<Tg0, Tg1>(freeform: Tg0, schema: Tg1) {
     if (!freeform) {
         None
     } else {
@@ -784,7 +784,7 @@ pub fn string_parameter(freeform: _, schema: _) {
 }
 
 // describeTool signature: expression + parameter + Promise<output>
-pub fn signature(path: _, freeform: _, input: _, output: _) {
+pub fn signature<Tg0, Tg1, Tg2, Tg3>(path: Tg0, freeform: Tg1, input: Tg2, output: Tg3) {
     {
         let parameter = match (string_parameter)(freeform, input) {
             Some(_, signature) => signature,

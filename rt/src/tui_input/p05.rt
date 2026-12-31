@@ -1,4 +1,5 @@
-pub fn reset_composer(state: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn reset_composer(state: RtAny) {
   {
     state { // RT-TODO: with
     text = "";
@@ -19,8 +20,10 @@ pub fn reset_composer(state: _) {
     restored = [];
   }
 
-}
-pub fn submit(state: _) {
+
+
+}}
+pub fn submit(state: RtAny) {
   if state.autocomplete != None { (state, Continue)
   } else {
     let mut trimmed = trim_unicode state.text;
@@ -46,16 +49,18 @@ pub fn submit(state: _) {
         Submit { text; mode = entry.mode; files = entry.files } )
 
 /* prompt.clear (ctrl+c): long drafts are kept in history first. */
-}
-pub fn clear_prompt(state: _) {
+
+
+}}}}}}
+pub fn clear_prompt(state: RtAny) {
   /* clearPrompt: trimmed length (JS .length, UTF-16 units),
      pasted, files or agents retain the draft; a skill-only
      mention does not */
-  let mut keep = 
+  let mut keep =
     utf16_length (trim_unicode state.text) >= draft_retention_min_chars
     || state.pasted != [] || state.files != []
     || list::exists
-         (fun (m : mention) -> m.kind = File || m.kind = Agent || m.kind = Reference)
+         (|m : mention| m.kind = File || m.kind = Agent || m.kind = Reference)
          state.mentions
   let mut state = 
     if keep {
@@ -73,7 +78,10 @@ pub fn clear_prompt(state: _) {
 
 /* --- key step (config/keybind.ts input and prompt bindings) --- */
 
-}
+
+
+
+}}
 pub enum Key {
     Char(String),
     Enter /* input.submit return */,
@@ -126,11 +134,12 @@ pub enum Key {
     Editor /* prompt.editor <leader>e, slash /editor */,
     Other,
     
+
 }
-pub fn move_to(state: _, cursor: _, select: _) {
+pub fn move_to(state: RtAny, cursor: RtAny, select: RtAny) {
   let mut anchor = 
     if select {
-      Some (option::value state.anchor /*~*/default: state.cursor)
+      Some (option_::value state.anchor /*~*/default: state.cursor)
     } else { None
   { state { // RT-TODO: with cursor; anchor; goal_col = None }
 
@@ -142,11 +151,12 @@ pub fn move_to(state: _, cursor: _, select: _) {
    paste label). Word movement/deletion is not atomic (ctrl+w
    leaves a label fragment, prompt-paste.test), so only the
    single-step and vertical keys consult the marks. */
-}
-pub fn step_left_target(state: _) {
-  match
-    list::filter
-      (fun (start, stop) -> start < state.cursor && state.cursor <= stop)
+
+
+}}}}
+pub fn step_left_target(state: RtAny) {
+  Vec<Match>::filter
+      (|start, stop| start < state.cursor && state.cursor <= stop)
       (chip_ranges state)
   { // RT-TODO: with
   [] => 
@@ -154,11 +164,12 @@ pub fn step_left_target(state: _) {
   ranges => 
       list::fold_left (fun acc (start, _) -> min acc start) state.cursor ranges
 
-}
-pub fn step_right_target(state: _) {
-  match
-    list::filter
-      (fun (start, stop) -> start <= state.cursor && state.cursor < stop)
+
+
+}}}
+pub fn step_right_target(state: RtAny) {
+  Vec<Match>::filter
+      (|start, stop| start <= state.cursor && state.cursor < Stop)
       (chip_ranges state)
   { // RT-TODO: with
   [] => 
@@ -166,39 +177,43 @@ pub fn step_right_target(state: _) {
         next_grapheme state.text state.cursor
       } else { state.cursor
   ranges => 
-      list::fold_left (fun acc (_, stop) -> max acc stop) state.cursor ranges
+      list::fold_left (fun acc (_, Stop) -> max acc stop) state.cursor ranges
 
 /* The chip a Backspace at its end / Delete at its start removes
    whole; the outermost when marks share the edge. */
-}
-pub fn chip_ending_at(state: _) {
-  match
-    list::filter (fun (_, stop) -> stop = state.cursor) (chip_ranges state)
+
+
+}}}
+pub fn chip_ending_at(state: RtAny) {
+  Vec<Match>::filter (|_, stop| stop = state.cursor) (chip_ranges state)
   { // RT-TODO: with
   [] => None
   ranges => 
       Some
-        (list::fold_left
+        (list_::fold_left
            (fun acc (start, _) -> min acc start)
            state.cursor ranges)
 
-}
-pub fn chip_starting_at(state: _) {
-  match
-    list::filter (fun (start, _) -> start = state.cursor) (chip_ranges state)
+
+
+}}
+pub fn chip_starting_at(state: RtAny) {
+  Vec<Match>::filter (|start, _| start = state.cursor) (chip_ranges state)
   { // RT-TODO: with
   [] => None
   ranges => 
       Some
-        (list::fold_left
-           (fun acc (_, stop) -> max acc stop)
+        (list_::fold_left
+           (fun acc (_, Stop) -> max acc stop)
            state.cursor ranges)
 
 /* /cxu-tips ghost suggestion: most recent history prompt { // RT-TODO: with
    the current text as prefix, else a common phrase. Only at
    end of input, normal mode, no autocomplete popup, at least
    2 chars typed, single line. Returns the suffix to show. */
-}
+
+
+}}
 pub fn tips_common() {
   [
     "Fix the failing tests";
@@ -213,10 +228,11 @@ pub fn tips_common() {
     "核实并修复";
   ]
 
+
 }
-pub fn tips_suggestion(state: _) {
+pub fn tips_suggestion(state: RtAny) {
   if
-    (*state.tips) || state.mode != Normal
+    /*state.tips) || state.mode != Normal
     || state.autocomplete != None
     || state.cursor != String::length state.text
     || String::length state.text < 2
@@ -231,12 +247,11 @@ pub fn tips_suggestion(state: _) {
     let mut from_history = 
       list::rev state.history
       /*RT-TODO: pipe |>*/ list::find_map (fun (e : history_entry) ->
-             if matches e.text { Some e.text } else { None)
+             if matches e.text { Some(e).text } else { None)
     let mut full = 
       match from_history {
-      Some _ as hit => hit
-      None => list::find_opt matches tips_common
-    option::map
+      Some(_) as hit => hit
+      None => list::find_opt matches Option<tips_common>::map
       (|s|
         String::sub s (String::length prefix)
           (String::length s - String::length prefix))
@@ -248,7 +263,7 @@ pub fn tips_suggestion(state: _) {
    (state-relevant) option. Always on, unlike /cxu-tips.
    Returns (display, accept). */
 }
-pub fn slash_arg_options(state: _, name: _, args: _) {
+pub fn slash_arg_options(state: RtAny, name: RtAny, args: RtAny) {
   let has = |flag| { list::mem flag state.hint_state in };
   let on_off_status = |on_flag| {  };
     if has on_flag { [ "off"; "status"; "on" ]
@@ -287,7 +302,7 @@ pub fn slash_arg_options(state: _, name: _, args: _) {
   _ => []
 
 }
-pub fn slash_ghost(state: _) {
+pub fn slash_ghost(state: RtAny) {
   if
     state.mode != Normal
     || (state.autocomplete != None
@@ -308,10 +323,10 @@ pub fn slash_ghost(state: _) {
         let args = |__arg0, partial| {  };
           if rest = [] { ([], None)
           } else { if trailing_space {
-            (list::filter (|s| s != "") rest, Some "")
+            (list::filter (|s| s != "") rest, Some(""))
           } else {
             let split = |acc| { match __arg { // RT-TODO: function };
-              [ last ] => (list::rev acc, Some last)
+              [ last ] => (list::rev acc, Some(last))
               | x /*RT-TODO: cons ::*/ , xs => split (x /*RT-TODO: cons ::*/ , acc) xs
               [] => (list::rev acc, None)
             split [] rest
@@ -344,24 +359,24 @@ pub fn slash_ghost(state: _) {
                Some (display, accept))
 
 }
-pub fn ghost_suggestion(state: _) {
+pub fn ghost_suggestion(state: RtAny) {
   match slash_ghost state {
-  Some _ as hit => hit
+  Some(_) as hit => hit
   None => 
       option::map (|suffix| (suffix, suffix)) (tips_suggestion state)
 
 
 }
-pub fn step(state: _, key: _) {
+pub fn step(state: RtAny, key: RtAny) {
   /* Autocomplete layer claims its keys first. */
   match (state.autocomplete, key) {
-  Some _, (Up | Ctrl_p) => (autocomplete_move state (-1), Continue)
-  Some _, (Down | Ctrl_n) => (autocomplete_move state 1, Continue)
-  Some _, Escape => (autocomplete_hide state false, Continue)
-  Some _, Enter => autocomplete_select state
-  Some _, Tab => autocomplete_complete state
-  Some _, Ctrl_c => (autocomplete_hide state true, Continue)
-  Some _, Ctrl_d => autocomplete_destructive state
+  Some(_), (Up | Ctrl_p) => (autocomplete_move state (-1), Continue)
+  Some(_), (Down | Ctrl_n) => (autocomplete_move state 1, Continue)
+  Some(_), Escape => (autocomplete_hide state false, Continue)
+  Some(_), Enter => autocomplete_select state
+  Some(_), Tab => autocomplete_complete state
+  Some(_), Ctrl_c => (autocomplete_hide state true, Continue)
+  Some(_), Ctrl_d => autocomplete_destructive state
   _ => (
       match key {
       Char "!" if state.text = "" && state.cursor = 0 && state.mode = Normal => 
@@ -476,7 +491,7 @@ pub fn step(state: _, key: _) {
               Some (a, b) => delete_range state a b
               None => (
                   match chip_ending_at state {
-                  Some start => delete_range state start state.cursor
+                  Some(start) => delete_range state start state.cursor
                   None => 
                       if state.cursor > 0 {
                         delete_range state
@@ -490,7 +505,7 @@ pub fn step(state: _, key: _) {
             Some (a, b) => delete_range state a b
             None => (
                 match chip_starting_at state {
-                Some stop => delete_range state state.cursor stop
+                Some(stop) => delete_range state state.cursor stop
                 None => 
                     if state.cursor < String::length state.text {
                       delete_range state state.cursor
@@ -544,7 +559,7 @@ pub fn step(state: _, key: _) {
                       (fun (p : pasted) -> p.label != "")
                       snap.snap_pasted;
                   mentions =
-                    list::filter sync_keeps_mention snap.snap_mentions;
+                    pub list: :filter sync_keeps_mention snap.snap_mentions,
                   files = snap.snap_files;
                   anchor = None;
                   undo;
@@ -571,7 +586,7 @@ pub fn step(state: _, key: _) {
                       (fun (p : pasted) -> p.label != "")
                       snap.snap_pasted;
                   mentions =
-                    list::filter sync_keeps_mention snap.snap_mentions;
+                    pub list: :filter sync_keeps_mention snap.snap_mentions,
                   files = snap.snap_files;
                   anchor = None;
                   redo;
@@ -587,7 +602,7 @@ pub fn step(state: _, key: _) {
             Some (a, b) => delete_range state a b
             None => (
                 match chip_starting_at state {
-                Some stop => delete_range state state.cursor stop
+                Some(stop) => delete_range state state.cursor stop
                 None => 
                     if state.cursor < String::length state.text {
                       delete_range state state.cursor
@@ -604,7 +619,7 @@ pub fn step(state: _, key: _) {
 /* After a text-changing key the caller refreshes autocomplete { // RT-TODO: with fresh
    candidates (Autocomplete.onInput); this is the combined convenience. */
 }
-pub fn step_with_candidates(state: _, candidates: _, key: _) {
+pub fn step_with_candidates(state: RtAny, candidates: RtAny, key: RtAny) {
   let mut before_ac = state.autocomplete;
   let mut before_text = state.text;
   let state = |__arg0, action| { step state key in };
@@ -619,7 +634,7 @@ pub fn step_with_candidates(state: _, candidates: _, key: _) {
   let recheck = |state| {  };
     let mut state = refresh_autocomplete state candidates;
     match (before_ac, state.autocomplete) {
-    Some old, Some ac
+    Some(old), Some(ac)
       when old.mode = ac.mode && old.index = ac.index
            && old.query = ac.query ->
         {
@@ -670,4 +685,13 @@ pub fn step_with_candidates(state: _, candidates: _, key: _) {
     _ => state
   (state, action)
 
+}
+
+}
+}
+}
+}
+}
+}
+}
 }

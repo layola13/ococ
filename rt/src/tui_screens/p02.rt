@@ -2,335 +2,358 @@
 // part 02 of tui_screens
 
 pub fn pair_ipv4<T0>(host: T0) {
-  let parts = crate::string::split_on_char '.' host ;
+  let parts = crate::string::split_on_char('.', host) ;
   let parts =
-    match crate::list::rev parts /*RT-TODO with*/
-    "" /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ crate::list::length parts > 1 => crate::list::rev rest
-    _: > parts
+    match crate::list::rev(parts) {
+    "" /*RT-TODO cons*/ :: rest if crate::list::length(parts) > 1 => crate::list::rev(rest),
+    _ => parts,
+    }
   ;
   let parse_part part =
-    if part = "" { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/
+    if part = "" { None
+    } else {
       let radix, digits =
         if
-          crate::string::length part >= 2
-          && (crate::string::sub part 0 2 = "0x" || crate::string::sub part 0 2 = "0X")
-        { /*RT-TODO if-then*/ (16, crate::string::sub part 2 (crate::string::length part - 2))
-        } else { /*RT-TODO else*/ if crate::string::length part >= 2 && part.[0] = '0' { /*RT-TODO if-then*/
-          (8, crate::string::sub part 1 (crate::string::length part - 1))
-        } else { /*RT-TODO else*/ (10, part)
+          crate::string::length(part) >= 2
+          && (crate::string::sub(part, 0, 2) = "0x" || crate::string::sub(part, 0, 2) = "0X")
+        { (16, crate::string::sub(part, 2, (crate::string::length(part) - 2)))
+        } else { if crate::string::length(part) >= 2 && part.[0] = '0' {
+          (8, crate::string::sub(part, 1, (crate::string::length(part) - 1)))
+        } else { (10, part)
       ;
-      if digits = "" { /*RT-TODO if-then*/ Some 0L
-      } else { /*RT-TODO else*/
+      if digits = "" { Some 0L
+      } else {
         let digit c =
-          match c /*RT-TODO with*/
-          '0' .. '9' => crate::char::code c - crate::char::code '0'
-          'a' .. 'f' => crate::char::code c - crate::char::code 'a' + 10
-          'A' .. 'F' => crate::char::code c - crate::char::code 'A' + 10
-          _: > -1
+          match c {
+          '0' .. '9' => crate::char::code(c) - crate::char::code('0'),
+          'a' .. 'f' => crate::char::code(c) - crate::char::code('a') + 10,
+          'A' .. 'F' => crate::char::code(c) - crate::char::code('A') + 10,
+          _ => -1,
+          }
         ;
         let /*RT-TODO rec*/ go i acc =
-          if i >= crate::string::length digits { /*RT-TODO if-then*/ Some acc
-          } else { /*RT-TODO else*/
+          if i >= crate::string::length(digits) { Some(acc)
+          } else {
             let d = digit digits.[i] ;
-            if d < 0 || d >= radix || acc > 0xffffffffL { /*RT-TODO if-then*/ None
-            } else { /*RT-TODO else*/
+            if d < 0 || d >= radix || acc > 0xffffffffL { None
+            } else {
               go (i + 1)
-                (crate::int64::add (crate::int64::mul acc (crate::int64::of_int radix))
-                   (crate::int64::of_int d))
+                (crate::int64::add((crate::int64::mul(acc, (crate::int64::of_int(radix)))))
+                   (crate::int64::of_int(d)))
         ;
         go 0 0L
   ;
-  let count = crate::list::length parts ;
-  if count = 0 || count > 4 { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
-    match crate::list::map parse_part parts /*RT-TODO with*/
-    values if /*RT-TODO guard*/ crate::list::exists crate::option::is_none values => None
+  let count = crate::list::length(parts) ;
+  if count == 0 || count > 4 { None
+  } else {
+    match crate::list::map(parse_part, parts) {
+    values if crate::list::exists(crate)::option::is_none values => None,
+    }
     values: >
-        let values = crate::list::map crate::option::get values ;
+        let values = crate::list::map(crate)::option::get values ;
         let head, last =
-          match crate::list::rev values /*RT-TODO with*/
-          last /*RT-TODO cons*/ :: rest => (crate::list::rev rest, last)
-          Vec::new() => (Vec::new(), 0L)
+          match crate::list::rev(values) {
+          [last, rest @ ..] => (crate::list::rev(rest), last),
+          Vec::new() => (Vec::new(), 0L),
+          }
         ;
         let last_limit =
-          crate::int64::shift_left 1L (8 * (5 - count))
+          crate::int64::shift_left(1)L (8 * (5 - count))
         ;
         if
-          crate::list::exists (|value| value > 255L) head
+          crate::list::exists((|value| value > 255L), head)
           || last >= last_limit
-        { /*RT-TODO if-then*/ None
-        } else { /*RT-TODO else*/
+        { None
+        } else {
           let address =
             crate::list::fold_left
-              (|acc, value| crate::int64::add (crate::int64::shift_left acc 8) value)
+              (|acc, value| crate::int64::add((crate::int64::shift_left(acc, 8)), value))
               0L head
           ;
           let address =
             crate::int64::add
-              (crate::int64::shift_left address (8 * (4 - crate::list::length head)))
+              (crate::int64::shift_left(address, (8 * (4 - crate::list::length(head)))))
               last
           ;
           Some
-            (crate::printf::sprintf "{}.{}.{}.{}"
-               (crate::int64::shift_right_logical address 24)
-               (crate::int64::logand (crate::int64::shift_right_logical address 16) 255L)
-               (crate::int64::logand (crate::int64::shift_right_logical address 8) 255L)
-               (crate::int64::logand address 255L))
+            (crate::printf::sprintf("{}.{}.{}.{}")
+               (crate::int64::shift_right_logical(address, 24))
+               (crate::int64::logand((crate::int64::shift_right_logical(address, 16)), 255)L)
+               (crate::int64::logand((crate::int64::shift_right_logical(address, 8)), 255)L)
+               (crate::int64::logand(address, 255)L))
 }
 
 
+}}}}}}}}
 pub fn pair_ipv6<T0>(host: T0) {
   // host includes the brackets
-  let inner = crate::string::sub host 1 (crate::string::length host - 2) ;
+  let inner = crate::string::sub(host, 1, (crate::string::length(host) - 2)) ;
   let parse_piece piece =
-    if piece = "" || crate::string::length piece > 4 { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/ int_of_string_opt ("0x"  /*RT-TODO concat*/ +  piece)
+    if piece = "" || crate::string::length(piece) > 4 { None
+    } else { int_of_string_opt ("0x"  /*RT-TODO concat*/ +  piece)
   ;
   let parse_side side =
-    if side = "" { /*RT-TODO if-then*/ Some Vec::new()
-    } else { /*RT-TODO else*/
-      let pieces = crate::string::split_on_char ':' side ;
-      let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
-        Vec::new() => Some (crate::list::rev acc)
-        [ last ] if /*RT-TODO guard*/ crate::string::contains last '.' => (
-            match pair_ipv4 last /*RT-TODO with*/
-            None => None
-            Some dotted => (
+    if side = "" { Some Vec::new()
+    } else {
+      let pieces = crate::string::split_on_char(':', side) ;
+      let /*RT-TODO rec*/ go acc = match arg0 {
+        Vec::new() => Some(crate::list::rev(acc)),
+        [ last ] if crate::string::contains(last, '.') => (
+            match pair_ipv4 last {
+            None => None,
+            Some(dotted) => (
                 match
-                  crate::list::map int_of_string_opt (crate::string::split_on_char '.' dotted)
+                  crate::list::map(int_of_string_opt, (crate::string::split_on_char('.', dotted)))
                 /*RT-TODO with*/
-                [ Some a; Some b; Some c; Some d ] =>
+                [ Some(a), Some(b), Some(c), Some(d) ] =>
                     Some
-                      (crate::list::rev acc
-                      /*RT-TODO append*/ + [ (a << 8) | b; (c << 8) | d ])
-                _: > None))
-        piece /*RT-TODO cons*/ :: rest => (
-            match parse_piece piece /*RT-TODO with*/
-            Some value => go (value /*RT-TODO cons*/ :: acc) rest
-            None => None)
+                      (crate::list::rev(acc)
+                      /*RT-TODO append*/ + [ (a << 8) | b, (c << 8) | d ])
+                _ => None)),
+            }
+        [piece, rest @ ..] => (
+            match parse_piece piece {
+            Some(value) => go (value /*RT-TODO cons*/ :: acc) rest,
+            None => None),
+}}
       ;
       go Vec::new() pieces
   ;
   let pieces =
-    match crate::string::split_on_char ':' inner /*RT-TODO with*/
-    _: > (
+    match crate::string::split_on_char(':', inner) {
+    _ => (
         // split on the "::" compression, if any
         let /*RT-TODO rec*/ find i =
-          if i + 1 >= crate::string::length inner { /*RT-TODO if-then*/ None
-          } else { /*RT-TODO else*/ if inner.[i] = ':' && inner.[i + 1] = ':' { /*RT-TODO if-then*/ Some i
-          } else { /*RT-TODO else*/ find (i + 1)
+          if i + 1 >= crate::string::length(inner) { None
+          } else { if inner.[i] = ':' && inner.[i + 1] = ':' { Some(i)
+          } else { find (i + 1)
         ;
-        match find 0 /*RT-TODO with*/
+        match find 0 {
         None => (
-            match parse_side inner /*RT-TODO with*/
-            Some pieces if /*RT-TODO guard*/ crate::list::length pieces = 8 => Some pieces
-            _: > None)
-        Some at => (
-            let left = crate::string::sub inner 0 at ;
+            match parse_side inner {
+            Some(pieces) if crate::list::length(pieces) = 8 => Some(pieces),
+            _ => None),
+            },
+        Some(at) => (
+            let left = crate::string::sub(inner, 0, at) ;
             let right =
-              crate::string::sub inner (at + 2) (crate::string::length inner - at - 2)
+              crate::string::sub(inner, (at + 2), (crate::string::length(inner) - at - 2))
             ;
-            match (parse_side left, parse_side right) /*RT-TODO with*/
-            | Some left, Some right
-              if /*RT-TODO guard*/ crate::list::length left + crate::list::length right < 8 ->
+            match (parse_side left, parse_side right) {
+            | Some(left), Some(right)
+              if /*RT-TODO guard*/ crate::list::length(left) + crate::list::length(right) < 8 ->
                 Some
                   (left
                   /*RT-TODO append*/ + crate::list::init
-                      (8 - crate::list::length left - crate::list::length right)
+                      (8 - crate::list::length(left) - crate::list::length(right))
                       (|_| 0)
                   /*RT-TODO append*/ + right)
-            _: > None))
+            _ => None)),
+            },
+        },
+    }
   ;
-  match pieces /*RT-TODO with*/
-  None => None
-  Some pieces =>
-      let pieces = crate::array::of_list pieces ;
+  match pieces {
+  None => None,
+  Some(pieces) =>
+      let pieces = crate::array::of_list(pieces) ;
       // longest run of zero pieces, at least two, first wins
       let best_start = (-1) and best_len = 1 ;
       let i = 0 ;
       while i < 8 { /*RT-TODO do*/
-        if pieces.(i) = 0 { /*RT-TODO if-then*/ {
+        if pieces.(i) == 0 { {
           let start = i ;
           while i < 8 && pieces.(i) = 0 { /*RT-TODO do*/
             i += 1
           };
-          if i - start > best_len { /*RT-TODO if-then*/ {
-            best_start:  start;
+          if i - start > best_len { {
+            best_start:  start,
             best_len:  i - start
-          }
-        }
-        } else { /*RT-TODO else*/ i += 1
+}}
+        } else { i += 1
       };
       let hex first last =
-        crate::list::init (last - first) (|i|
-            crate::printf::sprintf "{}" pieces.(first + i))
-        |> crate::string::concat ":"
+        crate::list::init((last - first), (|i|)
+            crate::printf::sprintf("{}", pieces).(first + i))
+        |> crate::string::concat(":")
       ;
       Some
-        (if best_start < 0 { /*RT-TODO if-then*/ "["  /*RT-TODO concat*/ +  hex 0 8  /*RT-TODO concat*/ +  "]"
-         } else { /*RT-TODO else*/
+        (if best_start < 0 { "["  /*RT-TODO concat*/ +  hex 0 8  /*RT-TODO concat*/ +  "]"
+         } else {
            "["  /*RT-TODO concat*/ +  hex 0 best_start  /*RT-TODO concat*/ +  "::"
             /*RT-TODO concat*/ +  hex (best_start + best_len) 8
-            /*RT-TODO concat*/ +  "]")
-}
+            /*RT-TODO concat*/ +  "]"),
+}}
 
 
+}}}}}}}
 pub fn pair_normalize_host<T0>(host: T0) {
   if
-    crate::string::length host >= 2
+    crate::string::length(host) >= 2
     && host.[0] = '['
-    && host.[crate::string::length host - 1] = ']'
-  { /*RT-TODO if-then*/
-    crate::option::value (pair_ipv6 host)
-      /*RT-TODO label*/ default: (crate::string::lowercase_ascii host)
-  } else { /*RT-TODO else*/
+    && host.[crate::string::length(host) - 1] = ']'
+  {
+    crate::option::value((pair_ipv6 host))
+      , (crate::string::lowercase_ascii(host))
+  } else {
     let decoded =
-      let buffer = crate::buffer::create (crate::string::length host) ;
+      let buffer = crate::buffer::create((crate::string::length(host))) ;
       let /*RT-TODO rec*/ go i =
-        if i >= crate::string::length host { /*RT-TODO if-then*/ Some (crate::buffer::contents buffer)
-        } else { /*RT-TODO else*/ if host.[i] = '%' && i + 2 < crate::string::length host { /*RT-TODO if-then*/
-          match int_of_string_opt ("0x"  /*RT-TODO concat*/ +  crate::string::sub host (i + 1) 2) /*RT-TODO with*/
-          | Some byte
+        if i >= crate::string::length(host) { Some(crate::buffer::contents(buffer))
+        } else { if host.[i] = '%' && i + 2 < crate::string::length(host) {
+          match int_of_string_opt ("0x"  /*RT-TODO concat*/ +  crate::string::sub(host, (i + 1), 2)) {
+          | Some(byte)
             if /*RT-TODO guard*/ byte > 0x20 && byte < 0x7f
-                 && !(crate::string::contains "#/:<>?@[\\]^|" (crate::char::chr byte)) ->
-              crate::buffer::add_char buffer (crate::char::chr byte);
+                 && !(crate::string::contains("#/:<>?@[\\]^|", (crate::char::chr(byte)))) ->
+              crate::buffer::add_char(buffer, (crate::char::chr(byte)));
               go (i + 3)
-          _: > None
-        } else { /*RT-TODO else*/ {
-          crate::buffer::add_char buffer host.[i];
+          _ => None,
+          }
+        } else { {
+          crate::buffer::add_char(buffer, host).[i];
           go (i + 1)
         }
       ;
       go 0
     ;
     let host =
-      crate::string::lowercase_ascii (crate::option::value decoded /*RT-TODO label*/ default: host)
+      crate::string::lowercase_ascii((crate::option::value(decoded) , host))
     ;
-    crate::option::value (pair_ipv4 host) /*RT-TODO label*/ default: host
+    crate::option::value((pair_ipv4 host)) , host
 }
 
 
+}}}
 pub fn pair_link<T0, T1>(code: T0, url: T1) {
   let start, authority = url_authority url ;
-  if start = 0 { /*RT-TODO if-then*/ authority  /*RT-TODO concat*/ +  "/auth/connect/"  /*RT-TODO concat*/ +  code
-  } else { /*RT-TODO else*/
+  if start == 0 { authority  /*RT-TODO concat*/ +  "/auth/connect/"  /*RT-TODO concat*/ +  code
+  } else {
     let scheme =
-      crate::string::lowercase_ascii (crate::string::sub url 0 (start - 3))
+      crate::string::lowercase_ascii((crate::string::sub(url, 0, (start - 3))))
     ;
     let userinfo, hostport =
-      match crate::string::rindex_opt authority '@' /*RT-TODO with*/
-      Some index =>
-          ( crate::string::sub authority 0 (index + 1),
-            crate::string::sub authority (index + 1)
-              (crate::string::length authority - index - 1) )
-      None => ("", authority)
+      match crate::string::rindex_opt(authority, '@') {
+      Some(index) =>
+          ( crate::string::sub(authority, 0, (index + 1)),
+            crate::string::sub(authority, (index + 1))
+              (crate::string::length(authority) - index - 1) ),
+      None => ("", authority),
+      }
     ;
     let host, port =
-      if crate::string::length hostport > 0 && hostport.[0] = '[' { /*RT-TODO if-then*/
-        match crate::string::index_opt hostport ']' /*RT-TODO with*/
-        Some index =>
-            ( crate::string::sub hostport 0 (index + 1),
-              crate::string::sub hostport (index + 1)
-                (crate::string::length hostport - index - 1) )
-        None => (hostport, "")
-      } else { /*RT-TODO else*/
-        match crate::string::index_opt hostport ':' /*RT-TODO with*/
-        Some index =>
-            ( crate::string::sub hostport 0 index,
-              crate::string::sub hostport index (crate::string::length hostport - index) )
-        None => (hostport, "")
+      if crate::string::length(hostport) > 0 && hostport.[0] = '[' {
+        match crate::string::index_opt(hostport, ']') {
+        Some(index) =>
+            ( crate::string::sub(hostport, 0, (index + 1)),
+              crate::string::sub(hostport, (index + 1))
+                (crate::string::length(hostport) - index - 1) ),
+        None => (hostport, ""),
+        }
+      } else {
+        match crate::string::index_opt(hostport, ':') {
+        Some(index) =>
+            ( crate::string::sub(hostport, 0, index),
+              crate::string::sub(hostport, index, (crate::string::length(hostport) - index)) ),
+        None => (hostport, ""),
+        }
     ;
     let port =
-      if port = "" || port = ":" { /*RT-TODO if-then*/ ""
-      } else { /*RT-TODO else*/
-        let digits = crate::string::sub port 1 (crate::string::length port - 1) ;
-        match int_of_string_opt digits /*RT-TODO with*/
-        | Some value
+      if port = "" || port = ":" { ""
+      } else {
+        let digits = crate::string::sub(port, 1, (crate::string::length(port) - 1)) ;
+        match int_of_string_opt digits {
+        | Some(value)
           if /*RT-TODO guard*/ crate::string::for_all
                  (|c| c >= '0' && c <= '9')
                  digits ->
             let default =
-              match scheme /*RT-TODO with*/
-              "http" | "ws" => Some 80
-              "https" | "wss" => Some 443
-              "ftp" => Some 21
-              _: > None
+              match scheme {
+              "http" | "ws" => Some 80,
+              "https" | "wss" => Some 443,
+              "ftp" => Some 21,
+              _ => None,
+              }
             ;
-            if default = Some value { /*RT-TODO if-then*/ ""
-            } else { /*RT-TODO else*/ ":"  /*RT-TODO concat*/ +  string_of_int value
-        _: > port
+            if default == Some value { ""
+            } else { ":"  /*RT-TODO concat*/ +  string_of_int value
+        _ => port,
+        }
     ;
     scheme  /*RT-TODO concat*/ +  "://"  /*RT-TODO concat*/ +  userinfo  /*RT-TODO concat*/ +  pair_normalize_host host  /*RT-TODO concat*/ +  port
      /*RT-TODO concat*/ +  "/auth/connect/"  /*RT-TODO concat*/ +  code
 }
 
 
+}}}}
 pub fn url_hostname<T0>(url: T0) {
   let _, authority = url_authority url ;
   let hostport =
-    match crate::string::rindex_opt authority '@' /*RT-TODO with*/
-    Some index =>
-        crate::string::sub authority (index + 1) (crate::string::length authority - index - 1)
-    None => authority
+    match crate::string::rindex_opt(authority, '@') {
+    Some(index) =>
+        crate::string::sub(authority, (index + 1), (crate::string::length(authority) - index - 1)),
+    None => authority,
+    }
   ;
-  if crate::string::length hostport > 0 && hostport.[0] = '[' { /*RT-TODO if-then*/
-    match crate::string::index_opt hostport ']' /*RT-TODO with*/
-    Some index => crate::string::sub hostport 0 (index + 1)
-    None => hostport
-  } else { /*RT-TODO else*/
-    match crate::string::index_opt hostport ':' /*RT-TODO with*/
-    Some index => crate::string::sub hostport 0 index
-    None => hostport
+  if crate::string::length(hostport) > 0 && hostport.[0] = '[' {
+    match crate::string::index_opt(hostport, ']') {
+    Some(index) => crate::string::sub(hostport, 0, (index + 1)),
+    None => hostport,
+    }
+  } else {
+    match crate::string::index_opt(hostport, ':') {
+    Some(index) => crate::string::sub(hostport, 0, index),
+    None => hostport,
+}}
+
+
 }
-
-
 pub fn pair_info_of<T0, T1, T2>(urls: T0, code: T1, expires_in: T2) {
-  let links = crate::list::map (pair_link code) urls ;
+  let links = crate::list::map((pair_link code), urls) ;
   let localhost =
-    match urls /*RT-TODO with*/
-    Vec::new() => None
-    first /*RT-TODO cons*/ :: _ =>
+    match urls {
+    Vec::new() => None,
+    [first, _ @ ..] =>
         // local.hostname = "localhost": only the host inside the
 // authority changes, userinfo and port survive
         let start, authority = url_authority first ;
         let userinfo, hostport =
-          match crate::string::rindex_opt authority '@' /*RT-TODO with*/
-          Some index =>
-              ( crate::string::sub authority 0 (index + 1),
-                crate::string::sub authority (index + 1)
-                  (crate::string::length authority - index - 1) )
-          None => ("", authority)
+          match crate::string::rindex_opt(authority, '@') {
+          Some(index) =>
+              ( crate::string::sub(authority, 0, (index + 1)),
+                crate::string::sub(authority, (index + 1))
+                  (crate::string::length(authority) - index - 1) ),
+          None => ("", authority),
+          }
         ;
         let hostname = url_hostname first ;
         let port =
-          crate::string::sub hostport (crate::string::length hostname)
-            (crate::string::length hostport - crate::string::length hostname)
+          crate::string::sub(hostport, (crate::string::length(hostname)))
+            (crate::string::length(hostport) - crate::string::length(hostname))
         ;
         let replaced =
-          crate::string::sub first 0 start  /*RT-TODO concat*/ +  userinfo  /*RT-TODO concat*/ +  "localhost"  /*RT-TODO concat*/ +  port
+          crate::string::sub(first, 0, start)  /*RT-TODO concat*/ +  userinfo  /*RT-TODO concat*/ +  "localhost"  /*RT-TODO concat*/ +  port
         ;
-        Some (pair_link code replaced)
+        Some(pair_link code replaced),
+    }
   ;
   {
     links;
     localhost;
-    minutes:  int_of_float (crate::float::round (float_of_int expires_in / 60.0));
+    minutes:  int_of_float (crate::float::round((float_of_int expires_in / 60.0)));
     loopback: 
       crate::list::exists
         (|url|
           crate::list::mem
             (pair_normalize_host (url_hostname url))
-            [ "localhost"; "127.0.0.1"; "[::1]" ])
+            [ "localhost", "127.0.0.1", "[::1]" ])
         urls;
-  }
-}
+}}
 
 
 pub fn pair_lines<T0>(width: T0) {
- match /*RT-TODO function*/
-  Pair_loading => [ pair_loading ]
-  Pair_failed message => [ pair_error_title; message; pair_error_hint ]
+ match arg0 {
+  Pair_loading => [ pair_loading ],
+  Pair_failed message => [ pair_error_title, message, pair_error_hint ],
   Pair_loaded info =>
       let intro =
         wrap_words width
@@ -339,28 +362,31 @@ pub fn pair_lines<T0>(width: T0) {
              info.minutes)
       ;
       let device =
-        match info.localhost /*RT-TODO with*/
-        Some url => [ ""; "This device"; url ]
-        None => Vec::new()
+        match info.localhost {
+        Some(url) => [ "", "This device", url ],
+        None => Vec::new(),
+        }
       ;
       let links = "" /*RT-TODO cons*/ :: "Links" /*RT-TODO cons*/ :: info.links ;
       let hint =
-        if info.loopback { /*RT-TODO if-then*/ "" /*RT-TODO cons*/ :: wrap_words width pair_loopback_hint } else { /*RT-TODO else*/ Vec::new()
+        if info.loopback { "" /*RT-TODO cons*/ :: wrap_words width pair_loopback_hint } else { Vec::new()
       ;
       let qr =
-        match info.links /*RT-TODO with*/
-        Vec::new() => Vec::new()
-        first /*RT-TODO cons*/ :: _ =>
-            "" /*RT-TODO cons*/ :: crate::string::split_on_char '\n'
-                    (crate::qr::render_unicode_compact /*RT-TODO label*/ border: 1 first)
+        match info.links {
+        Vec::new() => Vec::new(),
+        [first, _ @ ..] =>
+            "" /*RT-TODO cons*/ :: crate::string::split_on_char('\n')
+                    (crate::qr::render_unicode_compact , 1 first),
+        }
       ;
-      intro /*RT-TODO append*/ + device /*RT-TODO append*/ + links /*RT-TODO append*/ + hint /*RT-TODO append*/ + qr
+      intro /*RT-TODO append*/ + device /*RT-TODO append*/ + links /*RT-TODO append*/ + hint /*RT-TODO append*/ + qr,
+}}
+
+
 }
-
-
 pub fn pair_panel<T0, T1, T2, T3>(theme: T0, color_enabled: T1, width: T2, load: T3) {
-  crate::tui_dialogs::make_panel ?theme ?color_enabled /*RT-TODO label*/ title: pair_title
-    /*RT-TODO label*/ size: crate::tui_dialog::large (pair_lines /*RT-TODO label*/ width: (max 1 (width - 8)) load)
+  crate::tui_dialogs::make_panel ?theme ?color_enabled , pair_title
+    , crate::tui_dialog::large((pair_lines , (max 1 (width - 8)) load))
 
 // ---------- DialogUpdate ----------
 }
@@ -380,41 +406,41 @@ pub enum UpdateState {
 }
 
 
-pub fn update_title() {
- match /*RT-TODO function*/
-  Update_installing _ => "Updating OpenCode"
+pub fn update_title<T0>(arg0: T0) { match arg0 {
+  Update_installing _ => "Updating OpenCode",
   Update_available | Update_available_version _ | Update_failed _ =>
-      "Update available"
-  _: > (crate::i18n::tr "Update")
+      "Update available",
+  _ => (crate::i18n::tr("Update")),
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn update_lines() {
- match /*RT-TODO function*/
-  Update_checking => [ "Checking for updates…" ]
+pub fn update_lines<T0>(arg0: T0) { match arg0 {
+  Update_checking => [ "Checking for updates…" ],
   Update_available | Update_available_version _ =>
       [
-        "An update is available. After installing, you'll be prompted to restart OpenCode.";
-      ]
-  Update_installing version => [ "Installing OpenCode "  /*RT-TODO concat*/ +  version  /*RT-TODO concat*/ +  "…" ]
+        "An update is available. After installing, you'll be prompted to restart OpenCode.",
+      ],
+  Update_installing version => [ "Installing OpenCode "  /*RT-TODO concat*/ +  version  /*RT-TODO concat*/ +  "…" ],
   Update_installed | Update_installed_version _ =>
       [
-        "Update successful! Restart closes OpenCode, then run opencode to use the new version.";
-      ]
-  Update_current => [ "OpenCode is already up to date." ]
-  Update_unavailable message => [ message ]
+        "Update successful! Restart closes OpenCode, then run opencode to use the new version.",
+      ],
+  Update_current => [ "OpenCode is already up to date." ],
+  Update_unavailable message => [ message ],
   Update_failed message | Update_check_failed message => [ message ]
 
 // buttons(): installing none; Skip always, then Update/Restart
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn update_buttons() {
- match /*RT-TODO function*/
-  Update_installing _ => Vec::new()
-  Update_available | Update_available_version _ => [ "Skip"; (crate::i18n::tr "Update") ]
-  Update_installed | Update_installed_version _ => [ "Skip"; "Restart" ]
-  _: > [ "Skip" ]
+pub fn update_buttons<T0>(arg0: T0) { match arg0 {
+  Update_installing _ => Vec::new(),
+  Update_available | Update_available_version _ => [ "Skip", (crate::i18n::tr("Update")) ],
+  Update_installed | Update_installed_version _ => [ "Skip", "Restart" ],
+  _ => [ "Skip" ],
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -427,18 +453,18 @@ pub enum UpdateAction {
 
 
 pub fn update_confirm<T0, T1>(state: T0, active: T1) {
-  match (state, active) /*RT-TODO with*/
-  Update_installing _, _ => Update_none
-  _, 0 => Update_skip
-  (Update_available | Update_available_version _), 1 => Update_install
-  (Update_installed | Update_installed_version _), 1 => Update_restart
-  _: > Update_none
-}
+  match (state, active) {
+  Update_installing _, _ => Update_none,
+  _, 0 => Update_skip,
+  (Update_available | Update_available_version _), 1 => Update_install,
+  (Update_installed | Update_installed_version _), 1 => Update_restart,
+  _ => Update_none,
+}}
 
 
 pub fn update_move<T0, T1, T2>(state: T0, active: T1, step: T2) {
-  let count = crate::list::length (update_buttons state) ;
-  if count = 0 { /*RT-TODO if-then*/ active } else { /*RT-TODO else*/ (active + step + count) % count
+  let count = crate::list::length((update_buttons state)) ;
+  if count == 0 { active } else { (active + step + count) % count
 
 // dialogs/update.rs draw(): every redraw builds a fresh button
 // row starting on its last button, so a state change under the
@@ -449,14 +475,15 @@ pub fn update_move<T0, T1, T2>(state: T0, active: T1, step: T2) {
 }
 
 
+}
 pub fn update_active_initial<T0>(state: T0) {
-  max 0 (crate::list::length (update_buttons state) - 1)
+  max 0 (crate::list::length((update_buttons state)) - 1)
 }
 
 
 pub fn update_active_on_change<T0, T1, T2>(old_state: T0, new_state: T1, active: T2) {
-  if old_state = new_state { /*RT-TODO if-then*/ active
-  } else { /*RT-TODO else*/ update_active_initial new_state
+  if old_state == new_state { active
+  } else { update_active_initial new_state
 
 // routes/home.tsx UpdateNotification state from the update
 // check: available/installed with version; remote flag is set
@@ -464,25 +491,26 @@ pub fn update_active_on_change<T0, T1, T2>(old_state: T0, new_state: T1, active:
 }
 
 
-pub fn update_notification_of_state<T0>(arg0: T0 /*RT-TODO pattern ?(remote = false)*/) {
- match /*RT-TODO function*/
-  Update_available_version version =>
-      Some { crate::tui_feature::kind = `Available; version; remote }
-  Update_installed_version version =>
-      Some { crate::tui_feature::kind = `Installed; version; remote }
-  _: > None
 }
+pub fn update_notification_of_state<T0>(arg0: T0 /*RT-TODO pattern ?(remote = false)*/) {
+ match arg0 {
+  Update_available_version version =>
+      Some { crate::tui_feature::kind = Available; version; remote },
+  Update_installed_version version =>
+      Some { crate::tui_feature::kind = Installed; version; remote },
+  _ => None,
+}}
 
 
 pub fn update_panel<T0, T1, T2, T3>(theme: T0, color_enabled: T1, active: T2, state: T3) {
   let buttons =
     update_buttons state
-    |> crate::list::mapi (|i, label|
-           if i = active { /*RT-TODO if-then*/ "["  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  "]" } else { /*RT-TODO else*/ label)
+    |> crate::list::mapi((|i, label|)
+           if i == active { "["  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  "]" } else { label)
   ;
-  crate::tui_dialogs::make_panel ?theme ?color_enabled /*RT-TODO label*/ title: (update_title state)
+  crate::tui_dialogs::make_panel ?theme ?color_enabled , (update_title state)
     (update_lines state
-    /*RT-TODO append*/ + (if buttons = Vec::new() { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ ""; crate::string::concat "  " buttons ]))
+    /*RT-TODO append*/ + (if buttons = Vec::new() { Vec::new() } else { [ "", crate::string::concat("  ", buttons) ]))
 
 // ---------- context/update-notification.tsx ----------
 
@@ -493,39 +521,40 @@ pub fn update_panel<T0, T1, T2, T3>(theme: T0, color_enabled: T1, active: T2, st
 }
 
 
+}}
 pub struct UpdateNotice {
-    pub notice_kind: [ `Available | `Installed ],
+    pub notice_kind: [ Available | Installed ],
     pub notice_version: String,
-    pub notice_source: [ `Client | `Server ],
+    pub notice_source: [ Client | Server ],
     pub notice_remote: bool,
 }
 
 
 pub struct UpdateNotificationState {
-    pub notification: Option<update_notice>,
+    pub notification: Option<UpdateNotice>,
     pub versions: Vec<String>,
     pub epilogue_version: Option<String>,
 }
 
 
 pub fn update_notification_empty() {
-  { notification:  None; versions:  Vec::new(); epilogue_version:  None }
+  { notification:  None, versions:  Vec::new(), epilogue_version:  None }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn update_versions_of_json<T0>(json: T0) {
-  match crate::json::find "versions" json /*RT-TODO with*/
-  Some (crate::json::array items) =>
+  match crate::json::find("versions", json) {
+  Some(crate::json::array(items)) =>
       crate::list::filter_map
-        (match /*RT-TODO function*/ crate::json::string version -> Some version | _ -> None)
-        items
-  _: > Vec::new()
-}
+        (match /*RT-TODO function*/ crate::json::string(version) -> Some version | _ -> None)
+        items,
+  _ => Vec::new(),
+}}
 
 
 pub fn update_versions_to_json<T0>(versions: T0) {
   crate::json::object
-    [ ("versions", crate::json::array (crate::list::map (|v| crate::json::string v) versions)) ]
+    [ ("versions", crate::json::array((crate::list::map((|v| crate::json::string(v)), versions)))) ]
 
 // notify(): installed (unless remote server) arms the epilogue
 // even when the notice itself was already dismissed; a notice
@@ -536,102 +565,111 @@ pub fn update_versions_to_json<T0>(versions: T0) {
 
 
 pub fn update_notify<T0, T1, T2>(has_updater: T0, state: T1, notice: T2) {
-  if !has_updater { /*RT-TODO if-then*/ state
-  } else { /*RT-TODO else*/
+  if !has_updater { state
+  } else {
     let state =
       if
-        notice.notice_kind = `Installed
-        && !(notice.notice_source = `Server && notice.notice_remote)
-      { /*RT-TODO if-then*/ { state /*RT-TODO with*/ epilogue_version = Some notice.notice_version }
-      } else { /*RT-TODO else*/ state
+        notice.notice_kind = Installed
+        && !(notice.notice_source = Server && notice.notice_remote)
+      { { epilogue_version: Some(notice.notice_version), ..state }
+      } else { state
     ;
     let source =
-      match notice.notice_source /*RT-TODO with*/ `Client -> "client" | `Server -> "server"
+      match notice.notice_source /*RT-TODO with*/ Client -> "client" | Server -> "server"
     ;
     if
-      crate::list::mem (source  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  notice.notice_version) state.versions
-      || (notice.notice_source = `Client
-         && crate::list::mem notice.notice_version state.versions)
-    { /*RT-TODO if-then*/ state
-    } else { /*RT-TODO else*/
-      match state.notification /*RT-TODO with*/
-      | Some current
-        if /*RT-TODO guard*/ notice.notice_source = `Server
-             && current.notice_source = `Client ->
+      crate::list::mem((source  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  notice.notice_version), state.versions)
+      || (notice.notice_source = Client
+         && crate::list::mem(notice.notice_version, state.versions))
+    { state
+    } else {
+      match state.notification {
+      | Some(current)
+        if /*RT-TODO guard*/ notice.notice_source = Server
+             && current.notice_source = Client ->
           state
-      _: > { state /*RT-TODO with*/ notification = Some notice }
+      _ => { notification: Some(notice), ..state }
 
 // dismiss(): only interactions with the automatic notification
 // update its history; history keeps the last 100 entries.
-}
+}}
 
 
+}}}
 pub fn update_dismiss<T0>(state: T0) {
-  match state.notification /*RT-TODO with*/
-  None => state
-  Some current =>
+  match state.notification {
+  None => state,
+  Some(current) =>
       let source =
-        match current.notice_source /*RT-TODO with*/
-        `Client => "client"
-        `Server => "server"
+        match current.notice_source {
+        Client => "client",
+        Server => "server",
+        }
       ;
       let versions = state.versions /*RT-TODO append*/ + [ source  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  current.notice_version ] ;
       let versions =
-        let excess = crate::list::length versions - 100 ;
-        if excess <= 0 { /*RT-TODO if-then*/ versions
-        } else { /*RT-TODO else*/ crate::list::filteri (|i, _| i >= excess) versions
+        let excess = crate::list::length(versions) - 100 ;
+        if excess <= 0 { versions
+        } else { crate::list::filteri((|i, _| i >= excess), versions)
       ;
-      { state /*RT-TODO with*/ notification = None; versions }
+      { notification: None; versions, ..state }
 
 // open(origin): from the notification, a remote server notice
 // does not open the dialog; a known notice re-seeds the dialog
 // state unless an install of it is running/finished; check runs
 // only when state is undefined/failed. Returns
 // (dialog_state, run_check) or None when it does not open.
+}}
+
+
 }
-
-
 pub fn update_open<T0, T1, T2, T3>(has_updater: T0, origin: T1, state: T2, dialog_state: T3) {
-  if !has_updater { /*RT-TODO if-then*/ None
-  } else { /*RT-TODO else*/
+  if !has_updater { None
+  } else {
     let known =
-      match state.notification /*RT-TODO with*/
-      | Some notice
-        if /*RT-TODO guard*/ notice.notice_source = `Client || !notice.notice_remote ->
-          Some notice
-      _: > None
+      match state.notification {
+      | Some(notice)
+        if /*RT-TODO guard*/ notice.notice_source = Client || !notice.notice_remote ->
+          Some(notice)
+      _ => None,
+      }
     ;
-    if origin = `Notification && known = None { /*RT-TODO if-then*/ None
-    } else { /*RT-TODO else*/
+    if origin == Notification && known == None { None
+    } else {
       let dialog_state =
-        match known /*RT-TODO with*/
-        Some notice => (
-            match dialog_state /*RT-TODO with*/
-            Update_installing _ => dialog_state
+        match known {
+        Some(notice) => (
+            match dialog_state {
+            Update_installing _ => dialog_state,
+            }
             | Update_installed_version version
               if /*RT-TODO guard*/ version = notice.notice_version ->
                 dialog_state
-            _: > (
-                match notice.notice_kind /*RT-TODO with*/
-                `Available => Update_available_version notice.notice_version
-                `Installed => Update_installed_version notice.notice_version))
-        None => dialog_state
+            _ => (
+                match notice.notice_kind {
+                Available => Update_available_version notice.notice_version,
+                Installed => Update_installed_version notice.notice_version)),
+                },
+        None => dialog_state,
+        }
       ;
       let run_check =
-        match dialog_state /*RT-TODO with*/
-        Update_checking | Update_failed _ | Update_check_failed _ => true
-        _: > false
+        match dialog_state {
+        Update_checking | Update_failed _ | Update_check_failed _ => true,
+        _ => false,
+        }
       ;
-      Some (dialog_state, run_check)
+      Some((dialog_state, run_check))
 
 // install()/check()/restart() state transitions
 }
 
 
-pub fn update_install_start() {
- match /*RT-TODO function*/
-  Update_available_version version => Some (Update_installing version)
-  _: > None
+}}
+pub fn update_install_start<T0>(arg0: T0) { match arg0 {
+  Update_available_version version => Some(Update_installing version),
+  _ => None,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
@@ -651,61 +689,62 @@ pub fn update_install_failed<T0>(message: T0) {
 
 pub fn update_check_settled<T0, T1>(state: T0, result: T1) {
   let state =
-    match state /*RT-TODO with*/ Update_installing _ -> Update_current | state -> state
+    match state { Update_installing _ => Update_current, state => state }
   ;
-  match result /*RT-TODO with*/
-  `Unavailable message => (Update_unavailable message, Some message, None)
-  `Notice notice =>
+  match result {
+  Unavailable message => (Update_unavailable message, Some(message), None),
+  Notice notice =>
       let epilogue =
-        if notice.notice_kind = `Installed { /*RT-TODO if-then*/ Some notice.notice_version
-        } else { /*RT-TODO else*/ None
+        if notice.notice_kind == Installed { Some(notice.notice_version)
+        } else { None
       ;
       let dialog =
-        match notice.notice_kind /*RT-TODO with*/
-        `Available => Update_available_version notice.notice_version
-        `Installed => Update_installed_version notice.notice_version
+        match notice.notice_kind {
+        Available => Update_available_version notice.notice_version,
+        Installed => Update_installed_version notice.notice_version,
+        }
       ;
-      (dialog, None, epilogue)
-  `None => (state, None, None)
+      (dialog, None, epilogue),
+  None => (state, None, None),
+}}
+
+
 }
-
-
-pub fn update_restart() {
- match /*RT-TODO function*/
-  Update_installed | Update_installed_version _ => true
-  _: > false
+pub fn update_restart<T0>(arg0: T0) { match arg0 {
+  Update_installed | Update_installed_version _ => true,
+  _ => false
 
 // ---------- app.tsx terminal title + util/renderer.ts ----------
 
 // util/session-title-fallback.ts isFallbackTitle: no title, or
 // exactly "New|Child session - <ISO8601 UTC with millis>". A user
 // title merely starting with that prefix is a real title.
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn is_fallback_title() {
- match /*RT-TODO function*/
-  None => true
-  Some title =>
+pub fn is_fallback_title<T0>(arg0: T0) { match arg0 {
+  None => true,
+  Some(title) =>
       let stamp =
-        if crate::string::starts_with /*RT-TODO label*/ prefix: "New session - " title { /*RT-TODO if-then*/
-          Some (crate::string::sub title 14 (crate::string::length title - 14))
-        } else { /*RT-TODO else*/ if crate::string::starts_with /*RT-TODO label*/ prefix: "Child session - " title { /*RT-TODO if-then*/
-          Some (crate::string::sub title 16 (crate::string::length title - 16))
-        } else { /*RT-TODO else*/ None
+        if crate::string::starts_with , "New session - " title {
+          Some(crate::string::sub(title, 14, (crate::string::length(title) - 14)))
+        } else { if crate::string::starts_with , "Child session - " title {
+          Some(crate::string::sub(title, 16, (crate::string::length(title) - 16)))
+        } else { None
       ;
-      (match stamp /*RT-TODO with*/
-       None => false
-       Some stamp =>
+      (match stamp {
+       None => false,
+       Some(stamp) =>
            let shape = "dddd-dd-ddTdd:dd:dd.dddZ" ;
-           crate::string::length stamp = crate::string::length shape
+           crate::string::length(stamp) = crate::string::length(shape)
            &&
            let /*RT-TODO rec*/ go i =
-             i:  crate::string::length shape
+             i:  crate::string::length(shape)
              ||
              let expected = shape.[i] and actual = stamp.[i] ;
-             (if expected = 'd' { /*RT-TODO if-then*/ actual >= '0' && actual <= '9'
-              } else { /*RT-TODO else*/ actual = expected)
+             (if expected = 'd' { actual >= '0' && actual <= '9'
+              } else { actual = expected)
              && go (i + 1)
            ;
            go 0)
@@ -714,67 +753,73 @@ pub fn is_fallback_title() {
 // "OpenCode"; a titled session and a plugin route read
 // "OC | <title>", the session title cut at 40 UTF-16 units
 // (slice(0, 37) + "…" past that). An empty title is no title
-// (!title in the original).
+// (not title in the original).
+      },
+ }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn window_title() {
- match /*RT-TODO function*/
-  `Home => "OpenCode"
-  `Plugin name => "OC | "  /*RT-TODO concat*/ +  name
-  `Session title => (
-      match title /*RT-TODO with*/
-      None | Some "" => "OpenCode"
-      Some title if /*RT-TODO guard*/ is_fallback_title (Some title) => "OpenCode"
-      Some title =>
-          let codepoints = crate::fuzzy::codepoints title ;
-          let units cp = if cp > 0xFFFF { /*RT-TODO if-then*/ 2 } else { /*RT-TODO else*/ 1 ;
+}}}
+pub fn window_title<T0>(arg0: T0) { match arg0 {
+  Home => "OpenCode",
+  Plugin name => "OC | "  /*RT-TODO concat*/ +  name,
+  Session title => (
+      match title {
+      None | Some "" => "OpenCode",
+      Some(title) if is_fallback_title (Some(title)) => "OpenCode",
+      Some(title) =>
+          let codepoints = crate::fuzzy::codepoints(title) ;
+          let units = |cp| if cp > 0xFFFF { 2 } else { 1 ;
           let total =
-            crate::list::fold_left (|acc, cp| acc + units cp) 0 codepoints
+            crate::list::fold_left((|acc, cp| acc + units cp), 0, codepoints)
           ;
-          if total <= 40 { /*RT-TODO if-then*/ "OC | "  /*RT-TODO concat*/ +  title
-          } else { /*RT-TODO else*/
-            let buffer = crate::buffer::create 64 ;
-            let /*RT-TODO rec*/ take used = match /*RT-TODO function*/
-              Vec::new() => ()
-              cp /*RT-TODO cons*/ :: rest =>
-                  if used + units cp <= 37 { /*RT-TODO if-then*/ {
-                    crate::fuzzy::encode_cp buffer cp;
+          if total <= 40 { "OC | "  /*RT-TODO concat*/ +  title
+          } else {
+            let buffer = crate::buffer::create(64) ;
+            let /*RT-TODO rec*/ take used = match arg0 {
+              Vec::new() => (),
+              [cp, rest @ ..] =>
+                  if used + units cp <= 37 { {
+                    crate::fuzzy::encode_cp(buffer, cp);
                     take (used + units cp) rest
-                  }
+                  },
+            }
             ;
             take 0 codepoints;
-            "OC | "  /*RT-TODO concat*/ +  crate::buffer::contents buffer  /*RT-TODO concat*/ +  "…")
+            "OC | "  /*RT-TODO concat*/ +  crate::buffer::contents(buffer)  /*RT-TODO concat*/ +  "…")
 
 // util/renderer.ts setTerminalTitle: each run of C0/C1 controls
 // collapses to one space, so a title with a newline cannot break
 // the escape sequence. OpenTUI sends ESC ] 0 ; <title> BEL and
 // takes at most 4091 title bytes (its 4096-byte sequence cap),
 // cut on a character boundary.
+}}
 } // RT-TODO: value binding, call-site shape
 
 
+}}}
 pub fn terminal_title_text<T0>(title: T0) {
-  let buffer = crate::buffer::create (crate::string::length title) ;
+  let buffer = crate::buffer::create((crate::string::length(title))) ;
   let control = false ;
   crate::list::iter
     (|cp|
       let is_control = cp <= 0x1F || (cp >= 0x7F && cp <= 0x9F) ;
-      if is_control && !control { /*RT-TODO if-then*/ crate::buffer::add_char buffer ' ';
-      if !is_control { /*RT-TODO if-then*/ crate::fuzzy::encode_cp buffer cp;
+      if is_control && !control { crate::buffer::add_char(buffer, ' ');
+      if !is_control { crate::fuzzy::encode_cp(buffer, cp);
       control:  is_control)
-    (crate::fuzzy::codepoints title);
-  let text = crate::buffer::contents buffer ;
-  if crate::string::length text <= 4091 { /*RT-TODO if-then*/ text
-  } else { /*RT-TODO else*/
+    (crate::fuzzy::codepoints(title));
+  let text = crate::buffer::contents(buffer) ;
+  if crate::string::length(text) <= 4091 { text
+  } else {
     let /*RT-TODO rec*/ boundary i =
-      if i = 0 || crate::char::code text.[i] & 0xC0 != 0x80 { /*RT-TODO if-then*/ i
-      } else { /*RT-TODO else*/ boundary (i - 1)
+      if i == 0 || crate::char::code(text).[i] & 0xC0 != 0x80 { i
+      } else { boundary (i - 1)
     ;
-    crate::string::sub text 0 (boundary 4091)
+    crate::string::sub(text, 0, (boundary 4091))
 }
 
 
+}}}}
 pub fn terminal_title_escape<T0>(title: T0) {
   "\x1b]0;"  /*RT-TODO concat*/ +  terminal_title_text title  /*RT-TODO concat*/ +  "\x07"
 
@@ -793,31 +838,32 @@ pub enum ConnectionStatus {
 }
 
 
-pub fn reconnect_grace_ms() {
- match /*RT-TODO function*/
-  Connected => None
-  Reconnecting_status => Some 1000
-  Connecting => Some 5000
+pub fn reconnect_grace_ms<T0>(arg0: T0) { match arg0 {
+  Connected => None,
+  Reconnecting_status => Some 1000,
+  Connecting => Some 5000,
+ }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn reconnecting_visible<T0, T1, T2>(status: T0, since_ms: T1, now_ms: T2) {
-  match reconnect_grace_ms status /*RT-TODO with*/
-  None => false
-  Some grace => now_ms - since_ms >= float_of_int grace
-}
+  match reconnect_grace_ms status {
+  None => false,
+  Some(grace) => now_ms - since_ms >= float_of_int grace,
+}}
 
 
 pub fn reconnecting_lines<T0>(managed: T0) {
-  if managed { /*RT-TODO if-then*/
-    [ "Restarting service…"; "Your session will resume automatically." ]
-  } else { /*RT-TODO else*/
-    [ "Connection lost…"; "Reconnecting to the server automatically." ]
+  if managed {
+    [ "Restarting service…", "Your session will resume automatically." ]
+  } else {
+    [ "Connection lost…", "Reconnecting to the server automatically." ]
 
-// Centered 48-wide (max 90%) box over a dimmed screen.
+// Centered 48-wide (max 90%) box_ over a dimmed screen.
 }
 
 
+}
 pub fn reconnecting_box_width<T0>(width: T0) {
  min 48 (width * 90 / 100)
 
@@ -837,47 +883,50 @@ pub struct StartupLoading {
 
 
 pub fn startup_loading_empty() {
-  { startup_show:  false; startup_stamp_ms:  0.0; startup_wait_since_ms:  None }
+  { startup_show:  false, startup_stamp_ms:  0.0, startup_wait_since_ms:  None }
 } // RT-TODO: value binding, call-site shape
 
 
 pub fn startup_loading_step<T0, T1, T2>(state: T0, ready: T1, now_ms: T2) {
-  if ready { /*RT-TODO if-then*/
-    if !state.startup_show { /*RT-TODO if-then*/
-      { state /*RT-TODO with*/ startup_wait_since_ms = None }
-    } else { /*RT-TODO else*/ if now_ms - state.startup_stamp_ms >= 3000.0 { /*RT-TODO if-then*/
-      { startup_loading_empty /*RT-TODO with*/ startup_stamp_ms = state.startup_stamp_ms }
-    } else { /*RT-TODO else*/ { state /*RT-TODO with*/ startup_wait_since_ms = None }
-  } else { /*RT-TODO else*/ if state.startup_show { /*RT-TODO if-then*/ state
-  } else { /*RT-TODO else*/
-    match state.startup_wait_since_ms /*RT-TODO with*/
-    None => { state /*RT-TODO with*/ startup_wait_since_ms = Some now_ms }
-    Some since =>
-        if now_ms - since >= 500.0 { /*RT-TODO if-then*/
+  if ready {
+    if !state.startup_show {
+      { startup_wait_since_ms: None, ..state }
+    } else { if now_ms - state.startup_stamp_ms >= 3000.0 {
+      { startup_stamp_ms: state.startup_stamp_ms, ..startup_loading_empty }
+    } else { { startup_wait_since_ms: None, ..state }
+  } else { if state.startup_show { state
+  } else {
+    match state.startup_wait_since_ms {
+    None => { startup_wait_since_ms: Some(now_ms), ..state },
+    Some(since) =>
+        if now_ms - since >= 500.0 {
           {
-            startup_show:  true;
-            startup_stamp_ms:  now_ms;
-            startup_wait_since_ms:  None;
+            startup_show:  true,
+            startup_stamp_ms:  now_ms,
+            startup_wait_since_ms:  None,
           }
-        } else { /*RT-TODO else*/ state
-}
+        } else { state,
+}}
 
 
+}}}}}
 pub fn startup_loading_text<T0, T1>(ready: T0, label: T1) {
-  if ready { /*RT-TODO if-then*/ "Finishing startup…"
-  } else { /*RT-TODO else*/ crate::option::value label /*RT-TODO label*/ default: "Loading plugins…"
+  if ready { "Finishing startup…"
+  } else { crate::option::value(label) , "Loading plugins…"
 
 // app.tsx label: plugins ready but session resolving
 }
 
 
+}
 pub fn startup_loading_label<T0>(plugins_ready: T0) {
-  if plugins_ready { /*RT-TODO if-then*/ "Loading session…" } else { /*RT-TODO else*/ "Loading plugins…"
+  if plugins_ready { "Loading session…" } else { "Loading plugins…"
 
 // ---------- component/migration-overlay.tsx ----------
 }
 
 
+}
 pub struct MigrationProgress {
     pub migration_label: String,
     pub migration_numerator: Option<i64>,
@@ -894,44 +943,48 @@ pub enum MigrationStatus {
 
 
 pub fn migration_status_of_json<T0>(json: T0) {
-  match crate::json::find "status" json /*RT-TODO with*/
-  Some (crate::json::string "running") =>
+  match crate::json::find("status", json) {
+  Some(crate::json::string("running")) =>
       let progress =
-        match crate::json::find "progress" json /*RT-TODO with*/
-        Some (crate::json::object _ as value) => value
-        _: > crate::json::object Vec::new()
+        match crate::json::find("progress", json) {
+        Some(crate::json::object(_) as value) => value,
+        _ => crate::json::object Vec::new(),
+        }
       ;
       let int_field name =
-        match crate::json::find name progress /*RT-TODO with*/
-        Some (crate::json::number raw) => int_of_string_opt raw
-        _: > None
+        match crate::json::find(name, progress) {
+        Some(crate::json::number(raw)) => int_of_string_opt raw,
+        _ => None,
+        }
       ;
       Migration_running
         {
           migration_label: 
-            (match crate::json::find "label" progress /*RT-TODO with*/
-             Some (crate::json::string label) => label
-             _: > "");
+            (match crate::json::find("label", progress) {
+             Some(crate::json::string(label)) => label,
+             _ => "");
+            }
           migration_numerator:  int_field "numerator";
           migration_denominator:  int_field "denominator";
-        }
-  Some (crate::json::string "completed") => Migration_completed
-  Some (crate::json::string "error") =>
+        },
+  Some(crate::json::string("completed")) => Migration_completed,
+  Some(crate::json::string("error")) =>
       Migration_error
-        (match crate::json::find "error" json /*RT-TODO with*/
-         Some (crate::json::string error) => error
-         _: > "")
-  _: > Migration_required
+        (match crate::json::find("error", json) {
+         Some(crate::json::string(error)) => error,
+         _ => ""),
+        },
+  _ => Migration_required
 
 // count(): " n" / " n/d" suffix
-}
+}}
 
 
 pub fn migration_count<T0>(progress: T0) {
-  match (progress.migration_numerator, progress.migration_denominator) /*RT-TODO with*/
-  None, _ => ""
-  Some numerator, None => " "  /*RT-TODO concat*/ +  string_of_int numerator
-  Some numerator, Some denominator =>
-      " "  /*RT-TODO concat*/ +  string_of_int numerator  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  string_of_int denominator
-}
+  match (progress.migration_numerator, progress.migration_denominator) {
+  None, _ => "",
+  Some(numerator), None => " "  /*RT-TODO concat*/ +  string_of_int numerator,
+  (Some(numerator), Some(denominator)) =>
+      " "  /*RT-TODO concat*/ +  string_of_int numerator  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  string_of_int denominator,
+}}
 

@@ -9,10 +9,11 @@
 
 /* Debug timing (OPENCODE_DEBUG_TIMING=<file>): append one line per
    measured section; off unless the env names a file. */
-pub fn timing_log(label: _, started: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn timing_log(label: RtAny, started: RtAny) {
   match sys::getenv_opt "OPENCODE_DEBUG_TIMING" {
   None => ()
-  Some path => 
+  Some(path) => 
       (/*RT-TODO: try*/
          let mut oc = 
            open_out_gen [ Open_append; Open_creat; Open_text ] 0o644 path
@@ -28,49 +29,60 @@ pub fn timing_log(label: _, started: _) {
    is a list with that many lines, whose non-tail-recursive
    List.map in the render chain overflowed the stack on open.
    2000x1000 is far past any physical display. */
-}
-pub fn clamp_terminal_size(width: _, height: _) {
+
+
+}}}
+pub fn clamp_terminal_size(width: RtAny, height: RtAny) {
   (max 1 (min 2000 width), max 1 (min 1000 height))
 
 /* Tail-recursive List.map for frame-sized lists. */
+
 }
-pub fn map_tail(f: _, xs: _) {
-  let go = |acc| { match __arg { // RT-TODO: function };
+pub fn map_tail(f: RtAny, xs: RtAny) {
+  pub fn go(acc: RtAny) { match __arg { // RT-TODO: function };
     [] => list::rev acc
-    | x /*RT-TODO: cons ::*/ , rest => go (f x /*RT-TODO: cons ::*/ , acc) rest
+    | x /*RT-TODO: cons ::*/ , rest => go (f x /*RT-TODO: cons ::*/ , Acc) rest
   go [] xs
 
-}
-pub fn take_tail(n: _, xs: _) {
-  let go = |acc, n| { match __arg { // RT-TODO: function };
+
+
+}}}
+pub fn take_tail(n: RtAny, xs: RtAny) {
+  pub fn go(acc: RtAny, n: RtAny) { match __arg { // RT-TODO: function };
     [] => list::rev acc
     _ if n <= 0 => list::rev acc
-    | x /*RT-TODO: cons ::*/ , rest => go (x /*RT-TODO: cons ::*/ , acc) (n - 1) rest
+    | x /*RT-TODO: cons ::*/ , rest => go (x /*RT-TODO: cons ::*/ , Acc) (n - 1) rest
   go [] n xs
 
-}
-pub fn starts_with(prefix: _, s: _) {
+
+
+}}}
+pub fn starts_with(prefix: RtAny, s: RtAny) {
   String::length s >= String::length prefix
   && String::sub s 0 (String::length prefix) = prefix
 
+
 }
-pub fn ends_with(suffix: _, s: _) {
+pub fn ends_with(suffix: RtAny, s: RtAny) {
   String::length s >= String::length suffix
   && String::sub s (String::length s - String::length suffix)
        (String::length suffix)
      = suffix
 
+
 }
-pub fn contains_sub(haystack: _, needle: _) {
-  let mut h = String::length haystack and n = String::length needle;
-  let go = |i| {  };
+pub fn contains_sub(haystack: RtAny, needle: RtAny) {
+  let h = String::length haystack and n = String::length needle;
+  pub fn go(i: RtAny) {  };
     if i + n > h { false
     } else { if String::sub haystack i n = needle { true
     } else { go (i + 1)
   n = 0 || go 0
 
-}
-pub fn replace_all(pattern: _, with_: _, s: _) {
+
+
+}}}
+pub fn replace_all(pattern: RtAny, with_: RtAny, s: RtAny) {
   if pattern = "" { s
   } else {
     let mut buf = buffer::create (String::length s);
@@ -80,11 +92,11 @@ pub fn replace_all(pattern: _, with_: _, s: _) {
         i + String::length pattern <= String::length s
         && String::sub s i (String::length pattern) = pattern
       { {
-        buffer::add_string buf with_;
+        buffer::add_string buf with_,
         go (i + String::length pattern)
-}
+
       } else { {
-        buffer::add_char buf s[i];
+        buffer::add_char buf s[i],
         go (i + 1)
       }
     go 0;
@@ -101,11 +113,13 @@ pub fn replace_all(pattern: _, with_: _, s: _) {
    width truncation into Notty.I.string, which raises
    "malformed UTF-8" and kills the TUI. JS strings cannot hold
    half a character, so replacement is the original's shape. */
-pub fn decode(s: _, i: _) {
-  let mut n = String::length s;
-  let byte = |j| { u8::code s[j] in };
-  let cont = |j| { j < n && byte j >= 0x80 && byte j < 0xC0 in };
-  let mut c = byte i;
+
+}}}}}
+pub fn decode(s: RtAny, i: RtAny) {
+  let n = String::length s;
+  pub fn byte(j: RtAny) { u8::code s[j] }
+  pub fn cont(j: RtAny) { j < n && byte j >= 0x80 && byte j < 0xC0 }
+  let c = byte i;
   if c < 0x80 { (c, 1)
   } else { if c >= 0xC2 && c < 0xE0 && cont (i + 1) {
     (((c & 0x1F) << 6) | (byte (i + 1) & 0x3F), 2)
@@ -135,7 +149,9 @@ pub fn decode(s: _, i: _) {
       4 )
   } else { (0xFFFD, 1)
 
-}
+
+
+}}}}}}}
 pub fn replacement() {
     "\239\191\189" /* U+FFFD */
 
@@ -143,11 +159,12 @@ pub fn replacement() {
    sequence (lead byte plus only valid continuations, cut off by
    end of string)? Streaming renders drop it instead of flashing
    U+FFFD for a character whose remaining bytes arrive next frame. */
+
 }
-pub fn truncated_tail(s: _, i: _) {
-  let mut n = String::length s;
-  let mut c = u8::code s[i];
-  let mut need = 
+pub fn truncated_tail(s: RtAny, i: RtAny) {
+  let n = String::length s;
+  let c = u8::code s[i];
+  let mut need =
     if c >= 0xC2 && c < 0xE0 { 2
     } else { if c >= 0xE0 && c < 0xF0 { 3
     } else { if c >= 0xF0 && c <= 0xF4 { 4
@@ -172,24 +189,27 @@ pub fn truncated_tail(s: _, i: _) {
 
 /* Well-formed copy of [s]: invalid bytes become U+FFFD (one per
    byte, TextDecoder shape), a truncated tail sequence is dropped. */
-}
-pub fn utf8_sanitize(s: _) {
+
+
+
+}}}}}}
+pub fn utf8_sanitize(s: RtAny) {
   let mut n = String::length s;
   let mut buf = buffer::create n;
   let go = |i| {  };
     if i < n { {
-      let cp = |__arg0, step| { decode s i in };
+      let cp = |__arg0, step| { decode s i }
       if cp = 0xFFFD && step = 1 && u8::code s[i] >= 0x80 { {
         if truncated_tail s i {
           /* drop the whole partial character, continuations too */
           go n
         } else { {
-          buffer::add_string buf replacement;
+          buffer::add_string buf replacement,
           go (i + 1)
-}
+
       }
       } else { {
-        buffer::add_substring buf s i step;
+        buffer::add_substring buf s i step,
         go (i + step)
       }
     }
@@ -199,77 +219,88 @@ pub fn utf8_sanitize(s: _) {
 /* First [count] code points (JS slice semantics for BMP text);
    never cuts a multi-byte character. Invalid bytes count as one
    U+FFFD each and are replaced in the output. */
-pub fn utf8_prefix(s: _, count: _) {
+
+}}}}}
+pub fn utf8_prefix(s: RtAny, count: RtAny) {
   if count <= 0 { ""
   } else {
     let mut n = String::length s;
     let mut buf = buffer::create (min n (count * 2));
     let go = |i, kept| {  };
       if i < n && kept < count { {
-        let cp = |__arg0, step| { decode s i in };
+        let cp = |__arg0, step| { decode s i }
         if cp = 0xFFFD && step = 1 && u8::code s[i] >= 0x80 {
           buffer::add_string buf replacement
         } else { buffer::add_substring buf s i step;
         go (i + step) (kept + 1)
-}
+
     go 0 0;
     buffer::contents buf
 
-pub fn utf8_length(s: _) {
+
+}}}}}
+pub fn utf8_length(s: RtAny) {
   let mut n = String::length s;
   let go = |i, count| {  };
     if i >= n { count
     } else {
-      let _ = |__arg0, step| { decode s i in };
+      let _ = |__arg0, step| { decode s i }
       go (i + step) (count + 1)
   go 0 0
 
 /* Longest well-formed prefix within [max] bytes (byte budgets:
    output caps); a character straddling the budget is dropped
    whole rather than cut. */
-}
-pub fn utf8_byte_prefix(s: _, max: _) {
+
+
+}}
+pub fn utf8_byte_prefix(s: RtAny, max: RtAny) {
   if max <= 0 { ""
   } else {
     let mut n = min (String::length s) max;
     let mut buf = buffer::create n;
     let go = |i| {  };
       if i < n { {
-        let cp = |__arg0, step| { decode s i in };
+        let cp = |__arg0, step| { decode s i }
         if i + step <= n { {
           if cp = 0xFFFD && step = 1 && u8::code s[i] >= 0x80 {
             buffer::add_string buf replacement
           } else { buffer::add_substring buf s i step;
           go (i + step)
-}
+
       }
     go 0;
     buffer::contents buf
 
-pub fn codepoints(s: _) {
+
+}}}}}}
+pub fn codepoints(s: RtAny) {
   let go = |i, acc| {  };
     if i >= String::length s { list::rev acc
     } else {
-      let cp = |__arg0, step| { decode s i in };
+      let cp = |__arg0, step| { decode s i }
       let mut text = 
         if cp = 0xFFFD && step = 1 && u8::code s[i] >= 0x80 {
           replacement
         } else { String::sub s i step
-      go (i + step) ((cp, text) /*RT-TODO: cons ::*/ , acc)
+      go (i + step) ((cp, Text) /*RT-TODO: cons ::*/ , Acc)
   go 0 []
 
 /* JS String.prototype.trim whitespace (the \s set plus U+FEFF);
    Fuzzy.trim_js is the same set, but Fuzzy builds on this module */
-}
-pub fn is_js_whitespace(cp: _) {
+
+
+}}}
+pub fn is_js_whitespace(cp: RtAny) {
   (cp >= 0x09 && cp <= 0x0D)
   || cp = 0x20 || cp = 0xA0 || cp = 0x1680
   || (cp >= 0x2000 && cp <= 0x200A)
   || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F
   || cp = 0x3000 || cp = 0xFEFF
 
+
 }
-pub fn trim_js(s: _) {
+pub fn trim_js(s: RtAny) {
   let mut drop = match __arg { // RT-TODO: function
     | (cp, _) /*RT-TODO: cons ::*/ , rest when is_js_whitespace cp => drop rest
     rest => rest
@@ -283,42 +314,46 @@ pub fn trim_js(s: _) {
    byte-preserving trim keep the semantics the parser had in
    tui_message (malformed bytes decode as themselves; trim_js
    above would rewrite invalid bytes to U+FFFD). */
-}
-pub fn lax_decode_cp(s: _, i: _) {
+
+
+}}
+pub fn lax_decode_cp(s: RtAny, i: RtAny) {
   let mut n = String::length s;
   let mut b0 = u8::code s[i];
-  let cont = |j| { j < n && u8::code s[j] & 0xc0 = 0x80 in };
+  let cont = |j| { j < n && u8::code s[j] & 0xc0 = 0x80 }
   if b0 < 0x80 { (b0, 1)
   } else { if b0 & 0xe0 = 0xc0 && cont (i + 1) {
     ((b0 & 0x1f) << 6 | (u8::code s[i + 1] & 0x3f), 2)
   } else { if b0 & 0xf0 = 0xe0 && cont (i + 1) && cont (i + 2) {
     ( (b0 & 0x0f) << 12
-      ((u8::code s[i + 1] & 0x3f) << 6)
+      (u8: :code s[i + 1] & 0x3f << 6)
       (u8::code s[i + 2] & 0x3f),
       3 )
   } else { if
     b0 & 0xf8 = 0xf0 && cont (i + 1) && cont (i + 2) && cont (i + 3)
   {
     ( (b0 & 0x07) << 18
-      ((u8::code s[i + 1] & 0x3f) << 12)
-      ((u8::code s[i + 2] & 0x3f) << 6)
+      (u8: :code s[i + 1] & 0x3f << 12)
+      (u8: :code s[i + 2] & 0x3f << 6)
       (u8::code s[i + 3] & 0x3f),
       4 )
   } else { (b0, 1)
 
-}
-pub fn js_trim_preserving(s: _) {
+
+
+}}}}}
+pub fn js_trim_preserving(s: RtAny) {
   let mut n = String::length s;
   let mut lo = ref 0;
   let mut continue = ref true;
   while *continue && *lo < n {
-    let cp = |__arg0, len| { lax_decode_cp s *lo in };
+    let cp = |__arg0, len| { lax_decode_cp s *lo }
     if is_js_whitespace cp { lo = *lo + len } else { continue = false
   };
   let mut hi = ref n;
   continue = true;
   while *continue && *hi > *lo {
-    let mut start = ref (*hi - 1);
+    let mut start = /*hi - 1);
     while *start > *lo && u8::code s[*start] & 0xc0 = 0x80 {
       start -= 1
     };
@@ -326,25 +361,24 @@ pub fn js_trim_preserving(s: _) {
     if *start + len = *hi && is_js_whitespace cp { hi = *start
     } else { continue = false
   };
-  if *lo = 0 && *hi = n { s } else { String::sub s *lo (*hi - *lo)
+  if *lo = 0 && *hi = n { s } else { String::sub s *lo /*hi - *lo)
 
 }
-pub struct HttpUrl {
-     url_head : String; url_rest : String }
+pub struct HttpUrl { pub url_head: String, pub url_rest: String  }
     
 }
-pub fn parse_http_url(value: _) {
+pub fn parse_http_url(value: RtAny) {
   let mut trimmed = js_trim_preserving value;
   let mut lower = String::lowercase_ascii trimmed;
   let mut scheme_len = 
     if String::length lower >= 8 && String::sub lower 0 8 = "https://"
-    { Some 8
+    { Some(8)
     } else { if String::length lower >= 7 && String::sub lower 0 7 = "http://"
-    { Some 7
+    { Some(7)
     } else { None
   match scheme_len {
   None => None
-  Some scheme_len => 
+  Some(scheme_len) => 
       let mut rest_all = 
         String::sub trimmed scheme_len (String::length trimmed - scheme_len)
       let mut authority_len = 
@@ -360,7 +394,7 @@ pub fn parse_http_url(value: _) {
         let mut authority = String::sub rest_all 0 authority_len;
         let mut host = 
           match String::rindex_opt authority b'@' {
-          Some at => 
+          Some(at) => 
               String::sub authority (at + 1)
                 (String::length authority - at - 1)
           None => authority
@@ -384,11 +418,11 @@ pub fn parse_http_url(value: _) {
           } else {
             match String::rindex_opt host b':' {
             None => true
-            Some colon => 
+            Some(colon) => 
                 /* a bare IPv6 literal has several colons and no
                    brackets: URL.parse rejects it as a host */
                 (match String::index_opt host b':' {
-                 Some first if first != colon => 
+                 Some(first) if first != colon => 
                      String::length host > 0 && host[0] = b'['
                      && check_port
                           (String::sub host (colon + 1)
@@ -407,11 +441,11 @@ pub fn parse_http_url(value: _) {
         let mut hostname = 
           if String::length host > 0 && host[0] = b'[' {
             match String::index_opt host b']' {
-            Some close => String::sub host 0 (close + 1)
+            Some(close) => String::sub host 0 (close + 1)
             None => host
           } else {
             match String::index_opt host b':' {
-            Some colon => String::sub host 0 colon
+            Some(colon) => String::sub host 0 colon
             None => host
         /* URL.parse host parsing for a domain: percent-decode
            first, so a decoded forbidden code point (%2f, %25,
@@ -450,7 +484,7 @@ pub fn parse_http_url(value: _) {
                     go (i + 3)
 }
                   } else { {
-                    buffer::add_char buf hostname[i];
+                    pub buffer: :add_char buf hostname[i],
                     go (i + 1)
                   }
               go 0;
@@ -479,7 +513,7 @@ pub fn parse_http_url(value: _) {
                  } else { if cp = 0x3002 || cp = 0xff0e || cp = 0xff61
                  { buffer::add_char normalized b'.'
                  } else {
-                   buffer::add_substring normalized decoded i len);
+                   pub buffer: :add_substring normalized decoded i len),
                 scan (i + len)
               }
             scan 0;
@@ -488,7 +522,7 @@ pub fn parse_http_url(value: _) {
               let mut parts = 
                 String::split_on_char b'.' (buffer::contents normalized)
               let drop_trailing = |parts| {  };
-                match list::rev parts {
+                Vec<match>::rev parts {
                 | "" /*RT-TODO: cons ::*/ , (_ /*RT-TODO: cons ::*/ , _ as rest) => list::rev rest
                 _ => parts
               /* WHATWG IPv4 number: 0x hex, a leading 0 octal,
@@ -508,7 +542,7 @@ pub fn parse_http_url(value: _) {
                     } else { if part[0] = b'0' {
                       (8, String::sub part 1 (String::length part - 1))
                     } else { (10, part)
-                  if rest = "" { Some 0i64
+                  if rest = "" { Some(0i64)
                   } else {
                     let digit = |c| {  };
                       if c >= b'0' && c <= b'9' { u8::code c - 48
@@ -518,7 +552,7 @@ pub fn parse_http_url(value: _) {
                         u8::code c - 55
                       } else { -1
                     let go = |i, acc| {  };
-                      if i >= String::length rest { Some acc
+                      if i >= String::length rest { Some(acc)
                       } else {
                         let mut value = digit rest[i];
                         if value < 0 || value >= radix { None
@@ -531,7 +565,7 @@ pub fn parse_http_url(value: _) {
                     go 0 0i64
               let mut checked = drop_trailing parts;
               let mut last = 
-                match list::rev checked {
+                Vec<match>::rev checked {
                 | last /*RT-TODO: cons ::*/ , _ => last
                 [] => ""
               let mut ends_in_number = 
@@ -541,16 +575,16 @@ pub fn parse_http_url(value: _) {
                      last)
                 || ipv4_number last != None
               if *ends_in_number { true
-              } else { if list::length checked > 4 { false
+              } else { Vec<if>::length checked > 4 { false
               } else {
                 let mut numbers = list::map ipv4_number checked;
-                if list::exists (|value| value = None) numbers
+                Vec<if>::exists (|value| value = None) numbers
                 { false
                 } else {
                   let mut values = 
                     list::map (option::value /*~*/default: 0i64) numbers
                   let mut limit = 
-                    match list::length values {
+                    Vec<match>::length values {
                     1 => 4294967296i64
                     2 => 16777216i64
                     3 => 65536i64
@@ -600,7 +634,7 @@ pub fn parse_http_url(value: _) {
                 if compress { count + 1 <= 7 } else { count + 1 = 8
               } else { if text[stop] != b':' { false
               } else { if stop + 1 < n && text[stop + 1] = b':' {
-                (*compress)
+                /*compress)
                 && (if stop + 2 = n { count + 1 <= 7
                     } else { pieces (stop + 2) (count + 1) true)
               } else { if stop + 1 = n { false
@@ -657,7 +691,7 @@ pub fn parse_http_url(value: _) {
         } else {
           let mut head = 
             match String::rindex_opt authority b'@' {
-            Some at => 
+            Some(at) => 
                 String::sub trimmed 0 scheme_len + "\u{2026}@"
                 + String::sub authority (at + 1)
                     (String::length authority - at - 1)
@@ -682,11 +716,11 @@ pub fn parse_http_url(value: _) {
    bisection: building the literal list on every call made
    [string_width] allocate hundreds of pairs per codepoint
    (54ms for one 257-byte line), which froze the TUI. */
-pub fn in_ranges(cp: _, ranges: _) {
+pub fn in_ranges(cp: RtAny, ranges: RtAny) {
   let mut lo = ref 0 and hi = ref (array::length ranges - 1);
   let mut found = ref false;
   while (!*found) && *lo <= *hi {
-    let mut mid = (*lo + *hi) / 2;
+    let mut mid = /*lo + *hi) / 2;
     let a = |__arg0, b| { ranges.(mid) in };
     if cp < a { hi = mid - 1
     } else { if cp > b { lo = mid + 1
@@ -948,3 +982,12 @@ pub fn extend_ranges() {
       (0x116B0, 0x116B5);
       (0x116B7, 0x116B7);
       (0x1171D, 0x1171F);
+
+}}}
+}}}
+}}}
+}}}
+}}};
+}}}
+}}}
+}}}

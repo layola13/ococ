@@ -1,443 +1,678 @@
-// Ported from lib/image_decode.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-/* Pure-OCaml image decoding fallback for terminal preview.
-   The pixel engine in Image_resize is ffmpeg; on machines without
-   ffmpeg (Cloud Shell minimal images, lite installs) preview used
-   to degrade to "No preview" even for PNG, the most common
-   attachment format. This module decodes PNG (zlib/inflate +
-   unfilter, color types 0/2/3/4/6, bit depths 1/2/4/8/16,
-   non-interlaced and Adam7) and BMP (24/32bpp uncompressed)
-   with no external dependency. JPEG/GIF/WebP still need ffmpeg;
-   callers surface that degradation explicitly. */
-
-// exception Bad: raise -> Err(String) per contract
-pub struct Bad;
+// Ported from lib/image_decode.ml (ococ 0.1.249).
+//
+// Pure-OCaml image decoding fallback for terminal preview.
+// The pixel engine in Image_resize is ffmpeg; on machines without
+// ffmpeg (Cloud Shell minimal images, lite installs) preview used
+// to degrade to "No preview" even for PNG, the most common
+// attachment format. This module decodes PNG (zlib/inflate +
+// unfilter, color types 0/2/3/4/6, bit depths 1/2/4/8/16,
+// non-interlaced and Adam7) and BMP (24/32bpp uncompressed)
+// with no external dependency. JPEG/GIF/WebP still need ffmpeg;
+// callers surface that degradation explicitly.
+//
+// OCaml `exception Bad` (and Invalid_argument from out-of-bounds
+// indexing) becomes Result<_, ()> here; decode_png/decode_bmp
+// catch it as None, exactly as the original try/with did.
+// OCaml string bytes become &[u8] in / Vec<u8> out.
 
 /* ---------- inflate (RFC 1951) ---------- */
 
+#[derive(Drop)]
 pub struct BitReader {
-    pub data: String,
-    pub pos: i64, // mutable
-    pub bit: i64, // mutable
+    pub data: Vec<u8>,
+    pub pos: usize,
+    pub bit: usize,
 }
-pub fn get_bit(br: _) {
-  if br.pos >= string_length br.data { raise Bad;
-  let byte = char_code br.data[br.pos] ;
-  let v = (byte >> br.bit) & 1 ;
-  br.bit = br.bit + 1;
-  if br.bit = 8 { {
-    br.bit = 0;
-    br.pos = br.pos + 1
-  };
-  v
+
+pub fn get_bit(br: &mut BitReader) -> Result<i64, ()> {
+    if br.pos >= br.data.len() {
+        return Err(());
+    }
+    let byte = br.data[br.pos] as i64;
+    let v = (byte >> br.bit) & 1;
+    br.bit += 1;
+    if br.bit == 8 {
+        br.bit = 0;
+        br.pos += 1;
+    }
+    Ok(v)
 }
-pub fn get_bits(br: _, n: _) {
-  let v = ref 0 ;
-  for i = 0 to n - 1 do
-    v = *v | (get_bit br << i)
-  done;
-  *v
+
+pub fn get_bits(br: &mut BitReader, n: i64) -> Result<i64, ()> {
+    let mut v: i64 = 0;
+    let mut i: i64 = 0;
+    while i < n {
+        v |= get_bit(br)? << i;
+        i += 1;
+    }
+    Ok(v)
 }
+
+#[derive(Drop)]
 pub struct Huffman {
     pub counts: Vec<i64>,
     pub symbols: Vec<i64>,
 }
-pub fn huffman_of_lengths(lengths: _) {
-  let counts = array_make 16 0 ;
-  array_iter (|l -> if l > 0 { counts.(l) <- counts.(l) + 1) lengths;
-  let offs = array_make 16 0 ;
-  for i = 1 to 14 do
-    offs.(i + 1) <- offs.(i) + counts.(i)
-  done;
-  let total = array_fold_left ( + ) 0 counts ;
-  let symbols = array_make total 0 ;
-  array_iteri
-    (|sym l ->
-      if l > 0 { {
-        symbols.(offs.(l)) <- sym;
-        offs.(l) <- offs.(l) + 1
-      })
-    lengths;
-  { counts; symbols }
-}
-pub fn huffman_decode(br: _, h: _) {
-  let code = ref 0 ;
-  let first = ref 0 ;
-  let index = ref 0 ;
-  let result = ref None ;
-  for len = 1 to 15 do
-    if *result = None { {
-      code = (*code << 1) | get_bit br;
-      let count = h.counts.(len) ;
-      if *code - *first < count {
-        result = Some h.symbols.(*index + (*code - *first))
-      } else { {
-        index = *index + count;
-        first: (*first + count) << 1
-      }
-    }
-  done;
-  match *result { /* RT-TODO: match arms close */ Some s -> s | None -> raise Bad
-}
-pub fn length_base() {
-  [| 3; 4; 5; 6; 7; 8; 9; 10; 11; 13; 15; 17; 19; 23; 27; 31; 35; 43; 51;
-     59; 67; 83; 99; 115; 131; 163; 195; 227; 258 |]
-}
-pub fn length_extra() {
-  [| 0; 0; 0; 0; 0; 0; 0; 0; 1; 1; 1; 1; 2; 2; 2; 2; 3; 3; 3; 3; 4; 4; 4;
-     4; 5; 5; 5; 5; 0 |]
-}
-pub fn dist_base() {
-  [| 1; 2; 3; 4; 5; 7; 9; 13; 17; 25; 33; 49; 65; 97; 129; 193; 257; 385;
-     513; 769; 1025; 1537; 2049; 3073; 4097; 6145; 8193; 12289; 16385;
-     24577 |]
-}
-pub fn dist_extra() {
-  [| 0; 0; 0; 0; 1; 1; 2; 2; 3; 3; 4; 4; 5; 5; 6; 6; 7; 7; 8; 8; 9; 9; 10;
-     10; 11; 11; 12; 12; 13; 13 |]
-}
-pub fn inflate(data: _, expected: _) /* RT-TODO: labelled/optional params */ {
-  let br = { data; pos: 0; bit: 0 } ;
-  let out = buffer_create (max 1024 expected) ;
-  let rec block () =
-    let bfinal = get_bits br 1 ;
-    let btype = get_bits br 2 ;
-    (match btype { /* RT-TODO: match arms close */
-     | 0 ->
-         /* stored */
-         if br.bit != 0 { {
-           br.bit = 0;
-           br.pos = br.pos + 1
-         };
-         if br.pos + 4 > string_length data { raise Bad;
-         let len =
-           char_code data[br.pos] | (char_code data[br.pos + 1] << 8)
-         ;
-         br.pos = br.pos + 4;
-         if br.pos + len > string_length data { raise Bad;
-         buffer_add_substring out data br.pos len;
-         br.pos = br.pos + len
-     | 1 | 2 ->
-         let lit, dist =
-           if btype = 1 { {
-             let lit_lengths = array_make 288 8 ;
-             for i = 144 to 255 do lit_lengths.(i) <- 9 done;
-             for i = 256 to 279 do lit_lengths.(i) <- 7 done;
-             (huffman_of_lengths lit_lengths,
-              huffman_of_lengths (array_make 30 5))
-           }
-           } else { {
-             let hlit = get_bits br 5 + 257 ;
-             let hdist = get_bits br 5 + 1 ;
-             let hclen = get_bits br 4 + 4 ;
-             let order =
-               [| 16; 17; 18; 0; 8; 7; 9; 6; 10; 5; 11; 4; 12; 3; 13; 2; 14;
-                  1; 15 |]
-             ;
-             let code_lengths = array_make 19 0 ;
-             for i = 0 to hclen - 1 do
-               code_lengths.(order.(i)) <- get_bits br 3
-             done;
-             let code_huff = huffman_of_lengths code_lengths ;
-             let lengths = array_make (hlit + hdist) 0 ;
-             let i = ref 0 ;
-             while *i < hlit + hdist do
-               let sym = huffman_decode br code_huff ;
-               if sym < 16 { {
-                 lengths.(*i) <- sym;
-                 incr i
-               }
-               } else { if sym = 16 { {
-                 if *i = 0 { raise Bad;
-                 let prev = lengths.(*i - 1) ;
-                 let repeat = 3 + get_bits br 2 ;
-                 for _ = 1 to repeat do
-                   if *i >= hlit + hdist { raise Bad;
-                   lengths.(*i) <- prev;
-                   incr i
-                 done
-               }
-               } else { if sym = 17 { {
-                 let repeat = 3 + get_bits br 3 ;
-                 i = *i + repeat;
-                 if *i > hlit + hdist { raise Bad
-               }
-               } else { {
-                 let repeat = 11 + get_bits br 7 ;
-                 i = *i + repeat;
-                 if *i > hlit + hdist { raise Bad
-               }
-             done;
-             ( huffman_of_lengths (array_sub lengths 0 hlit),
-               huffman_of_lengths (array_sub lengths hlit hdist) )
-           }
-         ;
-         let rec symbols () =
-           let sym = huffman_decode br lit ;
-           if sym < 256 { {
-             buffer_add_char out (char_chr sym);
-             symbols ()
-           }
-           } else { if sym = 256 { ()
-           } else { {
-             let idx = sym - 257 ;
-             if idx >= 29 { raise Bad;
-             let length =
-               length_base.(idx) + get_bits br length_extra.(idx)
-             ;
-             let dsym = huffman_decode br dist ;
-             if dsym >= 30 { raise Bad;
-             let distance =
-               dist_base.(dsym) + get_bits br dist_extra.(dsym)
-             ;
-             let start = buffer_length out - distance ;
-             if start < 0 { raise Bad;
-             for k = 0 to length - 1 do
-               buffer_add_char out (buffer_nth out (start + k))
-             done;
-             symbols ()
-           }
-         ;
-         symbols ()
-     | _ -> raise Bad);
-    if bfinal = 0 { block ()
-  ;
-  block ();
-  buffer_contents out
 
-/* zlib wrapper: 2 header bytes, deflate stream, adler32 tail. */
+pub fn huffman_of_lengths(lengths: &[i64]) -> Huffman {
+    let mut counts: Vec<i64> = vec![0; 16];
+    for l in lengths.iter() {
+        if *l > 0 {
+            counts[*l as usize] += 1;
+        }
+    }
+    let mut offs: Vec<i64> = vec![0; 16];
+    let mut i: usize = 1;
+    while i <= 14 {
+        offs[i + 1] = offs[i] + counts[i];
+        i += 1;
+    }
+    let mut total: i64 = 0;
+    for c in counts.iter() {
+        total += *c;
+    }
+    let mut symbols: Vec<i64> = vec![0; total as usize];
+    let mut sym: i64 = 0;
+    for l in lengths.iter() {
+        if *l > 0 {
+            symbols[offs[*l as usize] as usize] = sym;
+            offs[*l as usize] += 1;
+        }
+        sym += 1;
+    }
+    Huffman { counts, symbols }
 }
-pub fn unzlib(data: _, expected: _) /* RT-TODO: labelled/optional params */ {
-  if string_length data < 2 { raise Bad;
-  inflate (string_sub data 2 (string_length data - 2)) ~expected
+
+pub fn huffman_decode(br: &mut BitReader, h: &Huffman) -> Result<i64, ()> {
+    let mut code: i64 = 0;
+    let mut first: i64 = 0;
+    let mut index: i64 = 0;
+    let mut len: usize = 1;
+    while len <= 15 {
+        code = (code << 1) | get_bit(br)?;
+        let count = h.counts[len];
+        if code - first < count {
+            let at = (index + (code - first)) as usize;
+            if at >= h.symbols.len() {
+                return Err(());
+            }
+            return Ok(h.symbols[at]);
+        }
+        index += count;
+        first = (first + count) << 1;
+        len += 1;
+    }
+    Err(())
+}
+
+pub const LENGTH_BASE: [i64; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
+    67, 83, 99, 115, 131, 163, 195, 227, 258,
+];
+
+pub const LENGTH_EXTRA: [i64; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5,
+    5, 5, 5, 0,
+];
+
+pub const DIST_BASE: [i64; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513,
+    769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+
+pub const DIST_EXTRA: [i64; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
+    11, 11, 12, 12, 13, 13,
+];
+
+pub fn inflate(data: &[u8], expected: usize) -> Result<Vec<u8>, ()> {
+    let mut br = BitReader {
+        data: data.to_vec(),
+        pos: 0,
+        bit: 0,
+    };
+    let mut out: Vec<u8> = Vec::with_capacity(if expected > 1024 {
+        expected
+    } else {
+        1024
+    });
+    loop {
+        let bfinal = get_bits(&mut br, 1)?;
+        let btype = get_bits(&mut br, 2)?;
+        if btype == 0 {
+            // stored
+            if br.bit != 0 {
+                br.bit = 0;
+                br.pos += 1;
+            }
+            if br.pos + 4 > data.len() {
+                return Err(());
+            }
+            let len = (data[br.pos] as usize) | ((data[br.pos + 1] as usize) << 8);
+            br.pos += 4;
+            if br.pos + len > data.len() {
+                return Err(());
+            }
+            out.extend_from_slice(&data[br.pos..br.pos + len]);
+            br.pos += len;
+        } else if btype == 1 || btype == 2 {
+            let lit: Huffman;
+            let dist: Huffman;
+            if btype == 1 {
+                let mut lit_lengths: Vec<i64> = vec![8; 288];
+                let mut i: usize = 144;
+                while i <= 255 {
+                    lit_lengths[i] = 9;
+                    i += 1;
+                }
+                i = 256;
+                while i <= 279 {
+                    lit_lengths[i] = 7;
+                    i += 1;
+                }
+                lit = huffman_of_lengths(&lit_lengths);
+                dist = huffman_of_lengths(&vec![5; 30]);
+            } else {
+                let hlit = (get_bits(&mut br, 5)? + 257) as usize;
+                let hdist = (get_bits(&mut br, 5)? + 1) as usize;
+                let hclen = (get_bits(&mut br, 4)? + 4) as usize;
+                let order: [usize; 19] = [
+                    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14,
+                    1, 15,
+                ];
+                let mut code_lengths: Vec<i64> = vec![0; 19];
+                let mut i: usize = 0;
+                while i < hclen {
+                    code_lengths[order[i]] = get_bits(&mut br, 3)?;
+                    i += 1;
+                }
+                let code_huff = huffman_of_lengths(&code_lengths);
+                let mut lengths: Vec<i64> = vec![0; hlit + hdist];
+                let mut at: usize = 0;
+                while at < hlit + hdist {
+                    let sym = huffman_decode(&mut br, &code_huff)?;
+                    if sym < 16 {
+                        lengths[at] = sym;
+                        at += 1;
+                    } else if sym == 16 {
+                        if at == 0 {
+                            return Err(());
+                        }
+                        let prev = lengths[at - 1];
+                        let repeat = (3 + get_bits(&mut br, 2)?) as usize;
+                        let mut k: usize = 0;
+                        while k < repeat {
+                            if at >= hlit + hdist {
+                                return Err(());
+                            }
+                            lengths[at] = prev;
+                            at += 1;
+                            k += 1;
+                        }
+                    } else if sym == 17 {
+                        let repeat = (3 + get_bits(&mut br, 3)?) as usize;
+                        at += repeat;
+                        if at > hlit + hdist {
+                            return Err(());
+                        }
+                    } else {
+                        let repeat = (11 + get_bits(&mut br, 7)?) as usize;
+                        at += repeat;
+                        if at > hlit + hdist {
+                            return Err(());
+                        }
+                    }
+                }
+                lit = huffman_of_lengths(&lengths[0..hlit]);
+                dist = huffman_of_lengths(&lengths[hlit..hlit + hdist]);
+            }
+            loop {
+                let sym = huffman_decode(&mut br, &lit)?;
+                if sym < 256 {
+                    out.push(sym as u8);
+                } else if sym == 256 {
+                    break;
+                } else {
+                    let idx = sym - 257;
+                    if idx >= 29 {
+                        return Err(());
+                    }
+                    let length =
+                        LENGTH_BASE[idx as usize] + get_bits(&mut br, LENGTH_EXTRA[idx as usize])?;
+                    let dsym = huffman_decode(&mut br, &dist)?;
+                    if dsym >= 30 {
+                        return Err(());
+                    }
+                    let distance =
+                        DIST_BASE[dsym as usize] + get_bits(&mut br, DIST_EXTRA[dsym as usize])?;
+                    if distance < 0 || (distance as usize) > out.len() {
+                        return Err(());
+                    }
+                    let start = out.len() - distance as usize;
+                    let mut k: i64 = 0;
+                    while k < length {
+                        let byte = out[start + k as usize];
+                        out.push(byte);
+                        k += 1;
+                    }
+                }
+            }
+        } else {
+            return Err(());
+        }
+        if bfinal != 0 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+// zlib wrapper: 2 header bytes, deflate stream, adler32 tail.
+pub fn unzlib(data: &[u8], expected: usize) -> Result<Vec<u8>, ()> {
+    if data.len() < 2 {
+        return Err(());
+    }
+    inflate(&data[2..], expected)
+}
 
 /* ---------- PNG ---------- */
-}
-pub fn be32(s: _, i: _) {
-  (char_code s[i] << 24)
-  | (char_code s[i + 1] << 16)
-  | (char_code s[i + 2] << 8)
-  | char_code s[i + 3]
-}
-pub fn channels_of() {
-match _arg { /* RT-TODO: function arms/close */
-  | 0 -> 1
-  | 2 -> 3
-  | 3 -> 1
-  | 4 -> 2
-  | 6 -> 4
-  | _ -> raise Bad
-}
-pub fn paeth(a: _, b: _, c: _) {
-  let p = a + b - c ;
-  let pa = abs (p - a) and pb = abs (p - b) and pc = abs (p - c) ;
-  if pa <= pb && pa <= pc { a } else { if pb <= pc { b } else { c
 
-/* Unfilter one pass and expand samples to RGBA into [out] at the
-   pass pixel positions given by (x0,y0,dx,dy). */
-}
-pub fn png_pass(raw: _, offset: _, width: _, height: _, channels: _, depth: _, color_type: _, palette: _, trns: _, out: _, full_width: _, x0: _, y0: _, dx: _, dy: _) /* RT-TODO: labelled/optional params */ {
-  let bits_per_pixel = channels * depth ;
-  let row_bytes = (width * bits_per_pixel + 7) / 8 ;
-  let bpp = max 1 (bits_per_pixel / 8) ;
-  let prev = bytes_make row_bytes '\x00' ;
-  let pos = ref offset ;
-  let sample row x channel =
-    /* returns 8-bit sample */
-    if depth = 8 { char_code (bytes_get row ((x * channels) + channel))
-    } else { if depth = 16 {
-      char_code (bytes_get row (((x * channels) + channel) * 2))
-    } else { {
-      /* sub-byte: only single channel */
-      let bit_index = x * depth ;
-      let byte = char_code (bytes_get row (bit_index / 8)) ;
-      let shift = 8 - depth - (bit_index % 8) ;
-      let mask = (1 << depth) - 1 ;
-      let v = (byte >> shift) & mask ;
-      v * 255 / mask
+pub fn be32(s: &[u8], i: usize) -> Result<i64, ()> {
+    if i + 4 > s.len() {
+        return Err(());
     }
-  ;
-  for py = 0 to height - 1 do
-    if *pos + 1 + row_bytes > string_length raw { raise Bad;
-    let filter = char_code raw[*pos] ;
-    let row = bytes_of_string (string_sub raw (*pos + 1) row_bytes) ;
-    pos = *pos + 1 + row_bytes;
-    for i = 0 to row_bytes - 1 do
-      let left = if i >= bpp { char_code (bytes_get row (i - bpp)) } else { 0 ;
-      let up = char_code (bytes_get prev i) ;
-      let up_left =
-        if i >= bpp { char_code (bytes_get prev (i - bpp)) } else { 0
-      ;
-      let v = char_code (bytes_get row i) ;
-      let recon =
-        match filter { /* RT-TODO: match arms close */
-        | 0 -> v
-        | 1 -> v + left
-        | 2 -> v + up
-        | 3 -> v + ((left + up) / 2)
-        | 4 -> v + paeth left up up_left
-        | _ -> raise Bad
-      ;
-      bytes_set row i (char_chr (recon & 0xff))
-    done;
-    bytes_blit row 0 prev 0 row_bytes;
-    let fy = y0 + (py * dy) ;
-    for px = 0 to width - 1 do
-      let fx = x0 + (px * dx) ;
-      let o = ((fy * full_width) + fx) * 4 ;
-      let r, g, b, a =
-        match color_type { /* RT-TODO: match arms close */
-        | 0 ->
-            let v = sample row px 0 ;
-            (v, v, v, 255)
-        | 4 ->
-            let v = sample row px 0 ;
-            (v, v, v, sample row px 1)
-        | 2 -> (sample row px 0, sample row px 1, sample row px 2, 255)
-        | 6 ->
-            (sample row px 0, sample row px 1, sample row px 2,
-             sample row px 3)
-        | 3 ->
-            let index =
-              if depth = 8 { char_code (bytes_get row px)
-              } else { {
-                let bit_index = px * depth ;
-                let byte = char_code (bytes_get row (bit_index / 8)) ;
-                let shift = 8 - depth - (bit_index % 8) ;
-                (byte >> shift) & ((1 << depth) - 1)
-              }
-            ;
-            if (index + 1) * 3 > string_length palette { raise Bad;
-            let alpha =
-              if index < string_length trns { char_code trns[index]
-              } else { 255
-            ;
-            ( char_code palette[index * 3],
-              char_code palette[(index * 3) + 1],
-              char_code palette[(index * 3) + 2],
-              alpha )
-        | _ -> raise Bad
-      ;
-      bytes_set out o (char_chr r);
-      bytes_set out (o + 1) (char_chr g);
-      bytes_set out (o + 2) (char_chr b);
-      bytes_set out (o + 3) (char_chr a)
-    done
-  done;
-  *pos
+    Ok(((s[i] as i64) << 24)
+        | ((s[i + 1] as i64) << 16)
+        | ((s[i + 2] as i64) << 8)
+        | (s[i + 3] as i64))
 }
-pub fn decode_png(bytes: _) {
-  /* RT-TODO: try -> Result match */ (
-    let n = string_length bytes ;
-    if n < 8 || string_sub bytes 0 8 != "\x89PNG\r\n\x1a\n" { raise Bad;
-    let width = ref 0 and height = ref 0 ;
-    let depth = ref 8 and color_type = ref 6 and interlace = ref 0 ;
-    let palette = ref "" and trns = ref "" ;
-    let idat = buffer_create 65536 ;
-    let pos = ref 8 ;
-    while *pos + 8 <= n do
-      let length = be32 bytes *pos ;
-      let kind = string_sub bytes (*pos + 4) 4 ;
-      let data_start = *pos + 8 ;
-      if data_start + length > n { raise Bad;
-      (match kind { /* RT-TODO: match arms close */
-       | "IHDR" ->
-           width = be32 bytes data_start;
-           height: be32 bytes (data_start + 4);
-           depth: char_code bytes[data_start + 8];
-           color_type: char_code bytes[data_start + 9];
-           interlace: char_code bytes[data_start + 12]
-       | "PLTE" -> palette = string_sub bytes data_start length
-       | "tRNS" -> trns = string_sub bytes data_start length
-       | "IDAT" -> buffer_add_substring idat bytes data_start length
-       | "IEND" -> pos = n
-       | _ -> ());
-      if kind != "IEND" { pos = data_start + length + 4
-    done;
-    if *width <= 0 || *height <= 0 || *width > 16384 || *height > 16384
-       || *width * *height > 64_000_000
-    { raise Bad;
-    let channels = channels_of *color_type ;
-    let out = bytes_make (*width * *height * 4) '\xff' ;
+
+pub fn channels_of(color_type: i64) -> Result<i64, ()> {
+    match color_type {
+        0 => Ok(1),
+        2 => Ok(3),
+        3 => Ok(1),
+        4 => Ok(2),
+        6 => Ok(4),
+        _ => Err(()),
+    }
+}
+
+pub fn paeth(a: i64, b: i64, c: i64) -> i64 {
+    let p = a + b - c;
+    let pa = (p - a).abs();
+    let pb = (p - b).abs();
+    let pc = (p - c).abs();
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+fn sample(row: &[u8], x: usize, channel: usize, channels: usize, depth: i64) -> Result<i64, ()> {
+    // returns 8-bit sample
+    if depth == 8 {
+        let at = x * channels + channel;
+        if at >= row.len() {
+            return Err(());
+        }
+        Ok(row[at] as i64)
+    } else if depth == 16 {
+        let at = (x * channels + channel) * 2;
+        if at >= row.len() {
+            return Err(());
+        }
+        Ok(row[at] as i64)
+    } else {
+        // sub-byte: only single channel
+        let bit_index = x * depth as usize;
+        if bit_index / 8 >= row.len() {
+            return Err(());
+        }
+        let byte = row[bit_index / 8] as i64;
+        let shift = 8 - depth - (bit_index % 8) as i64;
+        let mask = (1i64 << depth) - 1;
+        let v = (byte >> shift) & mask;
+        Ok(v * 255 / mask)
+    }
+}
+
+// Unfilter one pass and expand samples to RGBA into [out] at the
+// pass pixel positions given by (x0,y0,dx,dy).
+pub fn png_pass(
+    raw: &[u8],
+    offset: usize,
+    width: usize,
+    height: usize,
+    channels: i64,
+    depth: i64,
+    color_type: i64,
+    palette: &[u8],
+    trns: &[u8],
+    out: &mut Vec<u8>,
+    full_width: usize,
+    x0: usize,
+    y0: usize,
+    dx: usize,
+    dy: usize,
+) -> Result<usize, ()> {
+    let bits_per_pixel = channels * depth;
+    let row_bytes = ((width as i64 * bits_per_pixel + 7) / 8) as usize;
+    let bpp = if bits_per_pixel / 8 > 1 {
+        (bits_per_pixel / 8) as usize
+    } else {
+        1
+    };
+    let mut prev: Vec<u8> = vec![0; row_bytes];
+    let mut pos = offset;
+    let mut py: usize = 0;
+    while py < height {
+        if pos + 1 + row_bytes > raw.len() {
+            return Err(());
+        }
+        let filter = raw[pos] as i64;
+        let mut row: Vec<u8> = raw[pos + 1..pos + 1 + row_bytes].to_vec();
+        pos += 1 + row_bytes;
+        let mut i: usize = 0;
+        while i < row_bytes {
+            let left = if i >= bpp { row[i - bpp] as i64 } else { 0 };
+            let up = prev[i] as i64;
+            let up_left = if i >= bpp { prev[i - bpp] as i64 } else { 0 };
+            let v = row[i] as i64;
+            let recon = match filter {
+                0 => v,
+                1 => v + left,
+                2 => v + up,
+                3 => v + (left + up) / 2,
+                4 => v + paeth(left, up, up_left),
+                _ => return Err(()),
+            };
+            row[i] = (recon & 0xff) as u8;
+            i += 1;
+        }
+        prev.copy_from_slice(&row);
+        let fy = y0 + py * dy;
+        let mut px: usize = 0;
+        while px < width {
+            let fx = x0 + px * dx;
+            let o = (fy * full_width + fx) * 4;
+            if o + 4 > out.len() {
+                return Err(());
+            }
+            let ch = channels as usize;
+            let (r, g, b, a): (i64, i64, i64, i64) = match color_type {
+                0 => {
+                    let v = sample(&row, px, 0, ch, depth)?;
+                    (v, v, v, 255)
+                }
+                4 => {
+                    let v = sample(&row, px, 0, ch, depth)?;
+                    (v, v, v, sample(&row, px, 1, ch, depth)?)
+                }
+                2 => (
+                    sample(&row, px, 0, ch, depth)?,
+                    sample(&row, px, 1, ch, depth)?,
+                    sample(&row, px, 2, ch, depth)?,
+                    255,
+                ),
+                6 => (
+                    sample(&row, px, 0, ch, depth)?,
+                    sample(&row, px, 1, ch, depth)?,
+                    sample(&row, px, 2, ch, depth)?,
+                    sample(&row, px, 3, ch, depth)?,
+                ),
+                3 => {
+                    let index: usize = if depth == 8 {
+                        if px >= row.len() {
+                            return Err(());
+                        }
+                        row[px] as usize
+                    } else {
+                        let bit_index = px * depth as usize;
+                        if bit_index / 8 >= row.len() {
+                            return Err(());
+                        }
+                        let byte = row[bit_index / 8] as i64;
+                        let shift = 8 - depth - (bit_index % 8) as i64;
+                        ((byte >> shift) & ((1i64 << depth) - 1)) as usize
+                    };
+                    if (index + 1) * 3 > palette.len() {
+                        return Err(());
+                    }
+                    let alpha = if index < trns.len() {
+                        trns[index] as i64
+                    } else {
+                        255
+                    };
+                    (
+                        palette[index * 3] as i64,
+                        palette[index * 3 + 1] as i64,
+                        palette[index * 3 + 2] as i64,
+                        alpha,
+                    )
+                }
+                _ => return Err(()),
+            };
+            out[o] = r as u8;
+            out[o + 1] = g as u8;
+            out[o + 2] = b as u8;
+            out[o + 3] = a as u8;
+            px += 1;
+        }
+        py += 1;
+    }
+    Ok(pos)
+}
+
+fn decode_png_inner(bytes: &[u8]) -> Result<(i64, i64, Vec<u8>), ()> {
+    let n = bytes.len();
+    let signature: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+    if n < 8 || bytes[0..8] != signature {
+        return Err(());
+    }
+    let mut width: i64 = 0;
+    let mut height: i64 = 0;
+    let mut depth: i64 = 8;
+    let mut color_type: i64 = 6;
+    let mut interlace: i64 = 0;
+    let mut palette: Vec<u8> = Vec::new();
+    let mut trns: Vec<u8> = Vec::new();
+    let mut idat: Vec<u8> = Vec::with_capacity(65536);
+    let mut pos: usize = 8;
+    while pos + 8 <= n {
+        let length = be32(bytes, pos)? as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        if data_start + length > n {
+            return Err(());
+        }
+        let is_iend = kind == b"IEND";
+        if kind == b"IHDR" {
+            if data_start + 13 > n {
+                return Err(());
+            }
+            width = be32(bytes, data_start)?;
+            height = be32(bytes, data_start + 4)?;
+            depth = bytes[data_start + 8] as i64;
+            color_type = bytes[data_start + 9] as i64;
+            interlace = bytes[data_start + 12] as i64;
+        } else if kind == b"PLTE" {
+            palette = bytes[data_start..data_start + length].to_vec();
+        } else if kind == b"tRNS" {
+            trns = bytes[data_start..data_start + length].to_vec();
+        } else if kind == b"IDAT" {
+            idat.extend_from_slice(&bytes[data_start..data_start + length]);
+        } else if is_iend {
+            pos = n;
+        }
+        if !is_iend {
+            pos = data_start + length + 4;
+        }
+    }
+    if width <= 0
+        || height <= 0
+        || width > 16384
+        || height > 16384
+        || width * height > 64_000_000
+    {
+        return Err(());
+    }
+    let channels = channels_of(color_type)?;
+    let mut out: Vec<u8> = vec![0xff; (width * height * 4) as usize];
     let expected =
-      (*height * (1 + ((*width * channels * *depth + 7) / 8))) + 1024
-    ;
-    let raw = unzlib (buffer_contents idat) ~expected ;
-    if *interlace = 0 {
-      ignore
-        (png_pass ~raw ~offset:0 ~width:*width ~height:*height ~channels
-           ~depth:*depth ~color_type:*color_type ~palette:*palette
-           ~trns:*trns ~out ~full_width:*width ~x0:0 ~y0:0 ~dx:1 ~dy:1)
-    } else { if *interlace = 1 { {
-      let passes =
-        [ (0, 0, 8, 8); (4, 0, 8, 8); (0, 4, 4, 8); (2, 0, 4, 4);
-          (0, 2, 2, 4); (1, 0, 2, 2); (0, 1, 1, 2) ]
-      ;
-      let offset = ref 0 ;
-      list_iter
-        (|(x0, y0, dx, dy) ->
-          let pw = max 0 ((*width - x0 + dx - 1) / dx) ;
-          let ph = max 0 ((*height - y0 + dy - 1) / dy) ;
-          if pw > 0 && ph > 0 {
-            offset =
-              png_pass ~raw ~offset:*offset ~width:pw ~height:ph ~channels
-                ~depth:*depth ~color_type:*color_type ~palette:*palette
-                ~trns:*trns ~out ~full_width:*width ~x0 ~y0 ~dx ~dy)
-        passes
+        (height * (1 + (width * channels * depth + 7) / 8) + 1024) as usize;
+    let raw = unzlib(&idat, expected)?;
+    if interlace == 0 {
+        png_pass(
+            &raw,
+            0,
+            width as usize,
+            height as usize,
+            channels,
+            depth,
+            color_type,
+            &palette,
+            &trns,
+            &mut out,
+            width as usize,
+            0,
+            0,
+            1,
+            1,
+        )?;
+    } else if interlace == 1 {
+        let passes: [(usize, usize, usize, usize); 7] = [
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        ];
+        let mut offset: usize = 0;
+        for (x0, y0, dx, dy) in passes.iter() {
+            let pw = if width as usize > *x0 {
+                (width as usize - x0 + dx - 1) / dx
+            } else {
+                0
+            };
+            let ph = if height as usize > *y0 {
+                (height as usize - y0 + dy - 1) / dy
+            } else {
+                0
+            };
+            if pw > 0 && ph > 0 {
+                offset = png_pass(
+                    &raw,
+                    offset,
+                    pw,
+                    ph,
+                    channels,
+                    depth,
+                    color_type,
+                    &palette,
+                    &trns,
+                    &mut out,
+                    width as usize,
+                    *x0,
+                    *y0,
+                    *dx,
+                    *dy,
+                )?;
+            }
+        }
+    } else {
+        return Err(());
     }
-    } else { raise Bad;
-    Some (*width, *height, bytes_to_string out)
-  { /* RT-TODO: match arms close */ Bad | Invalid_argument _ -> None
+    Ok((width, height, out))
+}
+
+pub fn decode_png(bytes: &[u8]) -> Option<(i64, i64, Vec<u8>)> {
+    match decode_png_inner(bytes) {
+        Ok(decoded) => Some(decoded),
+        Err(()) => None,
+    }
+}
 
 /* ---------- BMP (uncompressed 24/32bpp) ---------- */
+
+pub fn le16(s: &[u8], i: usize) -> Result<i64, ()> {
+    if i + 2 > s.len() {
+        return Err(());
+    }
+    Ok((s[i] as i64) | ((s[i + 1] as i64) << 8))
 }
-pub fn le16(s: _, i: _) {
- char_code s[i] | (char_code s[i + 1] << 8)
+
+pub fn le32(s: &[u8], i: usize) -> Result<i64, ()> {
+    if i + 4 > s.len() {
+        return Err(());
+    }
+    Ok((s[i] as i64)
+        | ((s[i + 1] as i64) << 8)
+        | ((s[i + 2] as i64) << 16)
+        | ((s[i + 3] as i64) << 24))
 }
-pub fn le32(s: _, i: _) {
-  char_code s[i]
-  | (char_code s[i + 1] << 8)
-  | (char_code s[i + 2] << 16)
-  | (char_code s[i + 3] << 24)
-}
-pub fn decode_bmp(bytes: _) {
-  /* RT-TODO: try -> Result match */ (
-    let n = string_length bytes ;
-    if n < 54 || string_sub bytes 0 2 != "BM" { raise Bad;
-    let data_offset = le32 bytes 10 ;
-    let width = le32 bytes 18 ;
-    let raw_height = le32 bytes 22 ;
-    let bpp = le16 bytes 28 ;
-    let compression = le32 bytes 30 ;
-    if compression != 0 || (bpp != 24 && bpp != 32) { raise Bad;
-    let height = abs raw_height ;
+
+fn decode_bmp_inner(bytes: &[u8]) -> Result<(i64, i64, Vec<u8>), ()> {
+    let n = bytes.len();
+    if n < 54 || bytes[0..2] != *b"BM" {
+        return Err(());
+    }
+    let data_offset = le32(bytes, 10)?;
+    let width = le32(bytes, 18)?;
+    let raw_height = le32(bytes, 22)?;
+    let bpp = le16(bytes, 28)?;
+    let compression = le32(bytes, 30)?;
+    if compression != 0 || (bpp != 24 && bpp != 32) {
+        return Err(());
+    }
+    // OCaml int is 63-bit, so le32 is always positive and abs is
+    // the identity; kept verbatim (top-down BMPs stay rejected
+    // by the size check below, as in the original).
+    let height = raw_height.abs();
     if width <= 0 || height <= 0 || width * height > 64_000_000 {
-      raise Bad;
-    let stride = ((width * bpp + 31) / 32) * 4 ;
-    let out = bytes_make (width * height * 4) '\xff' ;
-    for y = 0 to height - 1 do
-      let src_y = if raw_height > 0 { height - 1 - y } else { y ;
-      let row = data_offset + (src_y * stride) ;
-      if row + (width * (bpp / 8)) > n { raise Bad;
-      for x = 0 to width - 1 do
-        let i = row + (x * (bpp / 8)) ;
-        let o = ((y * width) + x) * 4 ;
-        bytes_set out o bytes[i + 2];
-        bytes_set out (o + 1) bytes[i + 1];
-        bytes_set out (o + 2) bytes[i];
-        bytes_set out (o + 3) (if bpp = 32 { bytes[i + 3] } else { '\xff')
-      done
-    done;
-    Some (width, height, bytes_to_string out)
-  { /* RT-TODO: match arms close */ Bad | Invalid_argument _ -> None
-
-/* Decode to (width, height, RGBA). None for formats that still
-   need the ffmpeg engine (JPEG/GIF/WebP) or corrupt data. */
-}
-pub fn decode_rgba(bytes: _) {
-  match decode_png bytes { /* RT-TODO: match arms close */
-  | Some _ as r -> r
-  | None -> decode_bmp bytes
+        return Err(());
+    }
+    let stride = ((width * bpp + 31) / 32) * 4;
+    let mut out: Vec<u8> = vec![0xff; (width * height * 4) as usize];
+    let mut y: i64 = 0;
+    while y < height {
+        let src_y = if raw_height > 0 { height - 1 - y } else { y };
+        let row = data_offset + src_y * stride;
+        if row < 0 || row + width * (bpp / 8) > n as i64 {
+            return Err(());
+        }
+        let mut x: i64 = 0;
+        while x < width {
+            let i = (row + x * (bpp / 8)) as usize;
+            let o = ((y * width + x) * 4) as usize;
+            out[o] = bytes[i + 2];
+            out[o + 1] = bytes[i + 1];
+            out[o + 2] = bytes[i];
+            out[o + 3] = if bpp == 32 { bytes[i + 3] } else { 0xff };
+            x += 1;
+        }
+        y += 1;
+    }
+    Ok((width, height, out))
 }
 
-// exception Bad above: raise Bad -> Err(String) per contract (RT-TODO sites in body).
+pub fn decode_bmp(bytes: &[u8]) -> Option<(i64, i64, Vec<u8>)> {
+    match decode_bmp_inner(bytes) {
+        Ok(decoded) => Some(decoded),
+        Err(()) => None,
+    }
+}
+
+// Decode to (width, height, RGBA). None for formats that still
+// need the ffmpeg engine (JPEG/GIF/WebP) or corrupt data.
+pub fn decode_rgba(bytes: &[u8]) -> Option<(i64, i64, Vec<u8>)> {
+    match decode_png(bytes) {
+        Some(decoded) => Some(decoded),
+        None => decode_bmp(bytes),
+    }
+}

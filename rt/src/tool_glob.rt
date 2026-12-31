@@ -2,7 +2,7 @@
 // RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 pub type RtAny = String;
 
-/* The [glob] tool, mirroring opencode's built-in glob tool.
+/* The [glob] tool, mirroring opencodeRtAny built-in glob tool.
    Source evidence: packages/core/src/tool/plugin/glob.ts,
    packages/core/src/ripgrep.ts, packages/core/src/tool/search.ts and
    packages/core/src/filesystem.ts in the original tree.
@@ -20,7 +20,7 @@ pub fn id() -> RtAny {
 }
 
 pub fn description() -> RtAny {
-      "Search file paths using a glob pattern (examples: \"**/*.ts\", \"src/**/*tsx\")."
+      "Search file paths using a glob pattern (examples: \"**/* .ts\", \"src/**/*tsx\")."
 }
 
 pub fn default_search_limit() -> RtAny {
@@ -52,10 +52,10 @@ pub struct Result {
 pub struct PermissionRequest {
     pub action: String,
     pub resources: Vec<String>,
-    pub save: Vec<String> option,
+    pub save: Option<Vec<String>>,
     // RT-TODO field: /* Native-typed assert metadata
     // RT-TODO field: undefined fields are omitted. */
-  metadata : (string * Message.json) list
+  pub metadata: Vec<(String, crate::message::Json)>,
 }
 
 /* ---------- path handling (shared with Tool_grep) ---------- */
@@ -139,10 +139,10 @@ pub fn relative_to(from: RtAny, path: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: match arms/application
 pub fn path_type(absolute: RtAny) -> RtAny {
       match rt_unix_stat absolute with
-      | { rt_unix_st_kind = Unix.S_DIR; _ } -> Some "directory"
-      | { rt_unix_st_kind = Unix.S_REG; _ } -> Some "file"
+      | { rt_unix_st_kind = crate::unix::S_DIR; _ } -> Some "directory"
+      | { rt_unix_st_kind = crate::unix::S_REG; _ } -> Some "file"
       | _ -> Some "other"
-      | exception Unix.Unix_error _ -> None
+      | exception crate::unix::Unix_error _ -> None
 }
 
 /* External targets ask external_directory first (FileAccess.
@@ -180,17 +180,17 @@ pub fn opt_field(name: RtAny, value: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: closure
 pub fn opt_text(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun v -> Message.String v) value)
+      opt_field name (rt_option_map (fun v -> crate::message::String v) value)
 }
 
 // RT-TODO: compile-loop fix: closure
 pub fn opt_bool(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun v -> Message.Bool v) value)
+      opt_field name (rt_option_map (fun v -> crate::message::Bool v) value)
 }
 
 // RT-TODO: compile-loop fix: closure
 pub fn opt_int(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun v -> Message.Int v) value)
+      opt_field name (rt_option_map (fun v -> crate::message::Int v) value)
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, list append
@@ -198,14 +198,14 @@ pub fn permission_requests(project_directory: RtAny, cwd: RtAny, input: input) -
       let search_path = rt_option_value input.path default: "." ;
       let absolute = resolve ~cwd search_path ;
       external_request ?project_directory ~cwd
-        kind: (Some File_access.Directory) absolute
+        kind: (Some crate::file_access::Directory) absolute
       @ [
           {
             action = name;
             resources = [ input.pattern ];
             save = Some [ "*" ];
             metadata =
-              [ ("root", Message.String search_path) ]
+              [ ("root", crate::message::String search_path) ]
               @ opt_text "path" input.path
               @ opt_bool "hidden" input.hidden
               @ opt_int "limit" input.limit;
@@ -229,7 +229,7 @@ pub struct RgOutcome {
    must not shadow a working rg. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn find_rg(_unit: ()) -> RtAny {
-      let bin = (crate::platform::paths::current ()).bin ;
+      let bin = ( crate_::platform::paths::current ()).bin ;
       match crate::platform::which::which ~bin "rg" with
       | Some _ as found -> found
       | None -> (
@@ -249,7 +249,7 @@ pub fn run_rg(cwd: RtAny, args: RtAny, max_items: RtAny, is_item: RtAny) -> RtAn
       | Some rg -> (
           let out_r, out_w = rt_unix_pipe cloexec: true () ;
           let err_r, err_w = rt_unix_pipe cloexec: true () ;
-          /* Platform.Process.spawn replaces fork+chdir+execvp; stdin inherited
+          /* crate::platform::Process.spawn replaces fork+chdir+execvp; stdin inherited
              as before. Unix exec failure exits 127 in the child
              (chdir failure now also 127, was 126); Windows
              CreateProcess failure raises and folds into the same
@@ -258,7 +258,7 @@ pub fn run_rg(cwd: RtAny, args: RtAny, max_items: RtAny, is_item: RtAny) -> RtAn
             crate::platform::process::spawn ~cwd prog: rg argv: (rt_array_of_list (rg :: args))
               stdin: rt_unix_stdin stdout: out_w stderr: err_w ()
           with
-          | exception Unix.Unix_error (error, _, _) ->
+          | exception crate::unix::Unix_error (error, _, _) ->
               rt_unix_close out_w;
               rt_unix_close err_w;
               rt_unix_close out_r;
@@ -294,7 +294,7 @@ pub fn run_rg(cwd: RtAny, args: RtAny, max_items: RtAny, is_item: RtAny) -> RtAn
                 let remaining = deadline - rt_unix_gettimeofday () ;
                 if remaining <= 0. then {
                   timed_out = true;
-                  (try crate::platform::process::kill pid Platform.Process.Kill with Unix.Unix_error _ -> ());
+                  (try crate::platform::process::kill pid crate::platform::Process.Kill with crate::unix::Unix_error _ -> ());
                   open_out = false;
                   open_err = false
                 }
@@ -308,7 +308,7 @@ pub fn run_rg(cwd: RtAny, args: RtAny, max_items: RtAny, is_item: RtAny) -> RtAn
                   | ready, _, _ ->
                       rt_list_iter
                         (fun fd ->
-                          match rt_unix_read fd chunk 0 (crate::bytes::length chunk) with
+                          match rt_unix_read fd chunk 0 ( crate_::bytes::length chunk) with
                           | 0 ->
                               if fd = out_r then open_out = false
                               else open_err = false
@@ -321,20 +321,20 @@ pub fn run_rg(cwd: RtAny, args: RtAny, max_items: RtAny, is_item: RtAny) -> RtAn
                               else if rt_buffer_length err_buf < 8 * 1024 then
                                 rt_buffer_add_subbytes err_buf chunk 0
                                   (min n (8 * 1024 - rt_buffer_length err_buf))
-                          | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> ())
+                          | exception crate::unix::Unix_error (crate::unix::EAGAIN, _, _) -> ())
                         ready
-                  | exception Unix.Unix_error (Unix.EINTR, _, _) -> ()
+                  | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> ()
                 }
               done;
               if *enough then
-                (try crate::platform::process::kill pid Platform.Process.Kill with Unix.Unix_error _ -> ());
+                (try crate::platform::process::kill pid crate::platform::Process.Kill with crate::unix::Unix_error _ -> ());
               rt_unix_close out_r;
               rt_unix_close err_r;
               let code =
                 match rt_unix_waitpid [] pid with
-                | _, Unix.WEXITED code -> code
-                | _, Unix.WSIGNALED _ -> if *enough || *timed_out then 0 else 2
-                | _, Unix.WSTOPPED _ -> 2
+                | _, crate::unix::WEXITED code -> code
+                | _, crate::unix::WSIGNALED _ -> if *enough || *timed_out then 0 else 2
+                | _, crate::unix::WSTOPPED _ -> 2
               ;
               let lines =
                 rt_buffer_contents out_buf |> rt_string_split_on_char '\n'

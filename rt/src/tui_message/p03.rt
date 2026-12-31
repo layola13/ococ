@@ -1,6 +1,6 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn inline_markdown(bold_base: _, false: _, underline_base: _, italic_base: _, strike_base: _, refs: _, in_link: _, alt_link: _, session_label: _, session_link_targets: _, file_link: _, file_link_targets: _, color: _, theme: _, mode: _, base_fg: _, text: _) /* RT-TODO: labelled/optional params */ {
+pub fn inline_markdown<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(bold_base: T0, false_arg1: T1, underline_base: T2, italic_base: T3, strike_base: T4, refs: T5, in_link: T6, alt_link: T7, session_label: T8, session_link_targets: T9, file_link: T10, file_link_targets: T11, color: T12, theme: T13, mode: T14, base_fg: T15, text: T16) /* RT-TODO: labelled/optional params */ {
 let md = theme.crate::tui_theme::markdown;
   let span_ctx (fg, bold, italic, underline, strike) s =
     /* a '\n' in the text is a hard-break sentinel: style each
@@ -8,12 +8,12 @@ let md = theme.crate::tui_theme::markdown;
     if contains s "\n" {
       string_concat "\n"
         (list_map
-           (crate::tui_theme::style ~enabled:color ~fg ~bold ~italic
-              ~underline ~strike)
+           (crate::tui_theme::style color fg bold italic
+              underline strike)
            (string_split_on_char '\n' s))
     } else {
-      crate::tui_theme::style ~enabled:color ~fg ~bold ~italic ~underline
-        ~strike s;
+      crate::tui_theme::style color fg bold italic underline
+        strike s;
   /* session-link.ts linkSpans paint: markup.link.url fg
      (md.link) plus UNDERLINE over the span's own attributes;
      conceal shows @label, raw mode the source text.
@@ -22,31 +22,31 @@ let md = theme.crate::tui_theme::markdown;
      target from a marked re-render of the clicked chunk; the
      markers never reach a painted frame (that render is
      click-time only and its lines are scanned, not shown). */
-  let session_link_shown target shown =
+  let session_link_shown = |target, shown|
     if session_link_targets { "\002" + target + "\003" + shown + "\004"
     } else { shown;
-  let session_link_ctx ctx target shown =
+  let session_link_ctx = |ctx, target, shown|
     let _, bold, italic, _, strike = ctx;
     span_ctx (md.link, bold, italic, true, strike)
       (session_link_shown target shown);
   /* file-link paint: same link fg + underline; the click-time
      marked render wraps \005<path>\006 .. \004 */
-  let file_link_shown target shown =
+  let file_link_shown = |target, shown|
     if file_link_targets { "\005" + target + "\006" + shown + "\004"
     } else { shown;
-  let file_link_ctx ctx target shown =
+  let file_link_ctx = |ctx, target, shown|
     let _, bold, italic, _, strike = ctx;
     span_ctx (md.link, bold, italic, true, strike)
       (file_link_shown target shown);
-  let file_resolve candidate =
+  let file_resolve = |candidate|
     match file_link { /* RT-TODO: match arms/close */
-    Some resolve when not in_link => resolve candidate
+    Some(resolve) if !in_link => resolve candidate,
     _ => None;
-  let session_label_of id =
+  let session_label_of = |id|
     match session_label { /* RT-TODO: match arms/close */
-    Some label_of when not in_link => label_of id
+    Some(label_of) if !in_link => label_of id,
     _ => None;
-  let has_labelled_mention s =
+  let has_labelled_mention = |s|
     session_label != None && contains s "ses_"
     && list_exists
          (|m| session_label_of m.crate::session_mention::id != None)
@@ -58,8 +58,8 @@ let md = theme.crate::tui_theme::markdown;
      not a space an angle-bracket link destination may hold --
      CommonMark forbids a line ending there, while a typed space
      is fine.  Renderers turn it back into a space. */
-  let is_space c = c = ' ' || c = '\t' || c = '\001';
-  let is_punct c =
+  let is_space = |c| c = ' ' || c = '\t' || c = '\001';
+  let is_punct = |c|
     string_contains "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~" c;
   /* CommonMark flanking: a delimiter run is left-flanking when
      not followed by whitespace and (not followed by punctuation
@@ -75,15 +75,15 @@ let md = theme.crate::tui_theme::markdown;
      P/S categories), so a CJK full stop or a guillemet beside
      _a_ is punctuation and a NBSP beside it is whitespace --
      decoding the neighbouring codepoint, not its last byte. */
-  let class_of_cp cp =
+  let class_of_cp = |cp|
     if
       cp = 0x01
       || (cp >= 0x09 && cp <= 0x0d)
       || cp = 0x20 || cp = 0xa0 || cp = 0x1680
       || (cp >= 0x2000 && cp <= 0x200a)
       || cp = 0x202f || cp = 0x205f || cp = 0x3000
-    then `Space
-    } } else { if
+    { `Space }
+    else { if
       (cp < 0x80 && is_punct (char_chr cp))
       || (cp >= 0xa1 && cp <= 0xa9)
       || cp = 0xab || cp = 0xac || cp = 0xae
@@ -110,55 +110,55 @@ let md = theme.crate::tui_theme::markdown;
       || (cp >= 0xff1a && cp <= 0xff20)
       || (cp >= 0xff3b && cp <= 0xff40)
       || (cp >= 0xff5b && cp <= 0xff65)
-    then `Punct
-    } else { `Other;
+    { `Punct }
+    else { `Other;
   /* class of the character starting at [i] */
-  let char_class i =
+  let char_class = |i|
     if i < 0 || i >= n { `Space
     } else { class_of_cp (fst (decode_cp text i));
   /* class of the character ending at [i] */
-  let prev_class i =
+  let prev_class = |i|
     if i <= 0 { `Space
     } else {
-      let mut start = (i - 1);
-      while start > 0 && char_code text.[start] & 0xc0 = 0x80 {
+      let mut = |start| (i - 1);
+      while start > 0 && char_code text[start] & 0xc0 == 0x80 {
         start -= 1
       };
       class_of_cp (fst (decode_cp text start));
-  let left_flanking i len =
+  let left_flanking = |i, len|
     match char_class (i + len) { /* RT-TODO: match arms/close */
-    `Space => false
-    `Punct => prev_class i != `Other
+    `Space => false,
+    `Punct => prev_class i != `Other,
     `Other => true;
-  let right_flanking i len =
+  let right_flanking = |i, len|
     match prev_class i { /* RT-TODO: match arms/close */
-    `Space => false
-    `Punct => char_class (i + len) != `Other
+    `Space => false,
+    `Punct => char_class (i + len) != `Other,
     `Other => true;
-  let can_open c i len =
+  let can_open = |c, i, len|
     left_flanking i len
     && (c = '*'
-       || (not (right_flanking i len)) || prev_class i = `Punct);
-  let can_close c i len =
+       || (!(right_flanking i len)) || prev_class i = `Punct);
+  let can_close = |c, i, len|
     right_flanking i len
     && (c = '*'
-       || (not (left_flanking i len)) || char_class (i + len) = `Punct);
+       || (!(left_flanking i len)) || char_class (i + len) = `Punct);
   /* a code span: brackets/delimiters inside it are literal, so
      [a `]` b](/url) labels "a `]` b" and *a `*` b* emphasizes
      around the code span; an unmatched backtick run protects
      nothing */
-  let skip_code_span j =
+  let skip_code_span = |j|
     let /* RT-TODO: local rec fn */ ticks k =
-      if k < n && text.[k] = '`' { ticks (k + 1) } else { k;
+      if k < n && text[k] == '`' { ticks (k + 1) } else { k;
     let count = ticks j - j;
     let /* RT-TODO: local rec fn */ go k =
       if k >= n { None
-      } } else { if text.[k] = '`' {
+      } else { if text[k] = '`' {
         let e = ticks k;
-        if e - k = count { Some e } else { go e
+        if e - k == count { Some(e) } else { go e
       } else { go (k + 1);
     go (j + count);
-  let valid_autolink inner =
+  let valid_autolink = |inner|
     /* CommonMark autolink: URI scheme 2-32 chars then any but
        space/control/<>, or an email address (local part, one @,
        dot-separated domain labels that do not start or end with
@@ -168,15 +168,15 @@ let md = theme.crate::tui_theme::markdown;
         (|c|           char_code c <= 0x20 || char_code c = 0x7f || c = '<'
           || c = '>')
         inner
-    then false
-    } else {
+    { false }
+    else {
       match string_index_opt inner ':' { /* RT-TODO: match arms/close */
-      Some k
-        when not (contains inner "@")
+      Some(k)
+        when !(contains inner "@")
              || (match string_index_opt inner '@' { /* RT-TODO: match arms/close */
-                 Some at => k < at
+                 Some(at) => k < at,
                  None => true) =>           k >= 2 && k <= 32
-          && (let c0 = inner.[0];
+          && (let c0 = inner[0];
               (c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z'))
           && string_for_all
                (|c|                  (c >= 'a' && c <= 'z')
@@ -184,12 +184,12 @@ let md = theme.crate::tui_theme::markdown;
                  || (c >= '0' && c <= '9')
                  || c = '+' || c = '.' || c = '-')
                (string_sub inner 0 k)
-      _ =>           let alnum c =
+      _ =>           let alnum = |c|
             (c >= 'a' && c <= 'z')
             || (c >= 'A' && c <= 'Z')
             || (c >= '0' && c <= '9');
           (match string_split_on_char '@' inner { /* RT-TODO: match arms/close */
-           [ local; domain ] =>                local != ""
+           [ local, domain ] =>                local != ""
                && string_for_all
                     (|c|                       alnum c
                       || string_contains ".!#$%&'*+/=?^_`{|}~-" c)
@@ -202,8 +202,8 @@ let md = theme.crate::tui_theme::markdown;
                    list_length labels >= 2
                    && list_for_all
                         (|label|                           let len = string_length label;
-                          len >= 1 && len <= 63 && alnum label.[0]
-                          && alnum label.[len - 1]
+                          len >= 1 && len <= 63 && alnum label[0]
+                          && alnum label[len - 1]
                           && string_for_all
                                (|c| alnum c || c = '-')
                                label)
@@ -219,68 +219,68 @@ let md = theme.crate::tui_theme::markdown;
      attribute, a comment whose text holds '--') is literal text
      and the markdown inside it parses.  Returns the index just
      past the token. */
-  let html_end_at i =
-    let starts pre =
+  let html_end_at = |i|
+    let starts = |pre|
       let m = string_length pre;
       i + m <= n && string_sub text i m = pre;
-    let find_from k term =
+    let find_from = |k, term|
       let m = string_length term;
       let /* RT-TODO: local rec fn */ go k =
         if k + m > n { None
-        } } else { if string_sub text k m = term { Some (k + m)
+        } else { if string_sub text k m = term { Some (k + m)
         } else { go (k + 1);
       go k;
-    let is_alpha c =
+    let is_alpha = |c|
       (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     if starts "<!-->" { Some (i + 5)
-    } } else { if starts "<!--->" { Some (i + 6)
-    } } else { if starts "<!--" {
+    } else { if starts "<!--->" { Some (i + 6)
+    } else { if starts "<!--" {
       /* comment text may not contain '--' nor end with '-': the
          first '--' must be the closer */
       (match find_from (i + 4) "--" { /* RT-TODO: match arms/close */
-       Some after when after < n && text.[after] = '>' =>            Some (after + 1)
+       Some(after) if after < n && text[after] = '>' =>            Some (after + 1),
        _ => None)
-    } } else { if starts "<?" { find_from (i + 2) "?>"
-    } } else { if starts "<![CDATA[" { find_from (i + 9) "]]>"
-    } } else { if
-      i + 2 < n && text.[i + 1] = '!'
-      && text.[i + 2] >= 'A' && text.[i + 2] <= 'Z'
-    then find_from (i + 3) ">"
-    } } else { if i + 1 < n && is_alpha text.[i + 1] {
+    } else { if starts "<?" { find_from (i + 2) "?>"
+    } else { if starts "<![CDATA[" { find_from (i + 9) "]]>"
+    } else { if
+      i + 2 < n && text[i + 1] = '!'
+      && text[i + 2] >= 'A' && text[i + 2] <= 'Z'
+    { find_from (i + 3) ">" }
+    else { if i + 1 < n && is_alpha text[i + 1] {
       /* open tag: name, whitespace-led attributes, optional
          '/', '>' */
       let name_end =
         let /* RT-TODO: local rec fn */ go k =
           if
             k < n
-            && (is_alpha text.[k]
-               || (text.[k] >= '0' && text.[k] <= '9')
-               || text.[k] = '-')
-          then go (k + 1)
-          } else { k;
+            && (is_alpha text[k]
+               || (text[k] >= '0' && text[k] <= '9')
+               || text[k] = '-')
+          { go (k + 1) }
+          else { k;
         go (i + 2);
-      let skip_ws k =
+      let skip_ws = |k|
         let /* RT-TODO: local rec fn */ go k =
-          if k < n && is_space text.[k] { go (k + 1) } else { k;
+          if k < n && is_space text[k] { go (k + 1) } else { k;
         go k;
-      let attr_end k =
-        let is_name_start c = is_alpha c || c = '_' || c = ':';
-        if k >= n || not (is_name_start text.[k]) { None
+      let attr_end = |k|
+        let is_name_start = |c| is_alpha c || c = '_' || c = ':';
+        if k >= n || !(is_name_start text[k]) { None
         } else {
           let /* RT-TODO: local rec fn */ scan q =
             if
               q < n
-              && (is_name_start text.[q]
-                 || (text.[q] >= '0' && text.[q] <= '9')
-                 || text.[q] = '.' || text.[q] = '-')
-            then scan (q + 1)
-            } else { q;
+              && (is_name_start text[q]
+                 || (text[q] >= '0' && text[q] <= '9')
+                 || text[q] = '.' || text[q] = '-')
+            { scan (q + 1) }
+            else { q;
           let after_name = scan (k + 1);
           let eq = skip_ws after_name;
-          if eq < n && text.[eq] = '=' {
+          if eq < n && text[eq] == '=' {
             let v = skip_ws (eq + 1);
             if v >= n { None
-            } } else { if text.[v] = '"' || text.[v] = '\'' {
+            } else { if text[v] = '"' || text.[v] = '\'' {
               match string_index_from_opt text (v + 1) text.[v] { /* RT-TODO: match arms/close */
               Some close => Some (close + 1)
               None => None
@@ -290,74 +290,74 @@ let md = theme.crate::tui_theme::markdown;
                   q < n
                   && not
                        (is_space text.[q]
-                       || string_contains "\"'=<>`" text.[q])
-                then scan_value (q + 1)
-                } else { q;
+                       || string_contains "\"'=<>`" text[q] }
+                { scan_value (q + 1) }
+                else { q;
               let vend = scan_value v;
-              if vend = v { None } else { Some vend
-          } else { Some after_name;
+              if vend == v { None } else { Some(vend) }
+          else { Some(after_name);
       let /* RT-TODO: local rec fn */ attrs k =
-        if k < n && text.[k] = '>' { Some (k + 1)
-        } } else { if k + 1 < n && text.[k] = '/' && text.[k + 1] = '>' {
+        if k < n && text[k] == '>' { Some (k + 1)
+        } else { if k + 1 < n && text[k] = '/' && text[k + 1] = '>' {
           Some (k + 2)
-        } } else { if k < n && is_space text.[k] {
+        } else { if k < n && is_space text[k] {
           let q = skip_ws k;
-          if q < n && text.[q] = '>' { Some (q + 1)
-          } } else { if q + 1 < n && text.[q] = '/' && text.[q + 1] = '>' {
+          if q < n && text[q] == '>' { Some (q + 1)
+          } else { if q + 1 < n && text[q] = '/' && text[q + 1] = '>' {
             Some (q + 2)
           } else { (
             match attr_end q { /* RT-TODO: match arms/close */
-            Some after => attrs after
+            Some(after) => attrs after,
             None => None)
         } else { None;
       attrs name_end
-    } } else { if i + 2 < n && text.[i + 1] = '/' && is_alpha text.[i + 2] {
+    } else { if i + 2 < n && text[i + 1] = '/' && is_alpha text[i + 2] {
       /* closing tag: name, optional whitespace, '>' */
       let /* RT-TODO: local rec fn */ go k =
         if
           k < n
-          && (is_alpha text.[k]
-             || (text.[k] >= '0' && text.[k] <= '9')
-             || text.[k] = '-')
-        then go (k + 1)
-        } else { k;
+          && (is_alpha text[k]
+             || (text[k] >= '0' && text[k] <= '9')
+             || text[k] = '-')
+        { go (k + 1) }
+        else { k;
       let /* RT-TODO: local rec fn */ skip_ws k =
-        if k < n && is_space text.[k] { skip_ws (k + 1) } else { k;
+        if k < n && is_space text[k] { skip_ws (k + 1) } else { k;
       let q = skip_ws (go (i + 3));
-      if q < n && text.[q] = '>' { Some (q + 1) } else { None
+      if q < n && text[q] == '>' { Some (q + 1) } else { None
     } else { None;
   /* '<...>' autolink at [i]: index just past '>' */
-  let autolink_end_at i =
+  let autolink_end_at = |i|
     match string_index_from_opt text i '>' { /* RT-TODO: match arms/close */
-    Some j
+    Some(j)
       when j > i + 1
-           && valid_autolink (string_sub text (i + 1) (j - i - 1)) =>         Some (j + 1)
+           && valid_autolink (string_sub text (i + 1) (j - i - 1)) =>         Some (j + 1),
     _ => None;
   /* bracket span starting at the '[' index [i]: (label, after).
      Brackets inside a code span, raw HTML token or autolink are
      literal: [foo <bar attr="](baz)">](/uri) labels the whole
      tag, as [a `]` b](/url) labels the code span. */
-  let bracket i =
+  let bracket = |i|
     let /* RT-TODO: local rec fn */ go j d =
       if j >= n { None
-      } } else { if text.[j] = '\\' && j + 1 < n { go (j + 2) d
-      } } else { if text.[j] = '`' { (
+      } else { if text[j] = '\\' && j + 1 < n { go (j + 2) d
+      } else { if text[j] = '`' { (
         match skip_code_span j { /* RT-TODO: match arms/close */
-        Some after => go after d
+        Some(after) => go after d,
         None => go (j + 1) d)
-      } } else { if text.[j] = '<' { (
+      } else { if text[j] = '<' { (
         match autolink_end_at j { /* RT-TODO: match arms/close */
-        Some after => go after d
+        Some(after) => go after d,
         None => (
             match html_end_at j { /* RT-TODO: match arms/close */
-            Some after => go after d
+            Some(after) => go after d,
             None => go (j + 1) d))
-      } } else { if text.[j] = '[' { go (j + 1) (d + 1)
-      } } else { if text.[j] = ']' {
-        if d = 0 { Some j } else { go (j + 1) (d - 1)
-      } else { go (j + 1) d;
+      } else { if text[j] = '[' { go (j + 1) (d + 1)
+      } else { if text[j] = ']' {
+        if d == 0 { Some(j) } else { go (j + 1) (d - 1 }
+      else { go (j + 1) d;
     match go (i + 1) 0 { /* RT-TODO: match arms/close */
-    Some j => Some (string_sub text (i + 1) (j - i - 1), j + 1)
+    Some(j) => Some (string_sub text (i + 1) (j - i - 1), j + 1),
     None => None;
   let decode_dest = decode_link_dest;
   /* [label](url "title") starting at the '[' index [i]; returns
@@ -369,21 +369,21 @@ let md = theme.crate::tui_theme::markdown;
      a ')' inside a quoted title or an angle destination does
      not end the link.  Source mode shows the raw inside
      verbatim (angle brackets and title kept). */
-  let parse_link i =
+  let parse_link = |i|
     match bracket i { /* RT-TODO: match arms/close */
     Some (label, after_label)
-      when after_label < n && text.[after_label] = '(' =>         let start = after_label + 1;
-        let skip_ws q =
+      if after_label < n && text[after_label] = '(' =>         let start = after_label + 1;
+        let skip_ws = |q|
           let /* RT-TODO: local rec fn */ go q =
-            if q < n && (is_space text.[q] || text.[q] = '\n') {
+            if q < n && (is_space text[q] || text[q] == '\n') {
               go (q + 1)
             } else { q;
           go q;
-        let title_end q =
+        let title_end = |q|
           if q >= n { None
           } else {
-            let opener = text.[q];
-            if opener = '"' || opener = '\'' || opener = '(' {
+            let opener = text[q];
+            if opener == '"' || opener = '\'' || opener = '(' {
               let closer = if opener = '(' { ')' } else { opener;
               let /* RT-TODO: local rec fn */ go k =
                 if k >= n { None
@@ -394,13 +394,13 @@ let md = theme.crate::tui_theme::markdown;
               go (q + 1)
             } else { None;
         /* optional title, then the closing ')' */
-        let finish dest q =
+        let finish = |dest, q|
           let q = skip_ws q;
           if q < n && text.[q] = ')' {
             Some
               (label, decode_dest dest, q + 1, string_sub text start (q - start))
           } else { None;
-        let finish_with_title dest q =
+        let finish_with_title = |dest, q|
           /* [q] is just past the destination; a title here must
              be whitespace-separated from it */
           let after_ws = skip_ws q;
@@ -427,12 +427,12 @@ let md = theme.crate::tui_theme::markdown;
            None => None)
         } } else { if
           pos < n
-          && (text.[pos] = '"' || text.[pos] = '\'')
+          && (text.[pos] = '"' || text[pos] = '\'')
           && pos > start
-        then
+        {
           /* title only: empty destination */
           match title_end pos { /* RT-TODO: match arms/close */
-          Some title_after => finish "" title_after
+          Some(title_after) => finish "" title_after,
           None => None
         } else {
           /* bare destination: up to whitespace or the unmatched
@@ -440,20 +440,20 @@ let md = theme.crate::tui_theme::markdown;
              or angle brackets */
           let /* RT-TODO: local rec fn */ scan q depth =
             if q >= n { None
-            } } else { if is_space text.[q] || text.[q] = '\n' {
-              if depth = 0 { Some q } else { None
-            } } else { if text.[q] = '\\' && q + 1 < n && is_punct text.[q + 1] { scan (q + 2) depth
-            } } else { if text.[q] = '(' { scan (q + 1) (depth + 1)
-            } } else { if text.[q] = ')' {
-              if depth = 0 { Some q } else { scan (q + 1) (depth - 1)
-            } } else { if
-              char_code text.[q] < 0x20 || text.[q] = '<'
-              || text.[q] = '>'
-            then None
-            } else { scan (q + 1) depth;
+            } else { if is_space text[q] || text[q] = '\n' {
+              if depth == 0 { Some(q) } else { None
+            } else { if text[q] = '\\' && q + 1 < n && is_punct text[q + 1] { scan (q + 2) depth
+            } else { if text[q] = '(' { scan (q + 1) (depth + 1)
+            } else { if text[q] = ')' {
+              if depth == 0 { Some(q) } else { scan (q + 1) (depth - 1 }
+            else { if
+              char_code text[q] < 0x20 || text[q] = '<'
+              || text[q] = '>'
+            { None }
+            else { scan (q + 1) depth;
           (match scan pos 0 { /* RT-TODO: match arms/close */
-           Some e when e > pos =>                finish_with_title (string_sub text pos (e - pos)) e
-           _ => None)
+           Some(e) if e > pos =>                finish_with_title (string_sub text pos (e - pos)) e,
+           _ => None),
     _ => None;
   /* does the label spanning [lo, hi) hold a link of its own --
      an inline link, a full/collapsed reference, or an autolink,
@@ -462,95 +462,95 @@ let md = theme.crate::tui_theme::markdown;
      inner link takes precedence and the outer brackets are
      literal.  A bare [bracket] in a label is literal text
      ([[a]](/url) still links), as is an image. */
-  let label_contains_link lo hi =
+  let label_contains_link = |lo, hi|
     let /* RT-TODO: local rec fn */ go j =
       if j >= hi { false
-      } } else { if text.[j] = '\\' && j + 1 < hi { go (j + 2)
-      } } else { if text.[j] = '`' { (
+      } else { if text[j] = '\\' && j + 1 < hi { go (j + 2)
+      } else { if text[j] = '`' { (
         match skip_code_span j { /* RT-TODO: match arms/close */
-        Some after when after <= hi => go after
+        Some(after) if after <= hi => go after,
         _ => go (j + 1))
-      } } else { if text.[j] = '<' { (
+      } else { if text[j] = '<' { (
         match autolink_end_at j { /* RT-TODO: match arms/close */
-        Some after when after <= hi => true
+        Some(after) if after <= hi => true,
         _ => (
             match html_end_at j { /* RT-TODO: match arms/close */
-            Some after when after <= hi => go after
+            Some(after) if after <= hi => go after,
             _ => go (j + 1)))
-      } } else { if text.[j] = '!' && j + 1 < hi && text.[j + 1] = '[' { (
+      } else { if text[j] = '!' && j + 1 < hi && text[j + 1] = '[' { (
         /* an image is not a link; skip it whole so a link-shaped
            alt text does not count either */
         match parse_link (j + 1) { /* RT-TODO: match arms/close */
-        Some (_, _, after, _) when after <= hi => go after
+        Some (_, _, after, _) if after <= hi => go after,
         _ => (
             match bracket (j + 1) { /* RT-TODO: match arms/close */
-            Some (_, after) when after <= hi =>                 if after < hi && text.[after] = '[' {
+            Some (_, after) if after <= hi =>                 if after < hi && text[after] = '[' {
                   match bracket after { /* RT-TODO: match arms/close */
-                  Some (_, after2) when after2 <= hi => go after2
+                  Some (_, after2) if after2 <= hi => go after2,
                   _ => go after
                 } else { go after
             _ => go (j + 1)))
-      } } else { if text.[j] = '[' { (
+      } else { if text[j] = '[' { (
         match parse_link j { /* RT-TODO: match arms/close */
-        Some (_, _, after, _) when after <= hi => true
+        Some (_, _, after, _) if after <= hi => true,
         _ => (
             match bracket j { /* RT-TODO: match arms/close */
             Some (label, after)
-              when after < hi && text.[after] = '['
+              when after < hi && text[after] = '['
                    && trim label != "" => (
                 match bracket after { /* RT-TODO: match arms/close */
-                Some (_, after2) when after2 <= hi => true
-                _ => go (j + 1))
+                Some (_, after2) if after2 <= hi => true,
+                _ => go (j + 1)),
             _ => go (j + 1)))
-      } else { go (j + 1);
-    go lo;
+      } else { go (j + 1),
+    go lo,
   /* find a strikethrough closing [delim] at/after [start]:
      escaped delimiters do not close, and neither do delimiters
      inside a code span, raw HTML token or link/image label */
-  let find_strike_close delim start =
-    let m = string_length delim;
+  let find_strike_close = |delim, start|
+    let m = string_length delim,
     let /* RT-TODO: local rec fn */ matches i j =
-      j >= m || (text.[i + j] = delim.[j] && matches i (j + 1));
+      j >= m || (text[i + j] = delim[j] && matches i (j + 1)),
     let /* RT-TODO: local rec fn */ go i =
       if i + m > n { None
-      } } else { if text.[i] = '\\' && i + 1 < n && is_punct text.[i + 1] {
+      } else { if text[i] = '\\' && i + 1 < n && is_punct text[i + 1] {
         go (i + 2)
-      } } else { if text.[i] = '`' { (
+      } else { if text[i] = '`' { (
         match skip_code_span i { /* RT-TODO: match arms/close */
-        Some after => go after
+        Some(after) => go after,
         None => go (i + 1))
-      } } else { if text.[i] = '<' { (
+      } else { if text[i] = '<' { (
         match autolink_end_at i { /* RT-TODO: match arms/close */
-        Some after => go after
+        Some(after) => go after,
         None => (
             match html_end_at i { /* RT-TODO: match arms/close */
-            Some after => go after
+            Some(after) => go after,
             None => go (i + 1)))
-      } } else { if text.[i] = '!' && i + 1 < n && text.[i + 1] = '[' { (
+      } else { if text[i] = '!' && i + 1 < n && text[i + 1] = '[' { (
         match parse_link (i + 1) { /* RT-TODO: match arms/close */
-        Some (_, _, after, _) => go after
+        Some (_, _, after, _) => go after,
         None => go (i + 1))
-      } } else { if text.[i] = '[' { (
+      } else { if text[i] = '[' { (
         match parse_link i { /* RT-TODO: match arms/close */
         Some (label, _, after, _)
           when not
                  (label_contains_link (i + 1)
-                    (i + 1 + string_length label)) =>             go after
+                    (i + 1 + string_length label)) =>             go after,
         _ => go (i + 1))
-      } } else { if
+      } else { if
         matches i 0 && i > start
-        && not (is_space text.[i - 1] || text.[i - 1] = '\n')
-      then Some i
-      } else { go (i + 1);
-    go start;
-  let entity_at i =
+        && !(is_space text[i - 1] || text[i - 1] = '\n')
+      { Some(i) }
+      else { go (i + 1),
+    go start,
+  let entity_at = |i|
     /* CommonMark entity references: numeric (decimal/hex, with
        the spec's replacement rules) and named. &nbsp; is U+00A0,
        not empty; an unknown name stays literal. */
-    let utf8 cp =
-      let buf = buffer_create 4;
-      buffer_add_utf_8_uchar buf (uchar::of_int cp);
-      buffer_contents buf;
+    let utf8 = |cp|
+      let buf = buffer_create 4,
+      buffer_add_utf_8_uchar buf (uchar::of_int cp),
+      buffer_contents buf,
     /* Named references are the full HTML5 table (Html_entities),
        not a hand-picked subset: &AElig; &eacute; &Omega; &Tab;
        &colon; all decode, an unknown name stays literal, and the
@@ -559,104 +559,104 @@ let md = theme.crate::tui_theme::markdown;
       let /* RT-TODO: local rec fn */ scan j =
         if
           j < n
-          && ((text.[j] >= 'a' && text.[j] <= 'z')
-             || (text.[j] >= 'A' && text.[j] <= 'Z')
-             || (text.[j] >= '0' && text.[j] <= '9'))
-        then scan (j + 1)
-        } else { j;
-      let j = scan (i + 1);
-      if j > i + 1 && j < n && text.[j] = ';' {
+          && ((text[j] >= 'a' && text[j] <= 'z')
+             || (text[j] >= 'A' && text[j] <= 'Z')
+             || (text[j] >= '0' && text[j] <= '9'))
+        { scan (j + 1) }
+        else { j,
+      let j = scan (i + 1),
+      if j > i + 1 && j < n && text[j] == ',' {
         option_map
           (|rep| (rep, j + 1))
           (crate::html_entities::lookup (string_sub text (i + 1) (j - i - 1)))
-      } else { None;
-    let whitespace_to_space rep =
+      } else { None,
+    let whitespace_to_space = |rep|
       /* &NewLine; / &#10; decode to a newline: a literal
          newline inside a rendered line would break the line
          geometry (each string is one row), so it shows as a
          space.  &Tab; stays a literal tab (par290). */
       string_map
-        (|c| if c = '\n' || c = '\r' { ' ' } else { c)
-        rep;
+        (|c| if c = '\n' || c = '\r' { ' ' } else { c }
+        rep,
     match
       option_map
         (|(rep, after)| (whitespace_to_space rep, after))
         named
     with
-    Some _ as found => found
-    None =>         if i + 2 < n && text.[i + 1] = '#' {
-          let hex = i + 3 < n && (text.[i + 2] = 'x' || text.[i + 2] = 'X');
-          let start = if hex { i + 3 } else { i + 2;
-          let digit c =
+    Some _ as found => found,
+    None =>         if i + 2 < n && text[i + 1] = '#' {
+          let hex = i + 3 < n && (text[i + 2] = 'x' || text[i + 2] = 'X'),
+          let start = if hex { i + 3 } else { i + 2,
+          let digit = |c|
             if c >= '0' && c <= '9' { Some (char_code c - 48)
-            } } else { if hex && c >= 'a' && c <= 'f' {
+            } else { if hex && c >= 'a' && c <= 'f' {
               Some (char_code c - 87)
-            } } else { if hex && c >= 'A' && c <= 'F' {
+            } else { if hex && c >= 'A' && c <= 'F' {
               Some (char_code c - 55)
-            } else { None;
+            } else { None,
           let /* RT-TODO: local rec fn */ go j acc count =
             if j < n {
-              match digit text.[j] { /* RT-TODO: match arms/close */
-              Some d when count < (if hex { 6 } else { 7) =>                   go (j + 1) ((acc * if hex { 16 } else { 10) + d)
+              match digit text[j] { /* RT-TODO: match arms/close */
+              Some(d) if count < (if hex { 6 } else { 7) =>                   go (j + 1) ((acc * if hex { 16 } else { 10) + d }
                     (count + 1)
               _ => (j, acc, count)
-            } else { (j, acc, count);
-          let j, cp, count = go start 0 0;
-          if count > 0 && j < n && text.[j] = ';' {
+            } else { (j, acc, count),
+          let j, cp, count = go start 0 0,
+          if count > 0 && j < n && text[j] == ',' {
             /* 0, surrogates and out-of-range become U+FFFD */
             let cp =
-              if cp = 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { 0xFFFD
-              } else { cp;
+              if cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { 0xFFFD
+              } else { cp,
             Some
               ( (if cp = 10 || cp = 13 { " " } else { utf8 cp),
                 j + 1 )
           } else { None
-        } else { None;
-  let bare_autolink i =
-    let starts pre = let m=string_length pre in i+m<=n && string_sub text i m=pre;
-    let is_url = starts "https://"||starts "http://"||starts "ftp://"||starts "www.";
-    let is_alnum c = (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9');
+        } else { None,
+  let bare_autolink = |i|
+    let starts = |pre| let m=string_length pre in i+m<=n && string_sub text i m=pre,
+    let is_url = starts "https://"||starts "http://"||starts "ftp://"||starts "www.",
+    let is_alnum = |c| (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9'),
     /* GFM extended email: local@domain with a dot in the domain;
        domain labels are alnum with internal hyphens, so sentence
        punctuation after the address ("mail a@b.com.") is not part
        of it and does not kill the autolink. Returns the end index
        of the address starting at [at]. */
-    let email_end at =
+    let email_end = |at|
       let /* RT-TODO: local rec fn */ local j =
-        if j<n && (is_alnum text.[j] || string_contains "._%+-!#$&'*+/=?^`{|}~" text.[j]) { local (j+1) } else { j;
-      let j = local at;
-      if j=at || j>=n || text.[j]!='@' { None
+        if j<n && (is_alnum text[j] || string_contains "._%+-!#$&'*+/=?^`{|}~" text[j]) { local (j+1) } else { j,
+      let j = local at,
+      if j=at || j>=n || text[j]!='@' { None
       } else {
-        let label j =
-          if j>=n || not (is_alnum text.[j]) { None
+        let label = |j|
+          if j>=n || !(is_alnum text[j]) { None
           } else {
             let /* RT-TODO: local rec fn */ go k last_alnum =
-              if k<n && is_alnum text.[k] { go (k+1) (k+1)
-              } } else { if k<n && text.[k]='-' { go (k+1) last_alnum
-              } else { last_alnum;
-            Some (go (j+1) (j+1));
+              if k<n && is_alnum text[k] { go (k+1) (k+1)
+              } else { if k<n && text[k]='-' { go (k+1) last_alnum
+              } else { last_alnum,
+            Some (go (j+1) (j+1)),
         let /* RT-TODO: local rec fn */ domain j dots =
           match label j { /* RT-TODO: match arms/close */
-          None => None
-          Some e =>               if e<n && text.[e]='.' {
+          None => None,
+          Some(e) =>               if e<n && text[e]='.' {
                 (match label (e+1) { /* RT-TODO: match arms/close */
-                 Some _ => domain (e+1) (dots+1)
-                 None => if dots>0 { Some e } else { None)
-              } } else { if dots>0 { Some e } else { None;
-        domain (j+1) 0;
+                 Some(_) => domain (e+1) (dots+1),
+                 None => if dots>0 { Some(e) } else { None }
+              else { if dots>0 { Some(e) } else { None,
+        domain (j+1) 0,
     if starts "mailto:" {
       (match email_end (i+7) { /* RT-TODO: match arms/close */ Some _ as e => e | None => None)
-    } } else { if starts "xmpp:" {
+    } else { if starts "xmpp:" {
       (match email_end (i+5) { /* RT-TODO: match arms/close */
-       Some e =>            /* optional /resource, itself possibly holding @ */
-           if e<n && text.[e]='/' {
+       Some(e) =>            /* optional /resource, itself possibly holding @ */
+           if e<n && text[e]='/' {
              let /* RT-TODO: local rec fn */ res k =
-               if k<n && (is_alnum text.[k] || string_contains "._%+-@" text.[k]) { res (k+1) } else { k;
-             let k = res (e+1);
-             if k>e+1 { Some k } else { Some e
-           } else { Some e
+               if k<n && (is_alnum text[k] || string_contains "._%+-@" text[k]) { res (k+1) } else { k,
+             let k = res (e+1),
+             if k>e+1 { Some(k) } else { Some(e) }
+           else { Some(e) }
        None => None)
-    } } else { if not is_url { email_end i
+    } else { if !is_url { email_end i
     } else {
     /* a matched code span is an atom with precedence over the
        autolink extension: "www.example.com/`code`end" links
@@ -664,30 +664,30 @@ let md = theme.crate::tui_theme::markdown;
        instead of the whole run link-styling verbatim; an
        unmatched backtick stays in the URL */
     let /* RT-TODO: local rec fn */ go j =
-      if j < n && text.[j] = '`' && skip_code_span j != None { j
-      } } else { if j<n && not (string_contains " \t\n\001<>\"" text.[j]) { go (j+1) } else { j;
-    let mut j = (go i);
-    let count c = let mut r = 0 in for k in i..=j-1 { if text.[k]=c { r += 1 }; r;
-    let mut trimming = true;
+      if j < n && text[j] == '`' && skip_code_span j != None { j
+      } else { if j<n && !(string_contains " \t\n\001<>\"" text[j]) { go (j+1) } else { j,
+    let mut = |j| (go i),
+    let count = |c| let mut = |r| 0 in for k in i..=j-1 { if text[k]=c { r += 1 }, r,
+    let mut = |trimming| true,
     while trimming && j>i {
-      let last = text.[j-1];
+      let last = text[j-1],
       if string_contains "?!.,:*_~'" last
          || (last=')' && count ')' > count '(')
          || (last=']' && count ']' > count '[')
          || (last='}' && count '}' > count '{')
-      then j -= 1
-      } } else { if last=';' { {
+      { j -= 1 }
+      else { if last=',' { {
         /* an entity-like trailing "&hl;" is not part of the URL */
-        let mut amp = None;
-        for k in i..=j-2 { if text.[k]='&' { amp: Some k };
+        let mut = |amp| None,
+        for k in i..=j-2 { if text[k]='&' { amp: Some(k) },
         match amp { /* RT-TODO: match arms/close */
-        Some a when a+1 < j-1
+        Some(a) when a+1 < j-1
                       && string_for_all is_alnum
-                           (string_sub text (a+1) (j-a-2)) =>             j = a
+                           (string_sub text (a+1) (j-a-2)) =>             j = a,
         _ => trimming = false
-      }
-      } else { trimming: false
-    };
+}
+      else { trimming: false
+    },
     /* GFM extended autolink: www./scheme:// must be followed by
        a valid domain -- segments of alphanumerics, underscores
        and hyphens separated by periods, at least one period, and
@@ -699,50 +699,50 @@ let md = theme.crate::tui_theme::markdown;
       } else {
         let /* RT-TODO: local rec fn */ find_colon k =
           if k >= j { j
-          } } else { if text.[k] = ':' { min j (k + 3)
-          } else { find_colon (k + 1);
-        find_colon i;
+          } else { if text[k] = ':' { min j (k + 3)
+          } else { find_colon (k + 1),
+        find_colon i,
     let domain_end =
       let /* RT-TODO: local rec fn */ go k =
         if
           k < j
-          && (is_alnum text.[k]
-             || text.[k] = '.' || text.[k] = '-' || text.[k] = '_')
-        then go (k + 1)
-        } else { k;
-      go domain_start;
+          && (is_alnum text[k]
+             || text[k] = '.' || text[k] = '-' || text[k] = '_')
+        { go (k + 1) }
+        else { k,
+      go domain_start,
     let segments =
       string_split_on_char '.'
-        (string_sub text domain_start (domain_end - domain_start));
+        (string_sub text domain_start (domain_end - domain_start)),
     let valid_domain =
       list_length segments >= 2
       && list_for_all (|segment| segment != "") segments
       &&
       let /* RT-TODO: local rec fn */ last_two = match _arg { /* RT-TODO: function arms/close */
-        [ a; b ] => [ a; b ]
-        _  /* RT-TODO: cons */ +  rest => last_two rest
-        Vec::new() => Vec::new();
+        [ a, b ] => [ a, b ],
+        _  /* RT-TODO: cons */ +  rest => last_two rest,
+        Vec::new() => Vec::new(),
       list_for_all
-        (|segment| not (contains segment "_"))
-        (last_two segments);
-    if valid_domain && j > i + 4 { Some j } else { None;
+        (|segment| !(contains segment "_"))
+        (last_two segments),
+    if valid_domain && j > i + 4 { Some(j) } else { None,
   /* --- tokenize into atoms and emphasis delimiter runs --- */
-  let plain_atom s =
-    INAtom (s, |ctx| span_ctx ctx s);
+  let plain_atom = |s|
+    INAtom (s, |ctx| span_ctx ctx s),
   let label_render label (fg, bold, italic, underline, strike) =
-    inline_markdown ~bold_base:bold ~italic_base:italic
-      ~underline_base:underline ~strike_base:strike ~refs ~in_link:true
-      ~color ~theme ~mode ~base_fg:fg label;
+    inline_markdown bold italic
+      underline strike refs true
+      color theme mode fg label,
   /* a footnote reference [^label] is its own inline element,
      not a link: it conceals inside a link label or image alt
      ("[x[^1]](/u)" shows "x^1 (/u)") even though a bare
      [bracket] there stays literal. Only the shortcut form:
      followed by ( [ or : it is a link/definition instead */
-  let footnote_shortcut i =
+  let footnote_shortcut = |i|
     match bracket i { /* RT-TODO: match arms/close */
-    Some (label, after) =>         string_length label > 1 && label.[0] = '^'
-        && (after >= n || not (string_contains "([:" text.[after]))
-    None => false;
+    Some (label, after) =>         string_length label > 1 && label[0] = '^'
+        && (after >= n || !(string_contains "([:" text[after]))
+    None => false,
   /* an image's alt text is inline content of its own: a link
      inside it conceals like a link anywhere else
      ("![a [b](/u) c](/img)" shows "a b (/u) c", not the
@@ -752,53 +752,57 @@ let md = theme.crate::tui_theme::markdown;
     /* [alt_link]: inline/full/collapsed-reference links in
        alt text conceal, a bare [bracket] stays literal, as
        in a link label (par332) */
-    inline_markdown ~bold_base:bold ~italic_base:italic
-      ~underline_base:underline ~strike_base:strike ~refs ~in_link:true
-      ~alt_link:true ~color ~theme ~mode ~base_fg:fg label;
+    inline_markdown bold italic
+      underline strike refs true
+      true color theme mode fg label,
   let /* RT-TODO: local rec fn */ tokenize i acc =
     if i >= n { list_rev acc
     } else {
-      let c = text.[i];
-      if c = '\\' && i + 1 < n && is_punct text.[i + 1] {
+      let c = text[i],
+      if c == '\\' && i + 1 < n && is_punct text[i + 1] {
         /* backslash escape: rendered shows the punctuation */
-        let raw = string_sub text i 2;
+        let raw = string_sub text i 2,
         let shown =
           match mode { /* RT-TODO: match arms/close */
-          Rendered => string_sub text (i + 1) 1
-          Source => raw;
+          Rendered => string_sub text (i + 1) 1,
+          Source => raw,
         tokenize (i + 2)
           (INAtom (raw, |ctx| span_ctx ctx shown)  /* RT-TODO: cons */ +  acc)
-      } } else { if c = '`' {
+      } else { if c = '`' {
         let /* RT-TODO: local rec fn */ ticks j =
-          if j < n && text.[j] = '`' { ticks (j + 1) } else { j;
-        let open_end = ticks i;
-        let count = open_end - i;
+          if j < n && text[j] == '`' { ticks (j + 1) } else { j,
+        let open_end = ticks i,
+        let count = open_end - i,
         (match skip_code_span i { /* RT-TODO: match arms/close */
-         Some after =>              let j = after - count;
+         Some(after) =>              let j = after - count,
              let inner_raw =
                /* line endings in a code span become spaces,
                   hard-break sentinel included */
-               replace_all ~pattern:"\001" ~with_:" "
-                (replace_all ~pattern:"\n" ~with_:" "
-                   (string_sub text open_end (j - open_end)));
+               replace_all "\001" " "
+                (replace_all "\n" " "
+                   (string_sub text open_end (j - open_end))),
              let inner =
                /* one leading+trailing space stripped when both
                   present and the content is not all spaces */
-               let len = string_length inner_raw;
+               let len = string_length inner_raw,
                if
-                 len > 2 && inner_raw.[0] = ' '
-                 && inner_raw.[len - 1] = ' ' && trim inner_raw != ""
-               then string_sub inner_raw 1 (len - 2)
-               } else { inner_raw;
-             let raw = string_sub text i (after - i);
+                 len > 2 && inner_raw[0] = ' '
+                 && inner_raw[len - 1] = ' ' && trim inner_raw != ""
+               { string_sub inner_raw 1 (len - 2) }
+               else { inner_raw,
+             let raw = string_sub text i (after - i),
              let shown =
-               match mode { /* RT-TODO: match arms/close */ Rendered => inner | Source => raw;
+               match mode { /* RT-TODO: match arms/close */ Rendered => inner | Source => raw,
              /* session-link.ts: a code span links only when it
                 is exactly a session ID (fence-stripped), so a
                 command holding one stays copyable; the fences
                 stay plain code segments around the link */
              let code_mention =
-               if session_label = None || in_link { None
+               if session_label == None || in_link { None
                } else {
 
 /* RT-TODO: inline_markdown continues in next part */
+
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}

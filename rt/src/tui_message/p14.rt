@@ -1,13 +1,13 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn chip(color: _, theme: _, label: _, value: _) /* RT-TODO: labelled/optional params */ {
+pub fn chip<T0, T1, T2, T3>(color: T0, theme: T1, label: T2, value: T3) /* RT-TODO: labelled/optional params */ {
 let accent =
     crate::tui_theme::hue_get theme.crate::tui_theme::hue.accent
       (match theme.crate::tui_theme::mode { /* RT-TODO: match arms/close */ crate::tui_theme::Light => 300 | Dark => 200);
-  crate::tui_theme::style ~enabled:color ~fg:theme.crate::tui_theme::background_raised_base
-    ~bg:accent ~bold:true (" " + label + " ")
-  + crate::tui_theme::style ~enabled:color ~fg:theme.crate::tui_theme::text_muted
-      ~bg:
+  crate::tui_theme::style color theme.crate::tui_theme::background_raised_base
+    accent true (" " + label + " ")
+  + crate::tui_theme::style color theme.crate::tui_theme::text_muted
+      
         (crate::tui_theme::decrease theme theme.crate::tui_theme::background_raised_base 1)
       (" " + value + " ")
 
@@ -22,28 +22,28 @@ let accent =
    after it, never inside it.  Applied per wrapped segment, so
    a URL split by the wrap only styles the part that still
    parses on its row. */
-}
-pub fn user_text_rendered(color: _, theme: _, bg: _, segment: _) /* RT-TODO: labelled/optional params */ {
+}}
+pub fn user_text_rendered<T0, T1, T2, T3>(color: T0, theme: T1, bg: T2, segment: T3) /* RT-TODO: labelled/optional params */ {
 let n = string_length segment;
-  let plain text =
-    crate::tui_theme::style ~enabled:color ~fg:theme.crate::tui_theme::text_base ~bg text;
-  let link text =
-    crate::tui_theme::style ~enabled:color ~fg:theme.crate::tui_theme::markdown.link ~bg
-      ~underline:true text;
-  let scheme_len_at i =
-    if segment.[i] != 'h' { 0
-    } } else { if i + 8 <= n && string_sub segment i 8 = "https://" { 8
-    } } else { if i + 7 <= n && string_sub segment i 7 = "http://" { 7
+  let plain = |text|
+    crate::tui_theme::style color theme.crate::tui_theme::text_base bg text;
+  let link = |text|
+    crate::tui_theme::style color theme.crate::tui_theme::markdown.link bg
+      true text;
+  let scheme_len_at = |i|
+    if segment[i] != 'h' { 0
+    } else { if i + 8 <= n && string_sub segment i 8 = "https://" { 8
+    } else { if i + 7 <= n && string_sub segment i 7 = "http://" { 7
     } else { 0;
   let buf = buffer_create (n + 64);
-  let mut pos = 0;
-  let mut i = 0;
+  let mut = |pos| 0;
+  let mut = |i| 0;
   while i < n {
     let scheme = scheme_len_at i;
-    if scheme = 0 { i += 1
+    if scheme == 0 { i += 1
     } else { {
-      let mut stop = (i + scheme);
-      let mut scanning = true;
+      let mut = |stop| (i + scheme);
+      let mut = |scanning| true;
       while scanning && stop < n {
         let cp, len = decode_cp segment stop;
         if
@@ -54,7 +54,7 @@ let n = string_length segment;
       };
       if stop = i + scheme { i: stop
       } else { {
-        let mut href_end = stop;
+        let mut = |href_end| stop;
         while
           href_end > i
           && string_contains "),.;:!?]" segment.[href_end - 1]
@@ -70,20 +70,19 @@ let n = string_length segment;
           pos = href_end
         };
         i = stop
-      }
-    }
+}}
   };
   if pos < n {
     buffer_add_string buf (plain (string_sub segment pos (n - pos)));
   buffer_contents buf
-}
+}}}}}}}}
 pub fn user_lines(color: _, true: _, theme: _, ui_theme: _, default: _, agent_colors: _, session_agent: _, new_designs: _, pending: _, false: _, hovered: _, find: _, width: _, message: _) /* RT-TODO: labelled/optional params */ {
 match message { /* RT-TODO: match arms/close */
   crate::message::User { base; text; files; skills; _ } =>       /* UserMessage: files = deduplicateVisibleImages(files) --
          an inline image repeated with the same mime/name/
          description/mention text and payload chips once */
       let files =
-        let mut seen = Vec::new();
+        let mut = |seen| Vec::new();
         option_value files ~default:Vec::new()
         > list_filter (match _arg { /* RT-TODO: function arms/close */
              crate::message::Object fields =>                  let mime =
@@ -134,7 +133,7 @@ match message { /* RT-TODO: match arms/close */
           } else {
             agent_color_of theme ~new_designs ~agent_colors session_agent;
         let inner = max 1 (width - 1 - 4);
-        let line visible rendered =
+        let line = |visible, rendered|
           styled ~color border_fg "┃"
           + crate::tui_theme::style ~enabled:color ~bg
               ("  " + rendered
@@ -159,7 +158,7 @@ match message { /* RT-TODO: match arms/close */
         /* UserMessage chips: a flexWrap row (gap 1) per group,
            paddingTop 1 above each group; chips pack side by side
            and wrap at the inner width */
-        let chip_rows chips =
+        let chip_rows = |chips|
           let /* RT-TODO: local rec fn */ pack rows cur cur_w = match _arg { /* RT-TODO: function arms/close */
             Vec::new() =>                 list_rev
                   (match cur { /* RT-TODO: match arms/close */
@@ -170,7 +169,7 @@ match message { /* RT-TODO: match arms/close */
                   pack (list_rev cur  /* RT-TODO: cons */ +  rows) [ (visible, rendered) ] w rest
                 } else {
                   pack rows ((visible, rendered)  /* RT-TODO: cons */ +  cur)
-                    (if cur = Vec::new() { w } else { cur_w + 1 + w)
+                    (if cur = Vec::new() { w } else { cur_w + 1 + w }
                     rest;
           pack Vec::new() Vec::new() 0 chips
           > map_tail (|row|                  line
@@ -210,7 +209,7 @@ match message { /* RT-TODO: match arms/close */
                    chip ~color ~theme ~label ~value:name ))
           > chip_rows;
         let blank = line "" "";
-        let group rows = if rows = Vec::new() { Vec::new() } else { blank  /* RT-TODO: cons */ +  rows;
+        let group = |rows| if rows = Vec::new() { Vec::new() } else { blank  /* RT-TODO: cons */ +  rows;
         blank
          /* RT-TODO: cons */ +  append_tail text_lines
              (append_tail (group skill_chips)
@@ -222,10 +221,11 @@ match message { /* RT-TODO: match arms/close */
    flips to a check after a click copies the message text. */
 }
 /* RT-TODO: polymorphic variant type CopyIcon */ pub type CopyIcon = String;
+}}}}}}}}}}}}}}}}}}}}}
 pub fn error_message_text(e: _) {
 if e.message != "" { e.message
   } else {
-    let opt key value fields =
+    let opt = |key, value, fields|
       match value { /* RT-TODO: match arms/close */ Some v => (key, v)  /* RT-TODO: cons */ +  fields | None => fields;
     crate::json::to_string_pretty
       (crate::json::Object
@@ -244,7 +244,7 @@ if e.message != "" { e.message
                         (|v| crate::json::Number (string_of_int v))
                         e.retryAfterMs)
                      Vec::new()))))
-}
+}}}
 pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default: _, agent_colors: _, session_agent: _, _: _, new_designs: _, model_name: _, model_names: _, duration: _, tokens_per_second: _, copy_icon: _, terminal_width: _, width: _, message: _) /* RT-TODO: labelled/optional params */ {
 /* AssistantFooter (routes/session/index.tsx): the model and
      duration segments gate on ctx.terminal.width, not the
@@ -269,7 +269,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
         list_find_map
           (|(provider, id, name)|             if provider = model.providerID && id = model.id {
               Some name
-            } else { None)
+            } else { None }
           model_names;
       let notice_model_name =
         option_value catalog_name ~default:model.id;
@@ -288,7 +288,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
             let base = styled ~color theme.crate::tui_theme::text_base;
             /* FreeLimitNotice is a paddingLeft 3 column; its
                plain <text> rows word-wrap at width - 3 */
-            let row text =
+            let row = |text|
               wrap_styled (max 1 (width - 3)) text
               > map_tail (|segment| "   " + segment);
             append_tail
@@ -326,7 +326,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
                 let border =
                   "  " + styled ~color theme.crate::tui_theme::border_base "┃";
                 let inner = max 1 (width - 4);
-                let rows text =
+                let rows = |text|
                   wrap_styled inner text
                   > list_map (|line| border + " " + line);
                 let body =
@@ -363,7 +363,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
                   "\u{26a0} %s \u{00b7} attempt %d \u{00b7} %s"
                   (if seconds > 0 {
                      printf_sprintf "Retrying in %ds" seconds
-                   } else { "Retry due")
+                   } else { "Retry due" }
                   retry.attempt retry.error.message)
             > map_tail (|l|                    "   "
                    + styled ~color
@@ -380,7 +380,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
       let footer =
         "   " + styled ~color agent_fg (titlecase agent)
         + (if terminal_width >= 28 { muted (" · " + model_label)
-           } else { "")
+           } else { "" }
         + (match duration { /* RT-TODO: match arms/close */
            Some d
              when d > 0 && (terminal_width < 28 || terminal_width >= 36) =>                muted (" · " + duration_ms d)
@@ -388,7 +388,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
         + (match tokens_per_second { /* RT-TODO: match arms/close */
            Some value =>                muted (" · " + crate::tui_util::js_to_fixed_1 value + " tok/s")
            None => "")
-        + (if interrupted { muted " · interrupted" } else { "")
+        + (if interrupted { muted " · interrupted" } else { "" }
         + (match copy_icon { /* RT-TODO: match arms/close */
            Some `Copy => muted " \u{29c9} \u{21a9}"
            Some `Check =>                styled ~color theme.crate::tui_theme::text_feedback_success.base
@@ -402,7 +402,7 @@ pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default:
   _ => Vec::new()
 
 /* util/locale.ts truncateWidth: ellipsis takes the last cell */
-}
+}}}}}}}}}}}
 pub fn truncate_width(width: _, s: _) {
 if width <= 0 { ""
   } } else { if crate::tui::text_width s <= width { s
@@ -411,7 +411,7 @@ if width <= 0 { ""
 
 /* config session.thinking defaults to "hide"
    (routes/session/index.tsx thinkingMode) */
-}
+}}
 pub fn reasoning_group_key(message_id: _, index: _) {
 message_id + ":" + string_of_int index
 }
@@ -421,7 +421,7 @@ match message { /* RT-TODO: match arms/close */
         ~pending ~hovered:(hovered_key = Some ("user:" + base.id)) ?find
         ~width message
   crate::message::Assistant
-      { content; base; time_completed; finish; error; retry; _ } =>       let mut text_ordinal = 0;
+      { content; base; time_completed; finish; error; retry; _ } =>       let mut = |text_ordinal| 0;
       let /* RT-TODO: local rec fn */ render index acc = match _arg { /* RT-TODO: function arms/close */
         Vec::new() => concat_tail (list_rev acc)
         crate::message::Reasoning _  /* RT-TODO: cons */ +  _ as rest
@@ -490,11 +490,11 @@ match message { /* RT-TODO: match arms/close */
       if terminal || retry != None {
         append_tail parts
           (append_tail
-             (if parts = Vec::new() { Vec::new() } else { [ "" ])
+             (if parts = Vec::new() { Vec::new() } else { [ "" ] }
              (assistant_footer_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
                 ?model_name ~model_names
                 ?tokens_per_second:
-                  (if tps { tokens_per_second } else { None)
+                  (if tps { tokens_per_second } else { None }
                 ?duration ?copy_icon ?terminal_width ~width message))
       } else { parts
   crate::message::AgentSelected { agent; previous; _ } =>       let text =
@@ -529,7 +529,7 @@ match message { /* RT-TODO: match arms/close */
          "↳ Shell finished · <command>" (info; error red,
          cancelled warning), other synthetics the Notice row. */
       let metadata = option_value base.crate::message::metadata ~default:Vec::new();
-      let meta key =
+      let meta = |key|
         match list_assoc_opt key metadata { /* RT-TODO: match arms/close */
         Some (crate::message::String value) => Some value
         _ => None;
@@ -552,7 +552,7 @@ match message { /* RT-TODO: match arms/close */
               "! Actor <status>" (a missing state reads finished
               but still takes "!") */
            let heading =
-             (if state = Some "completed" { "↳ " } else { "! ")
+             (if state = Some "completed" { "↳ " } else { "! " }
              + actor + " " + status;
            let description =
              match source { /* RT-TODO: match arms/close */
@@ -588,7 +588,7 @@ match message { /* RT-TODO: match arms/close */
        _ =>            /* SessionNoticeMessageV2 fallback row renders even
               with empty text */
            inline_tool_row ~color ~theme ~width
-             ~icon:(if meta "source" = Some "goal" { "◎" } else { "◈")
+             ~icon:(if meta "source" = Some "goal" { "◎" } else { "◈" }
              ~pending:"Notice" ~complete:true text)
   crate::message::Idle { error; _ } => (
       match error { /* RT-TODO: match arms/close */
@@ -664,10 +664,10 @@ match message { /* RT-TODO: match arms/close */
           ]
         } else {
           (if shell_expanded {
-             wrap (max 1 (width - if running { 7 } else { 5))
+             wrap (max 1 (width - if running { 7 } else { 5) }
                collapsed_input
            } else {
-             char_wrap (max 1 (width - if running { 7 } else { 5))
+             char_wrap (max 1 (width - if running { 7 } else { 5) }
                collapsed_input)
           > filteri_tail (|i _| shell_expanded || i < 2)
           > mapi_tail (|i l|                  ( l,
@@ -766,9 +766,9 @@ match message { /* RT-TODO: match arms/close */
             (if find_matches = 1 { "match" } else { "matches");
       let center =
         " " + icon + label
-        + (if cancelled { " \u{00b7} cancelled" } else { "")
+        + (if cancelled { " \u{00b7} cancelled" } else { "" }
         + save_model + usage
-        + (if badge = "" { "" } else { " \u{00b7} " + badge)
+        + (if badge = "" { "" } else { " \u{00b7} " + badge }
         + " ";
       let fg =
         if failed { theme.crate::tui_theme::text_feedback_error.base
@@ -781,7 +781,7 @@ match message { /* RT-TODO: match arms/close */
         if foldable && compaction_hovered { theme.crate::tui_theme::text_base
         } else { fg;
       let side = max 0 ((width - crate::tui::text_width center) / 2);
-      let rule n = string_concat "" (list_init n (|_| "─"));
+      let rule = |n| string_concat "" (list_init n (|_| "─"));
       let divider =
         if label_fg = fg {
           /* resting paint is one run, as before */
@@ -792,7 +792,7 @@ match message { /* RT-TODO: match arms/close */
           } else {
             let prefix =
               " " + icon + label
-              + (if cancelled { " \u{00b7} cancelled" } else { "")
+              + (if cancelled { " \u{00b7} cancelled" } else { "" }
               + save_model + usage + " \u{00b7} ";
             styled ~color fg (rule side + prefix)
             + crate::tui_theme::style ~enabled:color ~fg
@@ -804,7 +804,7 @@ match message { /* RT-TODO: match arms/close */
           styled ~color fg (rule side)
           + styled ~color label_fg (" " + icon + label)
           + styled ~color fg
-              (if cancelled { " \u{00b7} cancelled" } else { "")
+              (if cancelled { " \u{00b7} cancelled" } else { "" }
           + styled ~color label_fg (save_model + usage)
           + (if badge = "" { ""
              } else {
@@ -854,3 +854,7 @@ match message { /* RT-TODO: match arms/close */
    count, changed files (statusLabel A/M/D, FilePath, +add/-del),
    redo hint. [files] is (file, status, additions, deletions). */
 }
+
+}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}

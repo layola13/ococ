@@ -13,7 +13,7 @@ pub fn redirect_statuses() {
     vec![301, 302, 303, 307, 308]
 }
 
-pub fn is_record(__arg: _) {
+pub fn is_record<Tg0>(__arg: Tg0) {
     match __arg {
         crate::json::Json::Object(_) => true,
         _ => false,
@@ -27,7 +27,7 @@ pub fn is_record(__arg: _) {
    treat one as a read, or the suspend would abort it and a resume
    would send it again. [args] is the host call's argument list:
    [input] or [input; init].  */
-pub fn idempotent(args: _) {
+pub fn idempotent<Tg0>(args: Tg0) {
     {
         let init = match args {
             [_, init, _ @ ..] => Some(init),
@@ -50,7 +50,7 @@ pub fn idempotent(args: _) {
 /* What to show for a fetch call: its method and URL. The original
    stringifies a non-string method (String(init.method)); Json values
    render the way JS String() would for the shapes a script can pass.  */
-pub fn display(args: _) {
+pub fn display<Tg0>(args: Tg0) {
     {
         let (input, init) = match args {
             [input, init, _ @ ..] => (input, Some(init)),
@@ -95,21 +95,21 @@ pub fn display(args: _) {
 }
 
 // ---- fetch.ts request decisions ----
-pub fn strip_fragment(url: _) {
+pub fn strip_fragment<Tg0>(url: Tg0) {
     match url.find(b'#' as char).map(|i| i as i64) {
         Some(i) => url[(0) as usize..((0) + (i)) as usize].to_string(),
         None => url,
     }
 }
 
-pub fn scheme_of(url: _) {
+pub fn scheme_of<Tg0>(url: Tg0) {
     match url.find(b':' as char).map(|i| i as i64) {
         Some(i) if (i > 0) => Some(format!("{}{}", url[(0) as usize..((0) + (i)) as usize].to_string().to_ascii_lowercase(), ":")),
         _ => None,
     }
 }
 
-pub fn has_credentials(url: _) {
+pub fn has_credentials<Tg0>(url: Tg0) {
     match url.find(b':' as char).map(|i| i as i64) {
         None => false,
         Some(i) => {
@@ -134,7 +134,7 @@ pub fn has_credentials(url: _) {
 
 /* Initial URL validation (fetch.ts): file: and credential URLs are
    refused before permission; opencode: is handled by the api path.  */
-pub fn validate_initial(url: _) {
+pub fn validate_initial<Tg0>(url: Tg0) {
     {
         let url = (strip_fragment)(url);
         match (scheme_of)(url) {
@@ -145,7 +145,7 @@ pub fn validate_initial(url: _) {
     }
 }
 
-pub fn validate_redirect(from: _, next: _) {
+pub fn validate_redirect<Tg0, Tg1>(from: Tg0, next: Tg1) {
     match (scheme_of)(next) {
         Some("http:" | "https:") => if (has_credentials)(next) {
             Err("fetch cannot follow a redirect with credentials in the URL.")
@@ -157,13 +157,13 @@ pub fn validate_redirect(from: _, next: _) {
     }
 }
 
-pub fn is_redirect_status(status: _) {
+pub fn is_redirect_status<Tg0>(status: Tg0) {
     redirect_statuses.contains(&status)
 }
 
 /* redirected(): 303 (except HEAD) and 301/302 after POST become GET
    without body/content headers; cross-origin drops credentials.  */
-pub fn redirected_method(status: _, method_: _) {
+pub fn redirected_method<Tg0, Tg1>(status: Tg0, method_: Tg1) {
     {
         let method_ = method_.to_ascii_uppercase();
         if ((status == 303) && (method_ != "HEAD")) {
@@ -178,7 +178,7 @@ pub fn redirected_method(status: _, method_: _) {
     }
 }
 
-pub fn origin_of(url: _) {
+pub fn origin_of<Tg0>(url: Tg0) {
     match url.find(b':' as char).map(|i| i as i64) {
         None => url,
         Some(i) => {
@@ -212,7 +212,7 @@ pub fn origin_of(url: _) {
    x-opencode-directory is injected (encodeURIComponent of the
    session directory) unless already present or the path already
    carries location[directory]=.  */
-pub fn encode_uri_component(value: _) {
+pub fn encode_uri_component<Tg0>(value: Tg0) {
     {
         let mut buf = String::with_capacity(((value.len() as i64)) as usize);
         {
@@ -225,12 +225,12 @@ pub fn encode_uri_component(value: _) {
     }
 }
 
-pub fn contains_sub(text: _, needle: _) {
+pub fn contains_sub<Tg0, Tg1>(text: Tg0, needle: Tg1) {
     {
         let n = (needle.len() as i64);
         let len = (text.len() as i64);
         {
-            fn go(i: _) {
+            fn go<Tg0>(i: Tg0) {
                 (((i + n) <= len) && ((text[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
             }
             ((n == 0) || (go)(0))
@@ -238,7 +238,7 @@ pub fn contains_sub(text: _, needle: _) {
     }
 }
 
-pub fn opencode_headers(directory: _, path: _, headers: _) {
+pub fn opencode_headers<Tg0, Tg1, Tg2>(directory: Tg0, path: Tg1, headers: Tg2) {
     {
         let normalized = { let mut v = headers.iter().cloned().fold(Vec::new(), |acc, x| (|acc, __p1| {
             let (name, value) = __p1;

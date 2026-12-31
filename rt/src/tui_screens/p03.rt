@@ -29,12 +29,12 @@ pub fn migration_error_duration_ms() {
 
 
 pub fn migration_transient<T0, T1>(transport: T0, status: T1) {
-  transport || (match status /*RT-TODO with*/ Some code -> code >= 500 | None -> false)
+  transport || (match status { Some(code) => code >= 500, None => false })
 }
 
 
 pub enum MigrationPoll {
-    Migration_show(Option<migration_progress>),
+    Migration_show(Option<MigrationProgress>),
     Migration_done,
     Migration_retry(i64),
     Migration_failed(String),
@@ -42,20 +42,21 @@ pub enum MigrationPoll {
 
 
 pub fn migration_poll_step<T0>(failures: T0) {
- match /*RT-TODO function*/
-  `Status (Migration_running progress) => Migration_show (Some progress)
-  `Status Migration_completed => Migration_done
-  `Status Migration_required => Migration_show None
-  `Status (Migration_error error) => Migration_failed error
-  `Transient message =>
-      if failures + 1 > migration_retries { /*RT-TODO if-then*/ Migration_failed message
-      } else { /*RT-TODO else*/ Migration_retry (failures + 1)
-  `Fatal message => Migration_failed message
+ match arg0 {
+  Status (Migration_running progress) => Migration_show (Some(progress)),
+  Status Migration_completed => Migration_done,
+  Status Migration_required => Migration_show None,
+  Status (Migration_error error) => Migration_failed error,
+  Transient message =>
+      if failures + 1 > migration_retries { Migration_failed message
+      } else { Migration_retry (failures + 1),
+  Fatal message => Migration_failed message
 
 // ---------- component/error-component.tsx ----------
+}}
+
+
 }
-
-
 pub struct CrashPalette {
     pub crash_bg: String,
     pub crash_element: String,
@@ -70,43 +71,45 @@ pub struct CrashPalette {
 
 
 pub fn crash_palette<T0>(light: T0) {
-  if light { /*RT-TODO if-then*/
+  if light {
     {
-      crash_bg:  "#ffffff";
-      crash_element:  "#f5f5f5";
-      crash_border_subtle:  "#d4d4d4";
-      crash_text:  "#1a1a1a";
-      crash_muted:  "#8a8a8a";
-      crash_primary:  "#3b7dd8";
-      crash_on_primary:  "#ffffff";
-      crash_error:  "#d1383d";
-      crash_success:  "#3d9a57";
+      crash_bg:  "#ffffff",
+      crash_element:  "#f5f5f5",
+      crash_border_subtle:  "#d4d4d4",
+      crash_text:  "#1a1a1a",
+      crash_muted:  "#8a8a8a",
+      crash_primary:  "#3b7dd8",
+      crash_on_primary:  "#ffffff",
+      crash_error:  "#d1383d",
+      crash_success:  "#3d9a57",
     }
-  } else { /*RT-TODO else*/
+  } else {
     {
-      crash_bg:  "#0a0a0a";
-      crash_element:  "#1e1e1e";
-      crash_border_subtle:  "#3c3c3c";
-      crash_text:  "#eeeeee";
-      crash_muted:  "#808080";
-      crash_primary:  "#fab283";
-      crash_on_primary:  "#0a0a0a";
-      crash_error:  "#e06c75";
-      crash_success:  "#7fd88f";
-    }
+      crash_bg:  "#0a0a0a",
+      crash_element:  "#1e1e1e",
+      crash_border_subtle:  "#3c3c3c",
+      crash_text:  "#eeeeee",
+      crash_muted:  "#808080",
+      crash_primary:  "#fab283",
+      crash_on_primary:  "#0a0a0a",
+      crash_error:  "#e06c75",
+      crash_success:  "#7fd88f",
+}}
+
+
 }
-
-
 pub fn crash_message<T0>(message: T0) {
-  if message = "" { /*RT-TODO if-then*/ "An unknown error occurred." } else { /*RT-TODO else*/ message
+  if message = "" { "An unknown error occurred." } else { message
 }
 
 
+}
 pub fn crash_stack<T0>(stack: T0) {
-  if stack = "" { /*RT-TODO if-then*/ "No stack trace available." } else { /*RT-TODO else*/ stack
+  if stack = "" { "No stack trace available." } else { stack
 }
 
 
+}
 pub enum CrashCopyState {
     Crash_idle,
     Crash_copied,
@@ -117,12 +120,13 @@ pub enum CrashCopyState {
 pub fn crash_action_labels<T0>(copy_state: T0) {
   [
     ( "c",
-      match copy_state /*RT-TODO with*/
-      Crash_idle => "Copy report"
-      Crash_copied => "✓ Copied"
-      Crash_copy_failed => "Copy failed" );
-    ("r", "Restart");
-    ("q", "Quit");
+      match copy_state {
+      Crash_idle => "Copy report",
+      Crash_copied => "✓ Copied",
+      Crash_copy_failed => "Copy failed" ),
+      }
+    ("r", "Restart"),
+    ("q", "Quit"),
   ]
 }
 
@@ -148,29 +152,30 @@ pub enum CrashKeyAction {
 
 
 pub fn crash_key<T0, T1, T2>(selected: T0, ctrl: T1, name: T2) {
-  if ctrl && name = "c" { /*RT-TODO if-then*/ Crash_quit
-  } else { /*RT-TODO else*/
-    match name /*RT-TODO with*/
-    "return" => Crash_activate
-    "left" => Crash_move (crash_move selected (-1))
-    "right" => Crash_move (crash_move selected 1)
-    "tab" => Crash_move (crash_move selected 1)
-    "shift+tab" => Crash_move (crash_move selected (-1))
-    "up" => Crash_scroll (-1)
-    "down" => Crash_scroll 1
-    "pageup" => Crash_scroll_page (-1)
-    "pagedown" => Crash_scroll_page 1
-    "home" => Crash_scroll_home
-    "end" => Crash_scroll_end
-    "q" => Crash_quit
-    "c" => Crash_copy
-    "r" => Crash_restart
-    _: > Crash_none
+  if ctrl && name = "c" { Crash_quit
+  } else {
+    match name {
+    "return" => Crash_activate,
+    "left" => Crash_move (crash_move selected (-1)),
+    "right" => Crash_move (crash_move selected 1),
+    "tab" => Crash_move (crash_move selected 1),
+    "shift+tab" => Crash_move (crash_move selected (-1)),
+    "up" => Crash_scroll (-1),
+    "down" => Crash_scroll 1,
+    "pageup" => Crash_scroll_page (-1),
+    "pagedown" => Crash_scroll_page 1,
+    "home" => Crash_scroll_home,
+    "end" => Crash_scroll_end,
+    "q" => Crash_quit,
+    "c" => Crash_copy,
+    "r" => Crash_restart,
+    _ => Crash_none,
+}}
+
+
 }
-
-
 pub fn crash_activate<T0>(selected: T0) {
-  match selected /*RT-TODO with*/ 0 -> Crash_copy | 1 -> Crash_restart | _ -> Crash_quit
+  match selected { 0 => Crash_copy, 1 => Crash_restart, _ => Crash_quit }
 
 // Responsive thresholds
 }
@@ -193,12 +198,13 @@ pub fn crash_show_footer<T0>(height: T0) {
 
 pub fn crash_footer_lines<T0, T1>(copy_state: T0, version: T1) {
   [
-    (match copy_state /*RT-TODO with*/
-     Crash_copied => "Report copied — paste it into a new GitHub issue."
+    (match copy_state {
+     Crash_copied => "Report copied — paste it into a new GitHub issue.",
      Crash_copy_failed =>
-         "Clipboard write failed. Try again or report the crash manually."
-     Crash_idle => "Copy the report and open a GitHub issue to help us fix this.");
-    "OpenCode "  /*RT-TODO concat*/ +  version;
+         "Clipboard write failed. Try again or report the crash manually.",
+     Crash_idle => "Copy the report and open a GitHub issue to help us fix this."),
+    }
+    "OpenCode "  /*RT-TODO concat*/ +  version,
   ]
 
 // util/system.ts describeOS/describeTerminal
@@ -207,48 +213,56 @@ pub fn crash_footer_lines<T0, T1>(copy_state: T0, version: T1) {
 
 pub fn describe_os<T0, T1, T2, T3>(platform: T0, release: T1, arch: T2, processor_identifier: T3) {
   let name =
-    match platform /*RT-TODO with*/
-    "darwin" => "macOS"
-    "win32" => "Windows"
-    "linux" => "Linux"
+    match platform {
+    "darwin" => "macOS",
+    "win32" => "Windows",
+    "linux" => "Linux",
+    }
     other: > other
   ;
   let emulated =
     platform:  "win32" && arch = "x64"
     &&
-    match processor_identifier /*RT-TODO with*/
-    Some value =>
-        crate::string::length value >= 3 && crate::string::sub value 0 3 = "ARM"
-    None => false
+    match processor_identifier {
+    Some(value) =>
+        crate::string::length(value) >= 3 && crate::string::sub(value, 0, 3) = "ARM",
+    None => false,
+    }
   ;
-  crate::printf::sprintf "{} {} ({}{})" name release arch
-    (if emulated { /*RT-TODO if-then*/ ", emulated on ARM64" } else { /*RT-TODO else*/ "")
+  crate::printf::sprintf("{} {} ({}{})", name, release, arch)
+    (if emulated { ", emulated on ARM64" } else { "")
 }
 
 
+}
 pub fn describe_terminal<T0>(env: T0) {
   let program =
-    match env "TERM_PROGRAM" /*RT-TODO with*/
-    Some value if /*RT-TODO guard*/ value != "" => value
-    _: > (
-        match env "TERM" /*RT-TODO with*/
-        Some value if /*RT-TODO guard*/ value != "" => value
-        _: > "unknown")
+    match env "TERM_PROGRAM" {
+    Some(value) if value != "" => value,
+    _ => (
+        match env "TERM" {
+        Some(value) if value != "" => value,
+        _ => "unknown"),
+        },
+    }
   ;
   let version =
-    match env "TERM_PROGRAM_VERSION" /*RT-TODO with*/
-    Some value if /*RT-TODO guard*/ value != "" => " "  /*RT-TODO concat*/ +  value
-    _: > ""
+    match env "TERM_PROGRAM_VERSION" {
+    Some(value) if value != "" => " "  /*RT-TODO concat*/ +  value,
+    _ => "",
+    }
   ;
   // util/system.ts: an empty TMUX/STY is falsy, like the
 // program/version reads above
   let multiplexer =
-    match env "TMUX" /*RT-TODO with*/
-    Some value if /*RT-TODO guard*/ value != "" => " in tmux"
-    _: > (
-        match env "STY" /*RT-TODO with*/
-        Some value if /*RT-TODO guard*/ value != "" => " in screen"
-        _: > "")
+    match env "TMUX" {
+    Some(value) if value != "" => " in tmux",
+    _ => (
+        match env "STY" {
+        Some(value) if value != "" => " in screen",
+        _ => ""),
+        },
+    }
   ;
   program  /*RT-TODO concat*/ +  version  /*RT-TODO concat*/ +  multiplexer
 
@@ -261,17 +275,18 @@ pub fn describe_terminal<T0>(env: T0) {
 pub fn crash_issue_url<T0, T1, T2, T3, T4>(message: T0, stack: T1, version: T2, os: T3, terminal: T4) {
   let encode text =
     // URLSearchParams application/x-www-form-urlencoded
-    let buf = crate::buffer::create (crate::string::length text) ;
+    let buf = crate::buffer::create((crate::string::length(text))) ;
     crate::string::iter
       (|c|
-        match c /*RT-TODO with*/
+        match c {
         'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '*' | '-' | '.' | '_' =>
-            crate::buffer::add_char buf c
-        ' ' => crate::buffer::add_char buf '+'
+            crate::buffer::add_char(buf, c),
+        ' ' => crate::buffer::add_char(buf, '+'),
+        }
         c: >
-            crate::buffer::add_string buf (crate::printf::sprintf "%{}" (crate::char::code c)))
+            crate::buffer::add_string(buf, (crate::printf::sprintf("%{}", (crate::char::code(c))))))
       text;
-    crate::buffer::contents buf
+    crate::buffer::contents(buf)
   ;
   let build body =
     "https://github.com/anomalyco/opencode/issues/new?template=bug-report.yml"
@@ -289,126 +304,128 @@ pub fn crash_issue_url<T0, T1, T2, T3, T4>(message: T0, stack: T1, version: T2, 
     "The OpenCode TUI crashed with an unexpected error.\n\n**Error:** "
      /*RT-TODO concat*/ +  message  /*RT-TODO concat*/ +  "\n\n**Stack trace:**\n"
   ;
-  let set_body stack = build (head  /*RT-TODO concat*/ +  "```\n"  /*RT-TODO concat*/ +  stack  /*RT-TODO concat*/ +  "\n```") ;
+  let set_body = |stack| build (head  /*RT-TODO concat*/ +  "```\n"  /*RT-TODO concat*/ +  stack  /*RT-TODO concat*/ +  "\n```") ;
   let full = set_body stack ;
-  if crate::string::length full <= 6000 { /*RT-TODO if-then*/ full
-  } else { /*RT-TODO else*/
+  if crate::string::length(full) <= 6000 { full
+  } else {
     let marker = "\n… (truncated)" ;
     // largest raw stack prefix (JS slice is UTF-16 units; a byte
 // prefix that splits UTF-8 is backed off to a boundary)
     let boundary n =
       let /*RT-TODO rec*/ go i =
-        if i <= 0 { /*RT-TODO if-then*/ 0
-        } else { /*RT-TODO else*/ if crate::char::code stack.[i] & 0xc0 = 0x80 { /*RT-TODO if-then*/ go (i - 1)
-        } else { /*RT-TODO else*/ i
+        if i <= 0 { 0
+        } else { if crate::char::code(stack).[i] & 0xc0 = 0x80 { go (i - 1)
+        } else { i
       ;
-      if n >= crate::string::length stack { /*RT-TODO if-then*/ crate::string::length stack } else { /*RT-TODO else*/ go n
+      if n >= crate::string::length(stack) { crate::string::length(stack) } else { go n
     ;
     let /*RT-TODO rec*/ search lo hi =
-      if lo >= hi { /*RT-TODO if-then*/ lo
-      } else { /*RT-TODO else*/
+      if lo >= hi { lo
+      } else {
         let mid = (lo + hi + 1) / 2 ;
-        let url = set_body (crate::string::sub stack 0 (boundary mid)  /*RT-TODO concat*/ +  marker) ;
-        if crate::string::length url <= 6000 { /*RT-TODO if-then*/ search mid hi } else { /*RT-TODO else*/ search lo (mid - 1)
+        let url = set_body (crate::string::sub(stack, 0, (boundary mid))  /*RT-TODO concat*/ +  marker) ;
+        if crate::string::length(url) <= 6000 { search mid hi } else { search lo (mid - 1)
     ;
-    let keep = search 0 (crate::string::length stack) ;
-    set_body (crate::string::sub stack 0 (boundary keep)  /*RT-TODO concat*/ +  marker)
+    let keep = search 0 (crate::string::length(stack)) ;
+    set_body (crate::string::sub(stack, 0, (boundary keep))  /*RT-TODO concat*/ +  marker)
 
 // Plain-line crash screen (headline, error panel, actions,
 // stack panel, footer) at the component's thresholds.
 }
 
 
+}}}}}
 pub fn crash_lines<T0, T1, T2, T3, T4, T5, T6, T7>(width: T0, height: T1, message: T2, stack: T3, version: T4, selected: T5, copy_state: T6, scroll: T7) {
   let content = crash_content_width width ;
   let center text =
-    let w = crate::tui::text_width text ;
+    let w = crate::tui::text_width(text) ;
     let left = max 0 ((width - w) / 2) ;
-    crate::string::make left ' '  /*RT-TODO concat*/ +  text
+    crate::string::make(left, ' ')  /*RT-TODO concat*/ +  text
   ;
   let panel title lines =
     let inner = max 1 (content - 4) ;
     let border_top =
       let label = " "  /*RT-TODO concat*/ +  title  /*RT-TODO concat*/ +  " " ;
       "╭─"  /*RT-TODO concat*/ +  label
-       /*RT-TODO concat*/ +  crate::string::concat "" (crate::list::init (max 0 (content - 3 - crate::tui::text_width label)) (|_| "─"))
+       /*RT-TODO concat*/ +  crate::string::concat("", (crate::list::init((max 0 (content - 3 - crate::tui::text_width(label))), (|_| "─"))))
        /*RT-TODO concat*/ +  "╮"
     ;
     let body =
       crate::list::map
         (|line|
-          let line = crate::tui::truncate inner line ;
+          let line = crate::tui::truncate(inner, line) ;
           "│ "  /*RT-TODO concat*/ +  line
-           /*RT-TODO concat*/ +  crate::string::make (max 0 (inner - crate::tui::text_width line)) ' '
+           /*RT-TODO concat*/ +  crate::string::make((max 0 (inner - crate::tui::text_width(line))), ' ')
            /*RT-TODO concat*/ +  " │")
         lines
     ;
-    let border_bottom = "╰"  /*RT-TODO concat*/ +  crate::string::concat "" (crate::list::init (max 0 (content - 2)) (|_| "─"))  /*RT-TODO concat*/ +  "╯" ;
-    crate::list::map center (border_top /*RT-TODO cons*/ :: body /*RT-TODO append*/ + [ border_bottom ])
+    let border_bottom = "╰"  /*RT-TODO concat*/ +  crate::string::concat("", (crate::list::init((max 0 (content - 2)), (|_| "─"))))  /*RT-TODO concat*/ +  "╯" ;
+    crate::list::map(center, (border_top /*RT-TODO cons*/ :: body /*RT-TODO append*/ + [ border_bottom ]))
   ;
   let headline =
     [ center "OpenCode crashed" ]
-    /*RT-TODO append*/ +     if crash_show_subtext height { /*RT-TODO if-then*/
+    /*RT-TODO append*/ +     if crash_show_subtext height {
       [ center "An unexpected error stopped the session." ]
-    } else { /*RT-TODO else*/ Vec::new()
+    } else { Vec::new()
   ;
-  let error_panel = panel /*RT-TODO label*/ title: "Error" [ crash_message message ] ;
+  let error_panel = panel , "Error" [ crash_message message ] ;
   let actions =
     crash_action_labels copy_state
-    |> crate::list::mapi (|i, key,, label|
+    |> crate::list::mapi((|(i, key, label)|)
            let label =
-             if i = selected { /*RT-TODO if-then*/ "[ "  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  " ]" } else { /*RT-TODO else*/ "  "  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  "  "
+             if i == selected { "[ "  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  " ]" } else { "  "  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  "  "
            ;
            (label, key))
   ;
   let action_row =
-    center (crate::string::concat "  " (crate::list::map fst actions))
+    center (crate::string::concat("  ", (crate::list::map(fst, actions))))
   ;
   let key_row =
     center
-      (crate::string::concat "  "
+      (crate::string::concat("  ")
          (crate::list::map
-            (|label,, key|
-              let w = crate::tui::text_width label ;
-              crate::string::make (max 0 ((w - 1) / 2)) ' '  /*RT-TODO concat*/ +  key
-               /*RT-TODO concat*/ +  crate::string::make (max 0 (w - 1 - ((w - 1) / 2))) ' ')
+            (|(label, key)|
+              let w = crate::tui::text_width(label) ;
+              crate::string::make((max 0 ((w - 1) / 2)), ' ')  /*RT-TODO concat*/ +  key
+               /*RT-TODO concat*/ +  crate::string::make((max 0 (w - 1 - ((w - 1) / 2))), ' '))
             actions))
   ;
   let stack_lines_all =
-    crate::string::split_on_char '\n' (crash_stack stack)
+    crate::string::split_on_char('\n', (crash_stack stack))
   ;
   let footer =
-    if crash_show_footer height { /*RT-TODO if-then*/
-      crate::list::map center (crash_footer_lines copy_state version)
-    } else { /*RT-TODO else*/ Vec::new()
+    if crash_show_footer height {
+      crate::list::map(center, (crash_footer_lines copy_state version))
+    } else { Vec::new()
   ;
   let fixed =
-    headline /*RT-TODO append*/ + [ "" ] /*RT-TODO append*/ + error_panel /*RT-TODO append*/ + [ "" ] /*RT-TODO append*/ + [ action_row; key_row ] /*RT-TODO append*/ + [ "" ]
+    headline /*RT-TODO append*/ + [ "" ] /*RT-TODO append*/ + error_panel /*RT-TODO append*/ + [ "" ] /*RT-TODO append*/ + [ action_row, key_row ] /*RT-TODO append*/ + [ "" ]
   ;
   let stack_room =
-    max 3 (height - crate::list::length fixed - crate::list::length footer - 2)
+    max 3 (height - crate::list::length(fixed) - crate::list::length(footer) - 2)
   ;
   let scroll =
-    max 0 (min scroll (max 0 (crate::list::length stack_lines_all - stack_room)))
+    max 0 (min scroll (max 0 (crate::list::length(stack_lines_all) - stack_room)))
   ;
   let stack_visible =
     stack_lines_all
-    |> crate::list::filteri (|i, _| i >= scroll && i < scroll + stack_room)
+    |> crate::list::filteri((|i, _| i >= scroll && i < scroll + stack_room))
   ;
-  let stack_panel = panel /*RT-TODO label*/ title: "Stack trace" stack_visible ;
+  let stack_panel = panel , "Stack trace" stack_visible ;
   let lines = fixed /*RT-TODO append*/ + stack_panel /*RT-TODO append*/ + footer ;
   let lines =
-    if crate::list::length lines < height { /*RT-TODO if-then*/
-      lines /*RT-TODO append*/ + crate::list::init (height - crate::list::length lines) (|_| "")
-    } else { /*RT-TODO else*/ crate::list::filteri (|i, _| i < height) lines
+    if crate::list::length(lines) < height {
+      lines /*RT-TODO append*/ + crate::list::init((height - crate::list::length(lines)), (|_| ""))
+    } else { crate::list::filteri((|i, _| i < height), lines)
   ;
-  crate::list::map (|line| crate::tui::pad width (crate::tui::truncate width line)) lines
+  crate::list::map((|line| crate::tui::pad(width, (crate::tui::truncate(width, line)))), lines)
 
 
 // ---------- DialogExperiments ----------
 }
 
 
+}}}}
 pub struct Experiment {
     pub experiment_id: String,
     pub experiment_title: String,
@@ -421,52 +438,52 @@ pub struct Experiment {
 pub fn experiments() {
   [
     {
-      experiment_id:  "new-designs";
-      experiment_title:  "New designs";
-      experiment_description:  "Preview the new TUI designs";
-      experiment_default:  true;
-      experiment_flag:  None;
-    };
+      experiment_id:  "new-designs",
+      experiment_title:  "New designs",
+      experiment_description:  "Preview the new TUI designs",
+      experiment_default:  true,
+      experiment_flag:  None,
+    },
     {
-      experiment_id:  "client-mcp";
-      experiment_title:  "TUI tools";
+      experiment_id:  "client-mcp",
+      experiment_title:  "TUI tools",
       experiment_description: 
-        "Let the agent open terminals in this TUI (requires server support)";
-      experiment_default:  false;
-      experiment_flag:  None;
-    };
+        "Let the agent open terminals in this TUI (requires server support)",
+      experiment_default:  false,
+      experiment_flag:  None,
+    },
     {
-      experiment_id:  "session-find";
-      experiment_title:  "Find in session";
+      experiment_id:  "session-find",
+      experiment_title:  "Find in session",
       experiment_description: 
-        "Search the open session's messages with /find or <leader>f";
-      experiment_default:  false;
-      experiment_flag:  None;
-    };
+        "Search the open session's messages with /find or <leader>f",
+      experiment_default:  false,
+      experiment_flag:  None,
+    },
     {
-      experiment_id:  "compaction_fold";
-      experiment_title:  "Fold compactions";
+      experiment_id:  "compaction_fold",
+      experiment_title:  "Fold compactions",
       experiment_description: 
-        "Show a finished compaction as one line that opens its summary";
-      experiment_default:  false;
-      experiment_flag:  None;
-    };
+        "Show a finished compaction as one line that opens its summary",
+      experiment_default:  false,
+      experiment_flag:  None,
+    },
     {
-      experiment_id:  "terminal-results";
-      experiment_title:  "Terminal result badges";
+      experiment_id:  "terminal-results",
+      experiment_title:  "Terminal result badges",
       experiment_description: 
-        "Report unread completions and errors to terminals that support OSC 7501";
-      experiment_default:  false;
-      experiment_flag:  None;
-    };
+        "Report unread completions and errors to terminals that support OSC 7501",
+      experiment_default:  false,
+      experiment_flag:  None,
+    },
     {
-      experiment_id:  "rich_media";
-      experiment_title:  "Rich media";
+      experiment_id:  "rich_media",
+      experiment_title:  "Rich media",
       experiment_description: 
-        "Inline video, a fullscreen media viewer and picture-in-picture";
-      experiment_default:  false;
-      experiment_flag:  Some "rich_media";
-    };
+        "Inline video, a fullscreen media viewer and picture-in-picture",
+      experiment_default:  false,
+      experiment_flag:  Some "rich_media",
+    },
   ]
 } // RT-TODO: value binding, call-site shape
 
@@ -482,13 +499,14 @@ pub fn experiments_empty() {
 
 
 pub fn experiment_enabled<T0, T1, T2>(config: T0, flag_enabled: T1, experiment: T2) {
-  match experiment.experiment_flag /*RT-TODO with*/
-  Some flag => flag_enabled flag
+  match experiment.experiment_flag {
+  Some(flag) => flag_enabled flag,
   None => (
-      match crate::list::assoc_opt experiment.experiment_id config /*RT-TODO with*/
-      Some value => value
-      None => experiment.experiment_default)
-}
+      match crate::list::assoc_opt(experiment.experiment_id, config) {
+      Some(value) => value,
+      None => experiment.experiment_default),
+      },
+}}
 
 
 pub fn experiment_env_locked_message<T0>(experiment: T0) {
@@ -505,37 +523,38 @@ pub enum ExperimentChange {
 
 
 pub fn experiment_change<T0, T1, T2, T3, T4>(config: T0, flag_enabled: T1, flag_source_env: T2, saving: T3, experiment: T4) {
-  if saving { /*RT-TODO if-then*/ Experiment_saving
-  } else { /*RT-TODO else*/ if
+  if saving { Experiment_saving
+  } else { if
     experiment.experiment_flag != None
-    && flag_source_env (crate::option::get experiment.experiment_flag)
-  { /*RT-TODO if-then*/ Experiment_env_locked (experiment_env_locked_message experiment)
-  } else { /*RT-TODO else*/
+    && flag_source_env (crate::option::get(experiment.experiment_flag))
+  { Experiment_env_locked (experiment_env_locked_message experiment)
+  } else {
     Experiment_toggle
       ( experiment.experiment_id,
         !(experiment_enabled config flag_enabled experiment) )
 }
 
 
+}}
 pub fn experiments_dialog<T0, T1, T2, T3, T4>(theme: T0, color_enabled: T1, arg2: T2 /*RT-TODO pattern ?(new_designs = true)*/, config: T3, flag_enabled: T4) {
   let items =
     experiments
-    |> crate::list::map (|experiment|
-           crate::tui_dialog::make_item /*RT-TODO label*/ value: experiment.experiment_id
-             /*RT-TODO label*/ title: experiment.experiment_title
-             /*RT-TODO label*/ search_text: experiment.experiment_description
-             /*RT-TODO label*/ footer: 
-               (if experiment_enabled config flag_enabled experiment { /*RT-TODO if-then*/ "on"
-                } else { /*RT-TODO else*/ "off")
+    |> crate::list::map((|experiment|)
+           crate::tui_dialog::make_item , experiment.experiment_id
+             , experiment.experiment_title
+             , experiment.experiment_description
+             , 
+               (if experiment_enabled config flag_enabled experiment { "on"
+                } else { "off")
              ())
   ;
   // dialog-experiments.tsx: footerHints change ←/→ only while
 // new designs are off; renderFilter on (registry non-empty)
   crate::tui_dialog::create ?theme ?color_enabled new_designs
-    /*RT-TODO label*/ kind: crate::tui_dialog::commands /*RT-TODO label*/ title: experiments_title
-    /*RT-TODO label*/ title_placeholder: (crate::i18n::tr "Search")
-    /*RT-TODO label*/ footer_actions: 
-      (if new_designs { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ ("change", "←/→") ])
+    , crate::tui_dialog::commands , experiments_title
+    , (crate::i18n::tr("Search"))
+    , 
+      (if new_designs { Vec::new() } else { [ ("change", "←/→") ])
     items
 
 // ---------- DialogStash ----------
@@ -547,6 +566,7 @@ pub fn experiments_dialog<T0, T1, T2, T3, T4>(theme: T0, color_enabled: T1, arg2
 }
 
 
+}}
 pub struct StashEntry {
     pub stash_id: String,
     pub text: String,
@@ -564,7 +584,7 @@ pub fn stash_delete_shortcut() {
  "ctrl+d"
 
 // getRelativeTime; >= 7d falls back to Locale.datetime (caller text)
-// JS numbers throughout: a timestamp past the int range (a
+// JS numbers throughout: a timestamp past the int_ range (a
 // JSON 1e999 parses to Infinity) still compares, where
 // int_of_float saturated and read as "just now"
 } // RT-TODO: value binding, call-site shape
@@ -576,31 +596,33 @@ pub fn stash_relative_time<T0, T1, T2>(now_ms: T0, datetime: T1, timestamp_ms: T
   let minutes = floor (seconds / 60.0) ;
   let hours = floor (minutes / 60.0) ;
   let days = floor (hours / 24.0) ;
-  if seconds < 60.0 { /*RT-TODO if-then*/ "just now"
-  } else { /*RT-TODO else*/ if minutes < 60.0 { /*RT-TODO if-then*/
+  if seconds < 60.0 { "just now"
+  } else { if minutes < 60.0 {
     string_of_int (int_of_float minutes)  /*RT-TODO concat*/ +  "m ago"
-  } else { /*RT-TODO else*/ if hours < 24.0 { /*RT-TODO if-then*/ string_of_int (int_of_float hours)  /*RT-TODO concat*/ +  "h ago"
-  } else { /*RT-TODO else*/ if days < 7.0 { /*RT-TODO if-then*/ string_of_int (int_of_float days)  /*RT-TODO concat*/ +  "d ago"
-  } else { /*RT-TODO else*/ datetime timestamp_ms
+  } else { if hours < 24.0 { string_of_int (int_of_float hours)  /*RT-TODO concat*/ +  "h ago"
+  } else { if days < 7.0 { string_of_int (int_of_float days)  /*RT-TODO concat*/ +  "d ago"
+  } else { datetime timestamp_ms
 }
 
 
+}}}}
 pub fn stash_preview<T0, T1>(arg0: T0 /*RT-TODO pattern ?(max_length = 50)*/, text: T1) {
   let first_line =
-    match crate::string::index_opt text '\n' /*RT-TODO with*/
-    Some index => crate::string::sub text 0 index
-    None => text
+    match crate::string::index_opt(text, '\n') {
+    Some(index) => crate::string::sub(text, 0, index),
+    None => text,
+    }
   ;
   // dialogs/stash.rs preview: Rust trim (U+0085 NEL goes,
 // U+FEFF stays) and select::truncate counting characters,
 // not Locale.truncate UTF-16 units -- an astral character
 // counts once toward the 50
-  crate::tui_dialog::truncate_chars max_length (crate::fuzzy::trim_rust first_line)
+  crate::tui_dialog::truncate_chars(max_length, (crate::fuzzy::trim_rust(first_line)))
 }
 
 
 pub fn stash_line_count<T0>(text: T0) {
-  crate::list::length (crate::string::split_on_char '\n' text)
+  crate::list::length((crate::string::split_on_char('\n', text)))
 
 // most recent first; deleting row asks for the second press
 }
@@ -609,39 +631,40 @@ pub fn stash_line_count<T0>(text: T0) {
 pub fn stash_dialog<T0, T1, T2, T3, T4, T5, T6>(theme: T0, color_enabled: T1, arg2: T2 /*RT-TODO pattern ?(shortcut = stash_delete_shortcut)*/, now_ms: T3, datetime: T4, to_delete: T5, entries: T6) {
   let items =
     entries |> crate::list::rev
-    |> crate::list::map (|entry|
-           let deleting = to_delete = Some entry.stash_id ;
+    |> crate::list::map((|entry|)
+           let deleting = to_delete = Some(entry.stash_id) ;
            let lines = stash_line_count entry.text ;
            // dialog-stash.tsx: the armed row draws in the
 // destructive focused colors
            let row_bg, row_fg =
-             if deleting { /*RT-TODO if-then*/
+             if deleting {
                let theme =
-                 crate::option::value theme /*RT-TODO label*/ default: crate::tui_theme::default
+                 crate::option::value(theme) , crate::tui_theme::default
                ;
                ( Some theme.crate::tui_theme::background_action_destructive::focused,
                  Some theme.crate::tui_theme::text_action_destructive::focused )
-             } else { /*RT-TODO else*/ (None, None)
+             } else { (None, None)
            ;
-           crate::tui_dialog::make_item /*RT-TODO label*/ value: entry.stash_id ?row_bg ?row_fg
-             /*RT-TODO label*/ title: 
-               (if deleting { /*RT-TODO if-then*/
+           crate::tui_dialog::make_item , entry.stash_id ?row_bg ?row_fg
+             , 
+               (if deleting {
                   "Press "  /*RT-TODO concat*/ +  shortcut  /*RT-TODO concat*/ +  " again to confirm"
-                } else { /*RT-TODO else*/ stash_preview entry.text)
-             /*RT-TODO label*/ description: 
+                } else { stash_preview entry.text)
+             , 
                (stash_relative_time now_ms datetime entry.timestamp_ms)
              /*RT-TODO opt-label*/ footer: 
-               (if lines > 1 { /*RT-TODO if-then*/ Some ("~"  /*RT-TODO concat*/ +  string_of_int lines  /*RT-TODO concat*/ +  " lines")
-                } else { /*RT-TODO else*/ None)
+               (if lines > 1 { Some("~"  /*RT-TODO concat*/ +  string_of_int lines  /*RT-TODO concat*/ +  " lines")
+                } else { None)
              ())
   ;
   // dialog-stash.tsx: default placeholder, delete footer action
-  crate::tui_dialog::create ?theme ?color_enabled /*RT-TODO label*/ kind: crate::tui_dialog::commands
-    /*RT-TODO label*/ title: stash_title /*RT-TODO label*/ title_placeholder: (crate::i18n::tr "Search")
-    /*RT-TODO label*/ footer_actions: [ ("delete", shortcut) ] items
+  crate::tui_dialog::create ?theme ?color_enabled , crate::tui_dialog::commands
+    , stash_title , (crate::i18n::tr("Search"))
+    , [ ("delete", shortcut) ] items
 }
 
 
+}}}
 pub enum StashDeleteStep {
     Stash_arm(String),
     Stash_delete_now(String),
@@ -649,13 +672,14 @@ pub enum StashDeleteStep {
 
 
 pub fn stash_delete_step<T0, T1>(to_delete: T0, entry_id: T1) {
-  if to_delete = Some entry_id { /*RT-TODO if-then*/ Stash_delete_now entry_id
-  } else { /*RT-TODO else*/ Stash_arm entry_id
+  if to_delete == Some entry_id { Stash_delete_now entry_id
+  } else { Stash_arm entry_id
 
 // ---------- DialogImagePreview ----------
 }
 
 
+}
 pub struct ImageItem {
     pub uri: String,
     pub mention: Option<String>,
@@ -663,7 +687,7 @@ pub struct ImageItem {
 
 
 pub fn image_title<T0, T1>(index: T0, count: T1) {
-  crate::printf::sprintf "Image {} of {}" (index + 1) count
+  crate::printf::sprintf("Image {} of {}", (index + 1), count)
 }
 
 
@@ -678,34 +702,37 @@ pub fn image_clamp_index<T0, T1>(count: T0, initial: T1) {
 
 
 pub fn image_move<T0, T1, T2>(count: T0, index: T1, direction: T2) {
-  if count < 2 { /*RT-TODO if-then*/ index } else { /*RT-TODO else*/ (index + direction + count) % count
+  if count < 2 { index } else { (index + direction + count) % count
 }
 
 
+}
 pub fn image_footer_label<T0, T1, T2>(failed: T0, index: T1, item: T2) {
-  if failed { /*RT-TODO if-then*/ (crate::i18n::tr "No preview")
-  } else { /*RT-TODO else*/ crate::option::value item.mention /*RT-TODO label*/ default: ("Image "  /*RT-TODO concat*/ +  string_of_int (index + 1))
+  if failed { (crate::i18n::tr("No preview"))
+  } else { crate::option::value(item.mention) , ("Image "  /*RT-TODO concat*/ +  string_of_int (index + 1))
 }
 
 
+}
 pub fn image_panel<T0, T1, T2, T3, T4>(theme: T0, color_enabled: T1, failed: T2, index: T3, images: T4) {
-  let count = crate::list::length images ;
+  let count = crate::list::length(images) ;
   let index = image_clamp_index count index ;
-  let item = crate::list::nth_opt images index ;
+  let item = crate::list::nth_opt(images, index) ;
   let label =
-    match item /*RT-TODO with*/
-    Some item => image_footer_label failed index item
-    None => (crate::i18n::tr "No preview")
+    match item {
+    Some(item) => image_footer_label failed index item,
+    None => (crate::i18n::tr("No preview")),
+    }
   ;
   let footer =
-    if count > 1 { /*RT-TODO if-then*/ [ ("previous", "←"); ("next", "→") ] } else { /*RT-TODO else*/ Vec::new()
+    if count > 1 { [ ("previous", "←"), ("next", "→") ] } else { Vec::new()
   ;
   crate::tui_dialogs::make_panel ?theme ?color_enabled
-    /*RT-TODO label*/ title: (image_title index count) /*RT-TODO label*/ size: crate::tui_dialog::xlarge
-    /*RT-TODO label*/ footer_actions: footer
-    [ (match item /*RT-TODO with*/ Some item -> item.uri | None -> ""); label ]
+    , (image_title index count) , crate::tui_dialog::xlarge
+    , footer
+    [ (match item { Some(item) => item.uri }""), label ]
 
-// DialogImagePreview mouse: xlarge centered box (pad/header/pad,
+// DialogImagePreview mouse: xlarge centered box_ (pad/header/pad,
 // image max(3,h-8), footer gap + band under new designs, legacy
 // footer row between pads); footer previous/next are clickable,
 // the esc label and backdrop close, other inside clicks do
@@ -713,6 +740,7 @@ pub fn image_panel<T0, T1, T2, T3, T4>(theme: T0, color_enabled: T1, failed: T2,
 }
 
 
+}
 pub enum ImageHit {
     Image_prev,
     Image_next,
@@ -722,38 +750,39 @@ pub enum ImageHit {
 
 
 pub fn image_hit<T0, T1, T2, T3, T4, T5>(width: T0, height: T1, count: T2, new_designs: T3, x: T4, y: T5) {
-  let bw = min (crate::tui_dialog::dialog_width crate::tui_dialog::xlarge) (max 1 (width - 2)) ;
+  let bw = min (crate::tui_dialog::dialog_width(crate)::tui_dialog::xlarge) (max 1 (width - 2)) ;
   let box_x = max 0 ((width - bw) / 2) ;
-  let img_h = image_height /*RT-TODO label*/ terminal_height: height ;
-  let box_h = if new_designs { /*RT-TODO if-then*/ img_h + 7 } else { /*RT-TODO else*/ img_h + 6 ;
+  let img_h = image_height , height ;
+  let box_h = if new_designs { img_h + 7 } else { img_h + 6 ;
   let box_y = max 0 ((height - box_h) / 2) ;
-  if x < box_x || x >= box_x + bw || y < box_y || y >= box_y + box_h { /*RT-TODO if-then*/
+  if x < box_x || x >= box_x + bw || y < box_y || y >= box_y + box_h {
     Image_close
-  } else { /*RT-TODO else*/ if
+  } else { if
     y:  box_y + 1
     && x >= box_x + bw - crate::tui_dialog::dialog_inset - 3
     && x < box_x + bw - crate::tui_dialog::dialog_inset
-  { /*RT-TODO if-then*/ Image_close
-  } else { /*RT-TODO else*/ if count < 2 { /*RT-TODO if-then*/ Image_inside
-  } else { /*RT-TODO else*/ if new_designs { /*RT-TODO if-then*/
+  { Image_close
+  } else { if count < 2 { Image_inside
+  } else { if new_designs {
     // primary band items right-aligned, band inset 2:
 // " previous \xe2\x86\x90 " (12) gap 1 " next \xe2\x86\x92 " (8)
-    if y != box_y + img_h + 5 { /*RT-TODO if-then*/ Image_inside
-    } else { /*RT-TODO else*/
+    if y != box_y + img_h + 5 { Image_inside
+    } else {
       let right = box_x + bw - 2 ;
-      if x >= right - 8 && x < right { /*RT-TODO if-then*/ Image_next
-      } else { /*RT-TODO else*/ if x >= right - 21 && x < right - 9 { /*RT-TODO if-then*/ Image_prev
-      } else { /*RT-TODO else*/ Image_inside
-  } else { /*RT-TODO else*/ if y != box_y + img_h + 4 { /*RT-TODO if-then*/ Image_inside
-  } else { /*RT-TODO else*/ if x >= box_x + 3 && x < box_x + 13 { /*RT-TODO if-then*/ Image_prev
-  } else { /*RT-TODO else*/ if x >= box_x + bw - 9 && x < box_x + bw - 3 { /*RT-TODO if-then*/ Image_next
-  } else { /*RT-TODO else*/ Image_inside
+      if x >= right - 8 && x < right { Image_next
+      } else { if x >= right - 21 && x < right - 9 { Image_prev
+      } else { Image_inside
+  } else { if y != box_y + img_h + 4 { Image_inside
+  } else { if x >= box_x + 3 && x < box_x + 13 { Image_prev
+  } else { if x >= box_x + bw - 9 && x < box_x + bw - 3 { Image_next
+  } else { Image_inside
 
 // ---------- rich media: component/media/{model,viewer,pip,
 // seek-bar}.tsx + context/media.tsx (rich_media flag) ----------
 }
 
 
+}}}}}}}}}}}
 pub enum MediaKind {
     Media_image,
     Media_video,
@@ -763,7 +792,7 @@ pub enum MediaKind {
 
 pub struct MediaItem {
     pub media_id: String,
-    pub kind: media_kind,
+    pub kind: MediaKind,
     pub mime: String,
     pub uri: String,
     pub name: Option<String>,
@@ -774,7 +803,7 @@ pub struct MediaItem {
 
 
 pub fn media_make<T0, T1, T2, T3, T4, T5, T6, T7>(name: T0, path: T1, source: T2, mention: T3, id: T4, kind: T5, mime: T6, uri: T7) {
-  { media_id:  id; kind; mime; uri; name; path; source; mention }
+  { media_id:  id, kind, mime, uri, name, path, source, mention }
 
 // model.ts pathFlavor: a server's paths follow its own OS,
 // judged from one of its absolute paths (drive or UNC = win32)
@@ -782,7 +811,7 @@ pub fn media_make<T0, T1, T2, T3, T4, T5, T6, T7>(name: T0, path: T1, source: T2
 
 
 pub fn media_path_flavor<T0>(directory: T0) {
-  let n = crate::string::length directory ;
+  let n = crate::string::length(directory) ;
   let drive =
     n >= 3
     && ((directory.[0] >= 'a' && directory.[0] <= 'z')
@@ -791,7 +820,7 @@ pub fn media_path_flavor<T0>(directory: T0) {
     && (directory.[2] = '\\' || directory.[2] = '/')
   ;
   let unc = n >= 2 && directory.[0] = '\\' && directory.[1] = '\\' ;
-  if drive || unc { /*RT-TODO if-then*/ crate::codemode_path::win32 } else { /*RT-TODO else*/ crate::codemode_path::posix
+  if drive || unc { crate::codemode_path::win32 } else { crate::codemode_path::posix
 
 // model.ts mediaMime: MEDIA_EXTENSIONS by extname (a dotfile
 // like ".png" has no extension; note .bmp/.svg/.avif absent).
@@ -799,67 +828,71 @@ pub fn media_path_flavor<T0>(directory: T0) {
 }
 
 
+}
 pub fn media_mime_of_name<T0, T1>(flavor: T0, name: T1) {
   let flavor =
-    crate::option::value flavor
-      /*RT-TODO label*/ default: 
-        (if crate::sys::os_type = "Win32" { /*RT-TODO if-then*/ crate::codemode_path::win32
-         } else { /*RT-TODO else*/ crate::codemode_path::posix)
+    crate::option::value(flavor)
+      , 
+        (if crate::sys::os_type = "Win32" { crate::codemode_path::win32
+         } else { crate::codemode_path::posix)
   ;
   let ext =
-    crate::tui_input::lowercase_unicode (crate::codemode_path::extname flavor name)
+    crate::tui_input::lowercase_unicode((crate::codemode_path::extname(flavor, name)))
   ;
-  crate::list::assoc_opt ext
+  crate::list::assoc_opt(ext)
     [
-      (".gif", "image/gif");
-      (".jpeg", "image/jpeg");
-      (".jpg", "image/jpeg");
-      (".png", "image/png");
-      (".webp", "image/webp");
-      (".mp4", "video/mp4");
-      (".mov", "video/quicktime");
-      (".m4v", "video/x-m4v");
+      (".gif", "image/gif"),
+      (".jpeg", "image/jpeg"),
+      (".jpg", "image/jpeg"),
+      (".png", "image/png"),
+      (".webp", "image/webp"),
+      (".mp4", "video/mp4"),
+      (".mov", "video/quicktime"),
+      (".m4v", "video/x-m4v"),
     ]
 
-// client mediaHashFromUri: only media:<64 lowercase hex> is a ref
+// client mediaHashFromUri: only media:<64 lowercase hex> is a ref_
 }
 
 
+}
 pub fn media_hash_of_uri<T0>(uri: T0) {
   if
-    crate::string::length uri = 6 + 64
-    && crate::string::sub uri 0 6 = "media:"
+    crate::string::length(uri) = 6 + 64
+    && crate::string::sub(uri, 0, 6) = "media:"
     && crate::string::for_all
          (|c|
            (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
-         (crate::string::sub uri 6 64)
-  { /*RT-TODO if-then*/ Some (crate::string::sub uri 6 64)
-  } else { /*RT-TODO else*/ None
+         (crate::string::sub(uri, 6, 64))
+  { Some(crate::string::sub(uri, 6, 64))
+  } else { None
 
 // model.ts mediaKind: mime wins; a missing/generic mime sniffs the
 // name's extension; any other concrete mime is "other"
 }
 
 
-pub fn media_kind_of<T0, T1>(mime: T0, name: T1) {
-  let type_ = crate::tui_input::lowercase_unicode mime ;
-  let starts prefix =
-    crate::string::length type_ >= crate::string::length prefix
-    && crate::string::sub type_ 0 (crate::string::length prefix) = prefix
-  ;
-  if starts "image/" { /*RT-TODO if-then*/ Media_image
-  } else { /*RT-TODO else*/ if starts "video/" { /*RT-TODO if-then*/ Media_video
-  } else { /*RT-TODO else*/ if type_ != "" && type_ != "application/octet-stream" { /*RT-TODO if-then*/ Media_other
-  } else { /*RT-TODO else*/
-    match crate::option::bind name media_mime_of_name /*RT-TODO with*/
-    Some sniffed =>
-        if crate::string::sub sniffed 0 6 = "image/" { /*RT-TODO if-then*/ Media_image } else { /*RT-TODO else*/ Media_video
-    None => Media_other
 }
+pub fn media_kind_of<T0, T1>(mime: T0, name: T1) {
+  let type_ = crate::tui_input::lowercase_unicode(mime) ;
+  let starts prefix =
+    crate::string::length(type_) >= crate::string::length(prefix)
+    && crate::string::sub(type_, 0, (crate::string::length(prefix))) = prefix
+  ;
+  if starts "image/" { Media_image
+  } else { if starts "video/" { Media_video
+  } else { if type_ != "" && type_ != "application/octet-stream" { Media_other
+  } else {
+    match crate::option::bind(name, media_mime_of_name) {
+    Some(sniffed) =>
+        if crate::string::sub(sniffed, 0, 6) = "image/" { Media_image } else { Media_video,
+    None => Media_other,
+}}
 
 
+}}}}
 pub fn media_playable_mimes() {
- [ "video/mp4"; "video/quicktime"; "video/x-m4v" ]
+ [ "video/mp4", "video/quicktime", "video/x-m4v" ]
 
 // model.ts isPlayableVideo: container only, codec unknown till open
 } // RT-TODO: value binding, call-site shape
@@ -868,63 +901,65 @@ pub fn media_playable_mimes() {
 pub fn media_is_playable<T0>(item: T0) {
   item.kind = Media_video
   && crate::list::exists
-       (|mime| crate::list::mem mime media_playable_mimes)
-       (crate::tui_input::lowercase_unicode item.mime
-       /*RT-TODO cons*/ :: (match media_mime_of_name (crate::option::value item.path /*RT-TODO label*/ default: (crate::option::value item.name /*RT-TODO label*/ default: "")) /*RT-TODO with*/
-           Some mime => [ mime ]
+       (|mime| crate::list::mem(mime, media_playable_mimes))
+       (crate::tui_input::lowercase_unicode(item.mime)
+       /*RT-TODO cons*/ :: (match media_mime_of_name (crate::option::value(item.path) , (crate::option::value(item.name) , "")) {
+           Some(mime) => [ mime ],
            None => Vec::new()))
 
 // model.ts mediaName's basename: a backslash separates only in
 // a Windows path (pathFlavor of the name itself); trailing
 // separators drop, as Node's basename does
-}
+}}
 
 
 pub fn media_basename<T0>(name: T0) {
-  crate::codemode_path::basename (media_path_flavor name) name
+  crate::codemode_path::basename((media_path_flavor name), name)
 }
 
 
 pub fn media_name<T0>(item: T0) {
-  match item.name /*RT-TODO with*/
-  Some name if /*RT-TODO guard*/ media_basename name != "" => media_basename name
-  _: > (
-      match item.kind /*RT-TODO with*/
-      Media_image => "Image"
-      Media_video => "Video"
-      Media_other => "File")
-}
+  match item.name {
+  Some(name) if media_basename name != "" => media_basename name,
+  _ => (
+      match item.kind {
+      Media_image => "Image",
+      Media_video => "Video",
+      Media_other => "File"),
+      },
+}}
 
 
 pub fn media_percent_decode<T0>(text: T0) {
   let hex c =
-    if c >= '0' && c <= '9' { /*RT-TODO if-then*/ Some (crate::char::code c - crate::char::code '0')
-    } else { /*RT-TODO else*/ if c >= 'a' && c <= 'f' { /*RT-TODO if-then*/ Some (crate::char::code c - crate::char::code 'a' + 10)
-    } else { /*RT-TODO else*/ if c >= 'A' && c <= 'F' { /*RT-TODO if-then*/ Some (crate::char::code c - crate::char::code 'A' + 10)
-    } else { /*RT-TODO else*/ None
+    if c >= '0' && c <= '9' { Some(crate::char::code(c) - crate::char::code('0'))
+    } else { if c >= 'a' && c <= 'f' { Some(crate::char::code(c) - crate::char::code('a') + 10)
+    } else { if c >= 'A' && c <= 'F' { Some(crate::char::code(c) - crate::char::code('A') + 10)
+    } else { None
   ;
-  let buffer = crate::buffer::create (crate::string::length text) ;
+  let buffer = crate::buffer::create((crate::string::length(text))) ;
   let /*RT-TODO rec*/ go i =
-    if i < crate::string::length text { /*RT-TODO if-then*/
+    if i < crate::string::length(text) {
       if
-        text.[i] = '%' && i + 2 < crate::string::length text
+        text.[i] = '%' && i + 2 < crate::string::length(text)
         && hex text.[i + 1] != None && hex text.[i + 2] != None
-      { /*RT-TODO if-then*/ {
-        crate::buffer::add_char buffer
+      { {
+        crate::buffer::add_char(buffer)
           (crate::char::chr
-             ((crate::option::get (hex text.[i + 1]) * 16)
-             + crate::option::get (hex text.[i + 2])));
+             ((crate::option::get((hex text.[i + 1])) * 16)
+             + crate::option::get((hex text.[i + 2]))));
         go (i + 3)
       }
-      } else { /*RT-TODO else*/ {
-        crate::buffer::add_char buffer text.[i];
+      } else { {
+        crate::buffer::add_char(buffer, text).[i];
         go (i + 1)
       }
   ;
   go 0;
-  crate::buffer::contents buffer
+  crate::buffer::contents(buffer)
 
 // model.ts decode(): decodeURIComponent, which rejects a
 // malformed escape or invalid UTF-8 instead of passing it by
 }
 
+}}}}}

@@ -765,8 +765,8 @@ pub fn utf16_compare(a: &str, b: &str) -> i64 {
             crate::fuzzy::codepoints(text).iter().cloned().flat_map(|cp| if (cp > 0xffff) {
                     {
                         let value = (cp - 0x10000);
-                        vec![(0xd800 + value(lsr, 10)),
-                            (0xdc00 + value(land, 0x3ff))]
+                        vec![(0xd800 + (value >> 10)),
+                            (0xdc00 + (value & 0x3ff))]
                     }
                 } else {
                     vec![cp]

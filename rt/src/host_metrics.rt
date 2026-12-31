@@ -15,14 +15,14 @@ pub struct Cli {
     pub timestamp_ms: f64,
     pub cpu_percent: Option<f64>,
     // RT-TODO field: /* whole host, 0..100 */
-  cores : int option
+    pub cores: Option<i64>,
     pub cpu_model: Option<String>,
-    pub load_avg: (f64 * f64 * f64) option,
+    pub load_avg: Option<(f64, f64, f64)>,
     pub mem_total: Option<f64>,
     // RT-TODO field: /* bytes */
-  mem_free : float option
+    pub mem_free: Option<f64>,
     // RT-TODO field: /* MemAvailable caliber */
-  mem_used : float option
+    pub mem_used: Option<f64>,
     pub mem_percent: Option<f64>,
     pub swap_total: Option<f64>,
     pub swap_used: Option<f64>,
@@ -37,7 +37,7 @@ pub struct Cli {
     pub uptime_sec: Option<f64>,
     pub app_cpu_percent: Option<f64>,
     // RT-TODO field: /* this process, share of all cores */
-  app_rss : float option
+    pub app_rss: Option<f64>,
     // RT-TODO field: /* bytes */
 }
 
@@ -262,7 +262,7 @@ pub fn user_hz() -> RtAny {
 
 pub struct Prev {
     pub at: f64,
-    pub cpu: (f64 * f64) option,
+    pub cpu: Option<(f64, f64)>,
     pub self_jiffies: Option<f64>,
 }
 
@@ -270,11 +270,11 @@ pub fn mutex() -> RtAny {
      rt_mutex_create ()
 }
 
-pub fn cache(arg0: RtAny /* pattern: float * t */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn cache(arg0: RtAny /* pattern: f64 * t */, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 
-pub fn previous(prev: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+pub fn previous(prev: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
      ref None
 }
 

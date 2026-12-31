@@ -43,13 +43,13 @@ pub fn path_resolve(path: String) -> String {
     let mut absolute = ((string_length(path) > 0) && (string_get(path.clone(), 0) == b'/'));
     let mut full = if absolute { path }
     else { string_cat(sys_getcwd(), string_cat("/", path)) };
-    let mut segments = list_fold_left(((|mut acc: Vec<String>, mut segment: String| {
+    let mut segments = list_fold_left(|mut acc: Vec<String>, mut segment: String| {
         match segment {
             "" | "." => { acc },
             ".." => { (match acc { /* RT-TODO: cons pattern */ [_, rest @ ..] => { rest }, [] => { acc } }) },
             segment => { cons(segment, acc) }
         }
-    })), Vec::new(), (string_split_on_char('/', full)));
+    }, Vec::new(), (string_split_on_char('/', full)));
     string_cat("/", string_concat("/", (list_rev(segments))))
 }
 

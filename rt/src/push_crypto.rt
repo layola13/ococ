@@ -5,35 +5,38 @@
    machine identity keys do; HKDF and GCM are the in-tree
    implementations. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn context() {
     "OpenCode mobile notifications v2"
 
+
 }
-pub struct Agreement {
-     server_key : String; secret : String }
+pub struct Agreement { pub server_key: String, pub secret: String  }
     
     /* HKDF-SHA256 (RFC 5869): extract with [salt], expand with [info]. */
-}
-pub fn hkdf_sha256(ikm: _, salt: _, info: _, length: _) {
-  let mut prk = crate::provider_bedrock::hmac_sha256 /*~*/key: salt ikm;
-  let mut buf = buffer::create length;
-  let expand = |previous, counter| {  };
+pub fn hkdf_sha256(ikm: RtAny, salt: RtAny, info: RtAny, length: RtAny) {
+  let prk = crate::provider_bedrock::hmac_sha256 /*~*/key: salt ikm;
+  let buf = buffer::create length;
+  pub fn expand(previous: RtAny, counter: RtAny) {  };
     if buffer::length buf < length { {
       let mut block = 
         crate::provider_bedrock::hmac_sha256 /*~*/key: prk
           (previous + info + String::make 1 (u8::chr counter))
-      buffer::add_string buf block;
+      buffer::add_string buf block,
       expand block (counter + 1)
-}
+
   expand "" 1;
   String::sub (buffer::contents buf) 0 length
 
 /* SubjectPublicKeyInfo prefix for an uncompressed P-256 point. */
+
+}}}
 pub fn p256_spki() {
   crate::machine_link::hex_bytes "3059301306072a8648ce3d020106082a8648ce3d030107034200"
 
 /* A fresh server keypair: the PKCS#8 DER (kept only for the derive)
    and the uncompressed public point. */
+
 }
 pub fn new_server_key() {
   match
@@ -50,7 +53,7 @@ pub fn new_server_key() {
       /*~*/stdin: ""
   { // RT-TODO: with
   None => None
-  Some der => 
+  Some(der) => 
       crate::machine_link::with_temp_file der (|path|
           match
             crate::machine_link::run_openssl
@@ -66,7 +69,7 @@ pub fn new_server_key() {
               ]
               /*~*/stdin: ""
           { // RT-TODO: with
-          Some spki
+          Some(spki)
             when String::length spki = String::length p256_spki + 65
                  && String::sub spki 0 (String::length p256_spki) = p256_spki ->
               Some
@@ -74,8 +77,10 @@ pub fn new_server_key() {
                   String::sub spki (String::length p256_spki) 65 )
           _ => None)
 
-}
-pub fn compute_secret(server_der: _, phone_point: _) {
+
+
+}}}
+pub fn compute_secret(server_der: RtAny, phone_point: RtAny) {
   crate::machine_link::with_temp_file server_der (|key_path|
       crate::machine_link::with_temp_file (p256_spki + phone_point) (|peer_path|
           match
@@ -94,26 +99,28 @@ pub fn compute_secret(server_der: _, phone_point: _) {
               ]
               /*~*/stdin: ""
           { // RT-TODO: with
-          Some shared if String::length shared = 32 => Some shared
+          Some(shared) if String::length shared = 32 => Some(shared)
           _ => None))
 
 /* Works out the key shared { // RT-TODO: with a phone, or nothing when its public
    key is not a P-256 point (crypto.ts agree). [id] is the device id,
    used as the HKDF salt. */
-}
-pub fn agree(phone_key: _, id: _) {
+
+
+}}
+pub fn agree(phone_key: RtAny, id: RtAny) {
   match crate::machine_link::base64_decode phone_key {
   None => None
-  Some phone => 
+  Some(phone) => 
       if crate::machine_link::base64_encode phone != phone_key { None
       } else { if String::length phone != 65 || phone[0] != '\004' { None
       } else {
         match new_server_key () {
         None => None
-        Some (server_der, server_point) => (
+        Some (server_der, ServerPoint) => (
             match compute_secret server_der phone {
             None => None
-            Some shared => 
+            Some(shared) => 
                 Some
                   {
                     server_key = crate::machine_link::base64_encode server_point;
@@ -124,13 +131,15 @@ pub fn agree(phone_key: _, id: _) {
 
 /* Encrypts a message for one phone: base64 of nonce, ciphertext and
    tag (crypto.ts seal). */
-}
-pub fn seal(nonce: Option<_>, secret: _, id: _, plaintext: _) {
+
+
+}}}}}}
+pub fn seal(nonce: Option<RtAny>, secret: RtAny, id: RtAny, plaintext: RtAny) {
   match crate::machine_link::base64_decode secret {
-  Some key if String::length key = 32 => 
+  Some(key) if String::length key = 32 => 
       let mut nonce = 
         match nonce {
-        Some nonce => nonce
+        Some(nonce) => nonce
         None => crate::machine_link::random_bytes 12
       Some
         (crate::machine_link::base64_encode
@@ -142,10 +151,12 @@ pub fn seal(nonce: Option<_>, secret: _, id: _, plaintext: _) {
 
 /* The phone side of seal, for verification: nonce, ciphertext and
    tag back to the plaintext. */
-}
-pub fn open_sealed(secret: _, id: _, sealed: _) {
+
+
+}}}
+pub fn open_sealed(secret: RtAny, id: RtAny, sealed: RtAny) {
   match (crate::machine_link::base64_decode secret, crate::machine_link::base64_decode sealed) {
-  Some key, Some Vec<u8>
+  Some(key), Some(Vec)<u8>
     when String::length key = 32 && String::length Vec<u8> >= 12 + 16 ->
       let mut nonce = String::sub Vec<u8> 0 12;
       let mut ciphertext = 
@@ -154,4 +165,6 @@ pub fn open_sealed(secret: _, id: _, sealed: _) {
         ciphertext
   _ => None
 
-}
+
+
+}}

@@ -1,5 +1,69 @@
 // Ported from lib/ai_core.ml (ococ 0.1.249)
 
+// RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
+// only); subprocess spawn is not yet implemented. Loud panic, never
+// fake success. Shapes mirror the Rust API the port was written to.
+pub struct RtStubStdio;
+impl RtStubStdio {
+    pub fn piped() -> RtStubStdio { RtStubStdio }
+    pub fn null() -> RtStubStdio { RtStubStdio }
+    pub fn inherit() -> RtStubStdio { RtStubStdio }
+}
+pub struct RtStubPipe;
+impl std::io::Read for RtStubPipe {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        panic!("RT-STUB: subprocess pipe read not yet implemented")
+    }
+}
+impl std::io::Write for RtStubPipe {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        panic!("RT-STUB: subprocess pipe write not yet implemented")
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        panic!("RT-STUB: subprocess pipe flush not yet implemented")
+    }
+}
+pub struct RtStubStatus;
+impl RtStubStatus {
+    pub fn success(&self) -> bool { false }
+}
+pub struct RtStubOutput { pub stdout: Vec<u8>, pub status: RtStubStatus }
+pub struct RtStubChild {
+    pub stdin: Option<RtStubPipe>,
+    pub stdout: Option<RtStubPipe>,
+    pub stderr: Option<RtStubPipe>,
+}
+impl RtStubChild {
+    pub fn kill(&mut self) -> std::io::Result<()> {
+        panic!("RT-STUB: subprocess kill not yet implemented")
+    }
+    pub fn wait(&mut self) -> std::io::Result<RtStubStatus> {
+        panic!("RT-STUB: subprocess wait not yet implemented")
+    }
+    pub fn try_wait(&mut self) -> std::io::Result<Option<RtStubStatus>> {
+        panic!("RT-STUB: subprocess try_wait not yet implemented")
+    }
+}
+pub struct RtStubCommand;
+impl RtStubCommand {
+    pub fn new<S: AsRef<std::ffi::OsStr>>(_program: S) -> RtStubCommand {
+        panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
+    }
+    pub fn arg<S: AsRef<std::ffi::OsStr>>(&mut self, _arg: S) -> &mut RtStubCommand { self }
+    pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
+    where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr> { self }
+    pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn spawn(&mut self) -> std::io::Result<RtStubChild> {
+        panic!("RT-STUB: subprocess spawn not yet implemented")
+    }
+    pub fn output(&mut self) -> std::io::Result<RtStubOutput> {
+        panic!("RT-STUB: subprocess output not yet implemented")
+    }
+}
+
+
 // --- RequestEncoding (schema/options.ts, protocols/shared.ts
 // compressBodyAsync/buildJsonPost) ---
 
@@ -54,11 +118,11 @@ pub mod request_encoding {
             Some(&crate::platform::paths::current().bin),
             program,
         )?;
-        let mut child = std::process::Command::new(&program)
+        let mut child = super::RtStubCommand::new(&program)
             .args(args)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stdin(super::RtStubStdio::piped())
+            .stdout(super::RtStubStdio::piped())
+            .stderr(super::RtStubStdio::null())
             .spawn()
             .ok()?;
         let mut stdin = child.stdin.take()?;

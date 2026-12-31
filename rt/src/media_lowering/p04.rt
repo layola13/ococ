@@ -19,10 +19,10 @@ pub fn mime_to_modality(mime: &str) { // RT-TODO: signature types for mime_to_mo
       } else { None
       } /*close-if*/
 }
-
-pub static xai_image_mimes = vec![ "image/png", "image/jpeg", "image/webp" ]; // RT-TODO: lazy static init
-pub static audio_apis = vec![ "generate-content", "interactions", "responses" ]; // RT-TODO: lazy static init
-pub static video_apis = vec![ "generate-content", "interactions" ]; // RT-TODO: lazy static init
+}}}
+pub const xai_image_mimes: &[&str] = &[ "image/png", "image/jpeg", "image/webp" ];
+pub const audio_apis: &[&str] = &[ "generate-content", "interactions", "responses" ];
+pub const video_apis: &[&str] = &[ "generate-content", "interactions" ];
 
 pub enum MediaUpdate {
     Keep,
@@ -61,9 +61,8 @@ pub fn unsupported_media(mime: &str, name: &str, inline: RtTodo, capabilities_in
             } else {
               match crate::mime::detect_media_from_base64(data) {
               Some(detected)
-                when not
-                       (rt_string_length(detected) >= 6
-                        && rt_string_sub(detected, 0, 6) == "image/") ->
+                if !(rt_string_length(detected) >= 6
+                        && rt_string_sub(detected, 0, 6) == "image/") => {
                   *early = 
                     Some
                       (Replace_text
@@ -91,8 +90,7 @@ pub fn unsupported_media(mime: &str, name: &str, inline: RtTodo, capabilities_in
     ;
               let unsupported =
                 if
-                  (not
-                     (rt_list_exists
+                  (!                     (rt_list_exists
                         (|item|
                           rt_string_length(item) >= rt_string_length(modality)
                           && rt_string_sub(item, 0, (rt_string_length(modality))) == modality)
@@ -125,7 +123,7 @@ pub fn unsupported_media(mime: &str, name: &str, inline: RtTodo, capabilities_in
      modality: "pdf"
                     &&
                     match inline {
-                    Some(data) => { crate::pdf::needs_password((crate::mime::base64_decode(data)))
+                    Some(data) => { crate::media_lowering::needs_password((crate::mime::base64_decode(data)))
                     } /*close-arm*/
                     None => { false
                     } /*close-arm*/
@@ -152,7 +150,8 @@ pub fn unsupported_media(mime: &str, name: &str, inline: RtTodo, capabilities_in
       } /*close-arm*/
       } /*close-match*/
 }
-
+}}}}
+}
 pub fn inline_base64(asset: RtTodo) { // RT-TODO: signature types for inline_base64
       match crate::ai_core::media::inline(asset) {
       Some(_, base64, _) => { Some(base64)
@@ -184,8 +183,7 @@ pub fn unsupported_parts_parts(capabilities_input: RtTodo, provider: &str, api: 
                 unsupported_media /*mime*/ asset.media_type /*name*/ filename
                   /*inline*/ (inline_base64(asset)) capabilities_input provider
                   api
-              with
-              } /*close-arm*/
+              {
               Keep => { Media /*record*/ { asset, filename, native }
               } /*close-arm*/
               Replace_text(text) => { Text(text)
@@ -198,6 +196,7 @@ pub fn unsupported_parts_parts(capabilities_input: RtTodo, provider: &str, api: 
 }
 
 //* unsupportedParts over tool result content.
+}}
 pub fn unsupported_tool_content(capabilities_input: RtTodo, provider: &str, api: &str, content: RtTodo) { // RT-TODO: signature types for unsupported_tool_content
       rt_list_map
         (match __arg { /*function*/
@@ -228,8 +227,7 @@ pub fn unsupported_tool_content(capabilities_input: RtTodo, provider: &str, api:
               match
                 unsupported_media(mime, name) /*inline*/ base64
                   capabilities_input provider api
-              /*with*/ ..
-              } /*close-arm*/
+              {
               Keep => { crate::message::Message::ToolFile { uri, mime, name }
               } /*close-arm*/
               Replace_text(text) => { crate::message::Message::ToolText { text }
@@ -256,7 +254,9 @@ pub fn unsupported_tool_content(capabilities_input: RtTodo, provider: &str, api:
 //    user attachments the model cannot take become the error text
 //    in place of the attachment; a repaired MIME rewrites the
 //    attachment; tool files likewise. Text/directory attachments
-//    are not media parts and pass through. 
+//    are not media parts and pass through.
+}
+}}
 pub fn unsupported_history(capabilities_input: RtTodo, provider: &str, api: &str, history: Vec<RtTodo>) { // RT-TODO: signature types for unsupported_history
       rt_list_map
         (match __arg /*record*/ { /*function*/
@@ -266,14 +266,13 @@ pub fn unsupported_history(capabilities_input: RtTodo, provider: &str, api: &str
                  /*|>*/  rt_list_concat_map (|json|
                        match attachment_of_json(json) {
                        Some(file)
-                         when is_media_attachment(file)
-                              && transcription_part(file) == None -> (
+                         if is_media_attachment(file)
+                              && transcription_part(file) == None => { (
                            match
                              unsupported_media /*mime*/ file.mime /*name*/ file.name
                                /*inline*/ (Some(file).data) capabilities_input
                                provider api
-                           /*with*/ ..
-                           } /*close-arm*/
+                           {
                            Keep => { vec![ json ]
                            } /*close-arm*/
                            Repair_mime(mime) => { (
@@ -305,14 +304,13 @@ pub fn unsupported_history(capabilities_input: RtTodo, provider: &str, api: &str
                  /*|>*/  rt_list_filter_map (|json|
                        match attachment_of_json(json) {
                        Some(file)
-                         when is_media_attachment(file)
-                              && transcription_part(file) == None -> (
+                         if is_media_attachment(file)
+                              && transcription_part(file) == None => { (
                            match
                              unsupported_media /*mime*/ file.mime /*name*/ file.name
                                /*inline*/ (Some(file).data) capabilities_input
                                provider api
-                           /*with*/ ..
-                           } /*close-arm*/
+                           {
                            Replace_text(text) => { Some(text)
                            } /*close-arm*/
                            _ => { None)
@@ -377,6 +375,6 @@ pub fn unsupported_history(capabilities_input: RtTodo, provider: &str, api: &str
           } /*close-arm*/
           other => { other)
         } /*close-arm*/
-        } /*close-function*/
+         /*close-function*/
         history
-}
+}}}}}}

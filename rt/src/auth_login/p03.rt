@@ -20,135 +20,138 @@ pub fn utf16_length(text) {
 // bare message; callers prefix "<key>: ".
 pub fn validate_value(field, value) {
   match value {
-  None => { if field.required { Some("Answer required") } else { None
-  } } Some(value) => {
-    if
-      field.required
-      && (value == crate::json::String("") || value == crate::json::Array(vec![]))
-    {
-      Some(
-        (if field.field_type == "multiselect" {
+    None => {
+      if field.required { Some("Answer required") } else { None }
+    }
+    Some(value) => {
+      if field.required
+        && (value == crate::json::String("") || value == crate::json::Array(vec![]))
+      {
+        Some(if field.field_type == "multiselect" {
            "Select at least one option"
-         } else { "Answer required" }))
-    } else {
-      (match field.field_type {
-         "string" => { (
-           match value {
-             crate::json::String(text) => {
-               if
-                 match field.min_length {
-                   Some(min) => { utf16_length(text) < min
-                 } None => { false
-               } } {
-                 Some(
-                   (printf::sprintf("Must be at least %d characters",
-                      (option::get(field.min_length)))))
-               } else if
-                 match field.max_length {
-                   Some(max) => { utf16_length(text) > max
-                 } None => { false
-               } } {
-                 Some(
-                   (printf::sprintf("Must be at most %d characters",
-                      (option::get(field.max_length)))))
-               } else if
-                 match field.pattern {
-                   Some(pattern) => { form_pattern_match(pattern, text) != Some(true)
-                 } None => { false
-               } } {
-                 let pattern = option::get(field.pattern);
-                 Some(
-                   (match form_pattern_match(pattern, text) {
-                      None => { "Invalid pattern: " + pattern
-                    } _ => { "Must match pattern: " + pattern } }))
-               } else if
-                 field.format == Some("email") && !( (valid_email(text)) } } })
-               } } { Some("Expected an email address")
-               } else if
-                 field.format == Some("uri") && form_url_error(text) != None
-               { form_url_error(text)
-               } else if
-                 field.format == Some("date") && !( (valid_date(text)) })
-                    Some("Expected a date (YYYY-MM-DD)")
-               else if
-                 field.format == Some("date-time")
-                 && !( (form_valid_date_time(text)) } } })
-                    Some("Expected a date and time")
-               else if
-                 field.has_options && !( field.custom })
-                 && !(
-                      (list::exists(
+         } else { "Answer required" })
+      } else {
+        match field.field_type {
+          "string" => {
+            match value {
+              crate::json::String(text) => {
+                if match field.min_length {
+                    Some(min) => { utf16_length(text) < min }
+                    None => { false }
+                  }
+                {
+                  Some(printf::sprintf("Must be at least %d characters",
+                      option::get(field.min_length)))
+                } else if match field.max_length {
+                    Some(max) => { utf16_length(text) > max }
+                    None => { false }
+                  }
+                {
+                  Some(printf::sprintf("Must be at most %d characters",
+                      option::get(field.max_length)))
+                } else if match field.pattern {
+                    Some(pattern) => { form_pattern_match(pattern, text) != Some(true) }
+                    None => { false }
+                  }
+                {
+                  let pattern = option::get(field.pattern);
+                  Some(match form_pattern_match(pattern, text) {
+                      None => { "Invalid pattern: " + pattern }
+                      _ => { "Must match pattern: " + pattern }
+                    })
+                } else if field.format == Some("email") && !valid_email(text) {
+                  Some("Expected an email address")
+                } else if field.format == Some("uri") && form_url_error(text) != None {
+                  form_url_error(text)
+                } else if field.format == Some("date") && !valid_date(text) {
+                  Some("Expected a date (YYYY-MM-DD)")
+                } else if field.format == Some("date-time")
+                  && !form_valid_date_time(text)
+                {
+                  Some("Expected a date and time")
+                } else if field.has_options && !field.custom
+                  && !list::exists(
                          (|(option, _)| option == text),
-                         field.options)))
-                    Some("Select an available option")
-               else None
-           | _ -> Some("Expected text"))
-       | "number" | "integer" -> (
-           match crate::json::as_float(value) {
-             None => { Some("Expected a number")
-           } Some(number) => {
-               if !( (float::is_finite(number)) } } })
-                 Some("Expected a number")
-               else if
-                 field.field_type == "integer"
-                 && !( (float::is_integer(number)) })
-                    Some("Expected an integer")
-               else if
-                 match field.minimum {
-                   Some(minimum) => { number < minimum
-                 } None => { false
-               } } {
-                 Some(
-                   ("Must be at least "
-                   + crate::json::js_number_text((option::get(field.minimum)))))
-               } else if
-                 match field.maximum {
-                   Some(maximum) => { number > maximum
-                 } None => { false
-               } } {
-                 Some(
-                   ("Must be at most "
-                   + crate::json::js_number_text((option::get(field.maximum)))))
-               } else { None })
-       | "boolean" -> (
-           match value {
-             crate::json::Bool(_) => { None
-           } _ => { Some("Expected yes or no") } })
-       | "multiselect" -> (
-           match value {
-             crate::json::Array(items) => {
-               if
-                 match field.min_items {
-                   Some(min) => { list::length(items) < min
-                 } None => { false
-               } } {
-                 Some(
-                   (printf::sprintf("Select at least %d",
-                      (option::get(field.min_items)))))
-               } else if
-                 match field.max_items {
-                   Some(max) => { list::length(items) > max
-                 } None => { false
-               } } {
-                 Some(
-                   (printf::sprintf("Select at most %d",
-                      (option::get(field.max_items)))))
-               } else if
-                 (!( field.custom) } } })
-                 && list::exists(
-                      (|item|
-                        !(
-                          (list::exists(
-                             (|(option, _)|
-                               crate::json::String(option) == item),
-                             field.options)))),
-                      items)
-                    Some("Select only available options")
-               else None
-           | _ -> Some("Expected selections"))
-       | _ -> None)
+                         field.options)
+                {
+                  Some("Select an available option")
+                } else { None }
+              }
+              _ => { Some("Expected text") }
+            }
+          }
+          "number" | "integer" => {
+            match crate::json::as_float(value) {
+              None => { Some("Expected a number") }
+              Some(number) => {
+                if !float::is_finite(number) {
+                  Some("Expected a number")
+                } else if field.field_type == "integer"
+                  && !float::is_integer(number)
+                {
+                  Some("Expected an integer")
+                } else if match field.minimum {
+                    Some(minimum) => { number < minimum }
+                    None => { false }
+                  }
+                {
+                  Some("Must be at least "
+                    + crate::json::js_number_text(option::get(field.minimum)))
+                } else if match field.maximum {
+                    Some(maximum) => { number > maximum }
+                    None => { false }
+                  }
+                {
+                  Some("Must be at most "
+                    + crate::json::js_number_text(option::get(field.maximum)))
+                } else { None }
+              }
+            }
+          }
+          "boolean" => {
+            match value {
+              crate::json::Bool(_) => { None }
+              _ => { Some("Expected yes or no") }
+            }
+          }
+          "multiselect" => {
+            match value {
+              crate::json::Array(items) => {
+                if match field.min_items {
+                    Some(min) => { list::length(items) < min }
+                    None => { false }
+                  }
+                {
+                  Some(printf::sprintf("Select at least %d",
+                      option::get(field.min_items)))
+                } else if match field.max_items {
+                    Some(max) => { list::length(items) > max }
+                    None => { false }
+                  }
+                {
+                  Some(printf::sprintf("Select at most %d",
+                      option::get(field.max_items)))
+                } else if !field.custom
+                  && list::exists(
+                        (|item|
+                          !list::exists(
+                               (|(option, _)|
+                                 crate::json::String(option) == item),
+                               field.options)),
+                        items)
+                {
+                  Some("Select only available options")
+                } else { None }
+              }
+              _ => { Some("Expected selections") }
+            }
+          }
+          _ => { None }
+        }
+      }
+    }
+  }
 }
-
 // answerForm: --answer key=value parsing, unknown/inactive/external
 // errors verbatim; missing values come from [prompt_field] (the
 // interactive prompt in the CLI wiring), hidden fields take their
@@ -156,155 +159,188 @@ pub fn validate_value(field, value) {
 pub fn answer_form(prompt_field /*RT-TODO optional param type*/, fields, supplied) {
   let prompt_field = prompt_field.unwrap_or(|_arg1| Error("interactive prompt required"));
   let supplied_map = Box::new(vec![]);
-  fn parse(__arg) { match __arg {
-      [] => { Ok(())
-    } item::rest => { (
+  fn parse(__arg) {
+    match __arg {
+      [] => { Ok(()) }
+      _ => {
+        let item = list::hd(__arg);
+        let rest = list::tl(__arg);
         match string::index_opt(item, '=') {
           Some(separator) if separator >= 1 => {
             let key = string::sub(item, 0, separator);
             let value =
-              string::sub(item, (separator + 1),
-                (string::length(item, - separator, - 1)))
-            ;
+              string::sub(item, separator + 1,
+                string::length(item) - separator - 1);
             let known =
               match fields {
-                Some(fields) => { list::exists((|field| field.key == key), fields)
-              } None => { false
-            } };
-            if !( known } } }) Error((printf::sprintf("Unknown form field: %s", key)))
-            else (
-              *supplied_map = (key, value)::list::remove_assoc(key, *supplied_map);
-              parse(rest))
-        } _ => { Error("Expected --answer key=value") } } })
-  in
+                Some(fields) => { list::exists((|field| field.key == key), fields) }
+                None => { false }
+              };
+            if !known {
+              Error(printf::sprintf("Unknown form field: %s", key))
+            } else {
+              *supplied_map =
+                vec![(key, value)] + list::remove_assoc(key, *supplied_map);
+              parse(rest)
+            }
+          }
+          _ => { Error("Expected --answer key=value") }
+        }
+      }
+    }
+  }
   match parse(supplied) {
-    Error(_) @ error => { error
-  } Ok(()) => { (
+    error @ Error(_) => { error }
+    Ok(()) => {
       match fields {
-        None => { Ok(None)
-      } Some(fields) => {
-          fn loop(answer, __arg) { match __arg {
-              [] => { Ok((Some((list::rev(answer)))))
-            } field::rest => {
-                if !( (field_active(field, answer)) } } } } } })
+        None => { Ok(None) }
+        Some(fields) => {
+          fn loop(answer, __arg) {
+            match __arg {
+              [] => { Ok(Some(list::rev(answer))) }
+              _ => {
+                let field = list::hd(__arg);
+                let rest = list::tl(__arg);
+                if !field_active(field, answer) {
                   if list::mem_assoc(field.key, *supplied_map) {
-                    Error(
-                      (printf::sprintf("Form field is not active: %s", field.key)))
-                  } else { loop(answer, rest)
+                    Error(printf::sprintf("Form field is not active: %s", field.key))
+                  } else { loop(answer, rest) }
                 } else {
-                  } let provided = list::assoc_opt(field.key, *supplied_map);
-// auth.rs unknown_answer: a field type this client
-// does not know still answers, but only as a
-// selection list -- a non-array value reads
-// "Expected selections", a non-empty one needs
-// the field's custom flag, and a hidden default
-// that is not a form value contributes nothing.
+                  let provided = list::assoc_opt(field.key, *supplied_map);
+                  // auth.rs unknown_answer: a field type this client
+                  // does not know still answers, but only as a
+                  // selection list -- a non-array value reads
+                  // "Expected selections", a non-empty one needs
+                  // the field's custom flag, and a hidden default
+                  // that is not a form value contributes nothing.
                   let unknown =
-                    !(
-                      (list::mem(field.field_type,
+                    !list::mem(field.field_type,
                          vec!["string", "number", "integer", "boolean",
-                           "multiselect", "external"])))
-                  ;
-// auth.rs form_value (form.ts decodeAnswer over
-// Form.Value): only a string, bool, number or
-// array of strings is a form value; an object,
-// null or an array holding anything else does
-// not decode.
+                           "multiselect", "external"]);
+                  // auth.rs form_value (form.ts decodeAnswer over
+                  // Form.Value): only a string, bool, number or
+                  // array of strings is a form value; an object,
+                  // null or an array holding anything else does
+                  // not decode.
                   let form_value = |__arg| match __arg {
-                      (crate::json::String(_) | crate::json::Bool(_) | crate::json::Number(_) => {
-                      | crate::json::Array(_)) @ value
-                      if (match value with
-                            | crate::json::Array(items) ->
+                      value @ (crate::json::String(_) | crate::json::Bool(_)
+                      | crate::json::Number(_) | crate::json::Array(_))
+                      if match value {
+                            crate::json::Array(items) => {
                                 list::for_all(
-                                  (function
-                                    | crate::json::String(_) -> true | _ -> false),
+                                  (|__arg| match __arg {
+                                    crate::json::String(_) => { true }
+                                    _ => { false }
+                                  }),
                                   items)
-                            | _ -> true)
+                            }
+                            _ => { true }
+                          } => {
                         Some(value)
-                    } _ => { None
-                  } };
+                      }
+                      _ => { None }
+                  };
                   fn supplied_value(input) {
                     match crate::json::parse(input) {
-                      Ok(value) => { (
+                      Ok(value) => {
                         match form_value(value) {
-                          Some(value) => { Ok((Some(value)))
-                        } None => {
-                            Error(
-                              (printf::sprintf(
+                          Some(value) => { Ok(Some(value)) }
+                          None => {
+                            Error(printf::sprintf(
                                  "Expected a JSON value for form field: %s",
-                                 field.key))) } })
-                    } Error(_) => {
-                        Error(
-                          (printf::sprintf(
+                                 field.key))
+                          }
+                        }
+                      }
+                      Error(_) => {
+                        Error(printf::sprintf(
                              "Expected a JSON value for form field: %s",
-                             field.key)))
-                  } } }
+                             field.key))
+                      }
+                    }
+                  }
                   let value_result =
                     match provided {
                       Some(input) => {
                         if field.field_type == "external" {
-                          Error(
-                            (printf::sprintf(
-                               "External form field requires interactive \
-                                confirmation: %s",
-
-                               field.key)))
+                          Error(printf::sprintf(
+                               "External form field requires interactive confirmation: %s",
+                               field.key))
                         } else if field.field_type == "string" {
-                          Ok((Some((crate::json::String(input)))))
-                        } else { supplied_value(input)
-                    } } None => {
+                          Ok(Some(crate::json::String(input)))
+                        } else { supplied_value(input) }
+                      }
+                      None => {
                         if unknown && field.hidden {
-                          Ok(
-                            (match field.default {
-                               Some(value) => { form_value(value)
-                             } None => { None } }))
-                        } else if field.field_type != "external" && field.hidden
-                        { Ok(field.default)
+                          Ok(match field.default {
+                               Some(value) => { form_value(value) }
+                               None => { None }
+                             })
+                        } else if field.field_type != "external" && field.hidden {
+                          Ok(field.default)
                         } else if unknown {
-// auth.rs unknown_answer prompts for text
-// and reads it as a supplied answer; an
-// empty entry is no answer.
+                          // auth.rs unknown_answer prompts for text
+                          // and reads it as a supplied answer; an
+                          // empty entry is no answer.
                           match prompt_field(field) {
-                            Ok((Some((crate::json::String(""))))) => { Ok(None)
-                          } Ok((Some((crate::json::String(text))))) => {
+                            Ok(Some(crate::json::String(""))) => { Ok(None) }
+                            Ok(Some(crate::json::String(text))) => {
                               supplied_value(text)
-                          } other => { other
-                        } } } else { prompt_field(field)
-                  } } };
-                  (match value_result {
-                     Error(_) @ error => { error
-                   } Ok(value) => {
-                       let invalid =
-                         if unknown {
-                           match value {
-                             None => {
-                               if field.required {
-                                 Some("Answer required")
-                               } else { None
-                           } } Some((crate::json::String("") | crate::json::Array([]))) => {
-                             if field.required
-                               Some("Answer required")
-                           } Some((crate::json::Array(items))) => {
-                               if items != vec![] && !( field.custom } } } })
-                                 Some("Select only available options")
-                               else None
-                           ; } Some(_) => { Some("Expected selections" } } } })
-                         else if field.field_type == "external" { None
-                         } else { validate_value(field, value)
-                       in
-                       (match invalid {
-                          Some(message) => {
-                            Error((printf::sprintf("%s: %s", field.key, message)))
-                        } None => {
-                            loop(
-                              (match value {
-                                 Some(value) => { (field.key, value)::answer
-                               } None => { answer } }),
-                              rest) } }) })
-          in
-          loop(vec![], fields))
+                            }
+                            other => { other }
+                          }
+                        } else { prompt_field(field) }
+                      }
+                    };
+                  match value_result {
+                    error @ Error(_) => { error }
+                    Ok(value) => {
+                      let invalid =
+                        if unknown {
+                          match value {
+                            None => {
+                              if field.required {
+                                Some("Answer required")
+                              } else { None }
+                            }
+                            Some(crate::json::String("") | crate::json::Array([]))
+                              if field.required => {
+                              Some("Answer required")
+                            }
+                            Some(crate::json::Array(items)) => {
+                              if items != vec![] && !field.custom {
+                                Some("Select only available options")
+                              } else { None }
+                            }
+                            Some(_) => { Some("Expected selections") }
+                          }
+                        } else if field.field_type == "external" { None }
+                        else { validate_value(field, value) };
+                      match invalid {
+                        Some(message) => {
+                          Error(printf::sprintf("%s: %s", field.key, message))
+                        }
+                        None => {
+                          loop(
+                            match value {
+                              Some(value) => { vec![(field.key, value)] + answer }
+                              None => { answer }
+                            },
+                            rest)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          loop(vec![], fields)
+        }
+      }
+    }
+  }
 }
-
 // --- Login flow (login.ts) ---
 pub struct Attempt {
   pub attempt_id: String, // "con_" ^ ascending
@@ -395,44 +431,44 @@ pub fn require_interactive(input, message) {
 // parses under another scheme, is an integration name.
 pub fn is_web_url(target) {
   if form_url_non_ascii_host(target) {
-    Error(
-      (target
-       + ": a host name must be ASCII; write an international name \
-          in its punycode (xn--) form"
-                                      ))
-  } else if !( (form_valid_url_shape(target)) }) Ok(false)
-  else
-    let normalized =
+    Error(target
+       + ": a host name must be ASCII; write an international name in its punycode (xn--) form")
+  } else if !form_valid_url_shape(target) { Ok(false) }
+  else {
+    let normalized = {
       let len = string::length(target);
       fn first(i) {
-        if i < len && target[i] <= ' ' { first((i + 1)) } else { i
-      } }
+        if i < len && target[i] <= ' ' { first(i + 1) } else { i }
+      }
       fn last(i) {
-        if i > 0 && target[i - 1] <= ' ' { last((i(- 1))) } else { i
-      } }
-      let lo = first(0) ; let hi = last(len);
-      if lo >= hi { ""
-      } else {
-        string::sub(target, lo, (hi(- lo)))
+        if i > 0 && target[i - 1] <= ' ' { last(i - 1) } else { i }
+      }
+      let lo = first(0);
+      let hi = last(len);
+      if lo >= hi { "" }
+      else {
+        string::sub(target, lo, hi - lo)
         |> string::to_seq
         |> seq::filter((|c| c != '\t' && c != '\n' && c != '\r'))
         |> string::of_seq
+      }
     };
     match string::index_opt(normalized, ':') {
       Some(colon) => {
         let scheme =
-          string::lowercase_ascii((string::sub(normalized, 0, colon)))
-        ;
-        Ok((scheme == "http" || scheme == "https"))
-    } None => { Ok(false) } }
+          string::lowercase_ascii(string::sub(normalized, 0, colon));
+        Ok(scheme == "http" || scheme == "https")
+      }
+      None => { Ok(false) }
+    }
+  }
 }
-
 pub fn find_integration(client, input) {
   let () =
     match input.target {
       Some(target) => { (
         match is_web_url(target) {
-          Error(_) @ error => { error
+          error @ Error(_) => { error
         } Ok(false) => { Ok(())
         } Ok(true) => {
             client.emit(
@@ -440,10 +476,10 @@ pub fn find_integration(client, input) {
             (match client.wellknown_add(target) {
                Ok(()) => {
                  client.emit(
-                   (Spinner_stop(("Authentication provider discovered", 0))));
+                   (Spinner_stop("Authentication provider discovered", 0)));
                  Ok(())
-             } Error(_) @ error => {
-                 client.emit((Spinner_stop(("Discovery failed", 1))));
+             } error @ Error(_) => {
+                 client.emit((Spinner_stop("Discovery failed", 1)));
                  error } }) } })
     } None => { Ok(())
   } }?;
@@ -475,13 +511,13 @@ pub fn choose_method(client, input, methods) {
           list::map(
             (|method_|
               match method_ {
-                Key_method Key_method { label, .. } => {
+                Key_method { label, .. } => {
                   ("key", option::value(label, "API key"))
-              } OAuth_method External_method { id, label, .. } => {
-              | Command_method External_method { id, label, .. }
-              | External_method External_method { id, label, .. }
+              } OAuth_method { id, label, .. }
+              | Command_method { id, label, .. }
+              | External_method { id, label, .. } => {
                   (id, label)
-              } Env_method(_) => { ("env", "env") } }),
+              } Env_method { .. } => { ("env", "env") } }),
             methods)
         ;
         let id = client.select_method(options)?;
@@ -492,10 +528,10 @@ pub fn with_spinner(client, start, ok_message, fail_message, run) {
   client.emit((Spinner_start(start)));
   match run(()) {
     Ok(value) => {
-      client.emit((Spinner_stop((ok_message, 0))));
+      client.emit((Spinner_stop(ok_message, 0)));
       Ok(value)
-  } Error(_) @ error => {
-      client.emit((Spinner_stop((fail_message, 1))));
+  } error @ Error(_) => {
+      client.emit((Spinner_stop(fail_message, 1)));
       error } }
 }
 
@@ -539,90 +575,90 @@ pub fn wait_for_oauth(client, integration_id, attempt_id) {
 }
 
 pub fn oauth_login(client, input, integration, method_id, answer) {
-  client.emit((Spinner_start("Starting authorization...")));
-  match
-    client.oauth_connect(integration.id, method_id, answer,
-             None)
-  {
-    Error(_) @ error => {
-      client.emit((Spinner_stop(("Authentication failed", 1))));
+  client.emit(Spinner_start("Starting authorization..."));
+  match client.oauth_connect(integration.id, method_id, answer, None) {
+    error @ Error(_) => {
+      client.emit(Spinner_stop("Authentication failed", 1));
       error
-  } Ok(attempt) => {
-// Finalizer: cancel the attempt on the way out, success or not
-// (login.ts addFinalizer, errors ignored).
+    }
+    Ok(attempt) => {
+      // Finalizer: cancel the attempt on the way out, success or not
+      // (login.ts addFinalizer, errors ignored).
       fn finish(result) {
-        client.oauth_cancel(integration.id,
-                      attempt.attempt_id);
+        client.oauth_cancel(integration.id, attempt.attempt_id);
         result
       }
-      client.emit((Spinner_stop(("Authorization started", 0))));
-      client.emit((Log_info(attempt.instructions)));
-      (match attempt.notice {
-         Some(notice) => { client.emit((Log_info(notice)))
-       } None => { () } });
-      client.emit((Log_info(attempt.url)));
-      if input.interactive { client.emit((Open_url(attempt.url)));
+      client.emit(Spinner_stop("Authorization started", 0));
+      client.emit(Log_info(attempt.instructions));
+      match attempt.notice {
+        Some(notice) => { client.emit(Log_info(notice)); }
+        None => { () }
+      }
+      client.emit(Log_info(attempt.url));
+      if input.interactive { client.emit(Open_url(attempt.url)); }
       let result =
         if attempt.mode == "code" {
           let () =
             require_interactive(input,
-              "This login requires an interactive terminal to enter the \
-               authorization code")
-
-          ?;
+              "This login requires an interactive terminal to enter the authorization code")?;
           let code = client.prompt_code("Paste the authorization code")?;
-          if code == "" { Error("Required")
-          } else {
+          if code == "" { Error("Required") }
+          else {
             with_spinner(client, "Completing authorization...",
-              (printf::sprintf("Connected to %s", integration.name)),
+              printf::sprintf("Connected to %s", integration.name),
               "Authentication failed",
-              (||
-                client.oauth_complete(integration.id,
+              (|| client.oauth_complete(integration.id,
                               attempt.attempt_id, code)))
-        } else { (
-          client.emit((Log_step("Waiting for authorization...")));
-// The original races the status wait against a paste prompt
-// when the attempt allows it; the mockable sequence checks
-// status first, then offers the paste prompt once per
-// pending round.
+          }
+        } else {
+          client.emit(Log_step("Waiting for authorization..."));
+          // The original races the status wait against a paste prompt
+          // when the attempt allows it; the mockable sequence checks
+          // status first, then offers the paste prompt once per
+          // pending round.
           fn wait() {
             let status =
-              client.oauth_status(integration.id,
-                            attempt.attempt_id)
-            ?;
+              client.oauth_status(integration.id, attempt.attempt_id)?;
             match status {
               Pending => {
                 if attempt.paste && input.interactive {
                   let code =
                     client.prompt_code(
-                      "If the browser can't reach this machine, paste the \
-                       URL it was redirected to")
-
-                  ?;
-                  if code == "" { Error("Required")
-                  } else {
-                    match
-                      client.oauth_complete(integration.id,
-                                    attempt.attempt_id, code)
-                    {
-                      Ok(()) => { wait_for_oauth(client, integration.id, attempt.attempt_id)
-                    } Error(message) => {
-                        client.emit((Log_error(message)));
-                        wait(())
-                } } } else { (
+                      "If the browser can't reach this machine, paste the URL it was redirected to")?;
+                  if code == "" { Error("Required") }
+                  else {
+                    match client.oauth_complete(integration.id,
+                                    attempt.attempt_id, code) {
+                      Ok(()) => {
+                        wait_for_oauth(client, integration.id, attempt.attempt_id)
+                      }
+                      Error(message) => {
+                        client.emit(Log_error(message));
+                        wait()
+                      }
+                    }
+                  }
+                } else {
                   client.sleep_ms(500);
-                  wait(()))
-            } } } status => { Ok(status)
-          } } }
-          let status = wait(())?;
+                  wait()
+                }
+              }
+              status => { Ok(status) }
+            }
+          }
+          let status = wait()?;
           match status {
             Complete => {
               client.emit(
-                (Log_success(
-                   (printf::sprintf("Connected to %s", integration.name)))));
+                Log_success(
+                   printf::sprintf("Connected to %s", integration.name)));
               Ok(())
-          } Failed(message) => { Error(message)
-          } Expired | Pending => { Error("Authorization expired") } })
-      } };
-      finish(result) } } }
+            }
+            Failed(message) => { Error(message) }
+            Expired | Pending => { Error("Authorization expired") }
+          }
+        };
+      finish(result)
+    }
+  }
 }

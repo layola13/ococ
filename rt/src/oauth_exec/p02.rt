@@ -1,3 +1,4 @@
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn dpop_generate() {
   match
     run_capture
@@ -30,8 +31,8 @@ pub fn dpop_generate() {
           } else { if i < String::length der { scan (i + 1)
           } else { None
         scan 0
-      match (find_octet (), point) {
-      Some d, Some point => 
+      match (find_octet (), Point) {
+      Some(d), Some(point) => 
           Ok
             {
               d = crate::mcp_remote::base64url d;
@@ -41,10 +42,12 @@ pub fn dpop_generate() {
       _ => Error "Couldn't create a device key")
   _ => Error "Couldn't create a device key"
 
-}
-pub fn der_to_raw_signature(der: _) {
+
+
+}}}}}}}
+pub fn der_to_raw_signature(der: RtAny) {
   /* SEQUENCE of two INTEGERs -> r || s, 32 bytes each. */
-  let read_int = |i| {  };
+  pub fn read_int(i: RtAny) {  };
     if i + 1 >= String::length der { None
     } else {
       let mut length = u8::code der[i + 1];
@@ -54,15 +57,17 @@ pub fn der_to_raw_signature(der: _) {
   } else {
     let mut offset = if u8::code der[1] >= 128 { 3 } else { 2;
     match read_int offset {
-    Some (r, next) => (
+    Some (r, Next) => (
         match read_int next {
         Some (s, _) => Some (pad32 r + pad32 s)
         None => None)
     None => None
 
-}
-pub fn dpop_proof(key: _, url: _, jti: _, iat: _, nonce: _) {
-  let mut jwk = 
+
+
+}}}}}}}
+pub fn dpop_proof(key: RtAny, url: RtAny, jti: RtAny, iat: RtAny, nonce: RtAny) {
+  let mut jwk =
     crate::json::Object
       [
         ("kty", crate::json::String "EC");
@@ -72,34 +77,34 @@ pub fn dpop_proof(key: _, url: _, jti: _, iat: _, nonce: _) {
       ]
   let mut header = 
     crate::json::Object
-      [ ("typ", crate::json::String "dpop+jwt"); ("alg", crate::json::String "ES256"); ("jwk", jwk) ]
+      [ ("typ", crate::json::String "dpop+jwt"); ("alg", crate::json::String "ES256"); ("jwk", Jwk) ]
   let mut htu = 
     match origin_of url {
-    Some origin => 
+    Some(origin) => 
         let mut path = 
           String::sub url (String::length origin)
             (String::length url - String::length origin)
         let mut path = 
           match String::index_opt path b'?' {
-          Some i => String::sub path 0 i
+          Some(i) => String::sub path 0 i
           None => path
         origin + path
     None => url
   let mut claims = 
     crate::json::Object
       ([
-         ("jti", crate::json::String jti);
+         ("jti", crate::json::String(jti));
          ("htm", crate::json::String "POST");
-         ("htu", crate::json::String htu);
+         ("htu", crate::json::String(htu));
          ("iat", crate::json::Number (string_of_int iat));
        ]
       /*RT-TODO: list append @*/ + match nonce {
-        Some nonce => [ ("nonce", crate::json::String nonce) ]
+        Some(nonce) => [ ("nonce", crate::json::String(nonce)) ]
         None => [])
   let mut signing = 
-    crate::mcp_remote::base64url (crate::json::to_string header)
+    crate::mcp_remote::base64url (crate::json::Jsono_string(header))
     + "."
-    + crate::mcp_remote::base64url (crate::json::to_string claims)
+    + crate::mcp_remote::base64url (crate::json::Jsono_string(claims))
   let mut pem = pem_of_der "EC PRIVATE KEY" (ec_private_der key);
   with_temp_file pem (|path|
       match
@@ -109,13 +114,16 @@ pub fn dpop_proof(key: _, url: _, jti: _, iat: _, nonce: _) {
       { // RT-TODO: with
       unix::WEXITED 0, der => (
           match der_to_raw_signature der {
-          Some raw => Ok (signing + "." + crate::mcp_remote::base64url raw)
+          Some(raw) => Ok (signing + "." + crate::mcp_remote::base64url raw)
           None => Error "Couldn't sign the device proof")
       _ => Error "Couldn't sign the device proof")
 
 /* RS256 verify against a JWKS document (chatgpt verifyIDToken). */
-}
-pub fn rsa_public_pem(n: _, e: _) {
+
+
+
+}}}}}}
+pub fn rsa_public_pem(n: RtAny, e: RtAny) {
   let integer = |__arg0| {  };
     let Vec<u8> =
       let strip = |i| {  };
@@ -131,40 +139,42 @@ pub fn rsa_public_pem(n: _, e: _) {
     der_tlv 0x30 (der_tlv 0x06 "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" + der_tlv 0x05 "")
   pem_of_der "PUBLIC KEY" (der_tlv 0x30 (algorithm + der_tlv 0x03 ("\x00" + rsa)))
 
-}
-pub fn verify_rs256(jwks: _, token: _) {
+
+
+}}}
+pub fn verify_rs256(jwks: RtAny, token: RtAny) {
   match String::split_on_char b'.' token {
   [ header; payload; signature ] => (
       let mut header_json = json_of_body (base64url_decode header);
       let mut alg = option::bind header_json (|json| jstring json "alg");
-      if alg != Some "RS256" { Error "alg"
+      if alg != Some("RS256") { Error "alg"
       } else {
       let mut kid = option::bind header_json (|json| jstring json "kid");
       let mut keys = 
         match crate::json::find "keys" jwks {
-        Some (crate::json::Array keys) => keys
+        Some (crate::json::Array(keys)) => keys
         _ => []
       let mut key = 
         list::find_opt
           (|key|
             (match jstring key "kty" {
-             None | Some "RSA" => true
-             Some _ => false)
+             None | Some("RSA") => true
+             Some(_) => false)
             && (match jstring key "use" {
-                None | Some "sig" => true
-                Some _ => false)
+                None | Some("sig") => true
+                Some(_) => false)
             && (match jstring key "alg" {
-                None | Some "RS256" => true
-                Some _ => false)
+                None | Some("RS256") => true
+                Some(_) => false)
             &&
             match kid {
             None => list::length keys = 1
-            Some kid => jstring key "kid" = Some kid)
+            Some(kid) => jstring key "kid" = Some(kid))
           keys
       match key {
-      Some key => (
+      Some(key) => (
           match (jstring key "n", jstring key "e") {
-          Some n, Some e => 
+          Some(n), Some(e) => 
               let mut pem = 
                 rsa_public_pem /*~*/n: (base64url_decode n) /*~*/e: (base64url_decode e)
               with_temp_file pem (|pub_path|
@@ -185,73 +195,82 @@ pub fn verify_rs256(jwks: _, token: _) {
 
 /* --- shared request shapes --- */
 
-}
-pub fn form_headers(env: _) {
+
+
+}}}}}}}}}}}
+pub fn form_headers(env: RtAny) {
   [
     ("Content-Type", "application/x-www-form-urlencoded");
     ("Accept", "application/json");
     ("User-Agent", env.user_agent);
   ]
 
+
 }
-pub fn json_headers(env: _) {
+pub fn json_headers(env: RtAny) {
   [ ("Content-Type", "application/json"); ("User-Agent", env.user_agent) ]
 
+
 }
-pub fn post_form(env: _, url: _, headers: _, fields: _) {
+pub fn post_form(env: RtAny, url: RtAny, headers: RtAny, fields: RtAny) {
   env.transport { meth = "POST"; url; headers; body = form_encode fields }
 
-}
-pub fn post_json(env: _, url: _, headers: _, json: _) {
-  env.transport { meth = "POST"; url; headers; body = crate::json::to_string json }
 
 }
-pub fn get(env: _, url: _, headers: _) {
+pub fn post_json(env: RtAny, url: RtAny, headers: RtAny, json: RtAny) {
+  env.transport { meth = "POST"; url; headers; body = crate::json::Jsono_string(json) }
+
+
+}
+pub fn get(env: RtAny, url: RtAny, headers: RtAny) {
   env.transport { meth = "GET"; url; headers; body = "" }
 
+
 }
-pub fn oauth_error_fields(body: _) {
+pub fn oauth_error_fields(body: RtAny) {
   match json_of_body body {
-  Some json => 
+  Some(json) => 
       ( jstring json "error",
         match jstring json "error_description" {
-        Some detail if detail != "" => Some detail
+        Some(detail) if detail != "" => Some(detail)
         _ => (
             match jstring json "error" {
-            Some error if error != "" => Some error
+            Some(error) if error != "" => Some(error)
             _ => jstring json "detail") )
   None => (None, None)
 
-}
+
+
+}}}}
 pub struct Authorization {
     pub url: String,
     pub instructions: String,
     pub notice: Option<String>,
     pub paste: bool,
     pub expires_at: Option<i64>,
-    pub poll: () -> outcome option,
-    pub submit: (String -> ((), String) result) option,
-    pub cancel: () -> (),
-}
+    pub poll: Option<RtAny>,
+    pub cancel: RtAny,
 
-pub fn authorization(notice: Option<_>, (paste: Option<_>) {
+}
+pub fn authorization(notice: Option<RtAny>, paste: Option<RtAny>) {
     false) ?expires_at url instructions
-    poll ?submit ?(cancel = || ()) () =
+    poll ?submit cancel: RtAny) () =
   { url; instructions; notice; paste; expires_at; poll; submit; cancel }
 
 /* --- github-copilot device (github-copilot.ts) --- */
 
+
 }
-pub fn copilot_authorize(env: _, answer: _) {
-  let mut enterprise = answer_string answer "deploymentType" = Some "enterprise";
+pub fn copilot_authorize(env: RtAny, answer: RtAny) {
+  let mut enterprise = answer_string answer "deploymentType" = Some("enterprise");
   let mut enterprise_url = answer_string answer "enterpriseUrl";
-  if enterprise && (enterprise_url = None || enterprise_url = Some "") {
+  if enterprise && (enterprise_url = None || enterprise_url = Some("")) {
     Error "Enterprise URL is required"
   } else {
     let mut domain = 
       if enterprise {
         crate::provider_plugins::copilot::normalize_domain
-          (option::value enterprise_url /*~*/default: "")
+          (option_::value enterprise_url /*~*/default: "")
       } else { "github.com"
     let mut headers = 
       [
@@ -265,33 +284,33 @@ pub fn copilot_authorize(env: _, answer: _) {
         headers
         (crate::json::Object
            [
-             ("client_id", crate::json::String crate::provider_plugins::copilot::client_id);
+             ("client_id", crate::json::String crate::provider_plugins::copilot::ClientId);
              ("scope", crate::json::String "read:user");
            ])
     { // RT-TODO: with
     Error _ as error => error
-    Ok response if response.status < 200 || response.status >= 300 => 
+    Ok(response) if response.status < 200 || response.status >= 300 => 
         Error (format! "Request failed: %d" response.status)
-    Ok response => (
+    Ok(response) => (
         match json_of_body response.body {
-        Some json => (
+        Some(json) => (
             match
               ( jstring json "verification_uri",
                 jstring json "user_code",
                 jstring json "device_code" )
             { // RT-TODO: with
-            Some verification_uri, Some user_code, Some device_code => 
+            Some(verification_uri), Some(user_code), Some(device_code) => 
                 let mut interval = 
                   ref
                     (match jfloat json "interval" {
-                     Some seconds => max (int_of_float (seconds * 1000.)) 1
+                     Some(seconds) => max (int_of_float (seconds * 1000.)) 1
                      None => 5000)
                 let mut first_poll = ref true;
                 let poll = || {  };
                   /* github-copilot.ts polls immediately; only
                      pending/slow_down waits interval+3s. */
                   if *first_poll { first_poll = false
-                  } else { env.sleep_ms (*interval + polling_safety_margin_ms);
+                  } else { env.sleep_ms /*interval + polling_safety_margin_ms);
                   match
                     post_json env
                       /*~*/url: (crate::provider_plugins::copilot::token_url domain)
@@ -299,8 +318,8 @@ pub fn copilot_authorize(env: _, answer: _) {
                       (crate::json::Object
                          [
                            ( "client_id",
-                             crate::json::String crate::provider_plugins::copilot::client_id );
-                           ("device_code", crate::json::String device_code);
+                             pub crate: :json::String crate::provider_plugins::copilot::client_id ),
+                           ("device_code", crate::json::String(device_code));
                            ( "grant_type",
                              crate::json::String
                                "urn:ietf:params:oauth:grant-type:device_code"
@@ -308,7 +327,7 @@ pub fn copilot_authorize(env: _, answer: _) {
                          ])
                   { // RT-TODO: with
                   Error message => Some (Failed message)
-                  Ok response
+                  Ok(response)
                     when response.status < 200 || response.status >= 300 ->
                       /* request() throws on non-2xx before decoding;
                          pending/slow_down arrive as 200 bodies. */
@@ -316,18 +335,18 @@ pub fn copilot_authorize(env: _, answer: _) {
                         (Failed
                            (format! "Request failed: %d"
                               response.status))
-                  Ok response => (
+                  Ok(response) => (
                       match json_of_body response.body {
                       None => Some (Failed "Device authorization failed")
-                      Some json => (
+                      Some(json) => (
                           match jstring json "access_token" {
-                          Some access if access != "" => 
+                          Some(access) if access != "" => 
                               let mut user = 
                                 match
                                   get env
                                     /*~*/url: 
                                       (crate::provider_plugins::copilot::user_url
-                                         (if enterprise { Some domain
+                                         (if enterprise { Some(domain)
                                           } else { None))
                                     /*~*/headers: 
                                       [
@@ -340,14 +359,14 @@ pub fn copilot_authorize(env: _, answer: _) {
                                           .user_api_version );
                                       ]
                                 { // RT-TODO: with
-                                Ok response
+                                Ok(response)
                                   when response.status >= 200
                                        && response.status < 300 ->
                                     json_of_body response.body
                                 _ => None
                               let mut denied = 
                                 match user {
-                                Some user => 
+                                Some(user) => 
                                     crate::provider_plugins::copilot::entitlement_error
                                       /*~*/chat_enabled: 
                                         (option::value
@@ -364,15 +383,15 @@ pub fn copilot_authorize(env: _, answer: _) {
                                            /*~*/default: false)
                                 None => None
                               (match denied {
-                               Some message => Some (Failed message)
+                               Some(message) => Some (Failed message)
                                None => 
                                    let mut api_endpoint = 
                                      match user {
-                                     Some user => (
+                                     Some(user) => (
                                          match crate::json::find "endpoints" user {
-                                         Some endpoints => 
+                                         Some(endpoints) => 
                                              (match jstring endpoints "api" {
-                                              Some endpoint
+                                              Some(endpoint)
                                                 when endpoint != "" ->
                                                   Some
                                                     (strip_trailing_slashes
@@ -382,12 +401,12 @@ pub fn copilot_authorize(env: _, answer: _) {
                                      None => None
                                    let mut metadata = 
                                      (if enterprise {
-                                        [ ("enterpriseUrl", crate::json::String domain) ]
+                                        [ ("enterpriseUrl", crate::json::String(domain)) ]
                                       } else { [])
                                      /*RT-TODO: list append @*/ +
                                      match api_endpoint {
-                                     Some endpoint => 
-                                         [ ("apiEndpoint", crate::json::String endpoint) ]
+                                     Some(endpoint) => 
+                                         [ ("apiEndpoint", crate::json::String(endpoint)) ]
                                      None => []
                                    Some
                                      (Settled
@@ -397,11 +416,11 @@ pub fn copilot_authorize(env: _, answer: _) {
                                             /*~*/metadata: (metadata_of metadata) )))
                           _ => (
                               match jstring json "error" {
-                              Some "authorization_pending" => None
-                              Some "slow_down" => 
+                              Some("authorization_pending") => None
+                              Some("slow_down") => 
                                   interval =
                                     (match jfloat json "interval" {
-                                     Some seconds if seconds > 0. => 
+                                     Some(seconds) if seconds > 0. => 
                                          int_of_float (seconds * 1000.)
                                      _ => *interval + 5000);
                                   None
@@ -411,7 +430,7 @@ pub fn copilot_authorize(env: _, answer: _) {
                                        ("Device authorization failed"
                                        +
                                        match error {
-                                       Some error => ": " + error
+                                       Some(error) => ": " + error
                                        None => "")))))
                 Ok
                   (authorization /*~*/url: verification_uri
@@ -423,30 +442,30 @@ pub fn copilot_authorize(env: _, answer: _) {
 /* --- xai device (xai.ts) --- */
 
 }
-pub fn xai_credential(env: _, method_id: _, json: _, current_refresh: _, metadata: _) {
+pub fn xai_credential(env: RtAny, method_id: RtAny, json: RtAny, current_refresh: RtAny, metadata: RtAny) {
   match jstring json "access_token" {
   None => Error "xAI token response is missing access_token"
-  Some access => (
+  Some(access) => (
       let mut refresh = 
         match jstring json "refresh_token" {
-        Some refresh if refresh != "" => Some refresh
-        Some _ => None
+        Some(refresh) if refresh != "" => Some(refresh)
+        Some(_) => None
         None => current_refresh
       match refresh {
       None => Error "xAI token response is missing refresh_token"
-      Some refresh => 
+      Some(refresh) => 
           /* xai.ts positiveSeconds: expires_in <= 0 or absent
              falls back to 3600s (no JWT exp read). */
           let mut expires = 
             match jfloat json "expires_in" {
-            Some seconds if seconds > 0. => 
+            Some(seconds) if seconds > 0. => 
                 env.now_ms () + int_of_float (seconds * 1000.)
             _ => env.now_ms () + 3600_000
           Ok
             (oauth_credential method_id refresh access expires metadata))
 
 }
-pub fn xai_authorize(env: _) {
+pub fn xai_authorize(env: RtAny) {
   match
     post_form env
       /*~*/url: (crate::provider_plugins::xai::issuer + "/device/code")
@@ -458,37 +477,37 @@ pub fn xai_authorize(env: _) {
       ]
   { // RT-TODO: with
   Error _ as error => error
-  Ok response => 
+  Ok(response) => 
       if response.status < 200 || response.status >= 300 {
         Error
           (format! "xAI request failed (%d)%s" response.status
              (if response.body = "" { "" } else { ": " + response.body))
       } else {
         match json_of_body response.body {
-        Some json => (
+        Some(json) => (
             match
               ( jstring json "device_code",
                 jstring json "user_code",
                 jstring json "verification_uri" )
             { // RT-TODO: with
-            Some device_code, Some user_code, Some verification_uri => 
+            Some(device_code), Some(user_code), Some(verification_uri) => 
                 let mut interval = 
                   ref
                     (max
                        ((match jint json "interval" {
-                         Some seconds if seconds > 0 => seconds
+                         Some(seconds) if seconds > 0 => seconds
                          _ => 5)
                        * 1000)
                        1000)
                 let mut expires_at = 
                   match jint json "expires_in" {
-                  Some seconds if seconds > 0 => 
+                  Some(seconds) if seconds > 0 => 
                       Some (env.now_ms () + (seconds * 1000))
                   _ => None
                 let mut deadline = 
                   env.now_ms ()
                   + ((match jint json "expires_in" {
-                      Some seconds if seconds > 0 => seconds
+                      Some(seconds) if seconds > 0 => seconds
                       _ => 300)
                      * 1000)
                 let poll = || {  };
@@ -506,34 +525,34 @@ pub fn xai_authorize(env: _) {
                         ]
                     { // RT-TODO: with
                     Error message => Some (Failed message)
-                    Ok response => 
+                    Ok(response) => 
                         if response.status >= 200 && response.status < 300 {
                           match json_of_body response.body {
-                          Some json => (
+                          Some(json) => (
                               match
                                 xai_credential env /*~*/method_id: "device" json
                                   /*~*/current_refresh: None /*~*/metadata: None
                               { // RT-TODO: with
-                              Ok value => Some (Settled (None, value))
+                              Ok(value) => Some (Settled (None, value))
                               Error message => Some (Failed message))
                           None => 
                               Some (Failed "xAI device token exchange failed")
                         } else {
                           let error = |__arg0, detail| { oauth_error_fields response.body in };
                           (match error {
-                           Some "authorization_pending" => 
+                           Some("authorization_pending") => 
                                env.sleep_ms
-                                 (*interval + polling_safety_margin_ms);
+                                 /*interval + polling_safety_margin_ms);
                                None
-                           Some "slow_down" => 
+                           Some("slow_down") => 
                                interval = *interval + 5000;
                                env.sleep_ms
-                                 (*interval + polling_safety_margin_ms);
+                                 /*interval + polling_safety_margin_ms);
                                None
                            Some ("access_denied" | "authorization_denied") => 
                                Some
                                  (Failed "xAI device authorization was denied")
-                           Some "expired_token" => 
+                           Some("expired_token") => 
                                Some
                                  (Failed
                                     "xAI device code expired - please re-run \
@@ -541,7 +560,7 @@ pub fn xai_authorize(env: _) {
                            _ => 
                                let mut detail = 
                                  match detail {
-                                 Some _ as detail => detail
+                                 Some(_) as detail => detail
                                  None => error
                                Some
                                  (Failed
@@ -550,7 +569,7 @@ pub fn xai_authorize(env: _) {
                                         (%d)%s"
                                        response.status
                                        (match detail {
-                                        Some detail => ": " + detail
+                                        Some(detail) => ": " + detail
                                         None => ""))))
                 Ok
                   (authorization ?expires_at
@@ -576,18 +595,18 @@ pub fn openai_issuer() {
     "https://auth.openai.com"
 
 }
-pub fn openai_account_id(json: _) {
+pub fn openai_account_id(json: RtAny) {
   let claim = |token| {  };
     match jwt_claims token {
     None => None
-    Some claims => (
+    Some(claims) => (
         match jstring claims "chatgpt_account_id" {
-        Some _ as id => id
+        Some(_) as id => id
         None => (
             match crate::json::find "https://api.openai.com/auth" claims {
-            Some auth => (
+            Some(auth) => (
                 match jstring auth "chatgpt_account_id" {
-                Some _ as id => id
+                Some(_) as id => id
                 None => (
                     match crate::json::find "organizations" claims {
                     | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => jstring first "id"
@@ -597,29 +616,29 @@ pub fn openai_account_id(json: _) {
                 | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => jstring first "id"
                 _ => None)))
   match jstring json "id_token" {
-  Some token => (
+  Some(token) => (
       match claim token {
-      Some _ as id => id
+      Some(_) as id => id
       None => option::bind (jstring json "access_token") claim)
   None => option::bind (jstring json "access_token") claim
 
 }
-pub fn openai_credential(env: _, method_id: _, json: _) {
+pub fn openai_credential(env: RtAny, method_id: RtAny, json: RtAny) {
   match (jstring json "access_token", jstring json "refresh_token") {
-  Some access, Some refresh if access != "" && refresh != "" => 
+  Some(access), Some(refresh) if access != "" && refresh != "" => 
       let mut expires = 
         env.now_ms ()
         + int_of_float
             (option::value (jfloat json "expires_in") /*~*/default: 3600. * 1000.)
       let mut metadata = 
         match openai_account_id json {
-        Some account_id => Some [ ("accountID", crate::json::String account_id) ]
+        Some(account_id) => Some [ ("accountID", crate::json::String(account_id)) ]
         None => None
       Ok (oauth_credential method_id refresh access expires metadata)
   _ => Error "Request failed"
 
 }
-pub fn openai_exchange(env: _, code: _, redirect: _, verifier: _, method_id: _) {
+pub fn openai_exchange(env: RtAny, code: RtAny, redirect: RtAny, verifier: RtAny, method_id: RtAny) {
   match
     post_form env /*~*/url: (openai_issuer + "/oauth/token")
       /*~*/headers: 
@@ -636,31 +655,31 @@ pub fn openai_exchange(env: _, code: _, redirect: _, verifier: _, method_id: _) 
       ]
   { // RT-TODO: with
   Error _ as error => error
-  Ok response => 
+  Ok(response) => 
       if response.status < 200 || response.status >= 300 {
         Error (format! "Request failed: %d" response.status)
       } else {
         match json_of_body response.body {
-        Some json => openai_credential env method_id json
+        Some(json) => openai_credential env method_id json
         None => Error (format! "Request failed: %d" response.status)
 
 }
-pub fn openai_headless_authorize(env: _) {
+pub fn openai_headless_authorize(env: RtAny) {
   match
     post_json env
       /*~*/url: (openai_issuer + "/api/accounts/deviceauth/usercode")
       /*~*/headers: (json_headers env)
-      (crate::json::Object [ ("client_id", crate::json::String openai_client_id) ])
+      (crate::json::Object [ ("client_id", crate::json::String(openai_client_id)) ])
   { // RT-TODO: with
   Error _ as error => error
-  Ok response => 
+  Ok(response) => 
       if response.status < 200 || response.status >= 300 {
         Error (format! "Request failed: %d" response.status)
       } else {
         match json_of_body response.body {
-        Some json => (
+        Some(json) => (
             match (jstring json "device_auth_id", jstring json "user_code") {
-            Some device_auth_id, Some user_code => 
+            Some(device_auth_id), Some(user_code) => 
                 let mut interval = 
                   max
                     (option::value
@@ -675,27 +694,27 @@ pub fn openai_headless_authorize(env: _) {
                       /*~*/headers: (json_headers env)
                       (crate::json::Object
                          [
-                           ("device_auth_id", crate::json::String device_auth_id);
-                           ("user_code", crate::json::String user_code);
+                           ("device_auth_id", crate::json::String(device_auth_id));
+                           ("user_code", crate::json::String(user_code));
                          ])
                   { // RT-TODO: with
                   Error message => Some (Failed message)
-                  Ok response => 
+                  Ok(response) => 
                       if response.status >= 200 && response.status < 300 {
                         match json_of_body response.body {
-                        Some json => (
+                        Some(json) => (
                             match
                               ( jstring json "authorization_code",
                                 jstring json "code_verifier" )
                             { // RT-TODO: with
-                            Some code, Some verifier => (
+                            Some(code), Some(verifier) => (
                                 match
                                   openai_exchange env code
                                     /*~*/redirect: 
                                       (openai_issuer + "/deviceauth/callback")
                                     verifier /*~*/method_id: "chatgpt-headless"
                                 { // RT-TODO: with
-                                Ok value => Some (Settled (None, value))
+                                Ok(value) => Some (Settled (None, value))
                                 Error message => Some (Failed message))
                             _ => 
                                 Some
@@ -728,3 +747,12 @@ pub fn openai_headless_authorize(env: _) {
 
 /* --- loopback code flow (oauth/loopback.ts codeFlow) --- */
 
+
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}
+}}}}}}}}

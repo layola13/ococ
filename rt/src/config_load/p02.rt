@@ -37,10 +37,10 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                     }
                 }
             }
-            super::p01::rt_iter((|key| {
+            super::p01::rt_iter(|key| {
                 if get(key) != None { diagnose(Unsupported, vec![key], "omitted unsupported legacy setting"); };
                 remove(key)
-            }), vec!["logLevel", "server", "subagent_depth", "layout"]);
+            }, vec!["logLevel", "server", "subagent_depth", "layout"]);
             // Unsupported legacy leaves diagnose (normalize.ts
             // diagnoseProviderUnsupported / diagnoseAgentUnsupported /
             // diagnoseSelectionMap); values still migrate.
@@ -76,9 +76,9 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                     _ => (),
                 }
             }
-            super::p01::rt_iter((|map_name| match get(map_name) {
+            super::p01::rt_iter(|map_name| match get(map_name) {
                 Some(Json::Object(entries)) => {
-                    super::p01::rt_iter((|(name, entry)| match entry {
+                    super::p01::rt_iter(|(name, entry)| match entry {
                         Json::Object(fields) => {
                             if (map_name != "command") && super::p01::rt_mem_assoc("name", fields) {
                                 diagnose(Unsupported, vec![map_name, name, "name"], "omitted unsupported legacy setting")
@@ -86,29 +86,29 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                             diagnose_selection(vec![map_name, name], fields)
                         }
                         _ => (),
-                    }), entries)
+                    }, entries)
                 }
                 _ => (),
-            }), vec!["agent", "mode", "command"]);
+            }, vec!["agent", "mode", "command"]);
             {
                 match get("provider") {
                 Some(Json::Object(entries)) => {
-                    super::p01::rt_iter((|(name, entry)| match entry {
+                    super::p01::rt_iter(|(name, entry)| match entry {
                         Json::Object(fields) => {
-                            super::p01::rt_iter((|key| if super::p01::rt_mem_assoc(key, fields) {
+                            super::p01::rt_iter(|key| if super::p01::rt_mem_assoc(key, fields) {
                                 diagnose(Unsupported, vec!["provider", name, key], "omitted unsupported legacy setting")
-                            }), vec!["id", "whitelist", "blacklist"]);
+                            }, vec!["id", "whitelist", "blacklist"]);
                             {
                                 match super::p01::rt_assoc_opt("models", fields) {
                                 Some(Json::Object(models)) => {
-                                    super::p01::rt_iter((|(model_name, model)| match model {
+                                    super::p01::rt_iter(|(model_name, model)| match model {
                                         Json::Object(model_fields) => {
-                                            super::p01::rt_iter((|key| if super::p01::rt_mem_assoc(key, model_fields) {
+                                            super::p01::rt_iter(|key| if super::p01::rt_mem_assoc(key, model_fields) {
                                                 diagnose(
                                                     Unsupported, vec!["provider", name, "models", model_name, key],
                                                     "omitted unsupported legacy setting"
                                                 )
-                                            }), vec!["release_date", "attachment", "reasoning", "temperature", "experimental"]);
+                                            }, vec!["release_date", "attachment", "reasoning", "temperature", "experimental"]);
                                             {
                                                 match super::p01::rt_assoc_opt("status", model_fields) {
                                                 Some(Json::String("deprecated")) => (),
@@ -133,14 +133,14 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                             }
                                         }
                                         _ => (),
-                                    }), models)
+                                    }, models)
                                 }
                                 _ => (),
                             }
                             }
                         }
                         _ => (),
-                    }), entries)
+                    }, entries)
                 }
                 _ => (),
             }
@@ -181,7 +181,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                         match super::p01::rt_assoc_opt("image", media) {
                         None => true,
                         Some(Json::Object(image)) => {
-                            super::p01::rt_for_all((|(key, value)| match key {
+                            super::p01::rt_for_all(|(key, value)| match key {
                                 "auto_resize" => {
                                     {
                                         match value {
@@ -206,7 +206,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                     }
                                 }
                                 _ => true,
-                            }), image)
+                            }, image)
                         }
                         Some(_) => false,
                     }
@@ -260,14 +260,14 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                 };
                 let native = match get(native_name) {
                     Some(Json::Object(entries)) => {
-                        super::p01::rt_filter((|(name, value)| if native_valid(value) {
+                        super::p01::rt_filter(|(name, value)| if native_valid(value) {
                             true
                         } else {
                             {
                                 diagnose(Invalid, vec![native_name, name], "skipped malformed recognized value");
                                 false
                             }
-                        }), entries)
+                        }, entries)
                     }
                     Some(_) => { diagnose(Invalid, vec![native_name], "skipped malformed recognized value"); Vec::new() }
                     None => Vec::new(),
@@ -283,7 +283,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                 });
                 if ((legacy != Vec::new()) || (native != Vec::new())) || present {
                     {
-                        let merged = super::p01::rt_fold_left((|acc, (name, value)| {
+                        let merged = super::p01::rt_fold_left(|acc, (name, value)| {
                             {
                                 match super::p01::rt_assoc_opt(name, acc) {
                                 Some(existing) if !(crate::json::equal(existing, value)) => {
@@ -299,7 +299,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                             } else {
                                 super::p01::rt_append(acc, vec![((name, value))])
                             }
-                        }), legacy, native);
+                        }, legacy, native);
                         set(native_name, (Json::Object(merged)))
                     }
                 };
@@ -321,17 +321,17 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
             {
                 match get("command") {
                 Some(Json::Object(entries)) => {
-                    set("command", (Json::Object((super::p01::rt_map((|(name, entry)| match entry {
+                    set("command", (Json::Object((super::p01::rt_map(|(name, entry)| match entry {
                         Json::Object(fields) => {
                             {
                                 match super::p01::rt_assoc_opt("subtask", fields) {
                                 Some(value) => {
                                     if super::p01::rt_mem_assoc("subagent", fields) {
-                                        ((name, Json::Object((super::p01::rt_filter_map((|(key, item)| if key == "subtask" {
+                                        ((name, Json::Object((super::p01::rt_filter_map(|(key, item)| if key == "subtask" {
                                             None
-                                        } else if key == "subagent" { Some(((key, value))) } else { Some(((key, item))) }), fields)))))
+                                        } else if key == "subagent" { Some(((key, value))) } else { Some(((key, item))) }, fields)))))
                                     } else {
-                                        ((name, Json::Object((super::p01::rt_map((|(key, item)| if key == "subtask" { (("subagent", value)) } else { ((key, item)) }), fields)))))
+                                        ((name, Json::Object((super::p01::rt_map(|(key, item)| if key == "subtask" { (("subagent", value)) } else { ((key, item)) }, fields)))))
                                     }
                                 }
                                 None => ((name, Json::Object((super::p01::rt_remove_assoc("subagent", fields))))),
@@ -339,7 +339,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                             }
                         }
                         _ => ((name, entry)),
-                    }), entries)))))
+                    }, entries)))))
                 }
                 _ => (),
             }
@@ -386,7 +386,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                 fn models_ok(mut fields: super::RtTodo) -> super::RtTodo {
                     match super::p01::rt_assoc_opt("models", fields) {
                         Some(Json::Object(models)) => {
-                            super::p01::rt_for_all((|(_, model)| match model {
+                            super::p01::rt_for_all(|(_, model)| match model {
                                 Json::Object(model_fields) => {
                                     fn object_field(key: super::RtTodo) -> super::RtTodo {
                                         match super::p01::rt_assoc_opt(key, model_fields) {
@@ -410,10 +410,10 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                     }) && {
                                         {
                                         fn finite_fields(mut fields: super::RtTodo, keys: super::RtTodo) -> super::RtTodo {
-                                            super::p01::rt_for_all((|key| match super::p01::rt_assoc_opt(key, fields) {
+                                            super::p01::rt_for_all(|key| match super::p01::rt_assoc_opt(key, fields) {
                                                 None => true,
                                                 Some(value) => finite_number(value) != None,
-                                            }), keys)
+                                            }, keys)
                                         }
                                         ({
                                             match super::p01::rt_assoc_opt("cost", model_fields) {
@@ -452,12 +452,12 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                     }
                                 }
                                 _ => true,
-                            }), models)
+                            }, models)
                         }
                         _ => true,
                     }
                 }
-                let valid = super::p01::rt_filter((|(name, value)| match value {
+                let valid = super::p01::rt_filter(|(name, value)| match value {
                     Json::Object(fields) if models_ok(fields) => {
                         {
                             match super::p01::rt_assoc_opt("options", fields) {
@@ -473,10 +473,10 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                     Some(Json::Object(_)) | None => false,
                                     Some(_) => true,
                                 };
-                                let timeout_invalid = super::p01::rt_exists((|key| match super::p01::rt_assoc_opt(key, options) {
+                                let timeout_invalid = super::p01::rt_exists(|key| match super::p01::rt_assoc_opt(key, options) {
                                     None => false,
                                     Some(value) => !(positive_safe_int_number(value)),
-                                }), vec!["timeout", "headerTimeout", "chunkTimeout"]);
+                                }, vec!["timeout", "headerTimeout", "chunkTimeout"]);
                                 if timeout_invalid {
                                     diagnose(
                                         Invalid, vec!["provider", name, "options", "timeout"],
@@ -517,11 +517,11 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                         }
                     }
                     _ => false,
-                }), entries);
+                }, entries);
                 // A current-name entry only blocks the retired alias when
                 // it itself decodes (decodeMap drops malformed entries,
                 // e.g. a non-string env list).
-                let current = super::p01::rt_filter_map((|(name, value)| {
+                let current = super::p01::rt_filter_map(|(name, value)| {
                     let plausible = match value {
                         Json::Object(fields) => {
                             {
@@ -547,7 +547,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                         _ => false,
                     };
                     if (provider_id(name) == name) && plausible { Some(name) } else { None }
-                }), valid);
+                }, valid);
                 // v1/config/migrate.ts migrateStandardProvider: options
                 // split into settings/headers/body (setCacheKey becomes
                 // compatibility, enterpriseUrl drops), api becomes
@@ -583,7 +583,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                             ];
                             fn split(options: super::RtTodo) -> super::RtTodo {
                                 if compatible {
-                                    ((super::p01::rt_filter((|(k, _)| super::p01::rt_mem(k, compatible_keys)), options), super::p01::rt_filter((|(k, _)| !(super::p01::rt_mem(k, compatible_keys))), options)))
+                                    ((super::p01::rt_filter(|(k, _)| super::p01::rt_mem(k, compatible_keys), options), super::p01::rt_filter(|(k, _)| !(super::p01::rt_mem(k, compatible_keys)), options)))
                                 } else {
                                     ((options, Vec::new()))
                                 }
@@ -603,10 +603,10 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                 _ => settings,
                             };
                             fn cost_entry(mut fields: super::RtTodo, tier: super::RtTodo) -> super::RtTodo {
-                                let cache = Json::Object((super::p01::rt_filter_map((|(from, into)| match super::p01::rt_assoc_opt(from, fields) {
+                                let cache = Json::Object((super::p01::rt_filter_map(|(from, into)| match super::p01::rt_assoc_opt(from, fields) {
                                     Some(v) if finite_number(v) != None => Some(((into, js_normalize_json(v)))),
                                     _ => None,
-                                }), vec![(("cache_read", "read")), (("cache_write", "write"))])));
+                                }, vec![(("cache_read", "read")), (("cache_write", "write"))])));
                                 Json::Object((super::p01::rt_append({
                                     match tier {
                                     Some(tier) => vec![(("tier", tier))],
@@ -614,7 +614,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                 }
                                 }, (super::p01::rt_append(
                                     super::p01::rt_filter_map(
-                                        (|key| ((super::p01::rt_assoc_opt(key, fields))).map((|v| ((key, js_normalize_json(v)))))),
+                                        (|key| ((super::p01::rt_assoc_opt(key, fields))).map(|v| ((key, js_normalize_json(v))))),
                                         vec!["input", "output"]
                                     ),
                                     vec![(("cache", cache))]
@@ -638,7 +638,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                     _ => Vec::new(),
                                 };
                                 let parts = super::p01::rt_filter_map(
-                                    (|(from, into, source)| ((super::p01::rt_assoc_opt(from, source))).map((|v| ((into, v))))),
+                                    (|(from, into, source)| ((super::p01::rt_assoc_opt(from, source))).map(|v| ((into, v)))),
                                     vec![
                                         (("tool_call", "tools", fields)), (("input", "input", modalities)),
                                         (("output", "output", modalities))
@@ -648,7 +648,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                             };
                             let variants = match get("variants") {
                                 Some(Json::Object(variants)) => {
-                                    Some((Json::Array((super::p01::rt_map((|(id, value)| {
+                                    Some((Json::Array((super::p01::rt_map(|(id, value)| {
                                         let options = match value {
                                             Json::Object(options) => options,
                                             _ => Vec::new(),
@@ -657,7 +657,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                         let vsettings = if compatible {
                                             super::p01::rt_append(
                                                 super::p01::rt_filter_map(
-                                                    (|key| ((super::p01::rt_assoc_opt(key, vsettings))).map((|value| ((key, value))))),
+                                                    (|key| ((super::p01::rt_assoc_opt(key, vsettings))).map(|value| ((key, value)))),
                                                     compatible_keys
                                                 ),
                                                 super::p01::rt_filter(
@@ -668,7 +668,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                             vsettings
                                         };
                                         Json::Object((super::p01::rt_append(vec![(("id", Json::String(id)))], (super::p01::rt_append((if vsettings == Vec::new() { Vec::new() } else { vec![(("settings", Json::Object(vsettings)))] }), (if vbody == Vec::new() { Vec::new() } else { vec![(("body", Json::Object(vbody)))] }))))))
-                                    }), variants)))))
+                                    }, variants)))))
                                 }
                                 _ => None,
                             };
@@ -690,7 +690,7 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                             value => value,
                                         }
                                     }
-                                    Some((Json::Object((super::p01::rt_filter_map((|key| ((super::p01::rt_assoc_opt(key, limit_fields))).map((|v| ((key, trunc(v)))))), vec!["context", "input", "output"])))))
+                                    Some((Json::Object((super::p01::rt_filter_map(|key| ((super::p01::rt_assoc_opt(key, limit_fields))).map(|v| ((key, trunc(v)))), vec!["context", "input", "output"])))))
                                 }
                                 _ => None,
                             };
@@ -714,9 +714,4 @@ pub fn normalize_legacy(value: super::RtTodo) -> super::RtTodo {
                                     }
                                     }
                                 }
-include!("p03.rt"); // RT-TODO: oversized declaration continuation
-include!("p04.rt"); // RT-TODO: oversized declaration continuation
-include!("p05.rt"); // RT-TODO: oversized declaration continuation
-include!("p06.rt"); // RT-TODO: oversized declaration continuation
-include!("p07.rt"); // RT-TODO: oversized declaration continuation
-
+}}}}}}}} // RT-TODO: stitch normalize_legacy continuation parts p03-p07 (no include! in rattle)

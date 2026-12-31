@@ -9,8 +9,8 @@ pub type RtAny = String;
 /* Claude Agent login status (claude/status.ts), refreshed by
    the catalog discovery pass; integration.ts maps it to the
    connection needs_auth problem. */
-pub fn claude_agent_status(laude_agent: RtAny, status: RtAny, ref: RtAny) -> RtAny {
-      ref Claude_agent.Checking
+pub fn claude_agent_status(laude_agent: RtAny, status: RtAny, ref_: RtAny) -> RtAny {
+      ref crate::claude_agent::Checking
 }
 
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
@@ -22,8 +22,8 @@ pub fn claude_agent_connection_status(id: RtAny, connections: RtAny) -> RtAny {
         | Some (message, url) ->
             rt_list_map
               (function
-                | Auth_models.Credential_connection connection ->
-                    Auth_models.Credential_connection
+                | crate::auth_models::Credential_connection connection ->
+                    crate::auth_models::Credential_connection
                       {
                         connection with
                         status = Some { crate::auth_models::message; url };
@@ -32,8 +32,8 @@ pub fn claude_agent_connection_status(id: RtAny, connections: RtAny) -> RtAny {
               connections
 }
 
-pub fn copilot_discovered(arg0: RtAny /* pattern: string * string * Subscription_models.Copilot.remote list
-   */, option: RtAny, ref: RtAny) -> RtAny {
+pub fn copilot_discovered(arg0: RtAny /* pattern: String * string * crate::subscription_models::Copilot.Vec<remote>
+   */, option_: RtAny, ref_: RtAny) -> RtAny {
       ref None
 }
 
@@ -49,9 +49,9 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
         with
         | Sys_error message when tolerate_config_defect ->
             serve_config_defect = Some message;
-            (crate::config::empty, [])
+            ( crate_::config::empty, [])
         | Sys_error _ as exn -> raise exn
-        | _ -> (crate::config::empty, [])
+        | _ -> ( crate_::config::empty, [])
       ;
       /* The context under construction, for catalog closures that
          run after it exists (deferred catalog load, background
@@ -77,7 +77,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
       let wired =
         match
           crate::store_wiring::open_default
-            location: (crate::store_wiring::default_location ~version start)
+            location: ( crate_::store_wiring::default_location ~version start)
             ()
         with
         | Ok wired -> Some wired
@@ -85,13 +85,13 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
             raise
               (handler_die
                  (format! "cannot open database %s: %s" paths.db
-                    (crate::store_wiring::error_to_string error))
+                    ( crate_::store_wiring::error_to_string error))
                  [])
       ;
       let store, credentials =
         match wired with
-        | Some wired -> (crate::store_wiring::sessions wired, crate::store_wiring::credentials wired)
-        | None -> (crate::session_store::create_store (), crate::credential::create_store ())
+        | Some wired -> ( crate_::store_wiring::sessions wired, crate_::store_wiring::credentials wired)
+        | None -> ( crate_::session_store::create_store (), crate_::credential::create_store ())
       ;
       /* experimental.media_blob: session writes externalize inline
          media to <data>/blobs (session/blob.ts). */
@@ -108,14 +108,14 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
        | None -> ());
       let deep = crate::session_deep::make_state () ;
       (match wired with
-       | Some wired -> crate::session_deep::attach_db deep (crate::store_wiring::db wired)
+       | Some wired -> crate::session_deep::attach_db deep ( crate_::store_wiring::db wired)
        | None -> ());
       /* Built-in config observers registered over the loaded entries
          (config/plugin/observers.ts); the snapshot service joins
          revert stage/clear. */
       let config_wire =
         crate::config_wire::create ~paths directory: start
-          project_id: (crate::project_id::resolve start) entries: config_entries
+          project_id: ( crate_::project_id::resolve start) entries: config_entries
       ;
       crate::session_deep::attach_snapshot deep config_wire.crate::config_wire::snapshot;
       let connected_ids_of () =
@@ -127,14 +127,14 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
         let stored =
           rt_list_map
             (fun (entry : crate::credential::entry) -> entry.integration_id)
-            (crate::credential::all credentials)
+            ( crate_::credential::all credentials)
         ;
         let from_env =
           crate::provider_plugins::all
           |> rt_list_filter (fun (plugin : crate::provider_plugins::plugin) ->
                  plugin.methods
                  |> rt_list_exists (fun (method_ : crate::provider_plugins::auth_method) ->
-                        method_.kind = Provider_plugins.Env
+                        method_.kind = crate::provider_plugins::Env
                         && crate::provider_env::lookup getenv: rt_sys_getenv_opt
                              method_.env_names
                            != None))
@@ -170,15 +170,15 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
         | Ok collected -> (
             let text =
               match collected.engine with
-              | Sqrequest.Curl -> collected.raw
-              | Sqrequest.Sqrequest _ -> (
+              | crate::sqrequest::Curl -> collected.raw
+              | crate::sqrequest::Sqrequest _ -> (
                   match crate::http_engine::split_head collected.raw with
                   | Some (code, _headers, body) when code >= 200 && code < 300 ->
                       body
                   | _ -> "")
             ;
             match collected.status with
-            | Unix.WEXITED 0 -> (
+            | crate::unix::WEXITED 0 -> (
                 match crate::json::parse text with Ok json -> Some json | Error _ -> None)
             | _ -> None)
       ;
@@ -188,8 +188,8 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
           |> rt_list_find_map (fun (entry : crate::credential::entry) ->
                  if entry.integration_id = provider_id then
                    match entry.value with
-                   | Credential.Key { key; _ } when key != "" -> Some key
-                   | Credential.OAuth { access; _ } when access != "" ->
+                   | crate::credential::Key { key; _ } when key != "" -> Some key
+                   | crate::credential::OAuth { access; _ } when access != "" ->
                        Some access
                    | _ -> None
                  else None)
@@ -201,8 +201,8 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
             | Some _ as found -> found
             | None ->
                 rt_option_map snd
-                  (crate::provider_env::lookup getenv: rt_sys_getenv_opt
-                     (crate::provider_env::credential_env_names provider_id
+                  ( crate_::provider_env::lookup getenv: rt_sys_getenv_opt
+                     ( crate_::provider_env::credential_env_names provider_id
                         snapshot.environment)))
       ;
       let discovery_model provider_id (item : crate::provider_plugins::local_model) =
@@ -233,11 +233,9 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
       let discover_local catalog =
         let locals =
           [
-            ("ollama", "Ollama", crate::provider_plugins::ollama::origin,
-             crate::provider_plugins::ollama::strip_suffixes);
-            ("lmstudio", "LM Studio", crate::provider_plugins::lmstudio::origin,
-             crate::provider_plugins::lmstudio::strip_suffixes);
-            ("vllm", "vLLM", crate::provider_plugins::vllm::origin, [ "/v1" ]);
+            ("ollama", "Ollama", crate_::provider_plugins::ollama::origin, crate_::provider_plugins::ollama::strip_suffixes);
+            ("lmstudio", "LM Studio", crate_::provider_plugins::lmstudio::origin, crate_::provider_plugins::lmstudio::strip_suffixes);
+            ("vllm", "vLLM", crate_::provider_plugins::vllm::origin, [ "/v1" ]);
           ]
         ;
         rt_list_fold_left
@@ -256,17 +254,17 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
               | None ->
                   {
                     crate::models_catalog::provider =
-                      { (crate::models_catalog::empty_provider provider_id) with name };
+                      { ( crate_::models_catalog::empty_provider provider_id) with name };
                     models = [];
                     environment = [];
                   }
             ;
-                if snapshot.provider.activation = Models_catalog.Disabled then
+                if snapshot.provider.activation = crate::models_catalog::Disabled then
                   (catalog, failed)
                 else
                   let configured_base =
                     rt_option_bind snapshot.provider.settings
-                      (crate::models_catalog::field_string "baseURL")
+                      ( crate_::models_catalog::field_string "baseURL")
                   ;
                   let base_url =
                     crate::provider_plugins::strip_trailing_slashes
@@ -287,7 +285,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                       body: None
                   ;
                   /* None is a failed poll (previous overlay kept);
-                     Some [] is a successful empty list (overlay
+                     Some [] is a successful Vec<empty> (overlay
                      cleared), as in local.ts. */
                   let models =
                     match provider_id with
@@ -296,8 +294,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                         | None -> None
                         | Some tags ->
                             Some
-                              (
-                            crate::provider_plugins::ollama::decode ~tags
+                              ( crate_::provider_plugins::ollama::decode ~tags
                               show: (fun model ->
                                 discovery_http method_: "POST"
                                   url: (root + "/api/show")
@@ -306,29 +303,29 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                                     :: headers)
                                   body: 
                                     (Some
-                                       (crate::json::to_string
-                                          (Json.Object
-                                             [ ("model", Json.String model) ]))))))
+                                       ( crate_::json::to_string
+                                          (crate::json::Object
+                                             [ ("model", crate::json::String model) ]))))))
                     | "lmstudio" -> (
                         match get "/api/v1/models" with
                         | None -> None
                         | Some json ->
-                            Some (crate::provider_plugins::lmstudio::decode json))
+                            Some ( crate_::provider_plugins::lmstudio::decode json))
                     | _ -> (
                         match get "/v1/models" with
                         | None -> None
-                        | Some json -> Some (crate::provider_plugins::vllm::decode json))
+                        | Some json -> Some ( crate_::provider_plugins::vllm::decode json))
                   ;
                   match models with
                   | None -> (catalog, provider_id :: failed)
                   | Some [] -> (catalog, failed)
                   | Some models ->
                     let settings =
-                      Json.Object
-                        ([ ("baseURL", Json.String base_url);
-                           ("provider", Json.String provider_id) ]
+                      crate::json::Object
+                        ([ ("baseURL", crate::json::String base_url);
+                           ("provider", crate::json::String provider_id) ]
                         @ (match api_key with
-                           | Some key -> [ ("apiKey", Json.String key) ]
+                           | Some key -> [ ("apiKey", crate::json::String key) ]
                            | None -> []))
                     ;
                     let updated =
@@ -338,7 +335,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                           {
                             snapshot.provider with
                             name;
-                            activation = Models_catalog.Enabled;
+                            activation = crate::models_catalog::Enabled;
                             package = crate::provider_plugins::local::package;
                             settings = Some settings;
                           };
@@ -376,10 +373,10 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
               | None -> (catalog, failed)
               | Some discovery -> (
                   let format =
-                    rt_option_bind (crate::json::find "format" discovery) crate::json::as_string
+                    rt_option_bind ( crate_::json::find "format" discovery) crate::json::as_string
                   ;
                   let path =
-                    rt_option_bind (crate::json::find "path" discovery) crate::json::as_string
+                    rt_option_bind ( crate_::json::find "path" discovery) crate::json::as_string
                   ;
                   match
                     ( format,
@@ -392,7 +389,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                     when rt_list_mem format [ "openai"; "openrouter"; "litellm" ] -> (
                       let base_url =
                         rt_option_bind snapshot.provider.settings
-                          (crate::models_catalog::field_string "baseURL")
+                          ( crate_::models_catalog::field_string "baseURL")
                       ;
                       match base_url with
                       | None -> (catalog, failed)
@@ -468,19 +465,19 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                               | Some json ->
                                   let items =
                                     match crate::json::find "data" json with
-                                    | Some (Json.Array items) -> items
+                                    | Some (crate::json::Array items) -> items
                                     | _ -> []
                                   ;
                                   let ids =
                                     items
                                     |> rt_list_filter_map (fun item ->
                                            let id =
-                                             rt_option_bind (crate::json::find "id" item)
+                                             rt_option_bind ( crate_::json::find "id" item)
                                                crate::json::as_string
                                              |> rt_option_fold
                                                   none: 
                                                     (rt_option_bind
-                                                       (crate::json::find "model_name"
+                                                       ( crate_::json::find "model_name"
                                                           item)
                                                        crate::json::as_string)
                                                   some: (fun id -> Some id)
@@ -497,7 +494,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                                     else
                                       match
                                         rt_option_bind
-                                          (crate::json::find
+                                          ( crate_::json::find
                                              (if format = "openrouter" then
                                                 "next_page_token"
                                               else "last_id")
@@ -514,11 +511,11 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                           ;
                           /* None: a page failed, keep the previous
                              overlay. Some []: the gateway listed no
-                             models, clear it. The list fetch itself
-                             rides the discovery state's SharedCache:
+                             models, clear it. Vec<The> fetch itself
+                             rides the discovery stateRtAny SharedCache:
                              fresh for ten minutes after each response
                              (discovery.ts), a failed refresh keeps the
-                             last good list, and a changed connection
+                             last Vec<good>, and a changed connection
                              (credential, key, headers, format, list
                              URL) refetches at once. */
                           let credential_id =
@@ -526,9 +523,9 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                             |> rt_list_find_map (fun (entry : crate::credential::entry) ->
                                    if entry.integration_id = provider_id then
                                      match entry.value with
-                                     | Credential.Key { key; _ } when key != "" ->
+                                     | crate::credential::Key { key; _ } when key != "" ->
                                          Some entry.id
-                                     | Credential.OAuth { access; _ }
+                                     | crate::credential::OAuth { access; _ }
                                        when access != "" ->
                                          Some entry.id
                                      | _ -> None
@@ -547,15 +544,15 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                               keep: (fun _ -> true)
                               load: (fun () ->
                                 match pages list_url None [] 0 with
-                                | Some ids -> Shared_cache.Success ids
-                                | None -> Shared_cache.Failure ())
+                                | Some ids -> crate::shared_cache::Success ids
+                                | None -> crate::shared_cache::Failure ())
                               ()
                           ;
                           match
                             (match fetched with
-                             | Shared_cache.Success ids -> Some ids
-                             | Shared_cache.Failure _ | Shared_cache.Die _
-                             | Shared_cache.Interrupt ->
+                             | crate::shared_cache::Success ids -> Some ids
+                             | crate::shared_cache::Failure _ | crate::shared_cache::Die _
+                             | crate::shared_cache::Interrupt ->
                                  None)
                           with
                           | None -> (catalog, provider_id :: failed)
@@ -591,7 +588,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                                 crate::models_catalog::provider =
                                   {
                                     snapshot.provider with
-                                    activation = Models_catalog.Enabled;
+                                    activation = crate::models_catalog::Enabled;
                                   };
                                 models;
                               }
@@ -640,9 +637,9 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
         | Some snapshot ->
             let token, metadata =
               match credential_for "github-copilot" with
-              | Some { value = Credential.OAuth { refresh; metadata; _ }; _ } ->
+              | Some { value = crate::credential::OAuth { refresh; metadata; _ }; _ } ->
                   (Some refresh, metadata)
-              | Some { value = Credential.Key { key; metadata }; _ } ->
+              | Some { value = crate::credential::Key { key; metadata }; _ } ->
                   (Some key, metadata)
               | _ ->
                   ( rt_sys_getenv_opt "COPILOT_GITHUB_TOKEN",
@@ -665,8 +662,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                          ("accept", "application/json");
                          ("authorization", "Bearer " + token);
                          ("user-agent", user_agent ());
-                         ( "x-github-api-version",
-                           crate::subscription_models::copilot::user_api_version );
+                         ( "x-github-api-version", crate_::subscription_models::copilot::user_api_version );
                        ]
                      body: None
                    |> (fun result ->
@@ -674,7 +670,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                         | Some json -> (
                             match crate::json::find "endpoints" json with
                             | Some e ->
-                                rt_option_bind (crate::json::find "api" e) crate::json::as_string
+                                rt_option_bind ( crate_::json::find "api" e) crate::json::as_string
                             | None -> None)
                         | None -> None)
                  ;
@@ -695,8 +691,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                    @ [
                        ("authorization", "Bearer " + token);
                        ("user-agent", user_agent ());
-                       ( "x-github-api-version",
-                         crate::subscription_models::copilot::api_version );
+                       ( "x-github-api-version", crate_::subscription_models::copilot::api_version );
                      ]
                  ;
                  let models_json =
@@ -709,17 +704,17 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                        ~headers body: None
                    with
                    | Some json ->
-                       Some (crate::subscription_models::copilot::decode_tiers json)
+                       Some ( crate_::subscription_models::copilot::decode_tiers json)
                    | None -> None
                  ;
                  let tiers =
                    rt_option_value known_tiers
                      default: crate::subscription_models::copilot::standard_tiers
                  ;
-                 /* A failed list keeps the previous overlay (the
+                 /* A Vec<failed> keeps the previous overlay (the
                     routed catalog below is only the no-previous
                     fallback, github-copilot.ts transform); a
-                    successful empty list clears it. */
+                    successful Vec<empty> clears it. */
                  match models_json with
                  | Some json -> (
                      let remotes =
@@ -744,7 +739,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                            snapshot with
                            models =
                              rt_list_map
-                               (crate::subscription_models::copilot::route_catalog
+                               ( crate_::subscription_models::copilot::route_catalog
                                   ~root)
                                snapshot.models;
                          },
@@ -752,7 +747,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
       ;
       let discover_digitalocean catalog =
         match (find_snapshot catalog "digitalocean", credential_for "digitalocean") with
-        | Some snapshot, Some { value = Credential.OAuth { access; expires; method_id = "browser"; _ }; _ }
+        | Some snapshot, Some { value = crate::credential::OAuth { access; expires; method_id = "browser"; _ }; _ }
           when expires = 0 || float_of_int expires > rt_unix_gettimeofday () * 1000. ->
             (match
                discovery_http method_: "GET"
@@ -789,13 +784,13 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
             let credential = credential_for "litellm" ;
             let metadata =
               match credential with
-              | Some { value = Credential.OAuth { metadata; _ }; _ } -> metadata
-              | Some { value = Credential.Key { metadata; _ }; _ } -> metadata
+              | Some { value = crate::credential::OAuth { metadata; _ }; _ } -> metadata
+              | Some { value = crate::credential::Key { metadata; _ }; _ } -> metadata
               | _ -> None
             ;
             let configured_base =
               rt_option_bind snapshot.provider.settings
-                (crate::models_catalog::field_string "baseURL")
+                ( crate_::models_catalog::field_string "baseURL")
             ;
             let root =
               [ configured_base; metadata_string metadata "baseURL";
@@ -816,8 +811,8 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
              | Some root ->
                  let api_key =
                    match credential with
-                   | Some { value = Credential.Key { key; _ }; _ } -> Some key
-                   | Some { value = Credential.OAuth { access; _ }; _ } ->
+                   | Some { value = crate::credential::Key { key; _ }; _ } -> Some key
+                   | Some { value = crate::credential::OAuth { access; _ }; _ } ->
                        Some access
                    | _ ->
                        rt_option_fold
@@ -850,7 +845,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                          with
                          | Some listed ->
                              Some
-                               (crate::subscription_models::litellm::decode_listed
+                               ( crate_::subscription_models::litellm::decode_listed
                                   listed)
                          | None -> Some []
                        else Some items
@@ -861,7 +856,7 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                        with
                        | Some listed ->
                            Some
-                             (crate::subscription_models::litellm::decode_listed listed)
+                             ( crate_::subscription_models::litellm::decode_listed listed)
                        | None -> None)
                  ;
                  match discovered with
@@ -881,10 +876,10 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                            {
                              snapshot.provider with
                              name = "LiteLLM";
-                           activation = Models_catalog.Enabled;
+                           activation = crate::models_catalog::Enabled;
                            package = "@opencode/ai/providers/openai-compatible";
                            settings =
                              Some
-                               (crate::subscription_models::merge_settings
+                               ( crate_::subscription_models::merge_settings
                                   snapshot.provider.settings
 } // RT-TODO: giant decl split, see continuation

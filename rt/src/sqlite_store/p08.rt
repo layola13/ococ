@@ -11,7 +11,7 @@ use super::*;
 //   which the caller sums from these groups. 
 pub fn stats_tools(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo, to_ms: RtTodo) { // RT-TODO: signature types for stats_tools
       if !(stats_sessions_present(store, session_ids)) { None
-      } else /*record*/ {
+      } else {
         let scope = stats_scope(session_ids, from_ms, to_ms);
         let calls =
           "SELECT json_extract(p.data, '$.name') AS name, \
@@ -23,7 +23,7 @@ pub fn stats_tools(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo
        FROM session_part p \
        JOIN session_message m ON m.id = p.message_id \
        JOIN session_v2 s ON s.id = m.session_id \
-       WHERE " + /*^*/ scope + /*^*/ " AND m.type = 'assistant' AND p.type = 'tool' \
+       WHERE ".to_string() + &scope + " AND m.type = 'assistant' AND p.type = 'tool' \
        UNION ALL \
        SELECT json_extract(c.value, '$.name'), \
        json_extract(c.value, '$.state.status'), \
@@ -34,13 +34,10 @@ pub fn stats_tools(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo
        FROM session_message m \
        JOIN session_v2 s ON s.id = m.session_id, \
        json_each(m.data, '$.content') AS c \
-       WHERE " + /*^*/ scope + /*^*/ " AND m.type = 'assistant' \
+       WHERE " + &scope + " AND m.type = 'assistant' \
        AND json_array_length(m.data, '$.content') > 0 \
-       AND json_extract(c.value, '$.type') = 'tool'"
-    ;
-        match
-          query(store)
-            vec![
+       AND json_extract(c.value, '$.type') = 'tool'";
+        match query(store, vec![
               "name",
               "COUNT(*)",
               "COUNT(*) FILTER (WHERE status = 'completed')",
@@ -48,34 +45,27 @@ pub fn stats_tools(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo
               "COUNT(*) FILTER (WHERE status IS NULL OR status NOT IN \
            ('completed', 'error'))",
               "group_concat(duration)",
-            ]
-            ("FROM (" + /*^*/ calls + /*^*/ ") GROUP BY name")
-        /*with*/ ..
-        | Ok(rows) ->
-            Some
-              (rt_list_map
-                 (|row|
+            ], ("FROM (".to_string() + &calls + ") GROUP BY name")) {
+        Ok(rows) => {
+            Some(rt_list_map((|row| {
                    let durations =
                      match rt_list_nth_opt(row, 5) {
-                     Some(Some(raw)) => { 
-                         rt_string_split_on_char(b',', raw)
-                          /*|>*/  rt_list_filter_map(rt_float_of_string_opt)
-                     } /*close-arm*/
-                     _ => { Vec::new()
-                     } /*close-arm*/
-                     } /*close-match*/
-    ;
-                   {
+                     Some(Some(raw)) => {
+                         rt_list_filter_map(rt_float_of_string_opt, rt_string_split_on_char(b',', raw))
+                     }
+                     _ => { Vec::new() }
+                     };
+                   StatsTool {
      tool_name:
                        (match rt_list_nth_opt(row, 0) {
-                        Some(Some("")) | Some(None) | None => { None
-                        } /*close-arm*/
-                        Some(Some(name)) => { Some(name)),
-                       } /*close-arm*/
-                       } /*close-match*/
-     tool_calls: rt_int_of_float((stats_number(row, 1))), tool_succeeded: rt_int_of_float((stats_number(row, 2))), tool_failed: rt_int_of_float((stats_number(row, 3))), tool_unfinished: rt_int_of_float((stats_number(row, 4))), tool_durations: durations,
-                   })
-                 rows)
-        | Err(_) -> None
-      } /*close-if*/
+                        Some(Some("")) | Some(None) | None => { None }
+                        Some(Some(name)) => { Some(name) }
+                       }),
+     tool_calls: rt_int_of_float(stats_number(row, 1)), tool_succeeded: rt_int_of_float(stats_number(row, 2)), tool_failed: rt_int_of_float(stats_number(row, 3)), tool_unfinished: rt_int_of_float(stats_number(row, 4)), tool_durations: durations,
+                   }
+                 }), rows))
+        }
+        Err(_) => { None }
+        }
+      }
 }

@@ -39,7 +39,7 @@ pub fn dedupe_tools(tools: Vec<crate::provider_openai::Tool>) {
   let table = hashtbl::create(16);
   list::iter(
     (|tool: crate::provider_openai::Tool|
-      if !( (hashtbl::mem(table, tool.name)) }) *order = tool.name::*order;
+      if !hashtbl::mem(table, tool.name) { (*order).insert(0, tool.name); }
       hashtbl::replace(table, tool.name, tool)),
     tools);
   list::rev_map((|name| hashtbl::find(table, name)), *order)
@@ -54,7 +54,7 @@ pub fn sanitizer_of_settings(settings) {
   } } }
   let as_string = |__arg| match __arg { Some((crate::json::String(s))) => { Some(s) } _ => { None } };
   match as_string((field("sanitizer", (field("compatibility", settings))))) {
-    Some(_) @ value => { value
+    value @ Some(_) => { value
   } None => { as_string((field("sanitizer", settings))) } }
 }
 
@@ -85,7 +85,7 @@ pub fn append_hosted(route, body, hosted) {
   if hosted == vec![] { body
   } else {
   match (route, body) {
-    Tools_array, crate::message::Object(fields) => {
+    (Tools_array, crate::message::Object(fields)) => {
       let tools =
         match list::assoc_opt("tools", fields) {
           Some((crate::message::Array(items))) => { items + hosted
@@ -94,7 +94,7 @@ pub fn append_hosted(route, body, hosted) {
       crate::message::Object(
         (list::filter((|(k, _)| k != "tools"), fields)
         + vec![("tools", crate::message::Array(tools))]))
-  } Gemini_tools, crate::message::Object(fields) => {
+  } (Gemini_tools, crate::message::Object(fields)) => {
       let tools =
         match list::assoc_opt("tools", fields) {
           Some((crate::message::Array(items))) => { items + hosted
@@ -103,7 +103,7 @@ pub fn append_hosted(route, body, hosted) {
       crate::message::Object(
         (list::filter((|(k, _)| k != "tools"), fields)
         + vec![("tools", crate::message::Array(tools))]))
-  } Bedrock_tool_config, crate::message::Object(fields) => {
+  } (Bedrock_tool_config, crate::message::Object(fields)) => {
       let config =
         match list::assoc_opt("toolConfig", fields) {
           Some((crate::message::Object(config))) => { config
@@ -122,7 +122,7 @@ pub fn append_hosted(route, body, hosted) {
                 (list::filter((|(k, _)| k != "tools"), config)
                 + vec![("tools", crate::message::Array(tools))])))
           ]))
-  } _, body => { body } } }
+  } (_, body) => { body } } }
 }
 
 // --- effort markers (to-llm-message.ts modelSwitched) ---
@@ -141,21 +141,22 @@ pub fn variant_effort(variant, provider_id) {
 
 pub fn effort_marker(message: crate::message::Message, model: crate::message::ModelRef) {
   match message {
-    crate::message::ModelSelected crate::message::ModelSelected { model: selected, previous: Some(previous), .. } => {
-      fn same(ref: crate::message::ModelRef) {
-        ref.providerID == model.providerID && ref.id == model.id
+    crate::message::ModelSelected { model: selected, previous: Some(previous), .. } => {
+      fn same(ref_: crate::message::ModelRef) {
+        ref_.providerID == model.providerID && ref_.id == model.id
       }
-      if !( (same(selected) && same(previous)) } } }) None
-      else (
-        match
-          (variant_effort(selected.variant, model.providerID),
-            variant_effort(previous.variant, model.providerID))
-        {
-          Some(effort), Some(previous) => { Some((effort, previous))
-        } _ => { None } })
-  | _ -> None
+      if !(same(selected) && same(previous)) { None }
+      else {
+        match (variant_effort(selected.variant, model.providerID),
+               variant_effort(previous.variant, model.providerID)) {
+          (Some(effort), Some(previous)) => { Some((effort, previous)) }
+          _ => { None }
+        }
+      }
+    }
+    _ => { None }
+  }
 }
-
 pub fn effort_markers(history, model) {
   list::filter_map((|message| effort_marker(message, model)), history)
 }
@@ -175,16 +176,17 @@ pub fn effort_plan(protocol, model_id, updates_override /*RT-TODO optional param
         thinking, context_management, reasoning_mode, body_reasoning_mode,
         persistent_reasoning,
         (list::map(
-           (|(effort, previous)| crate::effort_updates::Effort crate::effort_updates::Effort { effort: effort, previous: previous }),
+           (|(effort, previous)| crate::effort_updates::Effort { effort: effort, previous: previous }),
            markers)))
     ;
-    if !( (crate::effort_updates::supports(request)) } })(false, current)
-    else
-      let (last_effort, _) = list::nth(markers, (list::length(markers, - 1)));
-      if last_effort != current { (false, current)
-      } else { (true, snd((list::hd(markers)))) }
+    if !crate::effort_updates::supports(request) { (false, current) }
+    else {
+      let (last_effort, _) = list::nth(markers, (list::length(markers) - 1));
+      if last_effort != current { (false, current) }
+      else { (true, snd(list::hd(markers))) }
+    }
+  }
 }
-
 // Responses native options (openai-responses.ts Options +
 // Experimental): contextManagement / reasoningMode /
 // reasoningContext ride settings/body under camelCase names;
@@ -205,7 +207,7 @@ pub fn responses_native(settings, overlay) {
   } } }
   fn pick(name) {
   match field(name, overlay) {
-    Some(_) @ value => { value
+    value @ Some(_) => { value
   } None => { field(name, settings)
   } } }
   let as_string = |__arg| match __arg { Some((crate::json::String(s))) => { Some(s) } _ => { None } };
@@ -320,7 +322,7 @@ pub fn hosted_of_tools(key, protocol_name, tools) {
       None => { None
     } Some((crate::message::Object(fields))) => { (
         match list::assoc_opt(key, fields) {
-          Some((crate::message::Object(_) @ native)) => { Some(native)
+          Some(native @ crate::message::Object(_)) => { Some(native)
         } _ => {
             panic!("{}",
               (printf::sprintf("%s does not support provider-native tool %s",
@@ -371,82 +373,95 @@ pub fn hosted_name(tool) {
 // namespace text.
 pub fn project_namespace(model_id, sanitizer /*RT-TODO optional param type*/, protocol_sanitizer /*RT-TODO optional param type*/, tool) {
   match tool {
-    crate::message::Object(fields) => { (
-      let name = option::value((hosted_name(tool)), "");
+    crate::message::Object(fields) => {
+      let name = option::value(hosted_name(tool), "");
       match list::assoc_opt("tools", fields) {
-        Some((crate::message::Array(entries))) => {
-          fn leaves(__arg) { match __arg {
-              [] => { vec![]
-            } entry::rest => { (
+        Some(crate::message::Array(entries)) => {
+          fn leaves(__arg) {
+            match __arg {
+              [] => { vec![] }
+              _ => {
+                let entry = list::hd(__arg);
+                let rest = list::tl(__arg);
                 match hosted_type(entry) {
-                  Some("namespace") => { (
+                  Some("namespace") => {
                     match entry {
-                      crate::message::Object(nested) => { (
+                      crate::message::Object(nested) => {
                         match list::assoc_opt("tools", nested) {
-                          Some((crate::message::Array(inner))) => { leaves(inner) + leaves(rest)
-                        } _ => { leaves(rest) } })
-                    } _ => { leaves(rest) } })
-                } _ => { entry::leaves(rest) } })
-          } } }
+                          Some(crate::message::Array(inner)) => { leaves(inner) + leaves(rest) }
+                          _ => { leaves(rest) }
+                        }
+                      }
+                      _ => { leaves(rest) }
+                    }
+                  }
+                  _ => { vec![entry] + leaves(rest) }
+                }
+              }
+            }
+          }
           let projected =
             list::map(
               (|entry|
                 match entry {
                   crate::message::Object(entry_fields) => {
                     let schema =
-                      match
-                        list::find_map(
+                      match list::find_map(
                           (|key| list::assoc_opt(key, entry_fields)),
-                          vec!["parameters", "input_schema", "inputSchema"])
-                      {
+                          vec!["parameters", "input_schema", "inputSchema"]) {
                         Some(schema) => {
                           message_of_json(
-                            (crate::tool_schema_projection::model_compatibility(
+                            crate::tool_schema_projection::model_compatibility(
                                sanitizer, protocol_sanitizer, model_id,
-                               (json_of_message(schema)))))
-                      } None => {
+                               json_of_message(schema)))
+                        }
+                        None => {
                           message_of_json(
-                            (crate::tool_schema_projection::model_compatibility(
+                            crate::tool_schema_projection::model_compatibility(
                                sanitizer, protocol_sanitizer, model_id,
-                               (crate::json::Object(vec![])))))
-                    } };
+                               crate::json::Object(vec![])))
+                        }
+                      };
                     crate::message::Object(
-                      (list::filter(
+                      list::filter(
                          (|(key, _)|
-                           !(
-                             (list::mem(key,
-                                vec!["parameters", "input_schema", "inputSchema"])))),
+                           !list::mem(key,
+                                vec!["parameters", "input_schema", "inputSchema"])),
                          entry_fields)
-                      + vec![("parameters", schema)]) } })
-                ; } other => { other),
-              (leaves(entries)) } })
-          in
+                      + vec![("parameters", schema)])
+                  }
+                  other => { other }
+                }),
+              leaves(entries));
           let description =
             match list::assoc_opt("description", fields) {
-              Some((crate::message::String(text))) if text != "" => { text
-            } _ => { printf::sprintf("Tools in the %s namespace.", name)
-          } };
+              Some(crate::message::String(text)) if text != "" => { text }
+              _ => { printf::sprintf("Tools in the %s namespace.", name) }
+            };
           crate::message::Object(
-            (list::filter(
+            list::filter(
                (|(key, _)| key != "tools" && key != "description"),
                fields)
             + vec![
                 ("description", crate::message::String(description)),
                 ("tools", crate::message::Array(projected))
-              ]))
-      } _ => {
-          panic!("{}",
-            (printf::sprintf(
+              ])
+        }
+        _ => {
+          panic!("{}", printf::sprintf(
                "OpenAI Responses namespace tool %s requires a tools array",
-               name))) } })
-  | _ -> tool
+               name))
+        }
+      }
+    }
+    _ => { tool }
+  }
 }
-
 pub fn anthropic_server_tool(type_) {
   let n = string::length(type_);
   n > 9
   && type_[n - 9] == '_'
-  && string::for_all((|c| c >= '0' && c <= '9'), (string::sub(type_, (n(- 8)), 8)))
+  && string::for_all((|c| c >= '0' && c <= '9'), (string::sub(type_, (n - 8), 8)))
 }
 
 // Validate (and project namespace entries in) hosted declarations
@@ -459,65 +474,78 @@ pub fn validate_hosted(kind, model_id, sanitizer /*RT-TODO optional param type*/
     match kind {
       Hosted_cohere => {
         panic!("{}", "Cohere Chat does not support provider-defined tools")
-    } Hosted_chat | Hosted_mistral => {
+      }
+      Hosted_chat | Hosted_mistral => {
         let protocol =
-          if kind == Hosted_chat { "OpenAI Chat" } else { "Mistral Chat"
-        };
-        panic!("{}",
-          (printf::sprintf("%s does not support provider-native tool %s",
+          if kind == Hosted_chat { "OpenAI Chat" } else { "Mistral Chat" };
+        panic!("{}", printf::sprintf("%s does not support provider-native tool %s",
              protocol,
-             (option::value((hosted_name(tool)),
-                         (option::value((hosted_type(tool)), "")))))))
-    } Hosted_responses | Hosted_open_responses => { (
+             option::value(hosted_name(tool),
+                         option::value(hosted_type(tool), ""))))
+      }
+      Hosted_responses | Hosted_open_responses => {
         match hosted_type(tool) {
           Some("namespace") => {
             project_namespace(model_id, sanitizer, protocol_sanitizer, tool)
-        } Some(_) => { tool
-        } None => {
-            panic!("{}", "OpenAI Responses hosted tool requires a type") } })
-    } Hosted_alibaba_responses => { (
+          }
+          Some(_) => { tool }
+          None => {
+            panic!("{}", "OpenAI Responses hosted tool requires a type")
+          }
+        }
+      }
+      Hosted_alibaba_responses => {
         match hosted_type(tool) {
-          Some(("web_search" | "web_extractor" | "code_interpreter")) => { tool
-        } Some(other) => {
-            panic!("{}",
-              (printf::sprintf(
+          Some("web_search" | "web_extractor" | "code_interpreter") => { tool }
+          Some(other) => {
+            panic!("{}", printf::sprintf(
                  "Alibaba Responses does not support provider-native tool %s",
-                 other)))
-        } None => {
-            panic!("{}", "Alibaba Responses hosted tool requires a type") } })
-    } Hosted_meta_responses => { (
+                 other))
+          }
+          None => {
+            panic!("{}", "Alibaba Responses hosted tool requires a type")
+          }
+        }
+      }
+      Hosted_meta_responses => {
         match hosted_type(tool) {
-          Some(("web_search" | "image_generation")) => { tool
-        } Some(other) => {
-            panic!("{}",
-              (printf::sprintf(
+          Some("web_search" | "image_generation") => { tool }
+          Some(other) => {
+            panic!("{}", printf::sprintf(
                  "Meta Responses does not support provider-native tool %s",
-                 other)))
-        } None => { panic!("{}", "Meta Responses hosted tool requires a type") } })
-    } Hosted_meta_messages => { (
+                 other))
+          }
+          None => { panic!("{}", "Meta Responses hosted tool requires a type") }
+        }
+      }
+      Hosted_meta_messages => {
         match hosted_type(tool) {
-          Some("web_search") => { tool
-        } Some(other) => {
-            panic!("{}",
-              (printf::sprintf(
+          Some("web_search") => { tool }
+          Some(other) => {
+            panic!("{}", printf::sprintf(
                  "Meta Messages does not support provider-native tool %s",
-                 other)))
-        } None => { panic!("{}", "Meta Messages hosted tool requires a type") } })
-    } Hosted_anthropic => { (
+                 other))
+          }
+          None => { panic!("{}", "Meta Messages hosted tool requires a type") }
+        }
+      }
+      Hosted_anthropic => {
         match (hosted_type(tool), hosted_name(tool)) {
-          Some(type_), Some(_) if anthropic_server_tool(type_) => { tool
-        } Some(type_), _ => {
-            panic!("{}",
-              (printf::sprintf(
+          (Some(type_), Some(_)) if anthropic_server_tool(type_) => { tool }
+          (Some(type_), _) => {
+            panic!("{}", printf::sprintf(
                  "Anthropic Messages does not support provider-native tool %s",
-                 type_)))
-        } None, _ => {
-            panic!("{}", "Anthropic Messages hosted tool requires a type") } })
-    } Hosted_gemini => { (
+                 type_))
+          }
+          (None, _) => {
+            panic!("{}", "Anthropic Messages hosted tool requires a type")
+          }
+        }
+      }
+      Hosted_gemini => {
         match tool {
-          crate::message::Object(fields) => {
-          if list::exists(
-                 (fun (key, _) ->
+          crate::message::Object(fields) if list::exists(
+                 (|(key, _)|
                    list::mem(key,
                      vec![
                        "googleSearch",
@@ -527,33 +555,31 @@ pub fn validate_hosted(kind, model_id, sanitizer /*RT-TODO optional param type*/
                        "computerUse",
                        "googleSearchRetrieval"
                      ])),
-                 fields)
-            tool
-        } _ => {
-            panic!("{}",
-              "Gemini does not support provider-native tool declarations \
-                 without a hosted tool key")
-                                         } })
-    } Hosted_bedrock => { (
+                 fields) => { tool }
+          _ => {
+            panic!("{}", "Gemini does not support provider-native tool declarations without a hosted tool key")
+          }
+        }
+      }
+      Hosted_bedrock => {
         match tool {
-          crate::message::Object(fields) => {
-          if list::mem_assoc("toolSpec", fields)
-               || list::mem_assoc("systemTool", fields)
-            tool
-        } _ => {
-            panic!("{}",
-              "Bedrock Converse hosted tools must be toolSpec or systemTool \
-                 entries")
-                       } }) } }),
+          crate::message::Object(fields)
+            if list::mem_assoc("toolSpec", fields)
+               || list::mem_assoc("systemTool", fields) => { tool }
+          _ => {
+            panic!("{}", "Bedrock Converse hosted tools must be toolSpec or systemTool entries")
+          }
+        }
+      }
+    }),
   hosted)
 }
-
 // Effort override feeding: catalog/config capability wins; a
 // settings compatibility.supportsEffortUpdates is the same flag
 // spelled in merged settings.
 pub fn effort_override(model: crate::models_catalog::ModelInfo, settings) {
   match model.capabilities.reasoning_updates {
-  Some(_) @ value => { value
+  value @ Some(_) => { value
   } None => {
     fn field(name, __arg) { match __arg {
         Some((crate::json::Object(fields))) => { list::assoc_opt(name, fields)

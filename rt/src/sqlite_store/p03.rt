@@ -7,11 +7,12 @@ use super::*;
 
 pub fn externalize_for_store(store: &mut SqliteStore, message: crate::message::Message) { // RT-TODO: signature types for externalize_for_store
       match
-        crate::session_blob::externalize /*enabled*/ store.media_blob
-          /*blob_dir*/ (blob_dir_of(store)) message
-      with
-      | Ok (stored, blobs) -> Ok (stored, blobs)
-      | Err(message) -> Error((Sqlite_error message))
+        crate::session_blob::externalize(/*enabled*/ store.media_blob,
+          /*blob_dir*/ blob_dir_of(store), message)
+      {
+      Ok((stored, blobs)) => { Ok((stored, blobs)) }
+      Err(message) => { Err(Sqlite_error(message)) }
+      }
 }
 
 // SQL linking [stored] message's refs: own blob_v2 row per hash
@@ -19,10 +20,9 @@ pub fn externalize_for_store(store: &mut SqliteStore, message: crate::message::M
 //   upsert with seq. Bytes were staged before the transaction. 
 pub fn blob_refs_sql(store: &mut SqliteStore, session_id: &str, seq: i64, stored: RtTodo, blobs: RtTodo) { // RT-TODO: signature types for blob_refs_sql
       let now = now_ms();
-      crate::session_blob::refs_of(stored)
-       /*|>*/  rt_list_concat_map (|(hash, mime, name)|
+      rt_string_concat("\n", rt_list_concat_map((|(hash, mime, name)|
              let size =
-               match rt_list_find_opt((|(b : crate::session_blob::blob)| b.hash == hash), blobs) {
+               match rt_list_find_opt((|b: crate::session_blob::blob| b.hash == hash), blobs) {
                Some(blob) => { rt_string_length(blob.bytes)
                } /*close-arm*/
                None => { 
@@ -31,16 +31,16 @@ pub fn blob_refs_sql(store: &mut SqliteStore, session_id: &str, seq: i64, stored
                } /*close-arm*/
                } /*close-match*/
     ;
-             let id = "blob_" + /*^*/ crate::message::identifier::descending(());
+             let id = "blob_".to_string() + &crate::message::identifier::descending(());
              vec![
                "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, name, \
             width, height, duration_ms, metadata, time_created, \
             time_updated) SELECT "
-               + /*^*/ rt_string_concat(", ")
-                   [ sql_text(id), sql_text(session_id), sql_text(hash),
+               + /*^*/ rt_string_concat(", ",
+                   vec![ sql_text(id), sql_text(session_id), sql_text(hash),
                      sql_text(mime), sql_int(size), sql_text_opt(name),
                      "NULL", "NULL", "NULL", "NULL", sql_int64(now),
-                     sql_int64(now) ]
+                     sql_int64(now) ])
                + /*^*/ " WHERE NOT EXISTS (SELECT 1 FROM blob_v2 b JOIN \
               blob_ref_v2 r ON r.blob_id = b.id WHERE b.session_id = "
                + /*^*/ sql_text(session_id) + /*^*/ " AND b.hash = " + /*^*/ sql_text(hash) + /*^*/ ");",
@@ -65,17 +65,17 @@ pub fn blob_refs_sql(store: &mut SqliteStore, session_id: &str, seq: i64, stored
                + /*^*/ " AND r.blob_id = b.id) ORDER BY b.time_created DESC LIMIT 1 \
               ON CONFLICT(session_id, message_id, blob_id) DO UPDATE SET \
               seq = excluded.seq;",
-             ])
-       /*|>*/  rt_string_concat("\n")
+             ]
+      ), crate::session_blob::refs_of(stored)))
 }
 
 // Release refs matching [where] (session/message scope), then blob
 //   rows no ref names; files go after commit via release_blob_files. 
-pub fn release_refs_sql(where: RtTodo) { // RT-TODO: signature types for release_refs_sql
+pub fn release_refs_sql(where_: RtTodo) { // RT-TODO: signature types for release_refs_sql
       "CREATE TEMP TABLE IF NOT EXISTS _lion_rel (blob_id TEXT);\n\
    DELETE FROM _lion_rel;\n\
-   INSERT INTO _lion_rel SELECT blob_id FROM blob_ref_v2 WHERE " + /*^*/ where
-      + /*^*/ ";\nDELETE FROM blob_ref_v2 WHERE " + /*^*/ where
+   INSERT INTO _lion_rel SELECT blob_id FROM blob_ref_v2 WHERE " + /*^*/ where_
+      + /*^*/ ";\nDELETE FROM blob_ref_v2 WHERE " + /*^*/ where_
       + /*^*/ ";\nDELETE FROM blob_v2 WHERE id IN (SELECT blob_id FROM _lion_rel) \
      AND NOT EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE r.blob_id = blob_v2.id) \
      AND NOT EXISTS (SELECT 1 FROM session_asset a WHERE a.blob_id = blob_v2.id);\n\
@@ -87,60 +87,53 @@ pub fn release_refs_sql(where: RtTodo) { // RT-TODO: signature types for release
 //   a row with those bytes can't race the unlink. Only released
 //   hashes are touched, never the whole folder. 
 pub fn release_blob_files(store: &mut SqliteStore, hashes: RtTodo) { // RT-TODO: signature types for release_blob_files
-      rt_list_iter
-        (|hash|
-          if crate::session_blob::is_hash(hash) { {
+      rt_list_iter((|hash|
+          if crate::session_blob::is_hash(hash) {
             let nested = store.in_transaction;
-            if !nested { {
-              rt_ignore((exec(store, "BEGIN IMMEDIATE;")));
-              store.in_transaction = true
-            };
-            (match
-               query store vec![ "1" ]
-                 ("FROM blob_v2 WHERE hash = " + /*^*/ sql_text(hash) + /*^*/ " LIMIT 1")
-             with
-            } /*close-if*/
-            | Ok Vec::new() ->
-                let path = rt_filename_concat((blob_dir_of(store)), hash);
-                (match rt_try(|| { rt_unix_chmod(path) 0o600 }) /*record*/ { _ => { ()), } }
-                (match rt_try(|| { rt_sys_remove(path) }) /*record*/ { _ => { ()) } }
-            | _ -> ());
-            if !nested { {
-              rt_ignore((exec(store, "COMMIT;")));
-              store.in_transaction = false
+            if !nested {
+              rt_ignore(exec(store, "BEGIN IMMEDIATE;"));
+              store.in_transaction = true;
             }
-            } /*close-if*/
-          })
-          } /*close-if*/
-        hashes
+            (match query(store, vec![ "1" ],
+                 ("FROM blob_v2 WHERE hash = ".to_string() + &sql_text(hash) + " LIMIT 1")) {
+            Ok([]) => {
+                let path = rt_filename_concat(blob_dir_of(store), hash);
+                (match rt_try(|| { rt_unix_chmod(path, 0o600) }) { _ => { () } });
+                (match rt_try(|| { rt_sys_remove(path) }) { _ => { () } })
+            }
+            _ => { () }
+            });
+            if !nested {
+              rt_ignore(exec(store, "COMMIT;"));
+              store.in_transaction = false;
+            }
+          }), hashes)
 }
 
-pub fn referenced_hashes(store: &mut SqliteStore, where: RtTodo) { // RT-TODO: signature types for referenced_hashes
+pub fn referenced_hashes(store: &mut SqliteStore, where_: RtTodo) { // RT-TODO: signature types for referenced_hashes
       match
-        query store vec![ "b.hash" ]
-          ("FROM blob_ref_v2 r JOIN blob_v2 b ON b.id = r.blob_id WHERE " + /*^*/ where)
-      with
-      | Ok(rows) -> rt_list_filter_map((match __arg { vec![ Some(h) ] => { Some(h) }, _ => { None), rows) } }
-      | Err(_) -> Vec::new()
+        query(store, vec![ "b.hash" ],
+          ("FROM blob_ref_v2 r JOIN blob_v2 b ON b.id = r.blob_id WHERE " + /*^*/ where_))
+      {
+      Ok(rows) => { rt_list_filter_map((|__arg| match __arg { [ Some(h) ] => { Some(h) }, _ => { None } }), rows) }
+      Err(_) => { Vec::new() }
+      }
 }
 
 pub fn int64_of_text(__arg: RtTodo) { // RT-TODO: signature types for int64_of_text
-    match __arg { /*function*/
-      Some(text) => { (
-          match rt_try(|| { Ok (rt_int64_of_string(text))
-          })) { /*try*/
-          Failure(_) => { Error((Decode_error ("bad integer: " + /*^*/ text))))
-          } /*close-arm*/
-          } /*close-try*/
-      } /*close-arm*/
-      None => { Error((Decode_error "missing integer"))
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      Some(text) => {
+          match rt_try(|| { Ok(rt_int64_of_string(text)) }) {
+          Failure(_) => { Err(Decode_error("bad integer: ".to_string() + &text)) }
+          }
+      }
+      None => { Err(Decode_error("missing integer".to_string())) }
+    }
 }
 
 pub fn int_of_text(value: &str) { // RT-TODO: signature types for int_of_text
-      let /*let* Result bind*/ v == int64_of_text(value);
-      Ok (rt_int64_to_int(v))
+      let /*let* Result bind*/ v = int64_of_text(value);
+      Ok(rt_int64_to_int(v))
 }
 
 // --- project --------------------------------------------------------------
@@ -159,7 +152,7 @@ pub fn upsert_project(store: &mut SqliteStore, id: &str, worktree: RtTodo, vcs: 
       let script =
         "INSERT INTO project (id, worktree, vcs, name, time_created, \
      time_updated, time_active, sandboxes) VALUES ("
-        + /*^*/ rt_string_concat(", ")
+        + /*^*/ rt_string_concat(", ",
             vec![
               sql_text(id),
               sql_text(worktree),
@@ -169,25 +162,25 @@ pub fn upsert_project(store: &mut SqliteStore, id: &str, worktree: RtTodo, vcs: 
               sql_int64(now),
               sql_int64(now),
               sql_text("[]"),
-            ]
+            ])
         + /*^*/ ") ON CONFLICT(id) DO UPDATE SET vcs = excluded.vcs;"
     ;
-      let /*let* Result bind*/ _ == exec(store, script);
-      Ok ()
+      let /*let* Result bind*/ _ = exec(store, script);
+      Ok()
 }
 
 pub fn get_project(store: &mut SqliteStore, id: &str) { // RT-TODO: signature types for get_project
-      let /*let* Result bind*/ row ==
-        query_one store vec![ "id", "worktree", "vcs", "name" ]
-          ("FROM project WHERE id = " + /*^*/ sql_text(id))
+      let /*let* Result bind*/ row =
+        query_one(store, vec![ "id", "worktree", "vcs", "name" ],
+          ("FROM project WHERE id = " + /*^*/ sql_text(id)))
     ;
       match row {
       None => { Ok(None)
       } /*close-arm*/
-      Some(vec)![ Some(project_id), Some(worktree), vcs, name ] => { 
-          Ok (Some /*record*/ { project_id, worktree, vcs, name })
+      Some([ Some(project_id), Some(worktree), vcs, name ]) => { 
+          Ok(Some(Project { project_id: project_id, worktree: worktree, vcs: vcs, name: name }))
       } /*close-arm*/
-      Some(_) => { Error((Decode_error "bad project row"))
+      Some(_) => { Err(Decode_error("bad project row"))
       } /*close-arm*/
       } /*close-match*/
 }
@@ -206,80 +199,66 @@ pub struct SessionLocation {
 }
 
 pub fn model_to_sql(__arg: RtTodo) { // RT-TODO: signature types for model_to_sql
-    match __arg { /*function*/
-      None => { "NULL"
-      } /*close-arm*/
-      Some(model) => { 
-          sql_text
-            (crate::message_json::json_to_string((crate::message_json::model_ref_to_json(model))))
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      None => { "NULL".to_string() }
+      Some(model) => {
+          sql_text(crate::message_json::json_to_string(crate::message_json::model_ref_to_json(model)))
+      }
+    }
 }
 
 pub fn model_of_sql(__arg: RtTodo) { // RT-TODO: signature types for model_of_sql
-    match __arg { /*function*/
-      None => { Ok(None)
-      } /*close-arm*/
-      Some(text) => { (
+    match __arg {
+      None => { Ok(None) }
+      Some(text) => {
           match crate::message_json::json_of_string(text) {
-          Err(message) => { Error((Decode_error message))
-          } /*close-arm*/
-          Ok(json) => { (
+          Err(message) => { Err(Decode_error(message)) }
+          Ok(json) => {
               match crate::message_json::model_ref_of_json(json) {
-              Err(message) => { Error((Decode_error message))
-              } /*close-arm*/
-              Ok(model) => { 
+              Err(message) => { Err(Decode_error(message)) }
+              Ok(model) => {
                   // session/info.ts fromRow: variant defaults to "default".
                   let variant =
-                    match model.crate::message::variant {
-                    Some(_) => { model.crate::message::variant
-                    } /*close-arm*/
-                    None => { Some("default")
-                    } /*close-arm*/
-                    } /*close-match*/
-    ;
-                  Ok (Some { model with crate::message::variant })))
-              } /*close-arm*/
-              } /*close-match*/
-          } /*close-arm*/
-          } /*close-match*/
-    } /*close-arm*/
-    } /*close-function*/
+                    match model.variant {
+                    Some(_) => { model.variant }
+                    None => { Some("default".to_string()) }
+                    };
+                  Ok(Some({ let mut __m = model; __m.variant = variant; __m }))
+              }
+              }
+          }
+          }
+      }
+    }
 }
 
 pub fn json_of_sql(__arg: RtTodo) { // RT-TODO: signature types for json_of_sql
-    match __arg { /*function*/
-      None => { Ok(None)
-      } /*close-arm*/
-      Some(text) => { (
+    match __arg {
+      None => { Ok(None) }
+      Some(text) => {
           match crate::json::parse(text) {
-          Ok(json) => { Ok (Some(json))
-          } /*close-arm*/
-          Err(e) => { Error (Decode_error((crate::json::error_to_string(e)))))
-          } /*close-arm*/
-          } /*close-match*/
-    } /*close-arm*/
-    } /*close-function*/
+          Ok(json) => { Ok(Some(json)) }
+          Err(e) => { Err(Decode_error(crate::json::error_to_string(e))) }
+          }
+      }
+    }
 }
 
 pub fn json_to_sql(__arg: RtTodo) { // RT-TODO: signature types for json_to_sql
-    match __arg { /*function*/
-      None => { "NULL"
-      } /*close-arm*/
-      Some(json) => { sql_text((crate::json::to_string(json)))
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      None => { "NULL".to_string() }
+      Some(json) => { sql_text(crate::json::to_string(json)) }
+    }
 }
 
 // metadata column: the experimental cwd key stays in the stored
 //   record (cwd-store.ts writeStored preserves it across metadata
 //   updates); Session.public_metadata strips it from Session.Info. 
 pub fn metadata_of_sql(value: &str) { // RT-TODO: signature types for metadata_of_sql
-      let /*let* Result bind*/ json == json_of_sql(value);
+      let /*let* Result bind*/ json = json_of_sql(value);
       match json /*record*/ {
       Some(crate::json::Json::Object(fields)) => { 
-          Ok (if fields == Vec::new() { None } else { Some(fields))
-          } /*close-if*/
+          Ok(if fields == Vec::new() { None } else { Some(fields) })
       } /*close-arm*/
       _ => { Ok(None)
       } /*close-arm*/
@@ -287,135 +266,105 @@ pub fn metadata_of_sql(value: &str) { // RT-TODO: signature types for metadata_o
 }
 
 pub fn metadata_to_sql(__arg: RtTodo) { // RT-TODO: signature types for metadata_to_sql
-    match __arg { /*function*/
-      None => { "NULL"
-      } /*close-arm*/
-      Some(fields) => { sql_text (crate::json::to_string((crate::json::Json::Object(fields))))
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      None => { "NULL".to_string() }
+      Some(fields) => { sql_text(crate::json::to_string(crate::json::Json::Object(fields))) }
+    }
 }
 
 pub fn revert_of_sql(value: &str) { // RT-TODO: signature types for revert_of_sql
-      let /*let* Result bind*/ json == json_of_sql(value);
-      match json /*record*/ {
-      Some(crate::json::Json::Object(fields)) => { (
+      let /*let* Result bind*/ json = json_of_sql(value);
+      match json {
+      Some(crate::json::Json::Object(fields)) => {
           match rt_list_assoc_opt("messageID", fields) {
-          Some(crate::json::Json::String(messageID)) => { 
+          Some(crate::json::Json::String(messageID)) => {
               let str = |name|
                 match rt_list_assoc_opt(name, fields) {
-                Some(crate::json::Json::String(v)) => { Some(v)
-                } /*close-arm*/
-                _ => { None
-                } /*close-arm*/
-                } /*close-match*/
-    ;
+                Some(crate::json::Json::String(v)) => { Some(v) }
+                _ => { None }
+                };
               // PersistedRevert legacy files carry path, current file.
               let files =
                 match rt_list_assoc_opt("files", fields) {
-                Some(crate::json::Json::Array(items)) => { 
-                    Some
-                      (rt_list_map
-                         (match __arg { /*function*/
-                           crate::json::Json::Object(f) if crate::list::mem_assoc "path" f => { 
-                               crate::json::Json::Object
-                                 (rt_list_map
-                                    (|(k, v)|
-                                      if k == "path" { ("file", v) } else { (k, v))
-                                      } /*close-if*/
-                                    f)
-                           } /*close-arm*/
-                           other => { other)
-                         } /*close-arm*/
-                         } /*close-function*/
-                         items)
-                } /*close-arm*/
-                _ => { None
-                } /*close-arm*/
-                } /*close-match*/
-    ;
-              Ok
-                (Some
-                   {
-                     crate::session::messageID, partID: str("partID"), snapshot: str("snapshot"),
-                     files,
-                   })
-          } /*close-arm*/
-          _ => { Ok(None))
-          } /*close-arm*/
-          } /*close-match*/
-      } /*close-arm*/
-      _ => { Ok(None)
-      } /*close-arm*/
-      } /*close-match*/
+                Some(crate::json::Json::Array(items)) => {
+                    Some(rt_list_map((|__arg| match __arg {
+                           crate::json::Json::Object(f) if crate::list::mem_assoc("path", f) => {
+                               crate::json::Json::Object(rt_list_map((|(k, v)|
+                                      if k == "path" { ("file".to_string(), v) } else { (k, v) }
+                                    ), f))
+                           }
+                           other => { other }
+                         }), items))
+                }
+                _ => { None }
+                };
+              Ok(Some(crate::session::Revert {
+                     messageID: messageID, partID: str("partID"), snapshot: str("snapshot"),
+                     files: files,
+                   }))
+          }
+          _ => { Ok(None) }
+          }
+      }
+      _ => { Ok(None) }
+      }
 }
 
 pub fn revert_to_sql(revert: RtTodo) { // RT-TODO: signature types for revert_to_sql
-      json_to_sql((rt_option_map crate::session::revert_json(revert)))
+      json_to_sql(rt_option_map(crate::session::revert_json, revert))
 }
 
 pub fn fork_boundary_of_sql(__arg: RtTodo) { // RT-TODO: signature types for fork_boundary_of_sql
-    match __arg /*record*/ { /*function*/
-      None => { None
-      } /*close-arm*/
-      Some(text) => { (
+    match __arg {
+      None => { None }
+      Some(text) => {
           match crate::json::parse(text) {
-          Ok(crate::json::Json::Object(fields)) => { (
-              match
-                ( rt_list_assoc_opt("type", fields),
-                  rt_list_assoc_opt("messageID", fields) )
-              /*with*/ ..
-              } /*close-arm*/
-              Some(crate::json::Json::String(t)), Some(crate::json::Json::String(m)) => { Some (t, m)
-              } /*close-arm*/
-              _ => { None)
-          } /*close-arm*/
-          _ => { None)
-          } /*close-arm*/
-          } /*close-match*/
-    } /*close-arm*/
-    } /*close-function*/
+          Ok(crate::json::Json::Object(fields)) => {
+              match (rt_list_assoc_opt("type", fields),
+                  rt_list_assoc_opt("messageID", fields)) {
+              (Some(crate::json::Json::String(t)), Some(crate::json::Json::String(m))) => { Some((t, m)) }
+              _ => { None }
+              }
+          }
+          _ => { None }
+          }
+      }
+    }
 }
 
 pub fn fork_boundary_to_sql(__arg: RtTodo) { // RT-TODO: signature types for fork_boundary_to_sql
-    match __arg { /*function*/
-      None => { "NULL"
-      } /*close-arm*/
-      Some(fork) => { 
-          sql_text
-            (crate::json::to_string
-               (crate::json::Json::Object
-                  vec![
-                    ("type", crate::json::Json::String fork.crate::session::boundary_type),
-                    ("messageID", crate::json::Json::String fork.crate::session::boundary_messageID),
-                  ]))
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      None => { "NULL".to_string() }
+      Some(fork) => {
+          sql_text(crate::json::to_string(crate::json::Json::Object(vec![
+                    ("type".to_string(), crate::json::Json::String(fork.boundary_type)),
+                    ("messageID".to_string(), crate::json::Json::String(fork.boundary_messageID)),
+                  ])))
+      }
+    }
 }
 
 pub fn opt_int64(__arg: RtTodo) { // RT-TODO: signature types for opt_int64
-    match __arg { /*function*/
-      None => { Ok(None)
-      } /*close-arm*/
-      Some(text) => { 
-          let /*let* Result bind*/ v == int64_of_text((Some(text)));
-          Ok (Some(v))
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      None => { Ok(None) }
+      Some(text) => {
+          let /*let* Result bind*/ v = int64_of_text(Some(text));
+          Ok(Some(v))
+      }
+    }
 }
 
 pub fn opt_int64_sql(__arg: RtTodo) { // RT-TODO: signature types for opt_int64_sql
-    match __arg { /*function*/
-      None => { "NULL"
-      } /*close-arm*/
-      Some(v) => { sql_int64(v)
-    } /*close-arm*/
-    } /*close-function*/
+    match __arg {
+      None => { "NULL".to_string() }
+      Some(v) => { sql_int64(v) }
+    }
 }
 
 // session/info.ts fromRow
 pub fn session_of_row(__arg: RtTodo) { // RT-TODO: signature types for session_of_row
     match __arg /*record*/ { /*function*/
-      vec![
+      [
           Some(id),
           Some(project_id),
           workspace_id,
@@ -453,28 +402,27 @@ pub fn session_of_row(__arg: RtTodo) { // RT-TODO: signature types for session_o
           time_archived,
           _time_suspended,
           _resume_attempts,
-        ] ->
-          let /*let* Result bind*/ model == model_of_sql(model);
-          let /*let* Result bind*/ metadata == metadata_of_sql(metadata);
-          let /*let* Result bind*/ revert == revert_of_sql(revert);
-          let /*let* Result bind*/ permissions == json_of_sql(permission);
-          let /*let* Result bind*/ time_created == int64_of_text(time_created);
-          let /*let* Result bind*/ time_updated == int64_of_text(time_updated);
-          let /*let* Result bind*/ time_busy == opt_int64(time_busy);
-          let /*let* Result bind*/ time_idle == opt_int64(time_idle);
-          let /*let* Result bind*/ time_viewed == opt_int64(time_viewed);
-          let /*let* Result bind*/ time_archived == opt_int64(time_archived);
-          let int_or_0 = match __arg { /*function*/
-            Some(text) => { rt_option_value((rt_int_of_string_opt(text))) /*default*/ 0
-            } /*close-arm*/
-            None => { 0
-          } /*close-arm*/
-          } /*close-function*/
-    ;
+        ] => {
+          let /*let* Result bind*/ model = model_of_sql(model);
+          let /*let* Result bind*/ metadata = metadata_of_sql(metadata);
+          let /*let* Result bind*/ revert = revert_of_sql(revert);
+          let /*let* Result bind*/ permissions = json_of_sql(permission);
+          let /*let* Result bind*/ time_created = int64_of_text(time_created);
+          let /*let* Result bind*/ time_updated = int64_of_text(time_updated);
+          let /*let* Result bind*/ time_busy = opt_int64(time_busy);
+          let /*let* Result bind*/ time_idle = opt_int64(time_idle);
+          let /*let* Result bind*/ time_viewed = opt_int64(time_viewed);
+          let /*let* Result bind*/ time_archived = opt_int64(time_archived);
+          fn int_or_0(__arg: Option<String>) -> i64 {
+            match __arg {
+            Some(text) => { rt_option_value(rt_int_of_string_opt(text), 0) }
+            None => { 0 }
+            }
+          }
           let fork =
             match (fork_session_id, fork_boundary_of_sql(fork_boundary)) {
-            Some(sessionID), Some(boundary_type, boundary_messageID) => { 
-                Some { crate::session::sessionID, boundary_type, boundary_messageID }
+            (Some(sessionID), Some((boundary_type, boundary_messageID))) => {
+                Some(crate::session::Fork { sessionID: sessionID, boundary_type: boundary_type, boundary_messageID: boundary_messageID })
             } /*close-arm*/
             _ => { None
             } /*close-arm*/
@@ -488,35 +436,29 @@ pub fn session_of_row(__arg: RtTodo) { // RT-TODO: signature types for session_o
               rt_string_length(project_id) >= 7
               && rt_string_sub(project_id, 0, 7) == "global:"
             { crate::project_id::resolve(directory)
-            } else { project_id
-    ;
+            } else { project_id };
           let session =
-            crate::session::create(parentID, fork)
-              /*projectID*/ project_id(agent, model)
-              /*cost*/ 
-                (match cost {
-                 Some(text) => { rt_option_value((rt_float_of_string_opt(text))) /*default*/ 0.
-                 } /*close-arm*/
-                 None => { 0.)
-                } /*close-arm*/
-                } /*close-match*/
-              /*tokens*/ 
-                {
-                  crate::session::input == int_or_0(tokens_input), output: int_or_0(tokens_output), reasoning: int_or_0(tokens_reasoning), cache_read: int_or_0(tokens_cache_read), cache_write: int_or_0(tokens_cache_write),
-                }
-              /*outcome*/ idle_outcome title
-              /*location*/ { crate::session::directory, workspaceID: workspace_id }
-              /*subpath*/ path(metadata, permissions, revert, time_created)
-              time_updated time_busy time_idle time_viewed time_archived id
-    ;
+            crate::session::create_new(parentID, fork,
+              /*projectID*/ project_id, agent, model,
+              /*cost*/ (match cost {
+                 Some(text) => { rt_option_value(rt_float_of_string_opt(text), 0.) }
+                 None => { 0. }
+                }),
+              /*tokens*/ crate::session::Tokens {
+                  input: int_or_0(tokens_input), output: int_or_0(tokens_output), reasoning: int_or_0(tokens_reasoning), cache_read: int_or_0(tokens_cache_read), cache_write: int_or_0(tokens_cache_write),
+                },
+              /*outcome*/ idle_outcome, title,
+              /*location*/ crate::session::Location { directory: directory, workspaceID: workspace_id },
+              /*subpath*/ path, metadata, permissions, revert, time_created,
+              time_updated, time_busy, time_idle, time_viewed, time_archived, id);
           Ok(session)
       } /*close-arm*/
-      _ => { Error((Decode_error "bad session row"))
+      _ => { Err(Decode_error("bad session row"))
     } /*close-arm*/
     } /*close-function*/
 }
 
-pub static session_columns = vec![
+pub static session_columns: &[&str] = &[
     "id", "project_id", "workspace_id", "parent_id", "fork_session_id",
     "fork_boundary", "slug", "directory", "path", "title", "version",
     "share_url", "summary_additions", "summary_deletions", "summary_files",
@@ -534,10 +476,10 @@ pub fn session_sets(location: RtTodo, session: crate::session::Session) { // RT-
             (loc.project_id, loc.directory, loc.workspace_id, loc.path)
         } /*close-arm*/
         None => { 
-            ( session.crate::session::projectID,
-              session.crate::session::location.directory,
-              session.crate::session::location.workspaceID,
-              session.crate::session::subpath )
+            ( session.projectID,
+              session.location.directory,
+              session.location.workspaceID,
+              session.subpath )
         } /*close-arm*/
         } /*close-match*/
     ;
@@ -545,7 +487,7 @@ pub fn session_sets(location: RtTodo, session: crate::session::Session) { // RT-
 //     not overwrite the row's project/directory (FK); a loaded
 //     session carries its real project and updates them. 
       let location_sets =
-        if location == None && session.crate::session::projectID == crate::session::global_project_id
+        if location == None && session.projectID == crate::session::global_project_id
         { Vec::new()
         } else {
           vec![
@@ -554,37 +496,35 @@ pub fn session_sets(location: RtTodo, session: crate::session::Session) { // RT-
             ("directory", sql_text(directory)),
             ("path", sql_text_opt(path)),
           ]
-    ;
-      location_sets
-      + /*@*/ vec![
-        ("parent_id", sql_text_opt session.crate::session::parentID),
+        };
+      { let mut __v = location_sets; __v.extend(vec![
+        ("parent_id", sql_text_opt(session.parentID)),
         ( "fork_session_id",
-          sql_text_opt
-            (rt_option_map((|f| f.crate::session::sessionID)) session.crate::session::fork) ),
-        ("fork_boundary", fork_boundary_to_sql session.crate::session::fork),
-        ("title", sql_text_opt session.crate::session::title),
-        ("metadata", metadata_to_sql session.crate::session::metadata),
-        ("cost", format!("%g") session.crate::session::cost),
-        ("tokens_input", sql_int session.crate::session::tokens.input),
-        ("tokens_output", sql_int session.crate::session::tokens.output),
-        ("tokens_reasoning", sql_int session.crate::session::tokens.reasoning),
-        ("tokens_cache_read", sql_int session.crate::session::tokens.cache_read),
-        ("tokens_cache_write", sql_int session.crate::session::tokens.cache_write),
-        ("revert", revert_to_sql session.crate::session::revert),
-        ("permission", json_to_sql session.crate::session::permissions),
-        ("agent", sql_text_opt session.crate::session::agent),
-        ("model", model_to_sql session.crate::session::model),
-        ("time_updated", sql_int64 session.crate::session::time_updated),
-        ("time_busy", opt_int64_sql session.crate::session::time_busy),
-        ("time_idle", opt_int64_sql session.crate::session::time_idle),
-        ("time_viewed", opt_int64_sql session.crate::session::time_viewed),
-        ("idle_outcome", sql_text_opt session.crate::session::outcome),
-        ("time_archived", opt_int64_sql session.crate::session::time_archived),
-      ]
+          sql_text_opt(rt_option_map((|f| f.sessionID), session.fork)) ),
+        ("fork_boundary", fork_boundary_to_sql(session.fork)),
+        ("title", sql_text_opt(session.title)),
+        ("metadata", metadata_to_sql(session.metadata)),
+        ("cost", format!("{}", session.cost)),
+        ("tokens_input", sql_int(session.tokens.input)),
+        ("tokens_output", sql_int(session.tokens.output)),
+        ("tokens_reasoning", sql_int(session.tokens.reasoning)),
+        ("tokens_cache_read", sql_int(session.tokens.cache_read)),
+        ("tokens_cache_write", sql_int(session.tokens.cache_write)),
+        ("revert", revert_to_sql(session.revert)),
+        ("permission", json_to_sql(session.permissions)),
+        ("agent", sql_text_opt(session.agent)),
+        ("model", model_to_sql(session.model)),
+        ("time_updated", sql_int64(session.time_updated)),
+        ("time_busy", opt_int64_sql(session.time_busy)),
+        ("time_idle", opt_int64_sql(session.time_idle)),
+        ("time_viewed", opt_int64_sql(session.time_viewed)),
+        ("idle_outcome", sql_text_opt(session.outcome)),
+        ("time_archived", opt_int64_sql(session.time_archived)),
+      ]); __v }
 }
 
 pub fn put_session(store: &mut SqliteStore, location: RtTodo, session: crate::session::Session) { // RT-TODO: signature types for put_session
-      let /*let* Result bind*/ present == exists(store, "session_v2") session.crate::session::id;
+      let /*let* Result bind*/ present = exists(store, "session_v2", session.id);
       if present {
         let extra =
           match location {
@@ -597,40 +537,35 @@ pub fn put_session(store: &mut SqliteStore, location: RtTodo, session: crate::se
     ;
         let script =
           "UPDATE session_v2 SET "
-          + /*^*/ rt_string_concat(", ")
-              (rt_list_map
-                 (|(name, value)| name + /*^*/ " = " + /*^*/ value)
-                 (session_sets(location, session) + /*@*/ extra))
-          + /*^*/ " WHERE id = " + /*^*/ sql_text session.crate::session::id + /*^*/ ";"
+          + /*^*/ rt_string_concat(", ",
+              rt_list_map((|(name, value)| name + /*^*/ " = " + /*^*/ value),
+                 { let mut __v = session_sets(location, session); __v.extend(extra); __v }))
+          + /*^*/ " WHERE id = " + /*^*/ sql_text(session.id) + /*^*/ ";"
     ;
-        let /*let* Result bind*/ _ == exec(store, script);
+        let /*let* Result bind*/ _ = exec(store, script);
         Ok(session)
       } else {
         match location {
         None => { 
-            Error
-              (Invalid
-                 "session_location is required to insert a new session row \
-              (project_id, directory, slug, version are NOT NULL)")
+            Err(Invalid("session_location is required to insert a new session row \
+              (project_id, directory, slug, version are NOT NULL)"))
         } /*close-arm*/
         Some(loc) => { 
             let sets =
-              session_sets /*location*/ loc session
-              + /*@*/ vec![
-                  ("id", sql_text session.crate::session::id),
+              { let mut __v = session_sets(loc, session); __v.extend(vec![
+                  ("id", sql_text(session.id)),
                   ("slug", sql_text(loc.slug)),
                   ("version", sql_text(loc.version)),
-                  ("time_created", sql_int64 session.crate::session::time_created),
-                ]
-    ;
+                  ("time_created", sql_int64(session.time_created)),
+                ]); __v };
             let script =
               "INSERT INTO session_v2 ("
-              + /*^*/ rt_string_concat(", ", (rt_list_map(fst, sets)))
+              + /*^*/ rt_string_concat(", ", rt_list_map(fst, sets))
               + /*^*/ ") VALUES ("
-              + /*^*/ rt_string_concat(", ", (rt_list_map(snd, sets)))
+              + /*^*/ rt_string_concat(", ", rt_list_map(snd, sets))
               + /*^*/ ");"
     ;
-            let /*let* Result bind*/ _ == exec(store, script);
+            let /*let* Result bind*/ _ = exec(store, script);
             Ok(session)
         } /*close-arm*/
         } /*close-match*/
@@ -664,7 +599,7 @@ pub fn put_session(store: &mut SqliteStore, location: RtTodo, session: crate::se
 //   recursing into them resurrected keys the rewrite deleted.
 //   Unknown names present in the new encoding are likewise
 //   authoritative (they rode in verbatim via base.extra). 
-pub static known_schema_keys = vec![
+pub static known_schema_keys: &[&str] = &[
     "id", "type", "metadata", "time", "created", "completed",
     "firstToken", "streamed", "ran", "text", "files", "agents",
     "skills", "agent", "model", "providerID", "variant",
@@ -683,41 +618,35 @@ pub static known_schema_keys = vec![
 
 // Known keys whose value is a free-form record/list the typed
 //   layer carries verbatim: the new value is authoritative. 
-pub static opaque_record_keys = vec![ "metadata", "input", "native", "data", "files", "agents", "skills" ]; // RT-TODO: lazy static init
+pub static opaque_record_keys: &[&str] = &[ "metadata", "input", "native", "data", "files", "agents", "skills" ]; // RT-TODO: lazy static init
 
 // Known keys holding a nested schema object/array (or evolving
 //   in place, like executed): a difference here does not by
 //   itself make an id-less array item a different item. 
-pub static container_schema_keys = vec![
+pub static container_schema_keys: &[&str] = &[
     "time", "state", "content", "error", "tokens", "cache", "model",
     "snapshot", "retry", "location", "previous", "source", "mention",
     "provider", "output", "executed", "messages",
   ]; // RT-TODO: lazy static init
 
-pub fn json_string_field(name: &str) { // RT-TODO: signature types for json_string_field
-     match __arg /*record*/ { /*function*/
-      crate::message::Message::Object(fields) => { (
+pub fn json_string_field(name: &str, __arg: RtTodo) { // RT-TODO: signature types for json_string_field
+     match __arg {
+      crate::message::Message::Object(fields) => {
           match rt_list_assoc_opt(name, fields) {
-          Some(crate::message::Message::String(value)) => { Some(value)
-          } /*close-arm*/
-          _ => { None)
-          } /*close-arm*/
-          } /*close-match*/
-      } /*close-arm*/
-      _ => { None
-     } /*close-arm*/
-     } /*close-function*/
+          Some(crate::message::Message::String(value)) => { Some(value) }
+          _ => { None }
+          }
+      }
+      _ => { None }
+     }
 }
 
 // Same slot, different entity: id or type both present and
 //   unequal. Nothing carries across. 
 pub fn identity_mismatch(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature types for identity_mismatch
-      rt_list_exists
-        (|name|
-          match
-            (json_string_field(name, old_json), json_string_field(name, new_json))
-          with
-          | Some(old_value), Some(new_value) -> old_value != new_value
-          | _ -> false)
-        vec![ "id", "type" ]
+      rt_list_exists((|name|
+          match (json_string_field(name, old_json), json_string_field(name, new_json)) {
+          (Some(old_value), Some(new_value)) => { old_value != new_value }
+          _ => { false }
+          }), vec![ "id", "type" ])
 }

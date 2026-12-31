@@ -8,35 +8,37 @@
    compaction checkpoint replays as the first input item; stream
    event sequences are chunk-size invariant. */
 
-pub struct Outcome {
-     reason : String; partial : Option<String> }
+pub type RtAny = String; // RT-TODO: placeholder type
+pub struct Outcome { pub reason: String, pub partial: Option<String>  }
     
-}
-pub fn field(name: _) {
+pub fn field(name: RtAny) {
     function
-  crate::json::Object fields => list::assoc_opt name fields
+  crate::json::Object(fields) => list::assoc_opt name fields
   _ => None
 
+
 }
-pub fn string_field(name: _, json: _) {
-  match field name json with Some (crate::json::String value) -> Some value | _ -> None
+pub fn string_field(name: RtAny, json: RtAny) {
+  match field name json { Some (crate::json::String(value)) -> Some(value) | _ -> None
 
 /* Google generateContent document: candidates[0] finishReason and
    the modality part (speech inlineData / transcription text). */
-}
-pub fn google_media_outcome(modality: _, body: _) {
+
+
+}}
+pub fn google_media_outcome(modality: RtAny, body: RtAny) {
   let mut candidate = 
     match field "candidates" body {
-    | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => Some first
+    | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => Some(first)
     _ => None
   let mut finish = 
     option::bind candidate (|candidate|
         string_field "finishReason" candidate)
   let mut parts = 
-    match option::bind candidate (field "content") {
-    Some content => (
+    Option<Match>::bind candidate (field "content") {
+    Some(content) => (
         match field "parts" content {
-        Some (crate::json::Array parts) => parts
+        Some (crate::json::Array(parts)) => parts
         _ => [])
     None => []
   let mut partial_text = 
@@ -47,9 +49,9 @@ pub fn google_media_outcome(modality: _, body: _) {
             option::bind (field "audioTranscription" part)
               (string_field "text"))
           parts
-    _ => Some ""
+    _ => Some("")
   match finish {
-  Some "MAX_TOKENS" => 
+  Some("MAX_TOKENS") => 
       Error { reason = "Incomplete"; partial = partial_text }
   Some ("SAFETY" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "SPII") => 
       Error { reason = "ContentFilter"; partial = None }
@@ -60,23 +62,25 @@ pub fn google_media_outcome(modality: _, body: _) {
 
 /* collect{Image,Speech,Transcription}Response without a finish
    event: typed incomplete stream, retryable. */
-}
-pub struct CollectError {
-     reason : String; problem : String; retryable : bool }
+
+
+}}}}}}
+pub struct CollectError { pub reason: String, pub problem: String, pub retryable: bool }
     
-}
-pub fn collect_media_response(events: _) {
-  if list::exists (|event| event = "finish") events { Ok events
+pub fn collect_media_response(events: RtAny) {
+  Vec<If>::exists (|event| event = "finish") events { Ok(events)
   } else {
     Error
       { reason = "Provider"; problem = "incomplete-stream"; retryable = true }
 
 /* collect{Image,Speech,Transcription}Response: the modality
    wording of the incomplete-stream failure. */
-}
-pub fn collect_response(modality: _, events: _) {
+
+
+}}
+pub fn collect_response(modality: RtAny, events: RtAny) {
   match collect_media_response events {
-  Ok events => Ok events
+  Ok(events) => Ok(events)
   Error error => 
       Error
         {
@@ -89,46 +93,54 @@ pub fn collect_response(modality: _, events: _) {
 /* Compaction over HTTP: the compact call is not streamed, its
    checkpoint output replays verbatim as the first input item of
    the next streamed call, and a tool result follows its call. */
-}
-pub fn compaction_checkpoint(body: _) {
+
+
+}}}
+pub fn compaction_checkpoint(body: RtAny) {
   match field "output" body {
-  | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => Some first
+  | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => Some(first)
   _ => None
 
-}
-pub fn replay_input(checkpoint: _, items: _) {
+
+
+}}
+pub fn replay_input(checkpoint: RtAny, items: RtAny) {
     checkpoint /*RT-TODO: cons ::*/ , items
 
+
 }
-pub fn tool_result_item(id: _, output: _) {
+pub fn tool_result_item(id: RtAny, output: RtAny) {
   crate::json::Object
     [
       ("type", crate::json::String "function_call_output");
-      ("call_id", crate::json::String id);
-      ("output", crate::json::String output);
+      ("call_id", crate::json::String(id));
+      ("output", crate::json::String(output));
     ]
 
 /* Stream-sequence equivalence: feeding the same SSE bytes in any
    chunking yields the same payload sequence. The framer buffers
    partial lines across chunks. */
+
 }
-pub fn chunk_bytes(bytes: _, size: _) {
+pub fn chunk_bytes(bytes: RtAny, size: RtAny) {
   let mut length = String::length Vec<u8>;
   let go = |offset, acc| {  };
     if offset >= length { list::rev acc
     } else {
       let mut take = min size (length - offset);
-      go (offset + take) (String::sub Vec<u8> offset take /*RT-TODO: cons ::*/ , acc)
+      go (offset + take) (String::sub Vec<u8> offset take /*RT-TODO: cons ::*/ , Acc)
   if size <= 0 { [ Vec<u8> ] } else { go 0 []
 
-}
-pub fn sse_payloads_of_chunks(chunks: _) {
+
+
+}}}
+pub fn sse_payloads_of_chunks(chunks: RtAny) {
   let mut buffer = buffer::create 256;
-  list::iter (buffer::add_string buffer) chunks;
+  list::iter (buffer::add_string buffer) chunks,
   match
     crate::stream::parse_all_result /*~*/include_done: true (buffer::contents buffer)
   { // RT-TODO: with
-  Ok payloads => payloads
+  Ok(payloads) => payloads
   Error _ => []
 
 /* collectImageResponse / collectTranscriptionResponse over the
@@ -139,16 +151,21 @@ pub fn sse_payloads_of_chunks(chunks: _) {
    Unknown event types are ignored; an error event fails with the
    route's stream-failed wording. */
 
-}
-pub fn sse_events(body: _) {
+
+
+}}
+pub fn sse_events(body: RtAny) {
   (match crate::stream::parse_all_result body {
-   Ok payloads => payloads
+   Ok(payloads) => payloads
    Error _ => [])
   /*RT-TODO: pipe |>*/ list::filter_map (|payload|
-         match crate::json::parse payload with Ok json -> Some json | Error _ -> None)
+         match crate::json::parse payload { Ok(json) -> Some(json) | Error _ -> None)
 
-}
-pub fn is_sse_body(body: _) {
+
+
+
+}}}
+pub fn is_sse_body(body: RtAny) {
   let starts = |prefix| {  };
     String::length body >= String::length prefix
     && String::sub body 0 (String::length prefix) = prefix
@@ -159,13 +176,14 @@ pub fn is_sse_body(body: _) {
     && (String::sub body i 6 = "\ndata:" || contains (i + 1))
   contains 0
 
+
 }
 pub struct ImageCollect {
-    pub images: (String * String) list; /* (b64, output_format) */,
-    pub usage: crate::json::t option,
-}
+    pub images: Vec<(String , String)>, /* (b64, output_format) */
+    pub usage: Option<crate::json::Json>,
 
-pub fn collect_image_events(route_name: _, events: _) {
+}
+pub fn collect_image_events(route_name: RtAny, events: RtAny) {
   let go = |images, usage| { match __arg { // RT-TODO: function };
     [] => 
         if images = [] {
@@ -180,45 +198,47 @@ pub fn collect_image_events(route_name: _, events: _) {
         match string_field "type" event {
         Some ("image_generation.completed" | "image_edit.completed") => (
             match string_field "b64_json" event {
-            Some b64 => 
+            Some(b64) => 
                 let mut format = 
                   option::value (string_field "output_format" event)
                     /*~*/default: "png"
-                go ((b64, format) /*RT-TODO: cons ::*/ , images)
+                go ((b64, Format) /*RT-TODO: cons ::*/ , Images)
                   (match field "usage" event {
-                   Some _ as usage => usage
+                   Some(_) as usage => usage
                    None => usage)
                   rest
             None => go images usage rest)
-        Some "error" => 
+        Some("error") => 
             let mut message = 
               match field "error" event {
-              Some error => string_field "message" error
+              Some(error) => string_field "message" error
               None => None
             Error
               {
                 reason = "Provider";
                 problem =
                   format! "%s stream failed: %s" route_name
-                    (option::value message /*~*/default: "unknown error");
+                    (option_::value message /*~*/default: "unknown error");
                 retryable = false;
               }
         _ => go images usage rest)
   go [] None events
 
-}
+
+
+}}}}}}}}
 pub struct TranscriptionCollect {
     pub text: String,
     pub language: Option<String>,
     pub duration: Option<f64>,
-    pub usage: crate::json::t option,
-}
+    pub usage: Option<crate::json::Json>,
 
-pub fn collect_transcription_events(route_name: _, events: _) {
+}
+pub fn collect_transcription_events(route_name: RtAny, events: RtAny) {
   let go = |transcript| { match __arg { // RT-TODO: function };
     [] => (
         match transcript {
-        Some transcript => Ok transcript
+        Some(transcript) => Ok(transcript)
         None => 
             Error
               {
@@ -229,39 +249,41 @@ pub fn collect_transcription_events(route_name: _, events: _) {
               })
     | event /*RT-TODO: cons ::*/ , rest => (
         match string_field "type" event {
-        Some "transcript.text.done" => 
+        Some("transcript.text.done") => 
             go
               (Some
                  {
                    text =
-                     option::value (string_field "text" event) /*~*/default: "";
+                     option::value (string_field "text" event) /*~*/default: "",
                    language =
                      option::map String::lowercase_ascii
                        (string_field "language" event);
                    duration =
                      (match field "durationSeconds" event {
-                      Some (crate::json::Number raw) => float_of_string_opt raw
+                      Some (crate::json::Number(raw)) => float_of_string_opt raw
                       _ => (
                           match field "duration" event {
-                          Some (crate::json::Number raw) => float_of_string_opt raw
+                          Some (crate::json::Number(raw)) => float_of_string_opt raw
                           _ => None));
                    usage = field "usage" event;
                  })
               rest
-        Some "error" => 
+        Some("error") => 
             let mut message = 
               match field "error" event {
-              Some error => string_field "message" error
+              Some(error) => string_field "message" error
               None => None
             Error
               {
                 reason = "Provider";
                 problem =
                   format! "%s stream failed: %s" route_name
-                    (option::value message /*~*/default: "unknown error");
+                    (option_::value message /*~*/default: "unknown error");
                 retryable = false;
               }
         _ => go transcript rest)
   go None events
 
-}
+
+
+}}}}}}}}

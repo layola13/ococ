@@ -8,7 +8,7 @@ pub type RtAny = String;
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
 pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: RtAny, stats: RtAny) -> RtAny {
       let in_range ms =
-        let ms = crate::int64::to_float ms ;
+        let ms = crate::i64::to_float ms ;
         ms < range.crate::stats_debug::to_ms
         && (match range.from_ms with None -> true | Some from -> ms >= from)
       ;
@@ -39,20 +39,20 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
              session at a time, without pinning it in the store */
           let session =
             rt_option_value
-              (crate::session_store::load_uncached store listed.crate::session::id)
+              ( crate_::session_store::load_uncached store listed.crate::session::id)
               default: listed
           ;
           rt_list_iter
             (fun message ->
-              if in_range (crate::message::time_created message) then
+              if in_range ( crate_::message::time_created message) then
                 match message with
-                | Message.User _ -> incr prompts
-                | Message.Assistant m ->
+                | crate::message::User _ -> incr prompts
+                | crate::message::Assistant m ->
                     incr steps;
                     let day =
                       let lt =
                         rt_unix_localtime
-                          (crate::int64::to_float m.base.time_created / 1000.)
+                          ( crate_::i64::to_float m.base.time_created / 1000.)
                       ;
                       format! "%04d-%02d-%02d" (lt.tm_year + 1900)
                         (lt.tm_mon + 1) lt.tm_mday
@@ -100,7 +100,7 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
                       };
                     rt_list_iter
                       (function
-                        | Message.Tool { name; state; _ } ->
+                        | crate::message::Tool { name; state; _ } ->
                             let usage =
                               rt_option_value (rt_hashtbl_find_opt tools name)
                                 default: 
@@ -115,19 +115,19 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
                             ;
                             let usage =
                               match state with
-                              | Message.Completed _ ->
+                              | crate::message::Completed _ ->
                                   {
                                     usage with
                                     calls = usage.calls + 1;
                                     succeeded = usage.succeeded + 1;
                                   }
-                              | Message.Error _ ->
+                              | crate::message::Error _ ->
                                   {
                                     usage with
                                     calls = usage.calls + 1;
                                     failed = usage.failed + 1;
                                   }
-                              | Message.Streaming _ | Message.Running _ ->
+                              | crate::message::Streaming _ | crate::message::Running _ ->
                                   {
                                     usage with
                                     calls = usage.calls + 1;
@@ -135,10 +135,10 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
                                   }
                             ;
                             rt_hashtbl_replace tools name usage
-                        | Message.Text _ | Message.Reasoning _ | Message.Compaction_part _ -> ())
+                        | crate::message::Text _ | crate::message::Reasoning _ | crate::message::Compaction_part _ -> ())
                       m.content
                 | _ -> ())
-            (crate::session::history session))
+            ( crate_::session::history session))
         sessions;
       let tool_list =
         rt_hashtbl_fold (fun _ usage acc -> usage :: acc) tools []
@@ -208,7 +208,7 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
         cost = *cost;
         tools =
           (match crate::stats_debug::requested_tool_mode options with
-           | Stats_debug.Mode_none -> Stats_debug.Tools_none
+           | crate::stats_debug::Mode_none -> crate::stats_debug::Tools_none
            | Mode_summary -> Tools_summary totals
            | Mode_detail -> Tools_detail (totals, tool_list));
         active_days = rt_list_length activity_list;
@@ -293,7 +293,7 @@ pub fn stats_command(args: RtAny) -> RtAny {
                                | None -> "")
                           ;
                           (match remote_data endpoint method_: "GET" path None with
-                           | Ok data -> Poly::Remote (crate::stats_debug::stats_of_json data)
+                           | Ok data -> Poly::Remote ( crate_::stats_debug::stats_of_json data)
                            | Error message -> Poly::Error message)
                     ;
                     match remote_stats with
@@ -318,7 +318,7 @@ pub fn stats_command(args: RtAny) -> RtAny {
                       rt_unix_isatty rt_unix_stdout && rt_sys_getenv_opt "NO_COLOR" = None
                     ;
                     print_endline
-                      (crate::stats_debug::stats_output stats options label: range.label
+                      ( crate_::stats_debug::stats_output stats options label: range.label
                          ~color ~width colorfgbg: (rt_sys_getenv_opt "COLORFGBG"));
                     rt_option_iter close_context ctx;
                     0))
@@ -417,7 +417,7 @@ pub fn service_get_command(args: RtAny) -> RtAny {
               | key :: name :: _ -> (Some key, Some name)
             ;
             match
-              crate::service::service_get (crate::platform::paths::current ()) ?key ?name ()
+              crate::service::service_get ( crate_::platform::paths::current ()) ?key ?name ()
             with
             | Ok output ->
                 print_endline output;
@@ -450,7 +450,7 @@ pub fn service_set_command(args: RtAny) -> RtAny {
                   match rest with [] -> None | v :: _ -> Some v
                 ;
                 match
-                  crate::service::service_set (crate::platform::paths::current ())
+                  crate::service::service_set ( crate_::platform::paths::current ())
                     stop_service: (fun () -> crate::service::stop ()) ~key ~value
                     ?nested_value ()
                 with
@@ -479,7 +479,7 @@ pub fn service_unset_command(args: RtAny) -> RtAny {
             | key :: rest -> (
                 let name = match rest with [] -> None | n :: _ -> Some n ;
                 match
-                  crate::service::service_unset (crate::platform::paths::current ())
+                  crate::service::service_unset ( crate_::platform::paths::current ())
                     stop_service: (fun () -> crate::service::stop ()) ~key ?name ()
                 with
                 | Ok () -> 0
@@ -498,20 +498,20 @@ pub fn service_command(args: RtAny) -> RtAny {
               service_simple_command "start" "Start the background server"
                 (fun () ->
                   service_result
-                    (crate::service::start ~version
+                    ( crate_::service::start ~version
                        command: (service_command_line ()) ())) );
             ( "restart",
               service_simple_help "Restart the background server" "restart",
               service_simple_command "restart" "Restart the background server"
                 (fun () ->
                   service_result
-                    (crate::service::restart ~version
+                    ( crate_::service::restart ~version
                        command: (service_command_line ()) ())) );
             ( "status",
               service_simple_help "Show background server status" "status",
               service_simple_command "status" "Show background server status"
                 (fun () ->
-                  print_endline (crate::service::status ());
+                  print_endline ( crate_::service::status ());
                   0) );
             ( "stop",
               service_simple_help "Stop the background server" "stop",
@@ -535,7 +535,7 @@ pub fn service_command(args: RtAny) -> RtAny {
    the Config_watch.plan targets, debounce, and on an input change
    reload entries, reapply observers (Config_wire.reload) and
    publish config.updated. Polling stands in for the native
-   watcher; plan/inputs semantics are the original's. */
+   watcher; plan/inputs semantics are the originalRtAny. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
 pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
       /* Config hot reload (config.ts reload + provider.reload):
@@ -554,12 +554,12 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
         ;
         /* A malformed/rejected document keeps the previous
            config/catalog live (fail-closed): writing bad JSON must
-           not empty the model list or crash the session; fixing
+           not empty the Vec<model> or crash the session; fixing
            the file reloads cleanly on the next watcher tick. */
         (match
            rt_list_find_opt
              (fun (item : crate::config_load::sourced_diagnostic) ->
-               item.diagnostic.crate::config::kind = Config.Invalid
+               item.diagnostic.crate::config::kind = crate::config::Invalid
                && item.diagnostic.crate::config::path = [ "$" ])
              loaded.crate::config_load::diagnostics
          with
@@ -611,8 +611,8 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
            ;
            let agents =
              crate::agent::apply_documents home: paths.home
-               (crate::agent::registry_of
-                  (crate::agent::builtins home: paths.home
+               ( crate_::agent::registry_of
+                  ( crate_::agent::builtins home: paths.home
                      full_codemode: (flag_of ctx "full_codemode") ()))
                (agent_documents entries)
            ;
@@ -635,7 +635,7 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
              rt_list_iter
                (fun type_ ->
                  crate::server_events::publish producer ~type_
-                   data: (Json.Object []))
+                   data: (crate::json::Object []))
                [ "config.updated"; "provider.updated"; "model.updated" ]
          | None -> ());
         (match *config_reloaded_hook with
@@ -648,8 +648,8 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
                 (rt_option_value ctx.config.crate::config::providers default: [])));
         Ok ()
       with e ->
-        crate::debug_log::logf "config reload failed: %s" (crate::printexc::to_string e);
-        Error (crate::printexc::to_string e)
+        crate::debug_log::logf "config reload failed: %s" ( crate_::printexc::to_string e);
+        Error ( crate_::printexc::to_string e)
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
@@ -661,7 +661,7 @@ pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny
         (rt_thread_create
            (fun () ->
              let sources = ref (discover_sources paths directory) ;
-             let snapshot = ref (crate::config_watch::snapshot *sources) ;
+             let snapshot = ref (crate_::config_watch::snapshot, sources) ;
              crate::debug_log::logf "config watcher: started directory=%s files=%d"
                directory (rt_list_length *snapshot);
              while true do
@@ -683,15 +683,15 @@ pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny
                   }
                 with e ->
                   crate::debug_log::logf "config watcher: poll failed: %s"
-                    (crate::printexc::to_string e))
+                    ( crate_::printexc::to_string e))
              done)
            ())
 }
 
 // RT-TODO: pattern binding
-let () =
-  config_watcher_hook = Some start_config_watcher;
-  config_reload_hook = Some reload_config_now
+// RT-TODO init: let () =
+// RT-TODO init:   config_watcher_hook = Some start_config_watcher;
+// RT-TODO init:   config_reload_hook = Some reload_config_now
 
 
 /* Set when serve stops via SIGINT/SIGTERM: the original turns

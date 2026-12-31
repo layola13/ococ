@@ -26,35 +26,40 @@ use super::*;
 
 // OCaml top-level let () = ... (module init / entry point)
 pub fn main() {
-    (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Sys::set_signal Sys::sigpipe Sys::Signal_ignore { Invalid_argument _ => ());
-      // Windows CRT text mode translates \n -> \r\n on pipes,
-    //     corrupting HTTP heads (\r\r\n) and binary bodies.
-      (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( set_binary_mode_in stdin true { _ => ());
-      (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( set_binary_mode_out stdout true { _ => ());
-      (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( set_binary_mode_out stderr true { _ => ());
-      /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-        match Array::to_list Sys::argv {
-         [ _ ] => run_host ()
-        , [ _, "--curl-compat" ] => run_one_shot ()
-        , [ _, "--ws" ] => run_ws ()
-        , [ _, ("--help" , "-h") ] =>
-            print_string
-              "sqrequest — standalone Bun-fetch replacement\n\
-           usage: sqrequest             resident host mode (frames \
-           on stdin/stdout)\n\
-           \       sqrequest --curl-compat  one-shot meta+body on \
-           stdin, curl -i shape on stdout\n"
-        , _ =>
-            prerr_string "sqrequest: unknown arguments\n";
-            std::process::exit 2
-      { e =>
-        prerr_string (error_message_of e);
-        prerr_newline ();
-        std::process::exit 1
+    // OCaml: Sys.set_signal Sys.sigpipe Signal_ignore,
+    // Invalid_argument ignored. No std equivalent; RT-STUB
+    // would panic on every start, so this is a loud marker
+    // only (RT-TODO: SIGPIPE ignore).
+    // Windows CRT text mode translates \n -> \r\n on pipes,
+    // corrupting HTTP heads (\r\r\n) and binary bodies.
+    // OCaml set_binary_mode_in/out stdin/stdout/stderr true,
+    // errors ignored; no std equivalent (RT-TODO).
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let argv: Vec<String> = std::env::args().collect();
+        match argv.len() {
+            1 => run_host(),
+            2 if argv[1] == "--curl-compat" => run_one_shot(),
+            2 if argv[1] == "--ws" => run_ws(),
+            2 if argv[1] == "--help" || argv[1] == "-h" => {
+                print!(
+                    "sqrequest \u{2014} standalone Bun-fetch replacement\nusage: sqrequest             resident host mode (frames on stdin/stdout)\n       sqrequest --curl-compat  one-shot meta+body on stdin, curl -i shape on stdout\n"
+                );
+            }
+            _ => {
+                eprint!("sqrequest: unknown arguments\n");
+                std::process::exit(2);
+            }
+        }
+    }));
+    if let Err(payload) = result {
+        let message = match payload.downcast_ref::<String>() {
+            Some(message) => message.clone(),
+            None => match payload.downcast_ref::<&str>() {
+                Some(message) => message.to_string(),
+                None => "sqrequest: panicked".to_string(),
+            },
+        };
+        eprintln!("{}", error_message_of(&message));
+        std::process::exit(1);
     }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
 }

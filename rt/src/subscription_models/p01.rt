@@ -7,65 +7,64 @@
    - google-ai-plan.ts (fixed release models over the google catalog)
    - gitlab.ts (workflow models transform; the SDK owns discovery)
    Pure decoders/transforms; HTTP wiring lives in cli.ml. */
-pub fn field(name: _, json: _) {
+pub fn field<T0, T1>(name: T0, json: T1) {
 crate::json::find name json
 }
-pub fn fstring(name: _, json: _) {
+pub fn fstring<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_string
 }
-pub fn fbool(name: _, json: _) {
+pub fn fbool<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_bool
 }
-pub fn ffloat(name: _, json: _) {
+pub fn ffloat<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_float
 }
-pub fn farray(name: _, json: _) {
+pub fn farray<T0, T1>(name: T0, json: T1) {
 match field name json { /* RT-TODO: match arms/close */ Some (crate::json::Array items) => items | _ => Vec::new()
-}
-pub fn merge_settings(existing: _, fields: _) {
+}}
+pub fn merge_settings<T0, T1>(existing: T0, fields: T1) {
 let base = match existing { /* RT-TODO: match arms/close */ Some (crate::json::Object f) => f | _ => Vec::new();
   crate::json::Object
-    (list_filter (|(k, _)| not (list_mem_assoc k fields)) base + fields)
+    (list_filter (|(k, _)| !(list_mem_assoc k fields)) base + fields)
 
 /* ---------- Copilot ---------- */
 }
 module Copilot = struct
-  let api_version = "2026-08-01"
-  let user_api_version = "2025-04-01"
-  let standard_tiers = [ "efficiency"; "balance"; "intelligence" ]
-  let auto_id = "auto"
-
+  pub const api_version: &str = "2026-08-01";
+  pub const user_api_version: &str = "2025-04-01";
+  let standard_tiers = [ "efficiency", "balance", "intelligence" ]
+  pub const auto_id: &str = "auto";
   type remote = {
-    id : string;
-    name : string;
-    version : string;
+    id : String;
+    name : String;
+    version : String;
     picker : bool;
     fallback : bool;
     auto : bool;
-    auto_discount : float option;
-    endpoints : string list;
-    family : string;
-    context : int option;
-    prompt : int;
-    output : int;
+    auto_discount : Option<f64>;
+    endpoints : Vec<String>;
+    family : String;
+    context : Option<i64>;
+    prompt : i64;
+    output : i64;
     tools : bool;
     vision : bool;
-    media : string list;
-    efforts : string list;
+    media : Vec<String>;
+    efforts : Vec<String>;
     adaptive : bool;
-    max_budget : int option;
-    price_input : float;
-    price_output : float;
-    price_cache : float;
-  }
+    max_budget : Option<i64>;
+    price_input : f64;
+    price_output : f64;
+    price_cache : f64;
+}
 
-  let decode_remote json =
+  let decode_remote = |json|
     let caps = field "capabilities" json;
     let limits = option_bind caps (field "limits");
     let supports = option_bind caps (field "supports");
     let policy_disabled =
       match option_bind (field "policy" json) (fstring "state") { /* RT-TODO: match arms/close */
-      Some "disabled" => true
+      Some("disabled") => true,
       _ => false;
     match
       ( fbool "model_picker_enabled" json,
@@ -77,17 +76,17 @@ module Copilot = struct
         option_bind limits (ffloat "max_prompt_tokens"),
         option_bind supports (fbool "tool_calls") )
     with
-    Some picker, Some id, Some name, Some version, Some family, Some output,
-      Some prompt, Some tools
-      when not policy_disabled =>         let billing = field "billing" json;
+    Some(picker), Some(id), Some(name), Some(version), Some(family), Some(output),
+      Some(prompt), Some(tools)
+      if !policy_disabled =>         let billing = field "billing" json;
         let prices = option_bind billing (field "token_prices");
         let default = option_bind prices (field "default");
         let batch =
-          option_bind prices (ffloat "batch_size")  /* RT-TODO: pipe */  option_value ~default:0.;
+          option_bind prices (ffloat "batch_size")  /* RT-TODO: pipe */  option_value 0.;
         let per_million = if batch > 0. { 10_000. / batch } else { 0.;
-        let price name =
-          option_bind default (ffloat name)  /* RT-TODO: pipe */  option_value ~default:0.
-          > |v| v * per_million;
+        let price = |name|
+          option_bind default (ffloat name)  /* RT-TODO: pipe */  option_value 0.
+          |v| v * per_million;
         let vision_limits = option_bind limits (field "vision");
         Some
           {
@@ -95,12 +94,12 @@ module Copilot = struct
             name;
             version;
             picker;
-            fallback = fbool "is_chat_fallback" json = Some true;
-            auto = fbool "auto" json = Some true;
+            fallback = fbool "is_chat_fallback" json = Some(true);
+            auto = fbool "auto" json = Some(true);
             auto_discount = option_bind billing (ffloat "auto_discount");
             endpoints =
               farray "supported_endpoints" json
-              > list_filter_map crate::json::as_string;
+              list_filter_map crate::json::as_string;
             family;
             context =
               option_map int_of_float
@@ -108,18 +107,18 @@ module Copilot = struct
             prompt = int_of_float prompt;
             output = int_of_float output;
             tools;
-            vision = option_bind supports (fbool "vision") = Some true;
+            vision = option_bind supports (fbool "vision") = Some(true);
             media =
               (match vision_limits { /* RT-TODO: match arms/close */
-               Some v =>                    farray "supported_media_types" v
-                   > list_filter_map crate::json::as_string
+               Some(v) =>                    farray "supported_media_types" v
+                   list_filter_map crate::json::as_string
                None => Vec::new());
             efforts =
               (match supports { /* RT-TODO: match arms/close */
-               Some s =>                    farray "reasoning_effort" s  /* RT-TODO: pipe */  list_filter_map crate::json::as_string
+               Some(s) =>                    farray "reasoning_effort" s  /* RT-TODO: pipe */  list_filter_map crate::json::as_string,
                None => Vec::new());
             adaptive =
-              option_bind supports (fbool "adaptive_thinking") = Some true;
+              option_bind supports (fbool "adaptive_thinking") = Some(true);
             max_budget =
               option_map int_of_float
                 (option_bind supports (ffloat "max_thinking_budget"));
@@ -127,77 +126,77 @@ module Copilot = struct
             price_output = price "output_price";
             price_cache =
               (match option_bind default (ffloat "cache_read_price") { /* RT-TODO: match arms/close */
-               Some _ => price "cache_read_price"
+               Some(_) => price "cache_read_price",
                None => price "cache_price");
-          }
+}
     _ => None
 
-  let decode_models json = farray "data" json  /* RT-TODO: pipe */  list_filter_map decode_remote
+  let decode_models = |json| farray "data" json  /* RT-TODO: pipe */  list_filter_map decode_remote
 
-  let decode_tiers json =
+  let decode_tiers = |json|
     match field "auto" json { /* RT-TODO: match arms/close */
-    None => Vec::new()
-    Some auto =>         farray "tiers" auto
-        > list_filter_map (|tier|                match (fstring "id" tier, fstring "type" tier) { /* RT-TODO: match arms/close */
-               Some id, Some "auto"
+    None => Vec::new(),
+    Some(auto) =>         farray "tiers" auto
+        list_filter_map (|tier|                match (fstring "id" tier, fstring "type" tier) { /* RT-TODO: match arms/close */
+               Some(id), Some("auto")
                  when option_bind (field "status" tier) (fbool "enabled")
-                      = Some true =>                    Some id
+                      = Some(true) =>                    Some(id),
                _ => None)
 
   type endpoint = Messages | Responses | Chat
 
-  let fallback_endpoint id =
+  let fallback_endpoint = |id|
     let gpt_major =
-      if string_length id > 4 && string_sub id 0 4 = "gpt-" {
+      if string_length id > 4 && string_sub id 0 4 == "gpt-" {
         let rest = string_sub id 4 (string_length id - 4);
-        let mut digits = 0;
+        let mut = |digits| 0;
         while
           digits < string_length rest
-          && rest.[digits] >= '0' && rest.[digits] <= '9'
-        do
+          && rest[digits] >= '0' && rest[digits] <= '9'
+        {
           digits += 1
         };
-        if digits = 0 { None
-        } else { int_of_string_opt (string_sub rest 0 digits)
-      } else { None;
+        if digits == 0 { None
+        } else { int_of_string_opt (string_sub rest 0 digits }
+      else { None;
     match gpt_major { /* RT-TODO: match arms/close */
-    Some major
+    Some(major)
       when major >= 5
            && not
-                (string_length id >= 10 && string_sub id 0 10 = "gpt-5-mini") =>         Responses
+                (string_length id >= 10 && string_sub id 0 10 = "gpt-5-mini") =>         Responses,
     _ =>         if
           (string_length id >= 5 && string_sub id 0 5 = "grok-")
           || (string_length id >= 9 && string_sub id 0 9 = "mai-code-")
-        then Responses
-        } else { Chat
+        { Responses }
+        else { Chat
 
-  let endpoint_of remote =
+  let endpoint_of = |remote|
     if list_mem "/v1/messages" remote.endpoints { Messages
-    } } else { if list_mem "/responses" remote.endpoints { Responses
-    } } else { if list_mem "/chat/completions" remote.endpoints { Chat
+    } else { if list_mem "/responses" remote.endpoints { Responses
+    } else { if list_mem "/chat/completions" remote.endpoints { Chat
     } else { fallback_endpoint remote.id
 
-  let route endpoint root =
+  let route = |endpoint, root|
     match endpoint { /* RT-TODO: match arms/close */
-    Messages => ("@opencode/ai/providers/anthropic", root + "/v1")
-    Responses =>         ("@opencode/ai/providers/openai-compatible-responses", root)
+    Messages => ("@opencode/ai/providers/anthropic", root + "/v1"),
+    Responses =>         ("@opencode/ai/providers/openai-compatible-responses", root),
     Chat => ("@opencode/ai/providers/openai-compatible", root)
 
   let variants remote endpoint : crate::models_catalog::variant list =
-    let make id settings =
-      { crate::models_catalog::id; settings: Some settings; headers: None; body: None };
+    let make = |id, settings|
+      { crate::models_catalog::id, settings: Some(settings), headers: None, body: None };
     if endpoint != Messages && remote.efforts != Vec::new() {
       list_map
         (|effort|           make effort
             (crate::json::Object
                [
-                 ("reasoningEffort", crate::json::String effort);
-                 ("reasoningSummary", crate::json::String "auto");
+                 ("reasoningEffort", crate::json::String effort),
+                 ("reasoningSummary", crate::json::String "auto"),
                  ( "include",
-                   crate::json::Array [ crate::json::String "reasoning.encrypted_content" ] );
+                   crate::json::Array [ crate::json::String "reasoning.encrypted_content" ] ),
                ]))
         remote.efforts
-    } } else { if remote.efforts != Vec::new() && remote.adaptive {
+    } else { if remote.efforts != Vec::new() && remote.adaptive {
       list_map
         (|effort|           make effort
             (crate::json::Object
@@ -205,30 +204,30 @@ module Copilot = struct
                  ( "thinking",
                    crate::json::Object
                      [
-                       ("type", crate::json::String "adaptive");
-                       ("display", crate::json::String "summarized");
-                     ] );
-                 ("effort", crate::json::String effort);
+                       ("type", crate::json::String "adaptive"),
+                       ("display", crate::json::String "summarized"),
+                     ] ),
+                 ("effort", crate::json::String effort),
                ]))
         remote.efforts
     } else {
       match remote.max_budget { /* RT-TODO: match arms/close */
-      None => Vec::new()
-      Some max =>           let budget tokens =
-            if endpoint = Messages {
+      None => Vec::new(),
+      Some(max) =>           let budget = |tokens|
+            if endpoint == Messages {
               crate::json::Object
                 [
                   ( "thinking",
                     crate::json::Object
                       [
-                        ("type", crate::json::String "enabled");
-                        ("budgetTokens", crate::json::Number (string_of_int tokens));
-                      ] );
+                        ("type", crate::json::String "enabled"),
+                        ("budgetTokens", crate::json::Number (string_of_int tokens)),
+                      ] ),
                 ]
             } else { crate::json::Object Vec::new();
-          [ make "max" (budget (max - 1)); make "high" (budget (max / 2)) ]
+          [ make "max" (budget (max - 1)), make "high" (budget (max / 2)) ]
 
-  let build ~root ~id remote previous =
+  let build = |root, id, remote, previous|
     let endpoint = endpoint_of remote;
     let package, base_url = route endpoint root;
     let image =
@@ -245,13 +244,13 @@ module Copilot = struct
       crate::models_catalog::model_id = remote.id;
       family =
         (match previous { /* RT-TODO: match arms/close */
-         Some (p : crate::models_catalog::model_info) => p.family
-         None => Some remote.family);
+         Some (p : crate::models_catalog::model_info) => p.family,
+         None => Some(remote).family);
       name =
         (match previous { /* RT-TODO: match arms/close */
-         Some p => p.name
+         Some(p) => p.name,
          None => remote.name);
-      package = Some package;
+      package = Some(package);
       settings =
         Some
           (merge_settings
@@ -264,44 +263,44 @@ module Copilot = struct
           base.capabilities with
           tools = remote.tools;
           input =
-            "text"  /* RT-TODO: cons */ +  (if image { [ "image" ] } else { Vec::new())
+            "text"  /* RT-TODO: cons */ +  (if image { [ "image" ] } else { Vec::new() }
             + (if pdf { [ "pdf" ] } else { Vec::new());
           output = [ "text" ];
         };
       variants = variants remote endpoint;
       released =
         (match previous { /* RT-TODO: match arms/close */
-         Some p when p.released != 0. => p.released
+         Some(p) if p.released != 0. => p.released,
          _ => 0.);
       cost =
         [
           {
-            crate::models_catalog::tier_size = None;
-            input = remote.price_input;
-            output = remote.price_output;
-            cache_read = remote.price_cache;
-            cache_write = 0.;
-          };
+            crate::models_catalog::tier_size = None,
+            input = remote.price_input,
+            output = remote.price_output,
+            cache_read = remote.price_cache,
+            cache_write = 0.,
+          },
         ];
       enabled = remote.picker;
-      limit_context = option_value remote.context ~default:remote.prompt;
-      limit_input = Some remote.prompt;
+      limit_context = option_value remote.context remote.prompt;
+      limit_input = Some(remote).prompt;
       limit_output = remote.output;
-    }
+}
 
-  let auto_model ~root remotes tiers =
+  let auto_model = |root, remotes, tiers|
     let pool =
       list_filter (|r| r.auto || r.auto_discount != None) remotes;
     match pool { /* RT-TODO: match arms/close */
-    Vec::new() => None
+    Vec::new() => None,
     _ =>         let package, base_url = route Chat root;
-        let min_of f = list_fold_left (|acc r| min acc (f r)) max_int pool;
+        let min_of = |f| list_fold_left (|acc r| min acc (f r)) max_int pool;
         let base = crate::models_catalog::empty_model "github-copilot" auto_id;
         Some
           {
             base with
             crate::models_catalog::name = "Auto";
-            package = Some package;
+            package = Some(package);
             settings =
               Some (crate::json::Object [ ("baseURL", crate::json::String base_url) ]);
             variants =
@@ -317,46 +316,46 @@ module Copilot = struct
               {
                 base.capabilities with
                 tools = true;
-                input = [ "text"; "image" ];
+                input = [ "text", "image" ];
                 output = [ "text" ];
               };
             limit_context =
-              min_of (|r| option_value r.context ~default:r.prompt);
+              min_of (|r| option_value r.context r.prompt);
             limit_input = Some (min_of (|r| r.prompt));
             limit_output = min_of (|r| r.output);
-          }
+}
 
   /* derive: catalog aliases survive only when their modelID is live. */
-  let derive ~root remotes existing tiers =
-    let by_id id = list_find_opt (|r| r.id = id) remotes;
+  let derive = |root, remotes, existing, tiers|
+    let by_id = |id| list_find_opt (|r| r.id = id) remotes;
     let kept =
       existing
-      > list_filter_map (|(model : crate::models_catalog::model_info)|              match by_id model.model_id { /* RT-TODO: match arms/close */
-             None => None
-             Some remote => Some (build ~root ~id:model.id remote (Some model)));
+      list_filter_map (|(model : crate::models_catalog::model_info)|              match by_id model.model_id { /* RT-TODO: match arms/close */
+             None => None,
+             Some(remote) => Some (build root model.id remote (Some(model))));
     let added =
       remotes
-      > list_filter (|r|              not
+      list_filter (|r|              not
                (list_exists
                   (|(m : crate::models_catalog::model_info)| m.id = r.id)
                   kept))
-      > list_map (|r| build ~root ~id:r.id r None);
+      list_map (|r| build root r.id r None);
     kept + added
-    + (match auto_model ~root remotes tiers { /* RT-TODO: match arms/close */
-       Some auto => [ auto ]
+    + (match auto_model root remotes tiers { /* RT-TODO: match arms/close */
+       Some(auto) => [ auto ],
        None => Vec::new())
 
   /* Without a live list, route catalog models by package. */
-  let route_catalog ~root (model : crate::models_catalog::model_info) =
+  let route_catalog root (model : crate::models_catalog::model_info) =
     let endpoint =
       match model.package { /* RT-TODO: match arms/close */
-      Some "@opencode/ai/providers/anthropic" => Messages
-      Some "@opencode/ai/providers/openai" => Responses
+      Some("@opencode/ai/providers/anthropic") => Messages,
+      Some("@opencode/ai/providers/openai") => Responses,
       _ => fallback_endpoint model.model_id;
     let package, base_url = route endpoint root;
     {
       model with
-      crate::models_catalog::package = Some package;
+      crate::models_catalog::package = Some(package);
       settings =
         Some (merge_settings model.settings [ ("baseURL", crate::json::String base_url) ]);
       capabilities =
@@ -365,24 +364,25 @@ module Copilot = struct
              model.capabilities with
              input =
                list_filter (|i| i != "pdf") model.capabilities.input;
-           }
-         } else { model.capabilities);
-      enabled = if model.id = "gpt-5-chat-latest" { false } else { model.enabled;
-    }
 }
+         else { model.capabilities);
+      enabled = if model.id = "gpt-5-chat-latest" { false } else { model.enabled;
+}}
 
 /* ---------- DigitalOcean routers ---------- */
-pub fn digitalocean_models(json: _) {
+}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}
+pub fn digitalocean_models<T0>(json: T0) {
 farray "model_routers" json
-  > list_filter_map (fstring "name")
-  > list_filter (|name| name != "")
-  > list_sort string_compare
-  > list_map (|name|          let base =
+  list_filter_map (fstring "name")
+  list_filter (|name| name != "")
+  list_sort string_compare
+  list_map (|name|          let base =
            crate::models_catalog::empty_model "digitalocean" ("router:" + name);
          {
            base with
            crate::models_catalog::name;
-           family = Some "digitalocean-inference-routers";
+           family = Some("digitalocean-inference-routers");
            capabilities =
              {
                base.capabilities with
@@ -398,45 +398,45 @@ farray "model_routers" json
 }
 module Litellm = struct
   type discovered = {
-    id : string;
+    id : String;
     listed : bool;
     claude : bool;
-    context : int option;
-    output : int option;
+    context : Option<i64>;
+    output : Option<i64>;
     tools : bool;
     vision : bool;
     pdf : bool;
     reasoning : bool;
-    cost : crate::models_catalog::cost option;
-  }
+    cost : Option<crate::models_catalog::cost>;
+}
 
   let chat_mode = match _arg { /* RT-TODO: function arms/close */
-    None => true
-    Some mode => mode = "chat" || mode = "responses"
+    None => true,
+    Some(mode) => mode = "chat" || mode = "responses"
 
-  let least values =
+  let least = |values|
     list_fold_left
       (|acc| match _arg { /* RT-TODO: function arms/close */
-        Some v => (
-            match acc { /* RT-TODO: match arms/close */ None => Some v | Some a => Some (min a v))
+        Some(v) => (
+            match acc { /* RT-TODO: match arms/close */ None => Some(v) | Some(a) => Some (min a v)),
         None => acc)
       None values
 
-  let price per_token = per_token * 1_000_000.
+  let price = |per_token| per_token * 1_000_000.
 
-  let group ~listed deployments =
+  let group = |listed, deployments|
     let names =
       deployments
-      > list_filter_map (fstring "model_name")
-      > list_filter (|n| n != "")
-      > list_sort_uniq string_compare;
+      list_filter_map (fstring "model_name")
+      list_filter (|n| n != "")
+      list_sort_uniq string_compare;
     names
-    > list_filter_map (|id|            let items =
-             list_filter (|d| fstring "model_name" d = Some id) deployments;
+    list_filter_map (|id|            let items =
+             list_filter (|d| fstring "model_name" d = Some(id)) deployments;
            let infos =
              list_map
                (|d|                  match field "model_info" d { /* RT-TODO: match arms/close */
-                 Some (crate::json::Object _ as info) => info
+                 Some (crate::json::Object _ as info) => info,
                  _ => crate::json::Object Vec::new())
                items;
            if
@@ -444,11 +444,11 @@ module Litellm = struct
                (list_for_all
                   (|info| chat_mode (fstring "mode" info))
                   infos)
-           then None
-           } else {
-             let all name =
-               list_for_all (|info| fbool name info = Some true) infos;
-             let count name =
+           { None }
+           else {
+             let all = |name|
+               list_for_all (|info| fbool name info = Some(true)) infos;
+             let count = |name|
                least
                  (list_map
                     (|info|                       option_map int_of_float (ffloat name info))
@@ -459,9 +459,9 @@ module Litellm = struct
                  (ffloat "input_cost_per_token" first,
                   ffloat "output_cost_per_token" first)
                with
-               Some input, Some output =>                    let cache name =
+               Some(input), Some(output) =>                    let cache = |name|
                      price
-                       (option_value (ffloat name first) ~default:input);
+                       (option_value (ffloat name first) input);
                    Some
                      {
                        crate::models_catalog::tier_size = None;
@@ -469,12 +469,12 @@ module Litellm = struct
                        output = price output;
                        cache_read = cache "cache_read_input_token_cost";
                        cache_write = cache "cache_creation_input_token_cost";
-                     }
+}
                _ => None;
              let litellm_model =
                match items { /* RT-TODO: match arms/close */
                item  /* RT-TODO: cons */ +  _ =>                    option_bind (field "litellm_params" item) (fstring "model")
-                   > option_value ~default:id
+                   option_value id
                Vec::new() => id;
              Some
                {
@@ -495,28 +495,28 @@ module Litellm = struct
                  cost;
                })
 
-  let decode_info json = group ~listed:false (farray "data" json)
+  let decode_info = |json| group false (farray "data" json)
 
-  let decode_listed json =
+  let decode_listed = |json|
     farray "data" json
-    > list_filter_map (|item|            match fstring "id" item { /* RT-TODO: match arms/close */
-           Some id when id != "" =>                Some
+    list_filter_map (|item|            match fstring "id" item { /* RT-TODO: match arms/close */
+           Some(id) if id != "" =>                Some
                  (crate::json::Object
                     [
-                      ("model_name", crate::json::String id);
+                      ("model_name", crate::json::String id),
                       ( "model_info",
                         crate::json::Object
                           (list_filter_map
                              (|name|                                option_map
                                  (|v| (name, v))
                                  (field name item))
-                             [ "mode"; "max_input_tokens"; "max_output_tokens" ])
-                      );
+                             [ "mode", "max_input_tokens", "max_output_tokens" ])
+                      ),
                     ])
            _ => None)
-    > group ~listed:true
+    group true
 
-  let apply ~configured (existing : crate::models_catalog::model_info list) discovered =
+  let apply configured (existing : Vec<crate::models_catalog::model_info>) discovered =
     list_map
       (|item|         let base =
           match
@@ -524,27 +524,27 @@ module Litellm = struct
               (|(m : crate::models_catalog::model_info)| m.id = item.id)
               existing
           with
-          Some model => model
+          Some(model) => model,
           None => crate::models_catalog::empty_model "litellm" item.id;
         {
           base with
           crate::models_catalog::model_id = item.id;
           name = item.id;
           capabilities =
-            (if (not item.listed) || not (list_mem item.id configured) {
+            (if (!item.listed) || !(list_mem item.id configured) {
                {
                  base.capabilities with
                  tools = item.tools;
                  input =
-                   "text"  /* RT-TODO: cons */ +  (if item.vision { [ "image" ] } else { Vec::new())
+                   "text"  /* RT-TODO: cons */ +  (if item.vision { [ "image" ] } else { Vec::new() }
                    + (if item.pdf { [ "pdf" ] } else { Vec::new());
                  output = [ "text" ];
-               }
-             } else { base.capabilities);
+}
+             else { base.capabilities);
           limit_context =
-            option_value item.context ~default:base.limit_context;
-          limit_output = option_value item.output ~default:base.limit_output;
-          cost = (match item.cost { /* RT-TODO: match arms/close */ Some c => [ c ] | None => base.cost);
+            option_value item.context base.limit_context;
+          limit_output = option_value item.output base.limit_output;
+          cost = (match item.cost { /* RT-TODO: match arms/close */ Some(c) => [ c ] | None => base.cost);
         })
       discovered
 }
@@ -553,31 +553,33 @@ module Litellm = struct
 
 /* google-ai-plan.ts models, in order: Helium first, Google's
    recommended default and the sign-in preset model */
+}}}}}}}}}
+}}
 pub fn google_plan_models() {
 [
-    ("gemini-helium", "Gemini Helium");
-    ("gemini-4-hydrogen", "Gemini 4 Hydrogen");
-    ("gemini-4-neon", "Gemini 4 Neon");
-    ("gemini-4-carbon", "Gemini 4 Carbon");
-    ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite");
-    ("gemini-flash-lite-latest", "Gemini Flash-Lite Latest");
+    ("gemini-helium", "Gemini Helium"),
+    ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    ("gemini-4-neon", "Gemini 4 Neon"),
+    ("gemini-4-carbon", "Gemini 4 Carbon"),
+    ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
+    ("gemini-flash-lite-latest", "Gemini Flash-Lite Latest"),
   ]
 }
-pub fn google_plan_snapshot(google: _) {
+pub fn google_plan_snapshot<T0>(google: T0) {
 let models =
     google_plan_models
-    > list_filter_map (|(id, display)|            match
+    list_filter_map (|(id, display)|            match
              list_find_opt
                (|(m : crate::models_catalog::model_info)| m.id = id)
                google.models
            with
-           None => None
-           Some model =>                Some
+           None => None,
+           Some(model) =>                Some
                  {
                    model with
                    crate::models_catalog::provider_id = "google-ai-plan";
                    name = display;
-                   package = Some "@opencode/ai/providers/google/interactions";
+                   package = Some("@opencode/ai/providers/google/interactions");
                    settings =
                      Some
                        (merge_settings model.settings
@@ -589,7 +591,7 @@ let models =
       {
         (crate::models_catalog::empty_provider "google-ai-plan") with
         name = "Google AI Ultra plan";
-        integration_id = Some "google-ai-plan";
+        integration_id = Some("google-ai-plan");
         package = "@opencode/ai/providers/google/interactions";
         settings =
           Some
@@ -597,14 +599,14 @@ let models =
                [
                  ( "baseURL",
                    crate::json::String
-                     "https://generativelanguage.googleapis.com/v1beta" );
-                 ("headerTimeout", crate::json::Number "3600000");
-                 ("chunkTimeout", crate::json::Number "3600000");
+                     "https://generativelanguage.googleapis.com/v1beta" ),
+                 ("headerTimeout", crate::json::Number "3600000"),
+                 ("chunkTimeout", crate::json::Number "3600000"),
                ]);
       };
     models;
     environment = Vec::new();
-  }
+}
 
 /* ---------- GitLab workflow models ---------- */
 }
@@ -615,25 +617,25 @@ pub struct GitlabModel {
     pub context: i64,
     pub output: i64,
 }
-pub fn gitlab_apply(existing: _, discovered: _) {
+pub fn gitlab_apply<T0, T1>(existing: T0, discovered: T1) {
 let added =
     discovered
-    > list_filter (|(item : gitlab_model)|            not
+    list_filter (|(item : gitlab_model)|            not
              (list_exists
                 (|(m : crate::models_catalog::model_info)| m.id = item.id)
                 existing))
-    > list_map (|item|            let base = crate::models_catalog::empty_model "gitlab" item.id;
+    list_map (|item|            let base = crate::models_catalog::empty_model "gitlab" item.id;
            {
              base with
              crate::models_catalog::name = "Agent Platform (" + item.name + ")";
-             package = Some "gitlab-ai-provider";
+             package = Some("gitlab-ai-provider");
              settings =
                Some (crate::json::Object [ ("workflowRef", crate::json::String item.ref) ]);
              capabilities =
                {
                  base.capabilities with
                  tools = true;
-                 input = [ "text"; "image"; "pdf" ];
+                 input = [ "text", "image", "pdf" ];
                  output = [ "text" ];
                };
              limit_context = item.context;
@@ -645,58 +647,58 @@ let added =
 }
 module Copilot_auto = struct
   type session_route = {
-    model : string;
-    account : string;
-    tier : string option;
-    token : string option;
-    until_ms : float;
+    model : String;
+    account : String;
+    tier : Option<String>;
+    token : Option<String>;
+    until_ms : f64;
     reroute : bool;
-  }
+}
 
   /* POST {base}/auto body: prompt, has_image only when a file is an
      image, tier only when set. */
-  let request_body ~prompt ~has_image ~tier =
+  let request_body = |prompt, has_image, tier|
     crate::json::Object
       ([ ("prompt", crate::json::String prompt) ]
-       + (if has_image { [ ("has_image", crate::json::Bool true) ] } else { Vec::new())
+       + (if has_image { [ ("has_image", crate::json::bool true) ] } else { Vec::new() }
        + (match tier { /* RT-TODO: match arms/close */
-          Some tier => [ ("tier", crate::json::String tier) ]
+          Some(tier) => [ ("tier", crate::json::String tier) ],
           None => Vec::new()))
 
-  type picked = { session_token : string; expires_at_s : float; model : string }
+  type picked = { session_token : String, expires_at_s : f64, model : String }
 
-  let decode_picked json =
+  let decode_picked = |json|
     match
       ( fstring "session_token" json,
         ffloat "expires_at" json,
         option_bind (field "selected_model" json) (fstring "id") )
     with
-    Some session_token, Some expires_at_s, Some model =>         Some { session_token; expires_at_s; model }
+    Some(session_token), Some(expires_at_s), Some(model) =>         Some { session_token; expires_at_s; model },
     _ => None
 
   /* route(): a usable pick wins; else keep the previous route while
      its token is valid; a tiered request dies rather than silently
      downgrading; untiered falls back to is_chat_fallback, then the
      first auto-discount model, retrying routing in 5 minutes. */
-  let decide ~now_ms ~account ~tier ~previous ~picked ~available ~remotes =
+  let decide = |now_ms, account, tier, previous, picked, available, remotes|
     match picked { /* RT-TODO: match arms/close */
-    Some pick when list_mem pick.model available =>         Ok
+    Some(pick) if list_mem pick.model available =>         Ok
           {
             model = pick.model;
             account;
             tier;
-            token = Some pick.session_token;
+            token = Some(pick).session_token;
             until_ms = (pick.expires_at_s * 1000.) - 300_000.;
             reroute = false;
-          }
+}
     _ => (
         match previous { /* RT-TODO: match arms/close */
-        Some route => Ok route
+        Some(route) => Ok(route),
         None => (
             match tier { /* RT-TODO: match arms/close */
-            Some tier =>                 Err
+            Some(tier) =>                 Err
                   (match picked { /* RT-TODO: match arms/close */
-                   Some _ =>                        printf_sprintf
+                   Some(_) =>                        printf_sprintf
                          "Copilot Auto tier '%s' selected an unavailable model"
                          tier
                    None =>                        printf_sprintf "Copilot Auto could not select tier '%s'"
@@ -708,13 +710,13 @@ module Copilot_auto = struct
                       (|(r : copilot::remote)| r.fallback)
                       remotes
                   with
-                  Some _ as found => found
+                  Some _ as found => found,
                   None =>                       list_find_opt
                         (|(r : copilot::remote)| r.auto_discount != None)
                         remotes;
                 match fallback { /* RT-TODO: match arms/close */
-                None => Err "Copilot Auto could not select a model"
-                Some remote =>                     Ok
+                None => Err("Copilot Auto could not select a model"),
+                Some(remote) =>                     Ok
                       {
                         model = remote.id;
                         account;
@@ -726,52 +728,54 @@ module Copilot_auto = struct
 
   /* experimental.model.resolve: titles never route; an unknown tier
      dies only when the account tier list is known. */
-  let tier_error ~tier ~known_tiers =
+  let tier_error = |tier, known_tiers|
     match (tier, known_tiers) { /* RT-TODO: match arms/close */
-    Some tier, Some tiers when not (list_mem tier tiers) =>         Some
+    Some(tier), Some(tiers) if !(list_mem tier tiers) =>         Some
           (printf_sprintf
              "Copilot Auto tier '%s' is not enabled for this account" tier)
     _ => None
 
-  let usable ~now_ms ~account ~tier route =
-    if route.until_ms > now_ms && route.account = account && route.tier = tier { Some route
+  let usable = |now_ms, account, tier, route|
+    if route.until_ms > now_ms && route.account == account && route.tier = tier { Some(route)
     } else { None
 
   /* Per-session route cache; expired entries are swept on write,
      compaction marks reroute (the compaction request itself still
      carries the current pick's token). */
-  let routes : (string, session_route) hashtbl_t = hashtbl_create 16
+  let routes : std::collections::HashMap<String, session_route> = hashtbl_create 16
   let routes_mutex = mutex_create ()
 
-  let get session_id =
+  let get = |session_id|
     mutex_lock routes_mutex;
     let route = hashtbl_find_opt routes session_id;
     mutex_unlock routes_mutex;
     route
 
-  let put ~now_ms session_id route =
+  let put = |now_ms, session_id, route|
     mutex_lock routes_mutex;
     let expired =
       hashtbl_fold
-        (|id route acc| if route.until_ms <= now_ms { id  /* RT-TODO: cons */ +  acc } else { acc)
+        (|id route acc| if route.until_ms <= now_ms { id  /* RT-TODO: cons */ +  acc } else { acc }
         routes Vec::new();
     list_iter (hashtbl_remove routes) expired;
     hashtbl_replace routes session_id route;
     mutex_unlock routes_mutex
 
-  let mark_reroute session_id =
+  let mark_reroute = |session_id|
     mutex_lock routes_mutex;
     (match hashtbl_find_opt routes session_id { /* RT-TODO: match arms/close */
-     Some route =>          hashtbl_replace routes session_id { route with reroute = true }
+     Some(route) =>          hashtbl_replace routes session_id { route with reroute = true },
      None => ());
     mutex_unlock routes_mutex
 
   /* model.request hook: the session token rides only on requests
      for the picked model. */
-  let session_token_header session_id model_id =
+  let session_token_header = |session_id, model_id|
     match get session_id { /* RT-TODO: match arms/close */
-    Some { token: Some token; model; _ } when model = model_id =>         Some ("Copilot-Session-Token", token)
+    Some { token: Some(token), model, _ } if model = model_id =>         Some ("Copilot-Session-Token", token),
     _ => None
 }
 
 /* ---------- Google AI plan quota (google-ai-plan.ts http hooks) ---------- */
+
+}}}}}}}}}

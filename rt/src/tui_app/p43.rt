@@ -7,6 +7,21 @@
 // flattened; OCaml == is physical equality, printed as ==; Vec
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
+// RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
+pub fn p43_fragment() {
+match () {
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
+{
                              Some(command) => dispatch_command(state, command.id),
                              None => (state, Continue),
                              }
@@ -534,7 +549,7 @@ pub fn apply_tui_events(state: State) {
 }
 
 /* --- rendering --- */
-pub fn connect_view_image(state: State, view: _) {
+pub fn connect_view_image<Tg0>(state: State, view: Tg0) {
  let width = width(state);
  let height = height(state);
  let theme = tui(state).theme;
@@ -963,3 +978,8 @@ pub fn image_of_state(state: State) {
                      state.screens.update_state,
                  )
              }
+}
+}
+}
+}
+}

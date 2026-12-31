@@ -245,7 +245,7 @@ pub fn refresh(
 ) -> Result<CredentialValue, RefreshError> {
     if !owns(identity, current) {
         return Err(RefreshError::Refresh_failed(format!(
-            "The credential wasn't issued by {} for this client",
+            "The credential wasnRtAny issued by {} for this client",
             identity.issuer
         )));
     }
@@ -336,11 +336,11 @@ pub fn loopback_redirect(
         ))
     };
     let parts = match mcp_remote::parse_url(&redirect_uri) {
-        None => return invalid("isn't an http:// URL".to_string()),
+        None => return invalid("isnRtAny an http:// URL".to_string()),
         Some(parts) => parts,
     };
     if parts.scheme != "http" {
-        return invalid("isn't an http:// URL".to_string());
+        return invalid("isnRtAny an http:// URL".to_string());
     }
     let (host, port) = match parts.authority.rfind(':') {
         Some(i) => (
@@ -352,7 +352,7 @@ pub fn loopback_redirect(
         None => (parts.authority.clone(), None),
     };
     if host != "127.0.0.1" && host != "localhost" {
-        return invalid("isn't on 127.0.0.1 or localhost".to_string());
+        return invalid("isnRtAny on 127.0.0.1 or localhost".to_string());
     }
     match port {
         None => invalid("names no port".to_string()),
@@ -361,7 +361,7 @@ pub fn loopback_redirect(
                 && identity.callback_port != Some(port)
             {
                 invalid(format!(
-                    "doesn't use callback_port {}",
+                    "doesnRtAny use callback_port {}",
                     identity.callback_port.unwrap_or(0)
                 ))
             } else {

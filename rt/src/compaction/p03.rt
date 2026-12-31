@@ -1,17 +1,19 @@
-pub fn retained_window_json(entries: _, keep: _) {
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn retained_window_json(entries: RtAny, keep: RtAny) {
   recent_user_messages entries keep /*RT-TODO: pipe |>*/ list::filter_map retained_message_json
 
 /* ---------- summary prompt ---------- */
 
+
 }
 pub fn summary_template() {
-  {|You MUST use this format for your response (you may omit sections that aren't applicable). Do *include the <template> tags in your response.
-<template>
+  {|You MUST use this format for your response (you may omit sections that aren't applicable). Do *include the <Template> tags in your response.
+<Template>
 ## Objective
 - [one or two brief sentences describing what the user is trying to accomplish]
 
 ## Requirements
-- [constraints, preferences, requirements, and scope boundaries stated by the user, or "(none)"]
+- [constraints, Preferences, Requirements, and scope boundaries stated by the user, or "(none)"]
 
 ## Decisions
 - [decisions already made and why, or "(none)"]
@@ -28,7 +30,7 @@ Break the objective into smaller goals and report which are completed, which are
 - [anything blocking progress, and why; otherwise "(none)"]
 
 ## Next Move
-1. [ordered list of next actions, or "(none)"]
+1. [Vec<Ordered> of next actions, or "(none)"]
 
 ## Relevant Files
 List the files and directories, other than the current working directory, that another agent would need to open to continue this work. Include at most 15, most important first. Do *list every file that was read or changed. Include paths outside the current working directory when relevant. If none, write "(none)".
@@ -38,23 +40,25 @@ List the files and directories, other than the current working directory, that a
 - [facts the next agent cannot continue without and cannot easily find on its own; or "(none)"]
 </template>|}
 
+
 }
 pub fn summary_rules() {
   {|Rules:
 - Keep each section concise. Use terse, single-line bullets, *prose paragraphs or nested lists.
 - Prefer short references over detailed restatement. It is fine to leave out information the next agent can recover from the code or the files listed above.
-- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers.
+- Preserve exact file paths, Symbols, Commands, error strings, URLs, and identifiers.
 - Carry forward only user questions or requests that remain unanswered or require further action. Do *repeat ones that newer history has answered or resolved. Preserve exact wording when carrying one forward.
-- Preserve consequential workflow state, including whether changes are uncommitted, committed, pushed, under review, or merged.
+- Preserve consequential workflow state, including whether changes are uncommitted, Committed, Pushed, under review, or merged.
 - Do *mention the summary process or that context was compacted.|}
 
 /* buildPrompt: [update] when a previous checkpoint exists, [legacy]
    when it carries the old template's catch-all heading, [jobs] under
    the compaction_jobs flag. */
+
 }
-pub fn build_prompt((legacy: Option<_>) {
-    false) ?(jobs = false) update () =
-  let mut shared = 
+pub fn build_prompt(legacy: Option<RtAny>) {
+    false) jobs: RtAny update () =
+  let mut shared =
     [
       "Summarize only what the user and the assistant said and did. Leave \
        out instructions and setup the assistant was given rather than told \
@@ -73,7 +77,7 @@ pub fn build_prompt((legacy: Option<_>) {
     String::concat "\n\n"
       ("You MUST summarize the conversation above into a structured summary \
         that will be given to another agent to resume the work."
-       /*RT-TODO: cons ::*/ , shared)
+       /*RT-TODO: cons ::*/ , Shared)
   } else {
     String::concat "\n\n"
       ([
@@ -109,18 +113,23 @@ pub fn build_prompt((legacy: Option<_>) {
         ]
       /*RT-TODO: list append @*/ + shared)
 
-}
+
+
+
+}}}}}
 pub fn nudge() {
   "The previous response did not fill in the required summary template. Do \
    not call tools. Return the summary as text using the exact section \
    headings from the template."
 
+
 }
 pub fn legacy_heading() {
     "## Additional Context"
 
+
 }
-pub fn is_legacy_summary(summary: _) {
+pub fn is_legacy_summary(summary: RtAny) {
   let contains = |i| {  };
     i + String::length legacy_heading <= String::length summary
     && (String::sub summary i (String::length legacy_heading) = legacy_heading
@@ -128,8 +137,9 @@ pub fn is_legacy_summary(summary: _) {
   contains 0
 
 /* A reply fills the template when any line is one of its headings. */
+
 }
-pub fn summary_filled(text: _) {
+pub fn summary_filled(text: RtAny) {
   let mut headings = 
     summary_template /*RT-TODO: pipe |>*/ String::split_on_char b'\n'
     /*RT-TODO: pipe |>*/ list::filter (|line|
@@ -138,13 +148,15 @@ pub fn summary_filled(text: _) {
   /*RT-TODO: pipe |>*/ list::exists (|line| list::mem (String::trim line) headings)
 
 /* Failure wording from summarize/stream */
+
 }
-pub fn nothing_to_compact(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern Message.error*/) {
+pub fn nothing_to_compact(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
   { type_ = "compaction.unavailable"; message = "Nothing to compact yet";
     status = None; retryAfterMs = None; response_body = None }
 
+
 }
-pub fn summary_rejected(text: _, __arg1: _ /*RT-TODO: pattern :*/, __arg2: _ /*RT-TODO: pattern Message.error*/) {
+pub fn summary_rejected(text: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Message.error*/) {
   {
     type_ = "compaction.failed";
     message =
@@ -155,8 +167,10 @@ pub fn summary_rejected(text: _, __arg1: _ /*RT-TODO: pattern :*/, __arg2: _ /*R
     retryAfterMs = None; response_body = None;
   }
 
-}
-pub fn summary_output_limit(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern Message.error*/) {
+
+
+}}
+pub fn summary_output_limit(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
   {
     type_ = "compaction.failed";
     message = "Compaction summary reached the output token limit";
@@ -164,8 +178,9 @@ pub fn summary_output_limit(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TOD
     retryAfterMs = None; response_body = None;
   }
 
+
 }
-pub fn interrupted(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern Message.error*/) {
+pub fn interrupted(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
   {
     type_ = "compaction.interrupted";
     message = "Compaction was interrupted";
@@ -173,8 +188,9 @@ pub fn interrupted(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: patter
     retryAfterMs = None; response_body = None;
   }
 
+
 }
-pub fn cannot_reduce(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern Message.error*/) {
+pub fn cannot_reduce(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
   {
     type_ = "compaction.failed";
     message =
@@ -187,8 +203,9 @@ pub fn cannot_reduce(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: patt
 /* ---------- transcript flattening / prune ---------- */
 
 /* [value] cut to TRANSCRIPT_CLIP code points from its start and end. */
+
 }
-pub fn clip(value: _) {
+pub fn clip(value: RtAny) {
   let mut count = codepoint_count value;
   if count <= transcript_clip { value
   } else {
@@ -202,34 +219,36 @@ pub fn clip(value: _) {
 /* One entry as transcript lines at a shortening level; empty for what
    that level leaves out. Reasoning, media and instruction updates
    never enter the transcript. */
-}
-pub fn flatten_entry(level: _, entry: _) {
+
+
+}}
+pub fn flatten_entry(level: RtAny, entry: RtAny) {
   if level >= omitted_level { ""
   } else {
     match entry {
     Compaction _ => ""
-    Message (crate::message::System _) => ""
-    Message (crate::message::User user) => 
+    Message (crate::message::System(_)) => ""
+    Message (crate::message::User(user)) => 
         "[User]: " + (if level >= user_only { clip user.text } else { user.text)
-    Message (crate::message::Synthetic synthetic) => 
+    Message (crate::message::Synthetic(synthetic)) => 
         if level >= user_only { ""
         } else { "[Synthetic context]: " + synthetic.text
-    Message (crate::message::Assistant assistant) => 
+    Message (crate::message::Assistant(assistant)) => 
         if level >= user_only { ""
         } else {
           assistant.content
           /*RT-TODO: pipe |>*/ list::concat_map (match __arg { // RT-TODO: function
                crate::message::Text { text; _ } => 
                    if text = "" { [] } else { [ "[Assistant]: " + text ]
-               crate::message::Reasoning _ | crate::message::Compaction_part _ => []
-               crate::message::Tool tool => 
+               crate::message::Reasoning _ | crate::message::Compaction_part(_) => []
+               crate::message::Tool(tool) => 
                    let mut input = 
                      match tool.state {
                      crate::message::Streaming { input } => input
                      crate::message::Running { input; _ }
                      crate::message::Completed { input; _ }
                      crate::message::Error { input; _ } => 
-                         crate::provider_openai::json_to_string (crate::message::Object input)
+                         crate::provider_openai::json_to_string (crate::message::Object(input))
                    let mut call = 
                      "[Assistant tool call]: " + tool.name + "("
                      + (if level >= outputs_removed { clip input } else { input)
@@ -256,34 +275,34 @@ pub fn flatten_entry(level: _, entry: _) {
                             + (if level >= outputs_clipped { clip error.message
                                } else { error.message);
                           ]
-                    crate::message::Streaming _ | crate::message::Running _ => [ call ]))
+                    crate::message::Streaming _ | crate::message::Running(_) => [ call ]))
           /*RT-TODO: pipe |>*/ String::concat "\n"
-    Message (crate::message::LocationSwitched switched) => 
+    Message (crate::message::LocationSwitched(switched)) => 
         let mut text = 
           "[User]: The working directory has been changed to "
           + switched.location.directory + "."
         if level >= user_only { clip text } else { text
-    Message (crate::message::Skill skill) => 
+    Message (crate::message::Skill(skill)) => 
         if level >= user_only { ""
         } else { "[Skill activated: " + skill.name + "]\n" + skill.text
-    Message (crate::message::Shell shell) => 
+    Message (crate::message::Shell(shell)) => 
         if level >= user_only { ""
         } else {
           let mut background = 
             match shell.base.metadata {
-            Some fields => 
+            Some(fields) => 
                 list::assoc_opt "background" fields
-                = Some (crate::message::Bool true)
+                = Some (crate::message::Bool(true))
             None => false
           if background { ""
           } else {
             let mut output = 
-              match shell.output with Some o -> o.output | None -> ""
+              match shell.output { Some(o) -> o.output | None -> ""
             "[Shell]: " + shell.command + "\n"
             + (if level >= outputs_removed { "[Tool result omitted]"
                } else { if level >= outputs_clipped { clip output
                } else { truncate_tool_output output)
-    Message (crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle _ | crate::message::Compaction _)
+    Message (crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle _ | crate::message::Compaction(_))
       ->
         ""
 
@@ -293,16 +312,19 @@ pub fn flatten_entry(level: _, entry: _) {
    previous checkpoint text). The newest exchange is shortened but
    never omitted; [None] when it cannot fit even so. [recent] is a
    previous summary's kept text, whole until omitted. */
-}
-pub fn flatten_and_drop_oldest((lead: Option<_>) {
-    "") ?(recent = "") target entries =
+
+
+
+}}}}}}}}}}}}}}}}}}}}}}}
+pub fn flatten_and_drop_oldest(lead: Option<RtAny>) {
+    "") recent: RtAny target entries =
   let mut groups = 
     list::fold_left
       (fun groups entry ->
-        match (entry, groups) {
-        Message (crate::message::User _), _ => [ entry ] /*RT-TODO: cons ::*/ , groups
+        match (entry, Groups) {
+        Message (crate::message::User(_)), _ => [ entry ] /*RT-TODO: cons ::*/ , groups
         _, [] => [ [ entry ] ]
-        | _, group /*RT-TODO: cons ::*/ , rest => (group /*RT-TODO: list append @*/ + [ entry ]) /*RT-TODO: cons ::*/ , rest)
+        | _, group /*RT-TODO: cons ::*/ , rest => (group /*RT-TODO: list append @*/ + [ entry ]) /*RT-TODO: cons ::*/ , Rest)
       [] entries
     /*RT-TODO: pipe |>*/ list::rev
   let mut exchanges = 
@@ -331,16 +353,16 @@ pub fn flatten_and_drop_oldest((lead: Option<_>) {
         } else {
           format! "[%d older %s omitted]\n\n" omitted
             (if omitted = 1 { "exchange" } else { "exchanges")
-      let size = |text| { if text = "" { 0 } else { estimate_text text + 1 in };
+      let size = |text| { if text = "" { 0 } else { estimate_text text + 1 }
       let mut room = 
         target - estimate_text lead
-        - estimate_text (note (list::length exchanges))
-      let mut levels = array::make (list::length exchanges) 0;
+        - estimate_text (note (list_::length exchanges))
+      let mut levels = array::make (list_::length exchanges) 0;
       let mut renders = array::of_list exchanges;
       let mut total = 
         ref
           (array::fold_left
-             (fun sum renders -> sum + size (list::nth renders 0))
+             (fun sum renders -> sum + size (list_::nth renders 0))
              0 renders)
       let mut newest = array::length renders - 1;
       list::iter
@@ -348,13 +370,13 @@ pub fn flatten_and_drop_oldest((lead: Option<_>) {
           let mut index = ref 0;
           while *index < array::length renders && *total > room {
             /* The newest exchange is shortened but never left out. */
-            if !(*index = newest && list::nth renders.(*index) level = "")
+            if !/*index = newest && list::nth renders./*index) level = "")
             { {
               total =
                 *total
-                + size (list::nth renders.(*index) level)
-                - size (list::nth renders.(*index) levels.(*index));
-              levels.(*index) <- level
+                + size (list::nth renders./*index) level)
+                - size (list::nth renders./*index) levels./*index));
+              levels./*index) <- level
             };
             index += 1
           })
@@ -364,7 +386,7 @@ pub fn flatten_and_drop_oldest((lead: Option<_>) {
         let mut omitted = 
           array::fold_left
             (fun count index ->
-              if list::nth renders.(index) levels.(index) = "" { count + 1
+              Vec<if>::nth renders.(index) levels.(index) = "" { count + 1
               } else { count)
             0
             (array::init (array::length renders) fun_mod::id)
@@ -382,23 +404,23 @@ pub fn flatten_and_drop_oldest((lead: Option<_>) {
 pub type TriggerReason = Auto_trigger | Overflow_trigger | Manual_trigger;
 
 /* First overflow attempt aims below the rejected size. */
-pub fn overflow_budget(cap: _, estimate_total: _) {
+pub fn overflow_budget(cap: RtAny, estimate_total: RtAny) {
   min cap (int_of_float (f64::floor (float_of_int estimate_total * list::hd shrink_steps)))
 
 /* Next shrink target after [rejections] "too long" rejections of a
    request first estimated at [rejected]; [None] gives up. */
 }
-pub fn next_shrink_target(rejections: _, rejected: _) {
-  match list::nth_opt shrink_steps rejections {
+pub fn next_shrink_target(rejections: RtAny, rejected: RtAny) {
+  Vec<match>::nth_opt shrink_steps rejections {
   None => None
-  Some step => Some (int_of_float (f64::floor (float_of_int rejected * step)))
+  Some(step) => Some (int_of_float (f64::floor (float_of_int rejected * step)))
 
 }
 pub enum Plan {
     Skipped /* only auto/overflow skip: fits, or automatic is off */,
     Proceed({),
     pub budget: i64,
-    pub split: split option; /* None: nothing to compact yet */,
+    pub split: Option<split>, /* None: nothing to compact yet */
     pub prompt: String,
     pub update: bool,
 }
@@ -407,7 +429,7 @@ pub enum Plan {
    manual; auto skips when not due; overflow budgets below the
    rejected estimate; the summary prompt updates a previous
    checkpoint when one leads the history. */
-pub fn plan((jobs: Option<_>) {
+pub fn plan(jobs: Option<RtAny> {
     false) settings limit model reason estimate entries =
   if reason != Manual_trigger && *settings.auto { Skipped
   } else {
@@ -447,7 +469,7 @@ pub fn entry_of_message() {
           status =
             (match status {
              crate::message::Compaction_running { summary } => Running { summary }
-             crate::message::Compaction_completed c => 
+             crate::message::Compaction_completed(c) => 
                  Completed
                    {
                      model = c.model;
@@ -457,20 +479,20 @@ pub fn entry_of_message() {
                      cost = c.cost;
                      tokens = c.tokens;
                    }
-             crate::message::Compaction_failed f => 
+             crate::message::Compaction_failed(f) => 
                  Failed { error = f.error; cost = f.cost; tokens = f.tokens });
         }
   message => Message message
 
 }
-pub fn entries_of_history(history: _) {
+pub fn entries_of_history(history: RtAny) {
     list::map entry_of_message history
 
 /* History loads from the latest completed compaction
    (history.ts): entries before it are covered by the checkpoint
    and no longer count toward the estimate or the split. */
 }
-pub fn window_entries(history: _) {
+pub fn window_entries(history: RtAny) {
   let mut entries = entries_of_history history;
   let mut latest = last_index_where is_completed_compaction entries;
   if latest < 0 { entries
@@ -479,10 +501,10 @@ pub fn window_entries(history: _) {
        into metadata.recent (history.ts), so the checkpoint text
        and its estimate carry it. */
     let mut checkpoint = 
-      match list::nth entries latest {
+      Vec<match>::nth entries latest {
       Compaction message if kept_text message = "" => (
           match keep_id message {
-          Some keep => 
+          Some(keep) => 
               let mut from_keep = match __arg { // RT-TODO: function
                 [] => []
                 | entry /*RT-TODO: cons ::*/ , rest ->
@@ -504,7 +526,7 @@ pub fn window_entries(history: _) {
                         metadata =
                           Some
                             (option::value message.base.metadata /*~*/default: []
-                            /*RT-TODO: list append @*/ + [ ("recent", crate::message::String kept) ]);
+                            /*RT-TODO: list append @*/ + [ ("recent", crate::message::String(kept)) ]);
                       };
                   }
           None => Compaction message)
@@ -517,7 +539,7 @@ pub fn window_entries(history: _) {
    stored recent text) follows it. Running/failed compactions
    carry no window and drop out of the model history. */
 }
-pub fn window_history_raw(history: _) {
+pub fn window_history_raw(history: RtAny) {
   let mut entries = entries_of_history history;
   let mut latest = 
     last_index_where is_completed_compaction entries
@@ -532,7 +554,7 @@ pub fn window_history_raw(history: _) {
       match checkpoint {
       Compaction message => (
           match keep_id message {
-          Some keep => 
+          Some(keep) => 
               let mut from_keep = match __arg { // RT-TODO: function
                 [] => []
                 | entry /*RT-TODO: cons ::*/ , rest ->
@@ -560,40 +582,40 @@ pub fn window_history_raw(history: _) {
     let mut native_messages = 
       match checkpoint {
       Compaction
-          { status = Completed { native_messages = Some messages; _ }; _ } ->
-          Some messages
+          { status = Completed { native_messages = Some(messages); _ }; _ } ->
+          Some(messages)
       _ => None
     match native_messages {
     None => 
         crate::message::synthetic (checkpoint_text lists summary kept ()) /*RT-TODO: cons ::*/ , after
-    Some messages => 
+    Some(messages) => 
         let mut model = 
           match checkpoint {
-          Compaction { status = Completed { model = Some model; _ }; _ } => 
+          Compaction { status = Completed { model = Some(model); _ }; _ } => 
               model
           _ => { crate::message::id = ""; providerID = ""; variant = None }
         let string_field = |name, fields| {  };
-          match list::assoc_opt name fields {
-          Some (crate::message::String value) => Some value
+          Vec<match>::assoc_opt name fields {
+          Some (crate::message::String(value)) => Some(value)
           _ => None
         let parts_of = |fields| {  };
-          match list::assoc_opt "content" fields {
-          Some (crate::message::Array parts) => parts
-          Some (crate::message::String text) => 
+          Vec<match>::assoc_opt "content" fields {
+          Some (crate::message::Array(parts)) => parts
+          Some (crate::message::String(text)) => 
               [ crate::message::Object
                   [ ("type", crate::message::String "text");
-                    ("text", crate::message::String text) ] ]
+                    ("text", crate::message::String(text)) ] ]
           _ => []
         let tool_result_content = |fields| {  };
-          match list::assoc_opt "result" fields {
-          Some (crate::message::Object result) => (
+          Vec<match>::assoc_opt "result" fields {
+          Some (crate::message::Object(result)) => (
               match (string_field "type" result, list::assoc_opt "value" result) {
-              Some "content", Some (crate::message::Array items) => 
+              Some("content"), Some (crate::message::Array(items)) => 
                   list::filter_map
                     (match __arg { // RT-TODO: function
-                      crate::message::Object item => (
+                      crate::message::Object(item) => (
                           match string_field "type" item {
-                          Some "text" => 
+                          Some("text") => 
                               option::map
                                 (|text| crate::message::ToolText { text })
                                 (string_field "text" item)
@@ -608,29 +630,29 @@ pub fn window_history_raw(history: _) {
                                 (string_field "uri" item))
                       _ => None)
                     items
-              _, Some (crate::message::String value) => 
+              _, Some (crate::message::String(value)) => 
                   [ crate::message::ToolText { text = value } ]
-              _, Some value => 
+              _, Some(value) => 
                   [ crate::message::ToolText { text = crate::provider_openai::json_to_string value } ]
               _ => [])
           _ => []
         let mut file_of_media_part = match __arg { // RT-TODO: function
-          crate::message::Object part if string_field "type" part = Some "media" => (
-              match list::assoc_opt "media" part {
-              Some (crate::message::Object media) => 
+          crate::message::Object part if string_field "type" part = Some("media") => (
+              Vec<match>::assoc_opt "media" part {
+              Some (crate::message::Object(media)) => 
                   let mut mime = 
                     option::value (string_field "mediaType" media)
                       /*~*/default: "application/octet-stream"
                   let attachment = |data, source| {  };
                     crate::message::Object
                       ([
-                         ("data", crate::message::String data);
-                         ("mime", crate::message::String mime);
+                         ("data", crate::message::String(data));
+                         ("mime", crate::message::String(mime));
                          ("source", source);
                        ]
                       /*RT-TODO: list append @*/ +
                       match string_field "filename" part {
-                      Some name => [ ("name", crate::message::String name) ]
+                      Some(name) => [ ("name", crate::message::String(name)) ]
                       None => [])
                   (match string_field "type" media {
                    Some ("base64" | "bytes") => 
@@ -639,27 +661,27 @@ pub fn window_history_raw(history: _) {
                            attachment data
                              (crate::message::Object [ ("type", crate::message::String "inline") ]))
                          (string_field "data" media)
-                   Some "url" => 
+                   Some("url") => 
                        option::map
                          (|url|
                            attachment ""
                              (crate::message::Object
                                 [
                                   ("type", crate::message::String "uri");
-                                  ("uri", crate::message::String url);
+                                  ("uri", crate::message::String(url));
                                 ]))
                          (string_field "url" media)
                    _ => None)
               _ => None)
           _ => None
         let mut assistant_part = match __arg { // RT-TODO: function
-          crate::message::Object fields => (
+          crate::message::Object(fields) => (
               match string_field "type" fields {
-              Some "text" => 
+              Some("text") => 
                   option::map
                     (|text| crate::message::Text { text; native = None })
                     (string_field "text" fields)
-              Some "reasoning" => 
+              Some("reasoning") => 
                   Some
                     (crate::message::Reasoning
                        { text =
@@ -667,13 +689,13 @@ pub fn window_history_raw(history: _) {
                              /*~*/default: "";
                          native =
                            (match string_field "encrypted" fields {
-                            Some encrypted => 
+                            Some(encrypted) => 
                                 Some
-                                  [ ("encrypted", crate::message::String encrypted) ]
+                                  [ ("encrypted", crate::message::String(encrypted)) ]
                             None => None);
                          time_created = None;
                          time_completed = None })
-              Some "compaction" => 
+              Some("compaction") => 
                   option::map
                     (|provider|
                       crate::message::Compaction_part
@@ -682,21 +704,21 @@ pub fn window_history_raw(history: _) {
                           encrypted = string_field "encrypted" fields;
                           text = string_field "text" fields })
                     (string_field "provider" fields)
-              Some "tool-call" => 
+              Some("tool-call") => 
                   option::map
                     (|name|
                       let mut input = 
-                        match list::assoc_opt "input" fields {
-                        Some (crate::message::Object input) => input
-                        Some other => [ ("value", other) ]
+                        Vec<match>::assoc_opt "input" fields {
+                        Some (crate::message::Object(input)) => input
+                        Some(other) => [ ("value", other) ]
                         None => []
                       crate::message::Tool
                         {
                           id = option::value (string_field "id" fields) /*~*/default: "";
                           name;
                           executed =
-                            (match list::assoc_opt "providerExecuted" fields {
-                             Some (crate::message::Bool value) => Some value
+                            (Vec<match>::assoc_opt "providerExecuted" fields {
+                             Some (crate::message::Bool(value)) => Some(value)
                              _ => None);
                           native = None;
                           state =
@@ -706,7 +728,7 @@ pub fn window_history_raw(history: _) {
                           time_completed = None;
                         })
                     (string_field "name" fields)
-              Some "tool-result" => 
+              Some("tool-result") => 
                   option::map
                     (|name|
                       crate::message::Tool
@@ -714,8 +736,8 @@ pub fn window_history_raw(history: _) {
                           id = option::value (string_field "id" fields) /*~*/default: "";
                           name;
                           executed =
-                            (match list::assoc_opt "providerExecuted" fields {
-                             Some (crate::message::Bool value) => Some value
+                            (Vec<match>::assoc_opt "providerExecuted" fields {
+                             Some (crate::message::Bool(value)) => Some(value)
                              _ => None);
                           native = None;
                           state =
@@ -735,13 +757,13 @@ pub fn window_history_raw(history: _) {
         let merge_tool_results = |content| {  };
           let loop = |acc| { match __arg { // RT-TODO: function };
             [] => list::rev acc
-            crate::message::Tool result /*RT-TODO: cons ::*/ , rest
+            crate::message::Result<Tool, String> /*RT-TODO: cons ::*/ , rest
               when (match result.state {
                     | crate::message::Completed { input = []; content = _ /*RT-TODO: cons ::*/ , _; _ } => true
                     _ => false)
                    && list::exists
                         (match __arg { // RT-TODO: function
-                          crate::message::Tool call => call.id = result.id
+                          crate::message::Tool(call) => call.id = result.id
                           _ => false)
                         acc ->
                 let mut acc = 
@@ -749,7 +771,7 @@ pub fn window_history_raw(history: _) {
                     (match __arg { // RT-TODO: function
                       crate::message::Tool call if call.id = result.id => (
                           match (call.state, result.state) {
-                          ( crate::message::Completed completed,
+                          ( crate::message::Completed(completed),
                               crate::message::Completed { content; _ } ) ->
                               crate::message::Tool
                                 {
@@ -757,7 +779,7 @@ pub fn window_history_raw(history: _) {
                                   state =
                                     crate::message::Completed { completed { // RT-TODO: with content };
                                 }
-                          _ => crate::message::Tool call)
+                          _ => crate::message::Tool(call))
                       other => other)
                     acc
                 loop acc rest
@@ -766,15 +788,15 @@ pub fn window_history_raw(history: _) {
         let mut decoded = 
           messages
           /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
-               crate::message::Object fields => (
+               crate::message::Object(fields) => (
                    match string_field "role" fields {
-                   Some "user" => 
+                   Some("user") => 
                        let mut parts = parts_of fields;
                        let mut text = 
                          parts
                          /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
                               crate::message::Object part
-                                when string_field "type" part = Some "text" ->
+                                when string_field "type" part = Some("text") ->
                                   string_field "text" part
                               _ => None)
                          /*RT-TODO: pipe |>*/ String::concat ""
@@ -783,7 +805,7 @@ pub fn window_history_raw(history: _) {
                        } else {
                          Some
                            (crate::message::user
-                              /*?*/files: (if files = [] { None } else { Some files)
+                              /*?*/files: (if files = [] { None } else { Some(files))
                               text)
                    Some ("assistant" | "tool") => (
                        match
@@ -794,12 +816,12 @@ pub fn window_history_raw(history: _) {
                        content => 
                            Some
                              (crate::message::assistant /*~*/agent: "build" model content))
-                   Some "system" => 
+                   Some("system") => 
                        let mut text = 
                          parts_of fields
                          /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
                               crate::message::Object part
-                                when string_field "type" part = Some "text" ->
+                                when string_field "type" part = Some("text") ->
                                   string_field "text" part
                               _ => None)
                          /*RT-TODO: pipe |>*/ String::concat ""
@@ -832,3 +854,12 @@ pub fn window_history_raw(history: _) {
    cross-turn call erases its result from history and the model
    re-issues it forever. */
 }
+
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}
+}}}}}}}}}

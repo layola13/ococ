@@ -6,7 +6,7 @@ pub type RtAny = String;
 /* ---------- claude-agent ---------- */
 
 // RT-TODO: nested module/functor
-module Claude_agent = struct
+pub mod claude_agent { // RT-TODO module
   let provider_id = "claude-agent"
   let integration_name = "Claude Agent"
   let setup_url = "https://code.claude.com/docs/en/setup"
@@ -22,7 +22,7 @@ module Claude_agent = struct
   let short_tool_name name =
     let limit = 64 - rt_string_length tool_prefix in
     let valid_char = function
-      | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> true
+      | RtAny' .. RtAny' | 'A' .. 'Z' | '0' .. '9' | RtAny' | '-' -> true
       | _ -> false
     in
     let rec all_valid i =
@@ -35,12 +35,12 @@ module Claude_agent = struct
     then name
     else
       let sanitized =
-        rt_string_map (fun c -> if valid_char c then c else '_') name
+        rt_string_map (fun c -> if valid_char c then c else RtAny') name
       in
       let keep = min (rt_string_length sanitized) (limit - 11) in
       rt_string_sub sanitized 0 keep
       + "_"
-      + rt_string_sub (crate::provider_bedrock::sha256_hex name) 0 10
+      + rt_string_sub ( crate_::provider_bedrock::sha256_hex name) 0 10
 
   /* Undefined for a tool we did not offer: Claude Code answers
      those calls itself, without our hooks or server. */
@@ -51,7 +51,7 @@ module Claude_agent = struct
      bare short name and resolves it to the MCP name for hooks
      and the tool server. No tools, no aliases; a short name
      already carrying the prefix gets no self-alias; a repeated
-     short name keeps the later tool's mapping. */
+     short name keeps the later toolRtAny mapping. */
   let tool_aliases tools =
     match tools with
     | [] -> None
@@ -69,7 +69,7 @@ module Claude_agent = struct
         Some (rt_list_fold_left add [] tools)
 
   /* session.ts: Claude Code resolves aliases for hooks and MCP,
-     but the assistant message keeps the model's spelling, so a
+     but the assistant message keeps the modelRtAny spelling, so a
      bare tool_use name is rewritten to its MCP name here. */
   let rewrite_bare_tool_name aliases name =
     match aliases with
@@ -88,18 +88,18 @@ module Claude_agent = struct
 /* ---------- attribution.ts ---------- */
 
 // RT-TODO: nested module/functor
-module Attribution = struct
-  type user_wins = All | Keys of string list
+pub mod attribution { // RT-TODO module
+  pub enum UserWins { All, Keys(Vec<String>) }
 
   type rule = {
-    id : string;
-    package : string;
-    base_url : string option;
-    headers : (string * string) list;
+    id : String;
+    package : String;
+    base_url : Option<String>;
+    headers : Vec<(string, string)>;
     user_wins : user_wins;
     configured_only : bool;
     active_only : bool;
-    provider_id : string option;
+    provider_id : Option<String>;
   }
 
   let referer =
@@ -175,12 +175,12 @@ module Attribution = struct
     match provider.settings with
     | Some settings -> (
         match crate::json::find "baseURL" settings with
-        | Some (Json.String url) -> Some url
+        | Some (crate::json::String url) -> Some url
         | _ -> None)
     | None -> None
 
   let matches ?configured rule (provider : crate::models_catalog::provider_info) =
-    (not (rule.active_only && provider.activation = Models_catalog.Disabled))
+    (not (rule.active_only && provider.activation = crate::models_catalog::Disabled))
     && provider.package = rule.package
     && (match rule.provider_id with
         | None -> true

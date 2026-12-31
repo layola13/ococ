@@ -719,7 +719,8 @@ pub fn compute_replacements(mut lines: Vec<_>, mut path: String, mut chunks: Vec
                                                 go(((found + (old_lines.len() as i64))), (concat_vec(replacements, vec![(found, (old_lines.len() as i64), new_lines)])), rest)
                                             }}}}},}})},}}
         /* RT-TODO: recursive local fn captures */;
-        fn fst3(mut (a, _, _): _) {
+        fn fst3(__arg: _) {
+            let (a, _, _) = __arg;
             a
         }
         /* RT-TODO: recursive local fn captures */;

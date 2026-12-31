@@ -4,51 +4,54 @@
    logged, as logInfo("event", { event }). */
 pub fn event_types() {
 [
-    "agent.updated";
-    "provider.updated";
-    "model.updated";
-    "command.updated";
-    "config.updated";
+    "agent.updated",
+    "provider.updated",
+    "model.updated",
+    "command.updated",
+    "config.updated",
   ]
 }
-pub fn is_logged(event_type: _) {
+pub fn is_logged<T0>(event_type: T0) {
 list_mem event_type event_types
 }
-pub type Event = { type_ : String; data : crate::json::Json }
-
-/* Returns the structured log entry for a listed event:
-   message ["event"; {event}] like Logger.formatStructured. */;
-pub fn log_entry(event: _) {
+pub struct Event {
+    pub type_: String,
+    pub data: crate::json::Json,
+}/* Returns the structured log entry for a listed event:
+   message ["event"; {event}] like Logger.formatStructured. */
+pub fn log_entry<T0>(event: T0) {
 if is_logged event.type_ {
     Some
       (crate::json::Array
          [
-           crate::json::String "event";
+           crate::json::String "event",
            crate::json::Object
              [
                ( "event",
                  crate::json::Object
-                   [ ("type", crate::json::String event.type_); ("data", event.data) ]
-               );
-             ];
+                   [ ("type", crate::json::String event.type_), ("data", event.data) ]
+               ),
+             ],
          ])
   } else { None
-}
+}}
 pub struct EventLogger {
-    pub listeners: (event -> ()) list,
+    pub listeners: Vec<Box<dyn Fn(Event) -> ()>>,
 }
 pub fn create() {
 { listeners: Vec::new() }
 
 /* bus.listen + finalizer unsubscribe, expressed directly. */
 }
-pub fn listen(t: _, listener: _) {
+pub fn listen<T0, T1>(t: T0, listener: T1) {
 t.listeners = t.listeners + [ listener ];
   |()| t.listeners = list_filter (|l| l != listener) t.listeners
 }
-pub fn publish(t: _, event: _) {
+pub fn publish<T0, T1>(t: T0, event: T1) {
 list_iter (|listener| listener event) t.listeners
 }
-pub fn attach(bus: _, log: _) /* RT-TODO: labelled/optional params */ {
-listen bus (|event|       match log_entry event { /* RT-TODO: match arms/close */ Some entry => log entry | None => ())
+pub fn attach<T0, T1>(bus: T0, log: T1) /* RT-TODO: labelled/optional params */ {
+listen bus (|event|       match log_entry event { /* RT-TODO: match arms/close */ Some(entry) => log entry | None => ())
+}
+
 }

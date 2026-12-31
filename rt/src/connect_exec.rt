@@ -52,45 +52,45 @@ pub struct ConnectExec {
 
 /* dialogs/go_upsell.rs start(): the opencode device
          method is not in the catalog yet; the poll retries  */
-pub fn create(env: _) {
+pub fn create<Tg0>(env: Tg0) {
     ConnectExec { env, on_connected_override: None, pending: None, answers: None, before_ids: Vec::new(), integration_name: None, go_pending: None, go_waiting: false }
 }
 
-pub fn integrations(t: _) {
+pub fn integrations<Tg0>(t: Tg0) {
     (t.env.integrations)(())
 }
 
 /* Entry points differ: provider.connect/model dialog return to
    the model picker, MCP sign-in returns to DialogMcp, the prompt
    warning just closes. The caller sets the return per entry.  */
-pub fn set_on_connected(t: _, on_connected: _) {
+pub fn set_on_connected<Tg0, Tg1>(t: Tg0, on_connected: Tg1) {
     { t.on_connected_override = Some(on_connected); }
 }
 
-pub fn polling(t: _) {
+pub fn polling<Tg0>(t: Tg0) {
     (((t.pending != None) || (t.go_pending != None)) || t.go_waiting)
 }
 
-pub fn toast(state: _, variant: _, message: _) {
+pub fn toast<Tg0, Tg1, Tg2>(state: Tg0, variant: Tg1, message: Tg2) {
     crate::tui_app::show_toast(state, crate::tui_screens::toast_make(variant, message))
 }
 
-pub fn toast_error(state: _, message: _) {
+pub fn toast_error<Tg0, Tg1>(state: Tg0, message: Tg1) {
     (toast)(state, crate::tui_screens::Toast_error, message)
 }
 
-pub fn refresh(t: _, state: _) {
+pub fn refresh<Tg0, Tg1>(t: Tg0, state: Tg1) {
     crate::tui_app::set_integrations(state, (integrations)(t))
 }
 
-pub fn credential_ids(integration: _) {
+pub fn credential_ids<Tg0>(integration: Tg0) {
     crate::connect::credential_connections(integration).iter().cloned().filter_map(|__arg| match __arg {
         crate::auth_models::Credential_connection { id, .. } => Some(id),
         crate::auth_models::Env_connection(_) => None,
     }).collect::<Vec<_>>()
 }
 
-pub fn find_integration(t: _, id: _) {
+pub fn find_integration<Tg0, Tg1>(t: Tg0, id: Tg1) {
     (integrations)(t).iter().cloned().find(|x| (|item| (item.id == id))(x.clone()))
 }
 
@@ -103,7 +103,7 @@ pub fn find_integration(t: _, id: _) {
    rename meanwhile does not rename the toast. Without a
    captured snapshot for this integration (an action driven
    without the dialog), the current catalog is the baseline.  */
-pub fn capture_baseline(t: _, state: _, integration_id: _) {
+pub fn capture_baseline<Tg0, Tg1, Tg2>(t: Tg0, state: Tg1, integration_id: Tg2) {
     match state.connect_snapshot {
         Some(snapshot) if (snapshot.snapshot_id == integration_id) => {
             { t.before_ids = snapshot.snapshot_before_ids; };
@@ -125,7 +125,7 @@ pub fn capture_baseline(t: _, state: _, integration_id: _) {
 /* connected(): invalidate + sync integration/model/provider
    (here: refresh the integration snapshot the dialog and model
    picker read), toast who signed in, then onConnected or clear.  */
-pub fn connected(t: _, state: _, integration_id: _) {
+pub fn connected<Tg0, Tg1, Tg2>(t: Tg0, state: Tg1, integration_id: Tg2) {
     {
         { t.pending = None; };
         {
@@ -162,7 +162,7 @@ pub fn connected(t: _, state: _, integration_id: _) {
     }
 }
 
-pub fn fail_close(t: _, state: _, message: _) {
+pub fn fail_close<Tg0, Tg1, Tg2>(t: Tg0, state: Tg1, message: Tg2) {
     {
         { t.pending = None; };
         (toast_error)(crate::tui_app::close_connect(state), message)
@@ -179,7 +179,7 @@ pub fn attempt_of_auth(attempt: crate::auth_login::Attempt) -> crate::connect::A
 
 /* openMethod dispatch. [answer] is Some when a form was answered
    (even all-skipped), None for a direct method selection.  */
-pub fn start_method(t: _, state: _, integration_id: _, method_id: _, answer: _) {
+pub fn start_method<Tg0, Tg1, Tg2, Tg3, Tg4>(t: Tg0, state: Tg1, integration_id: Tg2, method_id: Tg3, answer: Tg4) {
     {
         let integration = (find_integration)(t, integration_id);
         {
@@ -234,7 +234,7 @@ pub fn start_method(t: _, state: _, integration_id: _, method_id: _, answer: _) 
    resets to add/first); activate and delete keep the reactive
    DialogSelect alive, so selection/filter/scroll are preserved
    (preserveSelection, clamped when the row was deleted).  */
-pub fn reopen_accounts(t: _, state: _, integration_id: _, preserve: _) {
+pub fn reopen_accounts<Tg0, Tg1, Tg2, Tg3>(t: Tg0, state: Tg1, integration_id: Tg2, preserve: Tg3) {
     let preserve = preserve.unwrap_or(false);
     {
         let prior = match state.connect_view {
@@ -260,7 +260,7 @@ pub fn reopen_accounts(t: _, state: _, integration_id: _, preserve: _) {
     }
 }
 
-pub fn integration_of_credential(t: _, credential_id: _) {
+pub fn integration_of_credential<Tg0, Tg1>(t: Tg0, credential_id: Tg1) {
     (integrations)(t).iter().cloned().find(|x| (|item| (credential_ids)(item).contains(&credential_id))(x.clone()))
 }
 
@@ -271,7 +271,7 @@ pub fn integration_of_credential(t: _, credential_id: _) {
    (members[0]), and the reopened dialog are the parent's, not
    the credential owner's. The open view carries the parent id;
    the credential lookup is only a fallback without one.  */
-pub fn parent_integration(t: _, state: _, credential_id: _) {
+pub fn parent_integration<Tg0, Tg1, Tg2>(t: Tg0, state: Tg1, credential_id: Tg2) {
     {
         let parent_id = match state.connect_view {
             Some(crate::tui_app::Connect_accounts { integration_id, .. }) => Some(integration_id),
@@ -291,14 +291,14 @@ pub fn parent_integration(t: _, state: _, credential_id: _) {
    on the first allowed Go model. An already-valid sign-in
    syncs and finishes without a new attempt; a failed start
    or poll toasts and closes; closing cancels the attempt.  */
-pub fn go_panel_open(state: _) {
+pub fn go_panel_open<Tg0>(state: Tg0) {
     match state.panel {
         Some(crate::tui_app::Go_upsell_connect, _) => true,
         _ => false,
     }
 }
 
-pub fn go_fail(t: _, state: _, message: _) {
+pub fn go_fail<Tg0, Tg1, Tg2>(t: Tg0, state: Tg1, message: Tg2) {
     {
         { t.go_pending = None; };
         {
@@ -309,12 +309,12 @@ pub fn go_fail(t: _, state: _, message: _) {
      page in the browser (wiring), so this is guidance, not an
      error -- an error toast on dialog close reads as a crash
      (user bug 2026-12-24, Windows lite16/10).  */
-                fn contains(needle: _) {
+                fn contains<Tg0>(needle: Tg0) {
                     {
                         let nlen = (needle.len() as i64);
                         let hlen = (message.len() as i64);
                         {
-                            fn go(i: _) {
+                            fn go<Tg0>(i: Tg0) {
                                 (((i + nlen) <= hlen) && ((message[(i) as usize..((i) + (nlen)) as usize].to_string() == needle) || (go)((i + 1))))
                             }
                             (go)(0)
@@ -331,7 +331,7 @@ pub fn go_fail(t: _, state: _, message: _) {
     }
 }
 
-pub fn go_sync(t: _, state: _, announce: _, invalid: _) {
+pub fn go_sync<Tg0, Tg1, Tg2, Tg3>(t: Tg0, state: Tg1, announce: Tg2, invalid: Tg3) {
     {
         let state = (refresh)(t, state);
         match (find_integration)(t, "opencode") {
@@ -348,7 +348,7 @@ pub fn go_sync(t: _, state: _, announce: _, invalid: _) {
     }
 }
 
-pub fn go_start_oauth(t: _, state: _, fields: _) {
+pub fn go_start_oauth<Tg0, Tg1, Tg2>(t: Tg0, state: Tg1, fields: Tg2) {
     match (t.env.client.oauth_connect)("opencode", "device", crate::connect::go_form_answer(fields), None) {
         Ok(attempt) => {
             { t.go_pending = Some(Pending { integration_id: "opencode", attempt_id: attempt.attempt_id, expires_ms: attempt.expires_ms, command: false, mode_code: false }); };
@@ -357,7 +357,7 @@ pub fn go_start_oauth(t: _, state: _, fields: _) {
         Err(message) => (go_fail)(t, state, message),
     }
 }
-pub fn go_start(t: _, state: _) {
+pub fn go_start<Tg0, Tg1>(t: Tg0, state: Tg1) {
     match (find_integration)(t, "opencode") {
         Some(item) => {
             let device = item.methods.iter().cloned().find_map(|__arg| match __arg {
@@ -393,7 +393,7 @@ pub fn go_start(t: _, state: _) {
     }
 }
 
-pub fn go_cancel(t: _) {
+pub fn go_cancel<Tg0>(t: Tg0) {
     {
         match t.go_pending {
             Some(pending) => (t.env.client.oauth_cancel)("opencode", pending.attempt_id),
@@ -406,7 +406,7 @@ pub fn go_cancel(t: _) {
     }
 }
 
-pub fn handle(t: _, state: _, action: crate::tui_app::Action) {
+pub fn handle<Tg0, Tg1>(t: Tg0, state: Tg1, action: crate::tui_app::Action) {
     match action {
         crate::tui_app::Connect_method_selected(integration_id, method_id) => (start_method)(t, state, integration_id, method_id, None),
         crate::tui_app::Connect_form_answer(integration_id, method_id, answers) => (start_method)(t, state, integration_id, method_id, Some(answers)),
@@ -545,7 +545,7 @@ pub fn handle(t: _, state: _, action: crate::tui_app::Action) {
     }
 }
 
-pub fn cancel(t: _, pending: _) {
+pub fn cancel<Tg0, Tg1>(t: Tg0, pending: Tg1) {
     if pending.command {
         (t.env.client.command_cancel)(pending.integration_id, pending.attempt_id)
     } else {
@@ -553,16 +553,16 @@ pub fn cancel(t: _, pending: _) {
     }
 }
 
-pub fn is_not_found(message: _) {
+pub fn is_not_found<Tg0>(message: Tg0) {
     {
         let lower = message.to_ascii_lowercase();
         {
-            fn contains(needle: _) {
+            fn contains<Tg0>(needle: Tg0) {
                 {
                     let nlen = (needle.len() as i64);
                     let hlen = (lower.len() as i64);
                     {
-                        fn go(i: _) {
+                        fn go<Tg0>(i: Tg0) {
                             (((i + nlen) <= hlen) && ((lower[(i) as usize..((i) + (nlen)) as usize].to_string() == needle) || (go)((i + 1))))
                         }
                         (go)(0)
@@ -576,7 +576,7 @@ pub fn is_not_found(message: _) {
 
 /* One 500ms poll tick. Returns the next state and whether the
    wiring loop should keep waking.  */
-pub fn poll_connect(t: _, state: _) {
+pub fn poll_connect<Tg0, Tg1>(t: Tg0, state: Tg1) {
     match t.pending {
         None => (state, false),
         Some(pending) => if (state.connect_view == None) {
@@ -631,7 +631,7 @@ pub fn poll_connect(t: _, state: _) {
 /* One 500ms go-connect poll tick, beside the connect poll:
    a waiting start retries until the device method lands, a
    pending attempt polls, closing the panel cancels it.  */
-pub fn poll_go(t: _, state: _) {
+pub fn poll_go<Tg0, Tg1>(t: Tg0, state: Tg1) {
     if t.go_waiting {
         if (!(go_panel_open)(state)) {
             {
@@ -675,7 +675,7 @@ pub fn poll_go(t: _, state: _) {
                  The Go connect settles on every status error --
                  toast and close, and no cancel, settled being
                  set before fail.  */
-pub fn poll(t: _, state: _) {
+pub fn poll<Tg0, Tg1>(t: Tg0, state: Tg1) {
     {
         let (state, go_active) = (poll_go)(t, state);
         {
