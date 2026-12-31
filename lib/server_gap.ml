@@ -13505,21 +13505,6 @@ let pv_validate operation (request : Http_server.request) params =
       let creating = operation = "experimental.automation.create" in
       with_payload (fun p ->
           [
-            (match Json.find "sessionID" p with
-             | None -> None
-             | Some (Json.String id)
-               when String.length id >= 3
-                    && String.sub id 0 3 = "ses" -> None
-             | Some _ ->
-                 pv_expected "Session.ID" [ pv_k "sessionID" ]);
-            pv_opt_string ~expected:"AbsolutePath" p "directory";
-            (* CreateInput/Update in schema field order: name
-               (String minLength 1), trigger (tagged union variant
-               fields), action (tagged union variant fields), then
-               expires/timeout. *)
-            pv_min_string ~required:creating p "name";
-            pv_automation_trigger ~creating p;
-            pv_automation_action ~creating p;
             (* sessionID/directory are CreateInput-only; on
                update they are excess keys, stripped by decode
                whatever their type, never rejected. *)
@@ -13535,23 +13520,13 @@ let pv_validate operation (request : Http_server.request) params =
             (if creating then
                pv_opt_string ~expected:"AbsolutePath" p "directory"
              else None);
-            (if creating then pv_req_string p "name"
-             else pv_opt_string p "name");
-            (match Json.find "trigger" p with
-             | None ->
-                 if creating then pv_missing [ pv_k "trigger" ] else None
-             | Some (Json.Object _ as trigger) -> (
-                 match Json.find "type" trigger with
-                 | Some (Json.String _) -> None
-                 | _ ->
-                     pv_expected "Automation.Trigger" [ pv_k "trigger" ])
-             | Some _ ->
-                 pv_expected "Automation.Trigger" [ pv_k "trigger" ]);
-            (match Json.find "action" p with
-             | None ->
-                 if creating then pv_missing [ pv_k "action" ] else None
-             | Some (Json.Object _) -> None
-             | Some _ -> pv_expected "Automation.Action" [ pv_k "action" ]);
+            (* CreateInput/Update in schema field order: name
+               (String minLength 1), trigger (tagged union variant
+               fields), action (tagged union variant fields), then
+               expires/timeout. *)
+            pv_min_string ~required:creating p "name";
+            pv_automation_trigger ~creating p;
+            pv_automation_action ~creating p;
             (match Json.find "expires" p with
              | None | Some (Json.String _) -> None
              | Some (Json.Bool false) when not creating -> None
