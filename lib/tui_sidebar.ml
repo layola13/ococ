@@ -211,6 +211,14 @@ type usage_model = {
 }
 
 type usage_detail = {
+  (* activity counts over the same session history, aggregated
+     in the same pass as the token totals (user 2026-12-31):
+     reasoning parts, tool parts, edit-class tool parts
+     (edit/write/patch/apply_patch), user messages *)
+  u_thoughts : int;
+  u_tools : int;
+  u_edits : int;
+  u_turns : int;
   u_input : float;
   u_output : float;
   u_reasoning : float;
@@ -258,6 +266,9 @@ type sidebar = {
   cold_start : bool;
   cost : float; (* family total (data.session.cost) *)
   usage_detail : usage_detail option;
+  (* current session id, shown in full under the Context
+     activity counts (user 2026-12-31) *)
+  session_id : string option;
   (* accordion fold, default open, persisted like mcp/todo *)
   usage_open : bool;
   subagent_cost : float; (* family minus own, root only *)
@@ -288,7 +299,7 @@ type sidebar = {
 let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animations = true)
     ?(title = "Untitled session")
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
-    ?(cold_start = false) ?(cost = 0.) ?usage_detail
+    ?(cold_start = false) ?(cost = 0.) ?usage_detail ?session_id
     ?(usage_open = true) ?(subagent_cost = 0.)
     ?limit_left
     ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true)
@@ -310,6 +321,7 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     cold_start;
     cost;
     usage_detail;
+    session_id;
     usage_open;
     subagent_cost;
     limit_left;
@@ -439,6 +451,34 @@ let context_section ?color ~width s =
                   [ sidebar_line ?color ~inner:(width - 5) ~width s muted false
                       (if s.cold_start then "cold start \u{00b7} 0% cached"
                        else cached ^ "% cached") ]))
+    @ (match s.usage_detail with
+       | None -> []
+       | Some d ->
+           (* activity counts (user 2026-12-31), Kilo layout:
+              one muted row under cached, wrapping at the
+              painted inner width on a narrow sidebar *)
+           let line =
+             Printf.sprintf "%s %s \u{00b7} %s %s \u{00b7} %s %s \u{00b7} %s %s"
+               (group_thousands d.u_thoughts) (I18n.tr "thoughts")
+               (group_thousands d.u_tools) (I18n.tr "tools")
+               (group_thousands d.u_edits) (I18n.tr "edits")
+               (group_thousands d.u_turns) (I18n.tr "turns")
+           in
+           List.map
+             (fun row ->
+               sidebar_line ?color ~inner:(width - 5) ~width s muted
+                 false row)
+             (wrap (max 1 (width - 5)) line))
+    @ (match s.session_id with
+       | None | Some "" -> []
+       | Some session_id ->
+           (* full session id, never truncated away: wraps
+              (hard-splits) at the inner width when narrow *)
+           List.map
+             (fun row ->
+               sidebar_line ?color ~inner:(width - 5) ~width s muted
+                 false row)
+             (wrap (max 1 (width - 5)) session_id))
     @ (if spent then
          [
            sidebar_line ?color ~inner:(width - 5) ~width s muted false

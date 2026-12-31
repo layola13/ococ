@@ -82,6 +82,10 @@ let () =
      accordion fold hides rows, header keeps total+cost *)
   let detail : Tui_sidebar.usage_detail =
     {
+      u_thoughts = 7;
+      u_tools = 11;
+      u_edits = 3;
+      u_turns = 2;
       u_input = 10000.;
       u_output = 2000.;
       u_reasoning = 500.;
@@ -152,6 +156,62 @@ let () =
   Tui_sidebar.save_usage_open ~path:usage_path true;
   assert (Tui_sidebar.load_usage_open ~path:usage_path ());
   Sys.remove usage_path;
+  (* activity counts + session id in Context (user
+     2026-12-31): under cached, counts row then full id,
+     wrapping (never truncating the id away) when narrow *)
+  let context_sidebar =
+    Tui_sidebar.create_sidebar ~tokens:157366
+      ~cached_percent:"99.9" ~usage_detail:detail
+      ~session_id:"ses_0123456789abcdefghijklmnop"
+      ~host_rows:[ [ ("CPU 16%", Tui_sidebar.Host_ok) ] ]
+      ~color_enabled:false ()
+  in
+  let context_text =
+    join (Tui_sidebar.render_sidebar ~height:40 context_sidebar)
+  in
+  assert (contains context_text "157,366 tokens");
+  assert (contains context_text "99.9% cached");
+  assert (contains context_text "7 thoughts");
+  assert (contains context_text "11 tools");
+  assert (contains context_text "3 edits");
+  assert (contains context_text "turns");
+  assert (contains context_text "ses_0123456789abcdefghijklmnop");
+  let pos_in haystack needle =
+    let rec go i =
+      if String.sub haystack i (String.length needle) = needle
+      then i
+      else go (i + 1)
+    in
+    go 0
+  in
+  assert (pos_in context_text "99.9% cached" < pos_in context_text "7 thoughts");
+  assert (pos_in context_text "7 thoughts" < pos_in context_text "ses_0123");
+  assert (pos_in context_text "ses_0123" < pos_in context_text "Host");
+  (* narrow ~30-col sidebar like the screenshot: rows wrap,
+     no line overflows, the full id survives across rows and
+     Host is not squeezed out *)
+  let narrow_lines =
+    Tui_sidebar.render_sidebar ~width:30 ~height:40 context_sidebar
+  in
+  List.iter
+    (fun line -> assert (Tui.text_width line = 30))
+    narrow_lines;
+  let narrow_text = join narrow_lines in
+  assert (contains narrow_text "thoughts");
+  assert (contains narrow_text "turns");
+  assert (contains narrow_text "ses_0123456789abcdefghijk");
+  assert (contains narrow_text "lmnop");
+  assert (contains narrow_text "Host");
+  (* switching session updates the id row *)
+  let switched =
+    { context_sidebar with
+      Tui_sidebar.session_id = Some "ses_ffffffffffffffffffffffff" }
+  in
+  let switched_text =
+    join (Tui_sidebar.render_sidebar ~height:40 switched)
+  in
+  assert (contains switched_text "ses_ffffffffffffffffffffffff");
+  assert (not (contains switched_text "ses_0123"));
   (* collapsed todo/mcp summaries when more than 2 *)
   let collapsed =
     Tui_sidebar.create_sidebar ~todo_open:false ~mcp_open:false

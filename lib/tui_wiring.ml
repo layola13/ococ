@@ -962,41 +962,67 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
 let usage_detail_of_history history =
   let models = Hashtbl.create 8 in
   let totals = ref (0., 0., 0., 0., 0., 0.) in
+  (* activity counts ride this same history pass (user
+     2026-12-31): no extra scan, same refresh rhythm as the
+     token detail. Own session only, like the detail totals
+     (family/subagent cost is separate). Turns are user
+     messages; synthetic/system/compaction rows are not. *)
+  let thoughts = ref 0 and tools = ref 0 in
+  let edits = ref 0 and turns = ref 0 in
   List.iter
     (function
-      | Message.Assistant { tokens = Some t; cost = c; model; _ } ->
-          let c = Option.value c ~default:0. in
-          let i, o, r, cr, cw, tc = !totals in
-          totals :=
-            ( i +. t.Message.input, o +. t.output,
-              r +. t.reasoning, cr +. t.cache_read,
-              cw +. t.cache_write, tc +. c );
-          let key = model.Message.providerID ^ "/" ^ model.id in
-          let prev =
-            Option.value (Hashtbl.find_opt models key)
-              ~default:
-                {
-                  Tui_sidebar.model_name = key;
-                  steps = 0;
-                  model_cost = 0.;
-                  m_input = 0.;
-                  m_output = 0.;
-                  m_reasoning = 0.;
-                  m_cache_read = 0.;
-                  m_cache_write = 0.;
-                }
-          in
-          Hashtbl.replace models key
-            {
-              prev with
-              Tui_sidebar.steps = prev.steps + 1;
-              model_cost = prev.model_cost +. c;
-              m_input = prev.m_input +. t.input;
-              m_output = prev.m_output +. t.output;
-              m_reasoning = prev.m_reasoning +. t.reasoning;
-              m_cache_read = prev.m_cache_read +. t.cache_read;
-              m_cache_write = prev.m_cache_write +. t.cache_write;
-            }
+      | Message.User _ -> incr turns
+      | Message.Assistant { content; tokens; cost = c; model; _ } ->
+          List.iter
+            (function
+              | Message.Reasoning _ -> incr thoughts
+              | Message.Tool { name; _ } ->
+                  incr tools;
+                  (* edit-class tools that change files
+                     (tool_edit.ml edit/write/patch, plus the
+                     apply_patch alias); read/grep/glob/shell
+                     do not count *)
+                  if
+                    List.mem name
+                      [ "edit"; "write"; "patch"; "apply_patch" ]
+                  then incr edits
+              | Message.Text _ | Message.Compaction_part _ -> ())
+            content;
+          (match tokens with
+           | None -> ()
+           | Some t ->
+               let c = Option.value c ~default:0. in
+               let i, o, r, cr, cw, tc = !totals in
+               totals :=
+                 ( i +. t.Message.input, o +. t.output,
+                   r +. t.reasoning, cr +. t.cache_read,
+                   cw +. t.cache_write, tc +. c );
+               let key = model.Message.providerID ^ "/" ^ model.id in
+               let prev =
+                 Option.value (Hashtbl.find_opt models key)
+                   ~default:
+                     {
+                       Tui_sidebar.model_name = key;
+                       steps = 0;
+                       model_cost = 0.;
+                       m_input = 0.;
+                       m_output = 0.;
+                       m_reasoning = 0.;
+                       m_cache_read = 0.;
+                       m_cache_write = 0.;
+                     }
+               in
+               Hashtbl.replace models key
+                 {
+                   prev with
+                   Tui_sidebar.steps = prev.steps + 1;
+                   model_cost = prev.model_cost +. c;
+                   m_input = prev.m_input +. t.input;
+                   m_output = prev.m_output +. t.output;
+                   m_reasoning = prev.m_reasoning +. t.reasoning;
+                   m_cache_read = prev.m_cache_read +. t.cache_read;
+                   m_cache_write = prev.m_cache_write +. t.cache_write;
+                 })
       | _ -> ())
     history;
   let i, o, r, cr, cw, tc = !totals in
@@ -1004,7 +1030,11 @@ let usage_detail_of_history history =
   else
     Some
       {
-        Tui_sidebar.u_input = i;
+        Tui_sidebar.u_thoughts = !thoughts;
+        u_tools = !tools;
+        u_edits = !edits;
+        u_turns = !turns;
+        u_input = i;
         u_output = o;
         u_reasoning = r;
         u_cache_read = cr;
@@ -1326,7 +1356,8 @@ let sidebar_of ?context_limit ?(context_limits = [])
           Tui_sidebar.load_usage_open (), 0 )
   in
   Tui_sidebar.create_sidebar ~visible ~open_ ~animations ~mcp_open
-    ~todo_open ~usage_open ?usage_detail ~scroll
+    ~todo_open ~usage_open ?usage_detail ~session_id:session.id
+    ~scroll
     ~title:(sidebar_title session)
     ~title_pending:(session.title = None) ?tokens ?raw_tokens ?percent
     ?cached_percent
@@ -1854,6 +1885,7 @@ let refresh_sidebar_usage state data =
      && sidebar.Tui_sidebar.cost = cost
      && sidebar.Tui_sidebar.subagent_cost = subagent_cost
      && sidebar.Tui_sidebar.usage_detail = usage_detail
+     && sidebar.Tui_sidebar.session_id = Some tui.Tui.session.id
   then state
   else
     {
@@ -1861,7 +1893,8 @@ let refresh_sidebar_usage state data =
       Tui_app.sidebar =
         { sidebar with
           Tui_sidebar.tokens; raw_tokens; percent; cached_percent;
-          cold_start; cost; subagent_cost; usage_detail };
+          cold_start; cost; subagent_cost; usage_detail;
+          session_id = Some tui.Tui.session.id };
     }
 
 (* component/usage.tsx useUsageAlerts: the warned set is module

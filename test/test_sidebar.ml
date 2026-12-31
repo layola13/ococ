@@ -67,10 +67,58 @@ let () =
         time_completed = Some 3L;
       }
   in
+  let tool name id =
+    Message.Tool
+      {
+        id;
+        name;
+        executed = None;
+        native = None;
+        state =
+          Message.Completed
+            { input = []; content = []; metadata = None };
+        time_created = 2L;
+        time_ran = Some 2L;
+        time_completed = Some 3L;
+      }
+  in
+  let reasoning =
+    Message.Reasoning
+      {
+        text = "thinking";
+        native = None;
+        time_created = Some 2L;
+        time_completed = Some 3L;
+      }
+  in
   ignore
     (Session.add_message session
        (Message.assistant ~agent:"build" ~model ~tokens ~cost:0.
-          [ todo_tool ]));
+          [
+            reasoning;
+            reasoning;
+            todo_tool;
+            tool "edit" "tool_2";
+            tool "apply_patch" "tool_3";
+            tool "read" "tool_4";
+            tool "grep" "tool_5";
+          ]));
+  ignore
+    (Session.add_message session
+       (Message.User
+          {
+            base =
+              {
+                id = "msg_u2";
+                metadata = None;
+                time_created = 4L;
+                extra = [];
+              };
+            text = "again";
+            files = None;
+            agents = None;
+            skills = None;
+          }));
   let usage_view =
     Tui_dialogs.Usage_limits_view
       {
@@ -115,6 +163,22 @@ let () =
   assert (contains text "[•] Wire sidebar");
   assert (contains text "[ ] Verify wide");
   assert (contains text "/tmp");
+  (* activity counts + session id (user 2026-12-31): 2
+     reasoning, 5 tools (todowrite/edit/apply_patch/read/
+     grep), 2 edits (edit+apply_patch only), 2 user turns *)
+  assert (contains text "2 thoughts");
+  assert (contains text "5 tools");
+  assert (contains text "2 edits");
+  assert (contains text "turns");
+  assert (contains text "ses_sidebar");
+  assert (sidebar.Tui_sidebar.session_id = Some "ses_sidebar");
+  (match sidebar.Tui_sidebar.usage_detail with
+   | Some d ->
+       assert (d.Tui_sidebar.u_thoughts = 2);
+       assert (d.u_tools = 5);
+       assert (d.u_edits = 2);
+       assert (d.u_turns = 2)
+   | None -> assert false);
   (* refresh preserves toggle/open state *)
   let previous = { sidebar with visible = false; mcp_open = false } in
   let refreshed =
@@ -125,7 +189,7 @@ let () =
   assert (not refreshed.mcp_open);
   (* collapsed MCP summary shows even with <= 2 servers *)
   let collapsed =
-    Tui_sidebar.render_sidebar ~height:20
+    Tui_sidebar.render_sidebar ~height:40
       { sidebar with mcp_open = false }
     |> String.concat "\n"
   in
