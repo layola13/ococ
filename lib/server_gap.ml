@@ -856,9 +856,29 @@ let machine_add state request =
                 and not \"local\"."
                (Json.to_string (Json.String name)))
         else
+          (* Payload decode strips excess keys inside each
+             Machine.Reach element and yields the struct fields
+             in schema order, so the join-length check, the join
+             string, and the Invite reach only ever carry
+             { type, url } (schema/src/machine.ts Reach;
+             server/handlers/machine.ts add). *)
           let reach =
             match Json.find "reach" payload with
-            | Some (Json.Array items) -> items
+            | Some (Json.Array items) ->
+                List.map
+                  (fun item ->
+                    Json.Object
+                      [
+                        ( "type",
+                          Json.String
+                            (Option.value (string_field item "type")
+                               ~default:"url") );
+                        ( "url",
+                          Json.String
+                            (Option.value (string_field item "url")
+                               ~default:"") );
+                      ])
+                  items
             | _ -> []
           in
           let replace =
