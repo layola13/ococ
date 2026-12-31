@@ -184,7 +184,7 @@ let () =
   assert_true "on: status carries build identity"
     (contains
        (body_of (handle "GET" "/cxu-web/api/status" ""))
-       "\"version\":\"0.1.241\"");
+       "\"version\":\"0.1.242\"");
   assert_true "on: shell 200"
     (status_of (handle "GET" "/cxu-web" "") = 200);
   (* POST enabled:false while on turns it off *)
