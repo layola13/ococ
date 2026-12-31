@@ -1544,8 +1544,20 @@ let run_source ?on_info (request : request) ~on_chunk ~poll ~abort ~finish =
                  ~status:!status ~headers:!resp_headers
                  (Buffer.contents error_body))
           else
+            (* executor-service.ts httpError: a body read failure
+               reads "Connection lost while reading the response:
+               <detail>", never the bare transport detail (user
+               2026-12-31: a long stream cut by the relay surfaced
+               as bare "sqrequest: truncated chunked response
+               body"). Network/read stays retryable: the step
+               retries up to 10 times (model-retry.ts). *)
+            let message =
+              if !status > 0 then
+                "Connection lost while reading the response: " ^ detail
+              else detail
+            in
             Error
-              (make_error ~message:detail ~problem:"network" ?code
+              (make_error ~message ~problem:"network" ?code
                  ~retryable:
                    (retryable_of ~problem:"network" ~status:None ~headers:[]
                       ~message:detail ~code)
@@ -1602,8 +1614,13 @@ let run_source ?on_info (request : request) ~on_chunk ~poll ~abort ~finish =
               in
               let net_code = network_code_of_curl_exit code in
               let problem = if code = 28 then "timeout" else "network" in
+              let message =
+                if problem = "network" && !status > 0 then
+                  "Connection lost while reading the response: " ^ detail
+                else detail
+              in
               Error
-                (make_error ~message:detail ~problem ?code:net_code
+                (make_error ~message ~problem ?code:net_code
                    ~retryable:
                      (retryable_of ~problem ~status:None ~headers:[]
                         ~message:detail ~code:net_code)

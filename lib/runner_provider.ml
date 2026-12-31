@@ -2729,6 +2729,26 @@ let session_error_of ~problem ~message ~body ~status ~code ~http =
     ( "provider.transport",
       "Can't reach " ^ host
       ^ ". Check the network connection. (" ^ message ^ ")" )
+  else if
+    problem = "network"
+    && (contains_exact message "Connection lost while reading"
+       || contains_exact message "truncated chunked response body"
+       || contains_exact message "truncated response body")
+  then
+    (* Plain words for a stream cut mid-response (user
+       2026-12-31 screenshot: 55m turn, bare "sqrequest:
+       truncated chunked response body"): the relay/gateway or
+       network dropped the connection before the terminal chunk.
+       The step retries automatically (Network/read, 10 retries);
+       the partial assistant settles in history, so nothing is
+       lost and settled tools do not re-run. *)
+    ( "provider.transport",
+      "The connection to the model was cut while it was responding ("
+      ^ message
+      ^ "). A relay, gateway, or network drop on a long stream \
+         causes this. Your conversation is intact and the step \
+         retries automatically; if it keeps happening, send again \
+         to continue or check the relay." )
   else if problem = "timeout" then
     (* Plain words for the chunk/headers timeout (user
        2026-12-29): the model went silent past the bound
