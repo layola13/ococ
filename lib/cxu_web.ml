@@ -2429,7 +2429,7 @@ let gateway_reset () =
       ("usageDeleted", Json.Number (string_of_int count));
       ("scopeOwnerId", Json.Null) ]
 
-let internal_version = "0.1.249"
+let internal_version = "0.1.250"
 
 let build_digest () =
   try Digest.to_hex (Digest.file (asset_path ())) with _ -> ""
