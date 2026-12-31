@@ -10897,18 +10897,42 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
       if summary = "" || (foldable && not compaction_expanded) then
         [ divider ]
       else
-        divider :: ""
-        :: indent3
-             (* CompactionBody conceal follows markdownMode *)
-             (markdown_lines ~color ~theme ~mode:markdown ?session_label
-                ~session_link_targets ?file_link ~file_link_targets
-                ~width:(max 1 (width - 3)) summary
-             |> fun lines ->
-             match find with
-             | Some find ->
-                 paint_find_lines ~color ~theme ~find
-                   ~message_id:base.id ~part_id:"message" lines
-             | None -> lines)
+        let body =
+          divider :: ""
+          :: indent3
+               (* CompactionBody conceal follows markdownMode *)
+               (markdown_lines ~color ~theme ~mode:markdown ?session_label
+                  ~session_link_targets ?file_link ~file_link_targets
+                  ~width:(max 1 (width - 3)) summary
+               |> fun lines ->
+               match find with
+               | Some find ->
+                   paint_find_lines ~color ~theme ~find
+                     ~message_id:base.id ~part_id:"message" lines
+               | None -> lines)
+        in
+        (* Copy affordance at the summary's end, same glyph row
+           as an assistant answer's footer (user request
+           2026-12-31: the compaction summary lacked it). Only a
+           finished summary carries it -- a running one is still
+           streaming, a folded one shows no body to end, and a
+           failure's error text is not a summary. *)
+        match (status, copy_icon) with
+        | Message.Compaction_completed _, Some icon ->
+            let muted = styled ~color theme.Tui_theme.text_muted in
+            let row =
+              "   "
+              ^
+              match icon with
+              | `Copy -> muted "\u{29c9} \u{21a9}"
+              | `Check ->
+                  styled ~color
+                    theme.Tui_theme.text_feedback_success.base
+                    "\u{2713}"
+                  ^ muted " \u{21a9}"
+            in
+            append_tail body [ ""; row ]
+        | _ -> body
 
 (* routes/session/index.tsx RevertMessage: staged-revert block
    after the visible rows -- marginTop 1, left SplitBorder in
@@ -12160,7 +12184,22 @@ let render_entry ctx entry =
           ?hovered_key:ctx.rc_hovered_key
           ~animations:ctx.rc_animations ~frame:ctx.rc_frame
           ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs ?model_name:ctx.rc_model_name
-          ?duration:ctx.rc_duration ?diff_view:ctx.rc_diff_view
+          ?duration:ctx.rc_duration
+          (* the compaction summary's copy glyph reads the same
+             copied state as an assistant footer; other flat
+             messages keep no icon here (assistant footers are
+             their own entry) *)
+          ?copy_icon:
+            (match entry.te_message with
+             | Message.Compaction _ when ctx.rc_copy_icons ->
+                 Some
+                   (if
+                      ctx.rc_copied_id
+                      = Some (Message.id entry.te_message)
+                    then `Check
+                    else `Copy)
+             | _ -> None)
+          ?diff_view:ctx.rc_diff_view
           ?diff_wrap:ctx.rc_diff_wrap ~pending:ctx.rc_pending
           ?find:ctx.rc_find ~subagent_costs:ctx.rc_subagent_costs
           ~model_names:ctx.rc_model_names
@@ -13957,10 +13996,17 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
   let copy_state_of message =
     if not copy_icons then ""
     else
-      match message with
-      | Message.Assistant _ ->
-          if copied_id = Some (Message.id message) then "|check" else "|copy"
-      | _ -> ""
+      let carries_glyph =
+        match message with
+        | Message.Assistant _ -> true
+        | Message.Compaction
+            { status = Message.Compaction_completed { summary; _ }; _ } ->
+            js_trim summary <> ""
+        | _ -> false
+      in
+      if not carries_glyph then ""
+      else if copied_id = Some (Message.id message) then "|check"
+      else "|copy"
   in
   (* Params variants are frame constants: concatenating params
      per message per frame allocated a fresh string for every
@@ -14815,10 +14861,15 @@ let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   |> map_tail (fun (_, _, lines) -> Lazy.force lines)
 
-(* (message id, footer row) for every assistant chunk, rows
-   0-based within the history body (each non-empty chunk followed
-   by one blank separator). The app layer maps a click on the
-   copy glyph back to its message with this. *)
+(* (message id, copy-glyph row) for every assistant chunk and
+   every finished compaction summary chunk, rows 0-based within
+   the history body (each non-empty chunk followed by one blank
+   separator). The glyph row is the chunk's last line in both
+   cases (assistant footer / summary-end copy row); a folded
+   compaction's last line is its divider, which carries no
+   glyph, so the app layer's glyph check rejects it. The app
+   layer maps a click on the copy glyph back to its message
+   with this. *)
 let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copied_id ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width
@@ -14837,6 +14888,13 @@ let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_re
         let acc =
           match message with
           | Message.Assistant _ when height > 0 ->
+              (Message.id message, start + height - 2) :: acc
+          | Message.Compaction
+              {
+                status = Message.Compaction_completed { summary; _ };
+                _;
+              }
+            when height > 0 && js_trim summary <> "" ->
               (Message.id message, start + height - 2) :: acc
           | _ -> acc
         in

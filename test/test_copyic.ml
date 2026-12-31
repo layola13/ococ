@@ -98,4 +98,71 @@ let () =
    | Tui_app.Copy_selection text ->
        assert (not (text = "second answer body\nwith two lines"))
    | _ -> ());
+  (* compaction summary carries the same copy glyph at its end
+     (user 2026-12-31): click copies the summary whole and the
+     glyph checks, exactly like an assistant answer *)
+  let summary = "## Objective\n- keep going\n- ship it" in
+  let compaction_state ?(fold = false) ?(verbosity = "low") () =
+    let session = Session.create_new ~title:"Copy" () in
+    Session.add_user session "question one";
+    ignore
+      (Session.add_message session
+         (Message.Compaction
+            {
+              base = Message.base ();
+              reason = "auto";
+              status =
+                Message.Compaction_completed
+                  {
+                    model = None;
+                    credentialID = None;
+                    native_messages = None;
+                    native_extra = [];
+                    summary;
+                    cost = None;
+                    tokens = None;
+                  };
+            }));
+    let tui =
+      Tui.create ~model:"m" ~provider:"test" ~directory:"/tmp/proj"
+        ~color_enabled:false ~compaction_fold:fold
+        ~session_verbosity:verbosity session
+    in
+    Tui_app.create ~width:80 ~height:30 tui
+  in
+  let st = compaction_state () in
+  let plain =
+    Tui_app.render_lines ~color:false ~width:80 ~height:30 st
+    |> String.concat "\n"
+  in
+  assert (contains plain "Compaction");
+  assert (contains plain "keep going");
+  let cell = glyph_cell st 0 in
+  let st, action = click st cell in
+  (match action with
+   | Tui_app.Copy_selection text -> assert (text = summary)
+   | _ -> assert false);
+  assert (st.Tui_app.copy_icon_copied <> None);
+  let plain =
+    Tui_app.render_lines ~color:false ~width:80 ~height:30 st
+    |> String.concat "\n"
+  in
+  assert (contains plain "\u{2713}");
+  (* folded summary shows no body and no glyph; expanded
+     (high verbosity) shows both *)
+  let st = compaction_state ~fold:true () in
+  let plain =
+    Tui_app.render_lines ~color:false ~width:80 ~height:30 st
+    |> String.concat "\n"
+  in
+  assert (contains plain "Compaction");
+  assert (not (contains plain "keep going"));
+  assert (not (contains plain "\u{29c9}"));
+  let st = compaction_state ~fold:true ~verbosity:"high" () in
+  let plain =
+    Tui_app.render_lines ~color:false ~width:80 ~height:30 st
+    |> String.concat "\n"
+  in
+  assert (contains plain "keep going");
+  assert (contains plain "\u{29c9}");
   print_endline "test_copyic ok"

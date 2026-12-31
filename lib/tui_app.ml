@@ -11072,12 +11072,18 @@ let message_reply_text message =
            | Message.Text t -> Some t.text
            | _ -> None)
       |> String.concat "\n" |> String.trim
+  (* the compaction summary's copy glyph copies the summary
+     whole, same trim the renderer shows *)
+  | Message.Compaction
+      { status = Message.Compaction_completed { summary; _ }; _ } ->
+      String.trim summary
   | _ -> ""
 
 let message_reply_author message =
   match message with
   | Message.User _ -> "You"
   | Message.Assistant m -> String.capitalize_ascii m.agent
+  | Message.Compaction _ -> "Compaction"
   | _ -> "Assistant"
 
 (* empty/whitespace quotes never set a target (cxu dispatch
