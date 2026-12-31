@@ -272565,4 +272565,820 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1459\"}]}";
         "{\"model\":\"m1459\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1459\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1460 Provider_gemini three-hundred-sixteenth
+     deep boundary remainder: rotation
+     D1457 gemini three-hundred-fifteenth/D1458 ai_core
+     three-hundred-sixteenth/D1459 openai
+     three-hundred-sixteenth, this gemini
+     three-hundred-sixteenth, next D1461 Ai_core
+     three-hundred-seventeenth; self-take continuation
+     into slice_b (muse 107947 ruling (a),
+     slice_a frozen at D1122),
+     D1457-D1459 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred fifteen prior
+     faces still has a full remainder (181/256
+     values differ from D1457 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-sixteenth is taken. Pins flipped
+     spellings/shapes (1460/2920 numerics, gen1460
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D1454 direction, opposite D1457,
+     measured forward missing 214
+     reverse missing 0,
+     four-tier forward+single best 213 pair0
+     reverse+single best 1 pair0,
+     zero tier reverse no-exception only,
+     no-exception tier applied,
+     no exception:
+     gemini-2.055 present
+     x1 in body1457, reverse flip removes it and
+     reintroduces gemini-2.050; 32768/32767/
+     131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.14571 in body1457,
+     ren+reverse-flip lands gemini-2.5.14600;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1457.1457
+     and 2914.1457 forms placeholder-guarded
+     in ren,
+     numeric-derived ren, see gen1460.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1457 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1460 = struct
+   module G1460 = Provider_gemini let js1460 = Provider_openai.json_to_string let obj1460 f1460 = Message.Object f1460
+   let str1460 s1460 = Message.String s1460 let b1460 = string_of_bool
+   let asset1460 source1460 media_type1460 : Ai_core.Media.asset = { source = source1460; media_type = media_type1460 }
+   let url1460 url media_type1460 = asset1460 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1460 let ref1460 provider id media_type1460 =
+   asset1460 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1460 let b64_1460 data media_type1460 =
+   asset1460 (Ai_core.Media.Base64 { data; media_type = media_type1460 }) media_type1460
+   let bytes1460 data media_type1460 = asset1460 (Ai_core.Media.Bytes { data; media_type = media_type1460 })
+   media_type1460 let try1460 f1460 = try js1460 (f1460 ()) with Failure m1460 -> "Failure: " ^ m1460
+   let req1460 ?(model1460 = "gemini-3-pro") msgs1460 =
+   G1460.default_request ~provider:"google" ~model:model1460 msgs1460 let contents1460 ?model1460 msgs1460 =
+   js1460 (Message.Array (G1460.lower_contents (req1460 ?model1460 msgs1460))) let call1460 id1460 name1460 ?signature1460
+   ?(input1460 = obj1460 [ ("a", Message.Int 1) ]) () : G1460.tool_call =
+   { id = id1460; name = name1460; input = input1460; signature = signature1460 }
+   let asst1460 ?(text1460 = "") ?text_signature1460 ?reasoning1460 ?reasoning_signature1460 ?(tool_calls1460 = []) () =
+   G1460.Assistant { text = text1460; text_signature = text_signature1460;
+   reasoning = reasoning1460; reasoning_signature = reasoning_signature1460; tool_calls = tool_calls1460 }
+   let mcp1460 asset1460 = Ai_core.Content_part.Media { asset = asset1460; filename = None; native = None }
+   let tcp1460 t1460 = Ai_core.Content_part.Text t1460 let tool1460 name1460 : G1460.tool =
+   Provider_openai.make_tool ~name:name1460 ~description:("d-" ^ name1460)
+   ~input_schema:(obj1460 [ ("type", str1460 "object") ]) () let err1460 (e1460 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1460.problem e1460.message
+   (match e1460.status with None -> "-" | Some i1460 -> string_of_int i1460) (Option.value e1460.code ~default:"-")
+   (Option.value e1460.body ~default:"-") (Option.value e1460.cause ~default:"-") let native1460 = function
+   | None -> "None" | Some l1460 -> String.concat "," (List.map (fun (k1460, v1460) -> k1460 ^ "=" ^ js1460 v1460) l1460)
+   let usage1460 = function | None -> "None" | Some u1460 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1460.Turn.inputTokens with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (match u1460.outputTokens with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (match u1460.nonCachedInputTokens with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (match u1460.cacheReadInputTokens with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (match u1460.reasoningTokens with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (match u1460.totalTokens with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (match u1460.cost_usd with
+   | None -> "-" | Some f1460 -> string_of_float f1460) (Option.value u1460.cost_source ~default:"-")
+   let norm_id1460 id1460 = if String.length id1460 > 5 && String.sub id1460 0 5 = "tool_" then "tool_GEN" else id1460
+   let ev1460 = function | Turn.Text_start t1460 -> "Text_start " ^ t1460.id | Turn.Text_delta t1460 ->
+   "Text_delta " ^ t1460.id ^ " " ^ t1460.text ^ " native=" ^ native1460 t1460.native
+   | Turn.Text_end t1460 -> "Text_end " ^ t1460.id ^ " native=" ^ native1460 t1460.native
+   | Turn.Reasoning_start t1460 -> "Reasoning_start " ^ t1460.id | Turn.Reasoning_delta t1460 ->
+   "Reasoning_delta " ^ t1460.id ^ " " ^ t1460.text ^ " native=" ^ native1460 t1460.native | Turn.Reasoning_end t1460 ->
+   "Reasoning_end " ^ t1460.id ^ " native=" ^ native1460 t1460.native | Turn.Tool_call t1460 ->
+   "Tool_call " ^ norm_id1460 t1460.id ^ " " ^ t1460.name ^ " " ^ js1460 t1460.input
+   ^ " native=" ^ native1460 t1460.native | Turn.Finish t1460 ->
+   "Finish " ^ Turn.finish_reason_to_string t1460.finish.reason
+   ^ " raw=" ^ Option.value t1460.finish.raw ~default:"-" ^ " usage=" ^ usage1460 t1460.usage
+   ^ " native=" ^ native1460 t1460.native | Turn.Raw r1460 -> "Raw " ^ js1460 r1460 | _ -> "Other" let evs1460 = function
+   | Error e1460 -> "Error " ^ err1460 e1460 | Ok es1460 -> Printf.sprintf "Ok[%d] %s" (List.length es1460)
+   (String.concat " | " (List.map ev1460 es1460))
+   let step1_1460 payload1460 = evs1460 (G1460.step (G1460.create_parser ()) payload1460) let seq1460 payloads1460 =
+   let parser1460 = G1460.create_parser () in
+   let steps1460 = List.map (fun p1460 -> evs1460 (G1460.step parser1460 p1460)) payloads1460 in
+   String.concat " ;; " steps1460 ^ " ;; finish: " ^ evs1460 (Ok (G1460.finish_events parser1460))
+   let seqnr1460 items1460 = let parser1460 = G1460.create_parser () in let steps1460 = List.map (fun item1460 ->
+   match item1460 with | `S s1460 -> evs1460 (G1460.step parser1460 s1460)
+   | `N -> "next:" ^ evs1460 (Ok (G1460.next_request parser1460))) items1460 in String.concat " ;; " steps1460
+   ^ " ;; finish: " ^ evs1460 (Ok (G1460.finish_events parser1460)) let cand1460 parts1460 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1460 let gen1460 r1460 =
+   js1460 (Option.value (G1460.generation_config r1460) ~default:Message.Null)
+   let body1460 r1460 = js1460 (G1460.body r1460) let contains1460 needle1460 hay1460 =
+   let n1460 = String.length needle1460 and h1460 = String.length hay1460 in let rec go1460 i1460 = i1460 + n1460 <= h1460
+   && (String.sub hay1460 i1460 n1460 = needle1460 || go1460 (i1460 + 1)) in go1460 0 let collected1460 = ref []
+   let p1460 _label1460 value1460 = let buf1460 = Buffer.create (String.length value1460) in String.iter (function
+   | '\n' -> Buffer.add_string buf1460 "\\n" | '\t' -> Buffer.add_string buf1460 "\\t"
+   | '\r' -> Buffer.add_string buf1460 "\\r" | c1460 -> Buffer.add_char buf1460 c1460) value1460;
+   collected1460 := Buffer.contents buf1460 :: !collected1460
+   let () =
+   (* A path consts (8) *)
+   p1460 "path slash" (G1460.path "m1460:x"); p1460 "path paren" (G1460.path "m1460{y}");
+   p1460 "path star" (G1460.path "m1460@x"); p1460 "path dquote" (G1460.path "m1460~q");
+   p1460 "path models nested" (G1460.path "models/m1460/");
+   p1460 "consts base sentinel min" (G1460.default_base_url ^ "@" ^ string_of_int (G1460.min_thinking_budget - 1460)
+   ^ "@" ^ G1460.skip_thought_signature_validator);
+   p1460 "native keys order" (String.concat "|" G1460.native_keys);
+   p1460 "lower starts edges" (G1460.lower "1460GeMiNi" ^ " " ^ b1460 (G1460.starts_with "gemini" "gemini-1460")
+   ^ " " ^ b1460 (G1460.starts_with "g" "") ^ " " ^ b1460 (G1460.starts_with "g" "g1460"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1460 ("routes " ^ m) (b1460 (G1460.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1460x"; "gemini-2.5-pro1460x"; "gemini-2.5_flash-1460"; "gemini-2.5@1460";
+   "gemini-2.5#1460"; "gemini-2.5$1460"; "gemini-2.5*1460"; "gemini-2.5!1460";
+   "gemini-2.5.14600"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1460"; "gemini-1460-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1460" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1460 ("omits " ^ m) (b1460 (G1460.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1460-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1460-flash"; "gemma-5"; "gemini-2920-pro"; " gemini-1460";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1460"; "gemini-live-3-flash-1460" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1460 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1460.fit_thinking_budget b m)))
+   [ (2920, Some 563); (1460, Some 1145); (1460, Some 573); (1460, Some 563);
+   (16384, None); (16383, None); (-1460, Some 2920); (4, Some 1460);
+   (1460, Some (-1460)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1460 "escape quotes" (G1460.escape_system_update_text "'1460'&");
+   p1460 "escape double amp" (G1460.escape_system_update_text "&lt;1460&gt;");
+   p1460 "wrap space only" (String.escaped (G1460.wrap_system_update "\t"));
+   p1460 "wrap crlf" (String.escaped (G1460.wrap_system_update "a1460\tb1460\t"));
+   p1460 "text part sig empty" (js1460 (G1460.text_part ~signature:"\n" "v1460"));
+   p1460 "text part empty sig" (js1460 (G1460.text_part ~signature:"" "x1460"));
+   p1460 "lower tool schema string" (js1460 (G1460.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1460 [ ("n1460", Message.Int 1460) ]) ())));
+   p1460 "lower tool schema null" (js1460 (G1460.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1460 "lower tool schema float" (js1460 (G1460.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-14.60)) ())));
+   p1460 "tool config required" (js1460 (G1460.lower_tool_config (G1460.Function "")));
+   p1460 "tool config none" (js1460 (G1460.lower_tool_config G1460.None_choice));
+   p1460 "tool config function spaces" (js1460 (G1460.lower_tool_config G1460.Required));
+   p1460 "escape unicode lt" (G1460.escape_system_update_text "1460>\240\159\152\128");
+   p1460 "wrap nested tags" (G1460.wrap_system_update "</system-update>1460<system-update>");
+   p1460 "lower tool desc empty" (js1460 (G1460.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1460" ~input_schema:(obj1460 [ ("type", str1460 "1460") ]) ())));
+   p1460 "lower content part text" (js1460 (G1460.lower_content_part (tcp1460 "x1460")));
+   (* F media part (16) *)
+   p1460 "media video Gs mixed" (try1460 (fun () -> G1460.media_part (url1460 "gs://b1460/v1460.mov" "video/quicktime")));
+   p1460 "media image https url" (try1460 (fun () -> G1460.media_part (url1460 "https://h1460/i1460.png#1460" "image/png")));
+   p1460 "media pdf http url" (try1460 (fun () -> G1460.media_part (url1460 "http://h1460/a1460.flac" "audio/flac")));
+   p1460 "media data uri video" (try1460 (fun () -> G1460.media_part (url1460 "data:video/mp4;base64,AA1460" "video/mp4")));
+   p1460 "media ref google video" (try1460 (fun () -> G1460.media_part (ref1460 "google" "files/1460" "video/mp4")));
+   p1460 "media bytes wav" (try1460 (fun () -> G1460.media_part (bytes1460 "GIF1460" "image/gif")));
+   p1460 "media b64 pdf" (try1460 (fun () -> G1460.media_part (b64_1460 "BB1460" "application/pdf")));
+   p1460 "media url audio mp3" (try1460 (fun () -> G1460.media_part (url1460 "gs://b1460/a1460.ogg" "audio/ogg")));
+   p1460 "media type svg" (try1460 (fun () -> G1460.media_part (b64_1460 "AA1460" "image/svg+xml")));
+   p1460 "media type empty" (try1460 (fun () -> G1460.media_part (b64_1460 "" "image/png")));
+   p1460 "media type slash only" (try1460 (fun () -> G1460.media_part (b64_1460 "AA1460" "image/")));
+   p1460 "media bytes empty video" (try1460 (fun () -> G1460.media_part (bytes1460 "x1460" "audio/wav")));
+   p1460 "media ref other provider" (try1460 (fun () -> G1460.media_part (ref1460 "openai" "file-1460" "image/png")));
+   p1460 "media gs pdf url" (try1460 (fun () -> G1460.media_part (url1460 "gs://b1460/d1460.txt" "text/plain")));
+   p1460 "media b64 webp" (try1460 (fun () -> G1460.media_part (b64_1460 "AA1460" "image/webp")));
+   p1460 "media video gs query" (try1460 (fun () -> G1460.media_part (url1460 "gs://b1460/v1460.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1460 "contents system only" (contents1460 [ G1460.System "s1460"; G1460.User "u1460"; G1460.System "t1460" ]);
+   p1460 "contents user assistant" (contents1460 [ G1460.User "u1460"; asst1460 ~text1460:"a1460" () ]);
+   p1460 "contents reasoning sig" (contents1460 [ asst1460 ~reasoning1460:"r1460" ~reasoning_signature1460:"rs1460" () ]);
+   p1460 "contents text sig reasoning sig" (contents1460 [ asst1460 ~text1460:"t1460" ~text_signature1460:"ts1460" () ]);
+   p1460 "contents user content media only" (contents1460
+   [ G1460.User_content [ tcp1460 "x1460"; mcp1460 (b64_1460 "AA1460" "image/png") ] ]);
+   p1460 "contents assistant content text only" ((try contents1460 [ G1460.Assistant_content [ tcp1460 "a1460"; mcp1460 (b64_1460 "AA1460" "image/png") ] ] with Failure m1460 -> "Failure: " ^ m1460));
+   p1460 "contents result then assistant" (contents1460
+   [ G1460.User "u1460"; G1460.Tool_result { id = "c1460"; name = "f"; content = "r1460" } ]);
+   p1460 "contents system user system user" (contents1460
+   [ asst1460 ~text1460:"a1460" (); G1460.System "s1460"; G1460.User "u1460" ]);
+   p1460 "contents reasoning sig only empty" (contents1460 [ asst1460 ~text1460:"" ~reasoning1460:"" () ]);
+   p1460 "contents empty assistant" (contents1460 [ asst1460 () ]);
+   p1460 "contents user spaces" (contents1460 [ G1460.User "   " ]);
+   p1460 "contents system tab merge" (contents1460 [ G1460.System "\t1460\r" ]);
+   p1460 "contents two results diff" (contents1460
+   [ G1460.Tool_result { id = "c1"; name = "f"; content = "r1460" };
+   G1460.Tool_result { id = "c2"; name = "g1460"; content = "s1460" } ]);
+   p1460 "contents user content empty" (contents1460 [ G1460.User_content [ tcp1460 "" ] ]);
+   p1460 "contents assistant content empty" (contents1460 [ G1460.Assistant_content [ tcp1460 "" ] ]);
+   p1460 "contents live3 call keep" (contents1460 ~model1460:"gemini-3-flash"
+   [ asst1460 ~tool_calls1460:[ call1460 "id1460" "f" () ] () ]);
+   p1460 "contents gemini2 call omit" (contents1460 ~model1460:"gemini-2.5-flash"
+   [ asst1460 ~tool_calls1460:[ call1460 "id1460" "f" () ] () ]);
+   p1460 "contents user emoji" (contents1460 [ G1460.User "\240\159\152\1281460 <x>" ]);
+   p1460 "contents system tags" (contents1460 [ G1460.System " 1460 " ]);
+   p1460 "contents assistant text spaces" (contents1460 [ asst1460 ~text1460:"\t1460\n" () ]);
+   (* H calls results tool content (24) *)
+   p1460 "calls four unsigned" (contents1460 [ asst1460 ~tool_calls1460:
+   [ call1460 "c1" "a" (); call1460 "c2" "b" (); call1460 "c3" "c" (); call1460 "c4" "d" () ] () ]);
+   p1460 "calls signed first only" (contents1460 [ asst1460 ~tool_calls1460:
+   [ call1460 "c1" "a" ~signature1460:"s1460" (); call1460 "c2" "b" (); call1460 "c3" "c" () ] () ]);
+   p1460 "calls signed last only" (contents1460 [ asst1460 ~tool_calls1460:
+   [ call1460 "c1" "a" ~signature1460:"" (); call1460 "c2" "b" ~signature1460:"s1460" () ] () ]);
+   p1460 "call input string" (contents1460 [ asst1460 ~tool_calls1460:[ call1460 "c1460" "f" ~input1460:(str1460 "") () ] () ]);
+   p1460 "call input int" (contents1460 [ asst1460 ~tool_calls1460:[ call1460 "c1460" "f" ~input1460:(Message.Float 14.60) () ] () ]);
+   p1460 "call input bool" (contents1460 [ asst1460 ~tool_calls1460:[ call1460 "c1460" "f" ~input1460:(Message.Bool false) () ] () ]);
+   p1460 "call input nested array" (contents1460 [ asst1460 ~tool_calls1460:[ call1460 "c1460" "f"
+   ~input1460:(obj1460 [ ("x1460", Message.Array [ Message.Int 2920 ]) ]) () ] () ]);
+   p1460 "result spaces content" (contents1460 [ G1460.Tool_result { id = "c1460"; name = "f"; content = "" } ]);
+   p1460 "result json like" (contents1460 [ G1460.Tool_result { id = "c1460"; name = "f"; content = "[1460]" } ]);
+   p1460 "results same id diff name" (contents1460
+   [ G1460.Tool_result { id = "c1460"; name = "f"; content = "r1460" };
+   G1460.Tool_result { id = "c1460"; name = "f"; content = "s1460" } ]);
+   p1460 "tool content media only modern" (contents1460 [ G1460.Tool_result_content { id = "c1460"; name = "f";
+   content = [ tcp1460 ""; mcp1460 (b64_1460 "AA1460" "image/png") ] } ]);
+   p1460 "tool content legacy text only" (contents1460 ~model1460:"gemini-2.5-pro"
+   [ G1460.Tool_result_content { id = "c1460"; name = "f"; content = [ mcp1460 (b64_1460 "AA1460" "image/png"); tcp1460 "a1460" ] } ]);
+   p1460 "pending flush by user" ((try contents1460 [ G1460.Tool_result_content { id = "c1460"; name = "f";
+   content = [ mcp1460 (url1460 "gs://b1460/v1460.mov" "video/quicktime") ] }; G1460.User "next1460" ] with Failure m1460 -> "Failure: " ^ m1460));
+   p1460 "pending flush by result" (contents1460 [ G1460.Tool_result_content { id = "c1460"; name = "f";
+   content = [ mcp1460 (b64_1460 "AA1460" "image/png") ] };
+   G1460.Tool_result { id = "c2"; name = "g"; content = "r1460" } ]);
+   p1460 "result omit gemini2" (contents1460 ~model1460:"gemini-2-flash"
+   [ G1460.Tool_result { id = "c1460"; name = "f"; content = "r1460" } ]);
+   p1460 "result keep gemini3" (contents1460 ~model1460:"gemini-3-pro"
+   [ G1460.Tool_result { id = "c1460"; name = "f"; content = "r1460" } ]);
+   p1460 "call name unicode" (contents1460 [ asst1460 ~tool_calls1460:[ call1460 "c1460" "f1460.g" () ] () ]);
+   p1460 "call id spaces" (contents1460 [ asst1460 ~tool_calls1460:[ call1460 "" "f1460" () ] () ]);
+   p1460 "result name empty" (contents1460 [ G1460.Tool_result { id = ""; name = "f1460"; content = "r1460" } ]);
+   p1460 "tool content three texts" (contents1460 [ G1460.Tool_result_content { id = "c1460"; name = "f";
+   content = [ tcp1460 "a1460"; tcp1460 "b1460"; tcp1460 "c1460" ] } ]);
+   p1460 "tool content media text media" (contents1460 [ G1460.Tool_result_content { id = "c1460"; name = "f";
+   content = [ mcp1460 (b64_1460 "AA1460" "image/png"); tcp1460 "post1460"; mcp1460 (b64_1460 "BB1460" "image/jpeg") ] } ]);
+   p1460 "tool content legacy bytes text" ((try contents1460 ~model1460:"gemini-2.5-flash"
+   [ G1460.Tool_result_content { id = "c1460"; name = "f"; content =
+   [ mcp1460 (bytes1460 "x1460" "audio/wav"); tcp1460 "tail1460" ] } ] with Failure m1460 -> "Failure: " ^ m1460));
+   p1460 "tool content modern ref inline" ((try contents1460 [ G1460.Tool_result_content { id = "c1460"; name = "f";
+   content = [ tcp1460 "cap1460"; mcp1460 (ref1460 "google" "files/1460" "image/png") ] } ] with Failure m1460 -> "Failure: " ^ m1460));
+   p1460 "calls text reasoning calls" (contents1460 [ asst1460 ~text1460:"t1460" ~reasoning1460:"r1460"
+   ~tool_calls1460:[ call1460 "c1" "a" ~signature1460:"s1460" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1460 [ G1460.User "hi1460" ] in
+   p1460 "gen temp zero" (gen1460 { req0 with temperature = Some 3.460 });
+   p1460 "gen temp negative" (gen1460 { req0 with temperature = Some 0. });
+   p1460 "gen top p one" (gen1460 { req0 with top_p = Some 1.460 });
+   p1460 "gen top k zero" (gen1460 { req0 with top_k = Some 1460 });
+   p1460 "gen seed negative" (gen1460 { req0 with seed = Some 2920 });
+   p1460 "gen max zero" (gen1460 { req0 with max_tokens = Some (-1460) });
+   p1460 "gen penalties zero" (gen1460 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1460 "gen stop empty list" (gen1460 { req0 with stop = Some [] });
+   p1460 "gen stop one empty" (gen1460 { req0 with stop = Some [ "1460" ] });
+   p1460 "gen budget zero" (gen1460 { req0 with options = { G1460.default_options with thinking_config =
+   Some { G1460.thinking_budget = Some 1460; include_thoughts = Some true; thinking_level = None } } });
+   p1460 "gen budget negative" (gen1460 { req0 with options = { G1460.default_options with thinking_config =
+   Some { G1460.thinking_budget = Some 2920; include_thoughts = None; thinking_level = Some "high" } } });
+   p1460 "gen include false" (gen1460 { req0 with options = { G1460.default_options with thinking_config =
+   Some { G1460.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1460" } } });
+   p1460 "gen level high" (gen1460 { req0 with options = { G1460.default_options with thinking_config =
+   Some { G1460.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1460" } } });
+   p1460 "gen level High caps" (gen1460 { req0 with options = { G1460.default_options with thinking_config =
+   Some { G1460.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1460 "gen level empty" (gen1460 { req0 with options = { G1460.default_options with thinking_config =
+   Some { G1460.thinking_budget = None; include_thoughts = None; thinking_level = Some "1460" } } });
+   p1460 "body cached spaces" (body1460 { req0 with options = { G1460.default_options with cached_content = Some "" } });
+   p1460 "body tier flex" (body1460 { req0 with options = { G1460.default_options with service_tier = Some "standard1460" } });
+   p1460 "body tier unknown" (body1460 { req0 with options = { G1460.default_options with service_tier = Some "" } });
+   p1460 "body labels empty key val" (body1460 { req0 with options = { G1460.default_options with
+   labels = [ ("k1460", "v1460"); ("k1460", "w1460") ] } });
+   p1460 "body safety array" (body1460 { req0 with options = { G1460.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1460 ]) } });
+   p1460 "body safety null" (body1460 { req0 with options = { G1460.default_options with
+   safety_settings = Some (str1460 "1460") } });
+   p1460 "body safety int" (body1460 { req0 with options = { G1460.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1460 "body system one empty" (body1460 { req0 with system = [ "s1460" ] });
+   p1460 "body tools two" (body1460 { req0 with tools = [ tool1460 "f1460" ] });
+   p1460 "body choice required no tools" (body1460 { req0 with tool_choice = Some G1460.Required });
+   p1460 "body choice auto tools" (body1460 { req0 with tools = [ tool1460 "f1460"; tool1460 "g1460" ]; tool_choice = Some G1460.None_choice });
+   p1460 "body model legacy" (body1460 (req1460 ~model1460:"gemini-1460" [ G1460.User "hi1460" ]));
+   p1460 "gen all fields" (gen1460 { req0 with max_tokens = Some 1460; temperature = Some 14.60;
+   top_p = Some (-1.460); top_k = Some 2920; seed = Some (-2920); stop = Some [ ""; "x1460" ] });
+   (* J error of event (16) *)
+   let eoe s = err1460 (G1460.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1460 "err code 400 plain" (eoe {|{"error":{"message":"ia1460","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1460 "err code 401" (eoe {|{"error":{"message":"ua1460","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1460 "err code 403 plain" (eoe {|{"error":{"message":"pd1460","code":403,"status":"PERMISSION_DENIED1460"}}|});
+   p1460 "err code 429 plain" (eoe {|{"error":{"message":"rl1460","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1460 "err code 500 plain" (eoe {|{"error":{"message":"int1460","code":501}}|});
+   p1460 "err code 502" (eoe {|{"error":{"message":"bg1460","code":503}}|});
+   p1460 "err code 503 no status" (eoe {|{"error":{"message":"de1460","code":504,"status":"UNAVAILABLE"}}|});
+   p1460 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1460","code":404}}|});
+   p1460 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1460 "err code string numeric" (eoe {|{"error":{"message":"m1460","code":"400"}}|});
+   p1460 "err code float" (eoe {|{"error":{"message":"m1460","code":429.9}}|});
+   p1460 "err null fields" (eoe {|{"error":true}|});
+   p1460 "err empty object" (eoe {|{"error":null}|});
+   p1460 "err details message" (eoe {|{"error":{"message":"m1460","code":400,"details":{"x":1460}}}|});
+   p1460 "err status lowercase" (eoe {|{"error":{"message":"m1460","code":400,"status":""}}|});
+   p1460 "err top level string" (eoe {|1460|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1460.map_finish_reason r tc) in
+   p1460 "fin stop no tools" (fin (Some "STOP") true);
+   p1460 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1460 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1460 "fin recitation" (fin (Some "RECITATION1460") false);
+   p1460 "fin blocklist" (fin (Some "blocklist") true);
+   p1460 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1460 "fin spii" (fin (Some "SPII1460") true);
+   p1460 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1460 "fin image other" (fin (Some "IMAGE_OTHER1460") false);
+   p1460 "fin other" (fin (Some "") false);
+   p1460 "fin unspecified no tools" (fin None true);
+   p1460 "terminal stop" (match G1460.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1460 "terminal max tokens" (match G1460.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1460 "terminal other" (match G1460.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1460 "terminal none" (match G1460.terminal_finish_reason (Some "1460") with None -> "none" | Some s -> s);
+   p1460 "filtered recitation" (b1460 (G1460.content_filtered (Some "RECITATION")));
+   p1460 "filtered blocklist" (b1460 (G1460.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1460 "filtered spii" (b1460 (G1460.content_filtered (Some "STOP")));
+   p1460 "filtered none" (b1460 (G1460.content_filtered None));
+   p1460 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1460.error_finish_reasons)
+   (List.length G1460.recoverable_finish_reasons) (List.length G1460.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1460 (G1460.map_usage (Stream.Json.parse_opt s)) in
+   p1460 "usage prompt only" (mu {|{"promptTokenCount":1460}|});
+   p1460 "usage candidates only" (mu {|{"candidatesTokenCount":1460}|});
+   p1460 "usage total only" (mu {|{"totalTokenCount":1460}|});
+   p1460 "usage thoughts only" (mu {|{"thoughtsTokenCount":1460}|});
+   p1460 "usage cached only" (mu {|{"cachedContentTokenCount":1460}|});
+   p1460 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":2920}|});
+   p1460 "usage negative prompt" (mu {|{"promptTokenCount":-2920,"candidatesTokenCount":-1460}|});
+   p1460 "usage float counts" (mu {|{"promptTokenCount":1460.5,"candidatesTokenCount":2920.5}|});
+   p1460 "usage cost string" (mu {|{"cost":"1460","promptTokenCount":1460}|});
+   p1460 "usage empty object" (mu {|{}|});
+   p1460 "usage null json" (mu {|{"trafficType":"1460","promptTokenCount":2920}|});
+   p1460 "usage extra fields" (mu {|{"promptTokenCount":1460,"candidatesTokenCount":1460,"totalTokenCount":1460,"cachedContentTokenCount":2920,"thoughtsTokenCount":2920,"toolUsePromptTokenCount":1460,"cost":14.60}|});
+   let cont ss = usage1460 (G1460.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1460 "continued empty" (cont []);
+   p1460 "continued single" (cont [ {|{"candidatesTokenCount":1460,"cost":2.460}|} ]);
+   p1460 "continued three cost" (cont
+   [ {|{"promptTokenCount":1460,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2920,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1460,"candidatesTokenCount":7}|} ]);
+   p1460 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":2920,"cachedContentTokenCount":1460,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1460,"candidatesTokenCount":2}|} ]);
+   p1460 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":2920,"totalTokenCount":1460}|}; {|{"thoughtsTokenCount":1460,"totalTokenCount":2920}|} ]);
+   p1460 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1460,"cost":3.460}|}; {|{"promptTokenCount":2920,"cost":1.460}|} ]);
+   p1460 "sum tokens empty" (match G1460.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1460 "sum tokens single neg" (match G1460.sum_tokens [ Some (-1460.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1460 "step text finish same" (seq1460
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1460"}]}}]}|} ]);
+   p1460 "step call finish same" (seq1460
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1460","name":"f","args":{"x":1460}}},{"text":"post1460"}]}}]}|} ]);
+   p1460 "step reasoning only frame" (step1_1460 (cand1460 {|{"text":"t1460","thoughtSignature":"ts1460"}|}));
+   p1460 "step two calls same frame" (step1_1460 (cand1460
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1460}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1460 "step thought sig only part" (step1_1460 (cand1460 {|{"text":"t1460","thought":false,"thoughtSignature":"sig1460"}|}));
+   p1460 "step text empty no thought" (seq1460 [ cand1460 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1460 "step call args string" (step1_1460 (cand1460 {|{"functionCall":{"id":"c1460","name":"f","args":1460}}|}));
+   p1460 "step call args int" (step1_1460 (cand1460 {|{"functionCall":{"id":"c1460","name":"f","args":true}}|}));
+   p1460 "step call args null" (step1_1460 (cand1460 {|{"functionCall":{"id":"c1460","name":"f","args":"x1460"}}|}));
+   p1460 "step call args array" (step1_1460 (cand1460 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1460 "step call id numeric" (step1_1460 (cand1460 {|{"functionCall":{"id":"c1460","args":{}}}|}));
+   p1460 "step call name numeric" (step1_1460 (cand1460 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1460 "step executable code part" (step1_1460 (cand1460 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1460","output":"1460"}}|}));
+   p1460 "step inline missing mime" (step1_1460 (cand1460 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1460 "step inline missing data" (step1_1460 (cand1460 {|{"inlineData":{"mimeType":1460,"data":"AA1460"}}|}));
+   p1460 "step file data part" (step1_1460 (cand1460 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1460/v1460.mov"}}|}));
+   p1460 "step candidate index" (step1_1460
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1460 "step finish numeric" (seq1460 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1460 "step usage only frame" (seq1460 [ {|{"usageMetadata":{"promptTokenCount":1460}}|} ]);
+   p1460 "step feedback other" (seq1460 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1460 "step error code string" (step1_1460 {|{"error":{"message":"m1460","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1460 "step candidates empty" (seq1460 [ {|{"candidates":[]}|} ]);
+   p1460 "step candidates null" (seq1460 [ {|{"candidates":null}|} ]);
+   p1460 "step top array" (step1_1460 {|{}|});
+   p1460 "step top number" (step1_1460 {|"x1460"|});
+   p1460 "step role MODEL caps" (step1_1460 {|{"candidates":[{"content":{"role":"MODEL1460","parts":[{"text":"hi1460"}]}}]}|});
+   p1460 "step text thought false" (step1_1460 (cand1460 {|{"text":"hi1460","thought":false}|}));
+   p1460 "step text thought string" (step1_1460 (cand1460 {|{"functionCall":{"id":"c1460","name":"f","args":{}},"thoughtSignature":"cs1460"},{"text":"hi1460"}|}));
+   (* N seq finish next sse (16) *)
+   p1460 "seq text then error" (seq1460 [ cand1460 {|{"text":"hi1460"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1460 "seq call finish max" (seq1460 [ cand1460 {|{"functionCall":{"id":"c1460","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1460 "seq next before any" (seqnr1460 [ `S {|{"text":"hi1460"}|}; `N ]);
+   p1460 "seq next after finish" (seqnr1460 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1460 "sse crlf" (evs1460 (G1460.parse_sse ("data: " ^ cand1460 {|{"text":"hi1460"}|} ^ "\n")));
+   p1460 "sse multiline data" (evs1460 (G1460.parse_sse ("id: 1460\ndata: " ^ cand1460 {|{"text":"hi1460"}|} ^ "\n\n")));
+   p1460 "sse done marker" (evs1460 (G1460.parse_sse "data: [DONE]\n\n"));
+   p1460 "sse empty body" (evs1460 (G1460.parse_sse ""));
+   p1460 "sse include raw error" (evs1460 (G1460.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1460\",\"code\":500}}\n\n"));
+   p1460 "seq two finishes" (seq1460 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1460 "seq feedback then finish" (seq1460 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1460 "seq usage twice finish" (seq1460
+   [ {|{"usageMetadata":{"promptTokenCount":2920,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1460,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1460 "sse custom route valid" (evs1460 (G1460.parse_sse ~route:"google/generate1460"
+   ("data: " ^ cand1460 {|{"text":"hi1460"}|} ^ "\n\n")));
+   p1460 "sse custom metadata key" (evs1460 (G1460.parse_sse ~metadata_key:"google1460"
+   ("data: " ^ cand1460 {|{"text":"hi1460"}|} ^ "\n\n")));
+   p1460 "seq reasoning call sig" (seq1460 [ cand1460 {|{"functionCall":{"id":"c1460","name":"f","args":{}},"thoughtSignature":"cs1460"}|};
+   cand1460 {|{"text":"r1460","thought":true,"thoughtSignature":"rs1460"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1460 "finish events empty parser" (evs1460 (Ok (G1460.next_request (G1460.create_parser ()))))
+   end in
+   let all1460 = List.rev !M1460.collected1460 in
+   let slice1460 a1460 b1460 =
+     List.filteri (fun i1460 _ -> i1460 >= a1460 && i1460 < b1460) all1460
+   in
+   check "D1460 1 path consts"
+     (slice1460 0 8 =
+      [
+        "/models/m1460:x:streamGenerateContent?alt=sse";
+        "/models/m1460{y}:streamGenerateContent?alt=sse";
+        "/models/m1460@x:streamGenerateContent?alt=sse";
+        "/models/m1460~q:streamGenerateContent?alt=sse";
+        "/models/models/m1460/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-948@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1460gemini true false true" ])
+   ;
+   check "D1460 2 legacy suffix punct"
+     (slice1460 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1460 3 legacy version caps"
+     (slice1460 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1460 4 omits majors"
+     (slice1460 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1460 5 omits live gemma"
+     (slice1460 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1460 6 fit escape wrap"
+     (slice1460 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1460";
+        "4" ])
+   ;
+   check "D1460 7 escape tool schema"
+     (slice1460 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1460'&amp;";
+        "&amp;lt;1460&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1460\\tb1460\\t\\n</system-update>" ])
+   ;
+   check "D1460 8 tool config media"
+     (slice1460 56 64 =
+      [
+        "{\"text\":\"v1460\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1460\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1460\":1460}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-14.6}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1460 9 media ref bytes"
+     (slice1460 64 72 =
+      [
+        "1460&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1460&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1460\",\"parametersJsonSchema\":{\"type\":\"1460\"}}";
+        "{\"text\":\"x1460\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1460/v1460.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1460 10 media types gs"
+     (slice1460 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1460\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTQ2MA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1460\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1460\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1460\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE0NjA=\"}}" ])
+   ;
+   check "D1460 11 contents system sig"
+     (slice1460 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1460\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1460/v1460.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1460\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1460\"},{\"text\":\"<system-update>\\nt1460\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1460\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1460\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1460\",\"thought\":true,\"thoughtSignature\":\"rs1460\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1460\",\"thoughtSignature\":\"ts1460\"}]}]" ])
+   ;
+   check "D1460 12 contents empty lists"
+     (slice1460 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1460\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1460\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1460\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1460\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1460\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1460\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1460\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1460\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1460\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1460\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1460 13 contents omit emoji"
+     (slice1460 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1460\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1460\",\"response\":{\"name\":\"g1460\",\"content\":\"s1460\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1460\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281460 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1460 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1460\\n\"}]}]" ])
+   ;
+   check "D1460 14 calls signed inputs"
+     (slice1460 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1460\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1460\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1460\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1460\",\"name\":\"f\",\"args\":14.6},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1460\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1460\",\"name\":\"f\",\"args\":{\"x1460\":[2920]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1460 15 call inputs results"
+     (slice1460 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1460]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1460\"}}},{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1460\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1460\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1460\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1460\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1460/v1460.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1460\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1460\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1460\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1460\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1460\"}}}]}]" ])
+   ;
+   check "D1460 16 tool content pending"
+     (slice1460 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1460\",\"name\":\"f1460.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1460\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1460\",\"response\":{\"name\":\"f1460\",\"content\":\"r1460\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1460\\nb1460\\nc1460\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1460\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1460\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1460\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1460\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE0NjA=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1460\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1460\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1460\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1460\",\"thought\":true},{\"text\":\"t1460\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1460\"}]}]" ])
+   ;
+   check "D1460 17 result omit keep"
+     (slice1460 128 136 =
+      [
+        "{\"temperature\":3.46}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.46}";
+        "{\"topK\":1460}";
+        "{\"seed\":2920}";
+        "{\"maxOutputTokens\":-1460}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1460 18 tool content order"
+     (slice1460 136 144 =
+      [
+        "{\"stopSequences\":[\"1460\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1460,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":2920,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1460\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1460\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1460\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}]}" ])
+   ;
+   check "D1460 19 gen temp top seed"
+     (slice1460 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"serviceTier\":\"standard1460\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"labels\":{\"k1460\":\"v1460\",\"k1460\":\"w1460\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"safetySettings\":[1460]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"safetySettings\":\"1460\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1460\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1460\",\"description\":\"d-f1460\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1460 20 gen budget level body"
+     (slice1460 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1460\",\"description\":\"d-f1460\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1460\",\"description\":\"d-g1460\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1460\"}]}]}";
+        "{\"maxOutputTokens\":1460,\"temperature\":14.6,\"topP\":-1.46,\"topK\":2920,\"seed\":-2920,\"stopSequences\":[\"\",\"x1460\"]}";
+        "problem=invalid-request message=ia1460 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1460\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1460 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1460\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1460 status=403 code=PERMISSION_DENIED1460 body={\"error\":{\"message\":\"pd1460\",\"code\":403,\"status\":\"PERMISSION_DENIED1460\"}} cause=-";
+        "problem=rate-limit message=rl1460 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1460\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1460 21 body tier labels safety"
+     (slice1460 160 168 =
+      [
+        "problem=internal message=int1460 status=501 code=- body={\"error\":{\"message\":\"int1460\",\"code\":501}} cause=-";
+        "problem=internal message=bg1460 status=503 code=- body={\"error\":{\"message\":\"bg1460\",\"code\":503}} cause=-";
+        "problem=internal message=de1460 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1460\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1460 status=404 code=- body={\"error\":{\"message\":\"cc1460\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1460 status=- code=400 body={\"error\":{\"message\":\"m1460\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1460 status=429 code=- body={\"error\":{\"message\":\"m1460\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1460 22 body system tools choice"
+     (slice1460 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1460 status=400 code=- body={\"error\":{\"message\":\"m1460\",\"code\":400,\"details\":{\"x\":1460}}} cause=-";
+        "problem=invalid-request message=m1460 status=400 code= body={\"error\":{\"message\":\"m1460\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1460 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1460 23 error codes status"
+     (slice1460 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1460 24 error fields top"
+     (slice1460 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1460";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1460 25 finish mapping terminal"
+     (slice1460 192 200 =
+      [
+        "in=1460. out=- noncached=1460. cached=- reasoning=- total=1460. cost=- src=-";
+        "in=- out=1460. noncached=- cached=- reasoning=- total=1460. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1460. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1460. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1460. reasoning=- total=- cost=- src=-";
+        "in=2920. out=- noncached=2920. cached=- reasoning=- total=2920. cost=- src=-";
+        "in=-2920. out=-1460. noncached=-2920. cached=- reasoning=- total=-4380. cost=- src=-";
+        "in=1460.5 out=2920.5 noncached=1460.5 cached=- reasoning=- total=4381. cost=- src=-" ])
+   ;
+   check "D1460 26 filtered usage single"
+     (slice1460 200 208 =
+      [
+        "in=1460. out=- noncached=1460. cached=- reasoning=- total=1460. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=2920. out=- noncached=2920. cached=- reasoning=- total=2920. cost=- src=-";
+        "in=2920. out=4380. noncached=0. cached=2920. reasoning=2920. total=1460. cost=14.6 src=provider";
+        "None";
+        "in=- out=1460. noncached=- cached=- reasoning=- total=1460. cost=2.46 src=provider";
+        "in=1460. out=18. noncached=1460. cached=- reasoning=- total=1478. cost=- src=-";
+        "in=2920. out=3. noncached=1460. cached=1460. reasoning=- total=2923. cost=- src=-" ])
+   ;
+   check "D1460 27 usage combos continued"
+     (slice1460 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=4380. total=- cost=- src=-";
+        "in=1460. out=- noncached=1460. cached=- reasoning=- total=1460. cost=4.92 src=provider";
+        "none";
+        "-1460.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1460 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1460 f {\"x\":1460} native=None | Text_start text-0 | Text_delta text-0 post1460 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1460 native=google={\"thoughtSignature\":\"ts1460\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1460} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1460 28 continued sum parser"
+     (slice1460 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1460 native=google={\"thoughtSignature\":\"sig1460\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1460 f 1460 native=None";
+        "Ok[1] Tool_call c1460 f true native=None";
+        "Ok[1] Tool_call c1460 f \"x1460\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1460 29 parser calls args"
+     (slice1460 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1460,\"data\":\"AA1460\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1460. out=- noncached=1460. cached=- reasoning=- total=1460. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1460 30 parser parts candidates"
+     (slice1460 232 240 =
+      [
+        "Error problem=rate-limit message=m1460 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1460\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1460 native=None";
+        "Ok[3] Tool_call c1460 f {} native=google={\"thoughtSignature\":\"cs1460\"} | Text_start text-0 | Text_delta text-0 hi1460 native=None" ])
+   ;
+   check "D1460 31 seq next sse"
+     (slice1460 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1460 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1460 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1460 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1460 32 sse seq text finish"
+     (slice1460 248 256 =
+      [
+        "Error problem=internal message=m1460 status=500 code=- body={\"error\":{\"message\":\"m1460\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1460. out=1. noncached=1460. cached=- reasoning=- total=1461. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1460 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1460 native=None";
+        "Ok[1] Tool_call c1460 f {} native=google={\"thoughtSignature\":\"cs1460\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1460 native=google={\"thoughtSignature\":\"rs1460\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1460\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
